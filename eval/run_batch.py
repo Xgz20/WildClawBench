@@ -1826,7 +1826,13 @@ def main() -> None:
         # TODO: 多轮 + resume 耦合优化：改为"数够 k 条有效 run 才跳过"，当前简化为整任务跳过
         work_items = [(task, ri) for task in tasks for ri in range(args.runs)]
         results: list[dict] = []
-        if args.parallel <= 1:
+        if os.environ.get('WCB_CONTROL_ROOT'):
+            from src.dispatch_control import run_queue
+            def dispatch(item):
+                task, run_idx = item
+                return run_single_task(task,args.model,backend,output_root,lobster,args.thinking,models_config)
+            results.extend(run_queue(Path(os.environ['WCB_CONTROL_ROOT']),work_items,dispatch,max(1,args.parallel)).values())
+        elif args.parallel <= 1:
             for task, run_idx in work_items:
                 if args.runs > 1:
                     logger.info("[run %d/%d] %s", run_idx + 1, args.runs, task["task_id"])
@@ -1863,7 +1869,6 @@ def main() -> None:
                     except Exception as exc:
                         logger.error("[%s run %d] Thread exception: %s", tid, run_idx + 1, exc)
                         results.append({"task_id": tid, "scores": {}, "error": str(exc)})
-
         results.extend(resumed_results)
         summary_label = f"{lobster['name']}_{safe_model_name}" if lobster else safe_model_name
         print_summary(results, category, output_root, summary_label)

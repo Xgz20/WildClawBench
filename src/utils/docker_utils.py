@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -28,13 +29,17 @@ def remove_container(name: str) -> None:
     subprocess.run(["docker", "rm", "-f", name], capture_output=True)
 
 def container_resource_args() -> list[str]:
-    """任务容器资源限额参数（--memory/--cpus）。
+    """任务容器资源限额和平台执行归属参数。
 
     读环境变量 WILDCLAW_DOCKER_MEMORY / WILDCLAW_DOCKER_CPUS（由 run_batch
     的 CLI 参数写入，或用户直接 export）。都未设置时返回空列表——
     即默认无限额，现有评测命令行为不变。
     """
     args: list[str] = []
+    owner=os.environ.get('WCB_EXECUTION_OWNER','').strip()
+    if owner:
+        if not re.fullmatch(r'[0-9a-f]{32}',owner):raise ValueError('EXECUTION_OWNER_INVALID')
+        args += ['--label','org.astron.eval.execution-owner='+owner]
     memory = os.environ.get("WILDCLAW_DOCKER_MEMORY", "").strip()
     cpus = os.environ.get("WILDCLAW_DOCKER_CPUS", "").strip()
     if memory:

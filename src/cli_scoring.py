@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 import uuid
+import threading
 
 from .e2e.artifacts import inventory
 from .e2e.common import atomic_json, digest, read_json, file_sha256
@@ -124,8 +125,10 @@ def docker_judge(work, config):
     token = uuid.uuid4().hex
     name = 'cli-judge-' + token
     owner = work.parent / 'control/containers' / (name + '.json')
+    daemon = run_docker(config,'info','--format','{{.ID}}')
     identity = {'name': name, 'token': token, 'label': 'org.astron.eval.cli-judge',
-                'docker_context': config.get('docker_context', 'default'), 'released': False}
+                'docker_context': config.get('docker_context', 'default'),
+                'docker_daemon_id':daemon.stdout.strip() if daemon is not None else None,'released':False}
     atomic_json(owner, identity)
     secret = work.parent / ('.env-' + token)
     secret.write_text('E2E_SCORER_API_KEY=' + os.environ.get('E2E_SCORER_API_KEY', '') + '\n', encoding='utf-8')
@@ -243,7 +246,7 @@ def desktop_judge(work, config, agentcube_config):
         driver.client.close()
 
 
-def score(input_root, output, config, agentcube_config=None):
+def _score(input_root, output, config, agentcube_config=None):
     from .utils.grading import run_grading
     from .utils.judge_shim import parse_json_candidate
     source, output = Path(input_root).resolve(), Path(output).resolve()
@@ -269,9 +272,23 @@ def score(input_root, output, config, agentcube_config=None):
     channel = output / 'channel'
     channel.mkdir()
     name = 'cli-grade-' + uuid.uuid4().hex
-    docker('create', '--name', name, '--mount', f'type=bind,src={channel},dst=/scoring-channel',
+    grade_token = uuid.uuid4().hex
+    actual_context = docker('context','show')
+    actual_daemon = docker('info','--format','{{.ID}}')
+    grade_owner = output/'control/grade-container.json'
+    atomic_json(grade_owner, {'name':name,'label':'org.astron.eval.cli-grade','token':grade_token,'docker_context':actual_context.strip() if isinstance(actual_context,str) else 'default',
+        'docker_daemon_id':actual_daemon.strip() if isinstance(actual_daemon,str) else None,'released':False})
+    docker('create', '--name', name, '--label', 'org.astron.eval.cli-grade='+grade_token, '--mount', f'type=bind,src={channel},dst=/scoring-channel',
            '--entrypoint', 'sleep', manifest['image'], 'infinity')
+    cancelled = threading.Event()
+    def watch_cancel():
+        while not cancelled.wait(.2):
+            if (output/'cancel.json').exists():
+                from .scoring_cancel import cancel_resources
+                cancel_resources(output,config,case=True,desktop=False)
+    watcher=threading.Thread(target=watch_cancel,daemon=True);watcher.start()
     try:
+        if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
         docker('start', name)
         docker('exec', name, 'mkdir', '-p', '/tmp_workspace')
         docker('cp', str(source / 'workspace') + '/.', name + ':/tmp_workspace')
@@ -297,6 +314,10 @@ def score(input_root, output, config, agentcube_config=None):
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(run_grading, **kwargs)
             while not future.done():
+                if (output/'cancel.json').exists():
+                    from .scoring_cancel import cancel_resources
+                    cancel_resources(output,config,case=True,desktop=False)
+                    break
                 for request_file in channel.glob('*.request.json'):
                     if request_file.name in handled:
                         continue
@@ -308,6 +329,7 @@ def score(input_root, output, config, agentcube_config=None):
                     atomic_json(work / 'judge-request.json', request)
                     (work / 'PROMPT.md').write_text(judge_prompt(request, runtime_copy=config['transport'] == 'docker-cli'), encoding='utf-8')
                     try:
+                        if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
                         text = (docker_judge(work, config) if config['transport'] == 'docker-cli'
                                 else desktop_judge(work, config, agentcube_config))
                         parse_json_candidate(text)
@@ -326,4 +348,15 @@ def score(input_root, output, config, agentcube_config=None):
                     'scores': result, 'scoring': scoring, 'config': config, 'source_manifest_sha256': digest(manifest)})
         return result
     finally:
-        docker('rm', '-f', name)
+        try:
+            docker('rm', '-f', name)
+            atomic_json(grade_owner, {**read_json(grade_owner), 'released':True})
+        finally:
+            cancelled.set();watcher.join(timeout=2)
+
+
+def score(input_root, output, config, agentcube_config=None):
+    from .e2e.store import controller_lock
+    output=Path(output);output.mkdir(parents=True,exist_ok=True)
+    with controller_lock(output):
+        return _score(input_root,output,config,agentcube_config)

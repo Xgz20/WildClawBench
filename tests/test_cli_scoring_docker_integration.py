@@ -149,3 +149,25 @@ w.agent_identity = lambda config: None
                 self.assertEqual(workspace_inventory(root / 'scoring-input/workspace'), workspace_inventory(source / 'workspace'))
                 self.assertEqual(input_inventory(source), before)
                 self.assertTrue((root / 'scoring-input/manifest.json').is_file())
+
+
+@unittest.skipUnless(os.environ.get('WCB_RUN_CLI_SCORING_DOCKER_TESTS') == '1', 'opt-in offline Docker integration')
+class ControlledCancellationDockerTests(unittest.TestCase):
+    def test_cancel_only_owned_container_on_recorded_daemon(self):
+        from src.scoring_cancel import cancel_resources
+        context=subprocess.check_output(['docker','context','show'],text=True).strip()
+        daemon=subprocess.check_output(['docker','info','--format','{{.ID}}'],text=True).strip()
+        owned='wcb-owned-cancel-'+uuid.uuid4().hex[:10];other='wcb-unrelated-'+uuid.uuid4().hex[:10];token=uuid.uuid4().hex
+        try:
+            subprocess.run(['docker','run','-d','--network','none','--label','org.astron.eval.cli-grade='+token,'--name',owned,'python:3.11-bookworm','sleep','120'],capture_output=True,check=True)
+            subprocess.run(['docker','run','-d','--network','none','--name',other,'python:3.11-bookworm','sleep','120'],capture_output=True,check=True)
+            with shared_temporary_directory() as temp:
+                root=Path(temp)
+                atomic_json(root/'control/grade-container.json',{'name':owned,'label':'org.astron.eval.cli-grade','token':token,
+                    'docker_context':context,'docker_daemon_id':daemon,'released':False})
+                result=cancel_resources(root,{'docker_context':context},case=True)
+                self.assertTrue(result['released'],result)
+                self.assertNotEqual(subprocess.run(['docker','inspect',owned],capture_output=True).returncode,0)
+                self.assertEqual(subprocess.run(['docker','inspect',other],capture_output=True).returncode,0)
+        finally:
+            subprocess.run(['docker','rm','-f',owned,other],capture_output=True)

@@ -5,6 +5,7 @@ from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 import re
+import os
 import threading
 import time
 
@@ -313,6 +314,8 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
               rerun_selection: dict | None = None) -> dict:
     if rerun_selection is not None and (rerun_case is not None or unit_ids or task_ids):
         raise E2EError("RERUN_SELECTION_SCOPE_CONFLICT")
+    from src import dispatch_control
+    original_intent=dispatch_control.read(root)
     manifest = load_batch(root)
     store = BatchStore(root)
     units = {unit["unit_id"]: unit for unit in manifest["units"]}
@@ -346,6 +349,12 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     if item["key"] in selected_keys and item["phase"] == "PENDING":
                         store.update(item["key"], "CANCELLED", resource_held=False,
                                      cancellation_requested_at=utc_now(), finished_at=utc_now())
+        if (rerun_case is not None or rerun_selection is not None or (recovery or {}).get('rerun_keys')) and not os.environ.get('WCB_DISPATCH_MANAGED'):
+            if original_intent['desired']=='cancelled':
+                try:
+                    dispatch_control.request(root,'continue',new_work=True,expected_generation=original_intent['generation'])
+                except ValueError as error:
+                    if str(error)!='DISPATCH_CONTROL_GENERATION_CHANGED':raise
         heartbeat_at = 0
 
         def heartbeat():
@@ -394,9 +403,11 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     held = sum(execution_held(row) for row in rows)
                     active_units = Counter(unit for _, unit in futures.values())
                     held_units = Counter(row["unit_id"] for row in rows if execution_held(row))
+                    from src import dispatch_control
+                    dispatch = dispatch_control.read(root)['desired']
                     for row in rows:
                         key, unit_id = row["key"], row["unit_id"]
-                        if not selected_row(row) or key in seen or stop.is_set():
+                        if not selected_row(row) or key in seen or stop.is_set() or dispatch != "running":
                             continue
                         resumable = row["phase"] in {"RESERVED", "CREATING", "PREPARING", "RUNNING", "COLLECTING", "SEALING", "NEEDS_ATTENTION"} or execution_held(row)
                         if row["phase"] != "PENDING" and not resumable:
@@ -406,14 +417,17 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         if row["phase"] == "PENDING" and (batch_blocked or held >= capacity
                                 or held_units[unit_id] >= units[unit_id]["max_concurrency"]):
                             continue
-                        seen.add(key)
-                        if row["phase"] == "PENDING":
-                            row = store.update(key, "RESERVED", resource_held=True)
-                            held += 1
-                            held_units[unit_id] += 1
-                        future = pool.submit(_worker, root, store, row, manifest, units[unit_id], tasks[row["task_id"]], config, stop, driver_factory)
-                        futures[future] = (key, unit_id)
-                        active_units[unit_id] += 1
+                        with dispatch_control.gate(root):
+                            if dispatch_control.read(root)['desired'] != 'running':
+                                break
+                            seen.add(key)
+                            if row["phase"] == "PENDING":
+                                row = store.update(key, "RESERVED", resource_held=True)
+                                held += 1
+                                held_units[unit_id] += 1
+                            future = pool.submit(_worker, root, store, row, manifest, units[unit_id], tasks[row["task_id"]], config, stop, driver_factory)
+                            futures[future] = (key, unit_id)
+                            active_units[unit_id] += 1
                     if not futures:
                         break
                     done, _ = wait(futures, timeout=1, return_when=FIRST_COMPLETED)
@@ -478,9 +492,11 @@ def cancel_batch(root: Path, config: AgentCubeConfig, driver_factory=None) -> di
     tasks = {task["task_id"]: task for task in manifest["tasks"]}
     stop = threading.Event()
     with controller_lock(root):
-        for retained_item in store.retentions():
-            reap(root, config, attempt_id=retained_item["attempt_id"], force=True)
         for item in store.rows():
+            # Investigative scenes retain their independent release action and
+            # deadline; cancelling dispatch does not release sealed scenes.
+            if retained(item):
+                continue
             if not item.get("session_id"):
                 if item.get("creation_intent_at"):
                     store.update(item["key"], "NEEDS_ATTENTION", error={"code": "UNKNOWN_SESSION_REQUIRES_PLATFORM_RECONCILIATION"})

@@ -808,13 +808,53 @@ def run_desktop_score(batch: Path, output: Path, value: dict, agentcube: AgentCu
         def run(item):
             attempt = "desk-" + digest([str(output), item["key"]])[:24]
             return _job(batch, item, config, agentcube, output / "jobs" / attempt, attempt, output / "cancel.json")
-        with ThreadPoolExecutor(max_workers=config["concurrency"]) as pool:
-            futures = [pool.submit(run, item) for item in selected]
-            pending = set(futures)
-            while pending:
-                _, pending = wait(pending, timeout=10, return_when=FIRST_COMPLETED)
-                refresh_controller_heartbeat(output, owner)
-            outcomes = [future.result() for future in futures]
+        from src import dispatch_control
+        if (output/'cancel.json').exists():
+            from .agentcube import AgentCubeClient
+            outcomes=[]
+            for item in selected:
+                attempt='desk-'+digest([str(output),item['key']])[:24]
+                state_path=output/'jobs'/attempt/'control/state.json'
+                state=read_json(state_path) if state_path.is_file() else {}
+                released=not state.get('resource_held');error='SCORING_CANCELLED'
+                try:
+                    if state and any(state.get(key)!=item[key] for key in ('task_id','unit_id','run_index')):
+                        raise E2EError('DESKTOP_SCORING_ATTEMPT_IDENTITY_DRIFT')
+                    runtime=state.get('runtime')
+                    if runtime and any(runtime.get(k)!=getattr(agentcube,k) for k in ('user_id','app_id','workload_manager_url','router_url')):
+                        raise E2EError('DESKTOP_SCORING_RUNTIME_IDENTITY_DRIFT')
+                    if not released:
+                        client=AgentCubeClient(agentcube)
+                        try:released=bool(state.get('session_id') and client.delete_session(state['session_id']).get('confirmed'))
+                        finally:client.close()
+                except Exception as exc:released=False;error=str(exc)
+                if state:
+                    state['resource_held']=not released;atomic_json(state_path,state)
+                row=state.get('result') if state.get('result',{}).get('status')=='valid' else {
+                    'execution_key':item['key'],'task_id':item['task_id'],'unit_id':item['unit_id'],
+                    'run_index':item['run_index'],'execution_attempt_id':item['attempt_id'],
+                    'status':'unscored','total_score':None,'error':error}
+                outcomes.append({**row,'container_released':released})
+            result={**request,'executions':outcomes,'summary':{'total':len(outcomes),
+                'valid':sum(r['status']=='valid' for r in outcomes),'evaluation_error':0,
+                'unscored':sum(r['status']!='valid' for r in outcomes),
+                'containers_held':sum(not r['container_released'] for r in outcomes)},
+                'status':'NEEDS_ATTENTION' if any(not r['container_released'] for r in outcomes) else 'COMPLETED'}
+            atomic_json(output/'result.json',result);return result
+        previous = read_json(output / 'result.json') if (output / 'result.json').is_file() else {}
+        cached = {r['execution_key']: r for r in previous.get('executions', [])
+                  if r.get('status') == 'valid' and r.get('container_released')}
+        remaining = [item for item in selected if item['key'] not in cached]
+        remaining.sort(key=lambda item: not (output/'jobs'/('desk-'+digest([str(output),item['key']])[:24])/'control/state.json').exists())
+        completed = dispatch_control.run_queue(output, remaining, run, config['concurrency'],
+            tick=lambda: refresh_controller_heartbeat(output, owner))
+        outcomes = list(cached.values()) + [completed.get(i) or {
+            'execution_key': item['key'], 'task_id': item['task_id'], 'unit_id': item['unit_id'],
+            'run_index': item['run_index'], 'execution_attempt_id': item['attempt_id'],
+            'status': 'unscored', 'total_score': None, 'container_released': not (output/'jobs'/('desk-'+digest([str(output),item['key']])[:24])/'control/state.json').exists(),
+            'scoring_stage': 'paused' if dispatch_control.read(output)['desired'] == 'paused' else 'cancelled',
+            'error': 'SCORING_PAUSED' if dispatch_control.read(output)['desired'] == 'paused' else 'SCORING_CANCELLED'}
+            for i, item in enumerate(remaining)]
         held = sum(not row["container_released"] for row in outcomes)
         result = {**request, "output_root": str(output), "source_batch_root": str(batch), "executions": outcomes,
                   "summary": {"total": len(outcomes), "valid": sum(row["status"] == "valid" for row in outcomes),
@@ -822,5 +862,7 @@ def run_desktop_score(batch: Path, output: Path, value: dict, agentcube: AgentCu
                               "unscored": sum(row["status"] == "unscored" for row in outcomes),
                               "containers_held": held},
                   "status": "NEEDS_ATTENTION" if held else "COMPLETED"}
+        if not held and dispatch_control.read(output)['desired'] == 'paused' and any(r.get('error') == 'SCORING_PAUSED' for r in outcomes):
+            result['status'] = 'PAUSED'
         atomic_json(output / "result.json", result)
         return result

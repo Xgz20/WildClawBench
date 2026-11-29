@@ -383,13 +383,48 @@ def run_headless_score(batch: Path, output: Path, config_value: dict, *, keys: l
                         'work_root': str(output / 'jobs' / job_id / 'work'), 'container_released': True,
                         'status': 'unscored', 'total_score': None, 'error': 'SCORING_CANCELLED'}
             return score_one(batch, item, manifest, config, output / 'jobs' / job_id, job_id, key)
-        with ThreadPoolExecutor(max_workers=config['concurrency']) as pool:
-            futures = [pool.submit(work, item) for item in selected]
-            pending = set(futures)
-            while pending:
-                _, pending = wait(pending, timeout=10, return_when=FIRST_COMPLETED)
-                refresh_controller_heartbeat(output, owner)
-            outcomes = [future.result() for future in futures]
+        from src import dispatch_control
+        if (output/'cancel.json').exists():
+            outcomes=[]
+            for item in selected:
+                job_id=prefix+'-'+digest(item['key'])[:16]
+                folder=output/'jobs'/job_id;state_path=folder/'control/state.json'
+                state=read_json(state_path) if state_path.is_file() else {}
+                released=True;error='SCORING_CANCELLED'
+                try:
+                    if state and state.get('job_id')!=job_id:raise E2EError('SCORING_JOB_IDENTITY_DRIFT')
+                    for name in ('astudio-score-'+job_id[-32:],'astudio-score-'+job_id[-32:]+'-verify'):
+                        record=owned(config,name,job_id)
+                        if record:docker(config,'rm','-f',record['Id'])
+                except Exception as exc:released=False;error=str(exc)
+                if state:
+                    state.update(container_released=released)
+                    atomic_json(state_path,state)
+                row=_result_row(item,state,folder/'work') if state.get('verified') else {
+                    'execution_key':item['key'],'task_id':item['task_id'],'unit_id':item['unit_id'],
+                    'run_index':item['run_index'],'execution_attempt_id':item['attempt_id'],
+                    'status':'unscored','total_score':None,'error':error}
+                outcomes.append({**row,'container_released':released})
+            result={**request,'executions':outcomes,'summary':{'total':len(outcomes),
+                'valid':sum(r['status']=='valid' for r in outcomes),'evaluation_error':0,
+                'unscored':sum(r['status']!='valid' for r in outcomes),
+                'containers_held':sum(not r['container_released'] for r in outcomes)},
+                'status':'NEEDS_ATTENTION' if any(not r['container_released'] for r in outcomes) else 'COMPLETED'}
+            atomic_json(output/'result.json',result);return result
+        previous = read_json(output / 'result.json') if (output / 'result.json').is_file() else {}
+        cached = {r['execution_key']: r for r in previous.get('executions', [])
+                  if r.get('status') == 'valid' and r.get('container_released')}
+        remaining = [item for item in selected if item['key'] not in cached]
+        remaining.sort(key=lambda item: not (output/'jobs'/(prefix+'-'+digest(item['key'])[:16])/'control/state.json').exists())
+        completed = dispatch_control.run_queue(output, remaining, work, config['concurrency'],
+            tick=lambda: refresh_controller_heartbeat(output, owner))
+        outcomes = list(cached.values()) + [completed.get(i) or {
+            'execution_key': item['key'], 'task_id': item['task_id'], 'unit_id': item['unit_id'],
+            'run_index': item['run_index'], 'execution_attempt_id': item['attempt_id'],
+            'status': 'unscored', 'total_score': None, 'container_released': not (output/'jobs'/(prefix+'-'+digest(item['key'])[:16])/'control/state.json').exists(),
+            'scoring_stage': 'paused' if dispatch_control.read(output)['desired'] == 'paused' else 'cancelled',
+            'error': 'SCORING_PAUSED' if dispatch_control.read(output)['desired'] == 'paused' else 'SCORING_CANCELLED'}
+            for i, item in enumerate(remaining)]
         result = {**request, 'schema': 'wildclawbench.headless-score-set/v1', 'output_root': str(output),
                   'source_batch_root': str(batch), 'executions': outcomes,
                   'summary': {'total': len(outcomes), 'valid': sum(row['status'] == 'valid' for row in outcomes),
@@ -397,5 +432,7 @@ def run_headless_score(batch: Path, output: Path, config_value: dict, *, keys: l
                               'unscored': sum(row['status'] == 'unscored' for row in outcomes),
                               'containers_held': sum(not row['container_released'] for row in outcomes)},
                   'status': 'NEEDS_ATTENTION' if any(not row['container_released'] for row in outcomes) else 'COMPLETED'}
+        if result['summary']['containers_held'] == 0 and dispatch_control.read(output)['desired'] == 'paused' and any(r.get('error') == 'SCORING_PAUSED' for r in outcomes):
+            result['status'] = 'PAUSED'
         atomic_json(output / 'result.json', result)
         return result
