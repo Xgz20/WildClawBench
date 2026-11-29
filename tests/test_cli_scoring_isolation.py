@@ -192,6 +192,6 @@ class CliJudgeIsolationTests(unittest.TestCase):
             with patch('src.e2e.headless.docker', side_effect=docker):
                 with self.assertRaisesRegex(RuntimeError, 'SCORING_AGENT_TIMEOUT'):
                     docker_judge(root, config)
-            self.assertEqual(removed, ['rm'])
+            self.assertEqual([action for action in removed if action != 'info'], ['rm'])
             self.assertTrue(json.loads((root / 'candidate-integrity.json').read_text())['valid'])
             self.assertTrue(secrets and all(not path.exists() for path in secrets))

@@ -103,6 +103,7 @@ def describe(repo: Path) -> dict:
             "case-attention-isolation-v1",
             "execution-recovery-upgrade-v1",
             "execution-recovery-completion-v1",
+            "dispatch-controls-v1",
             "failed-sandbox-retention-v1",
             "execution-version-history-v1",
             "versioned-result-export-v1",
@@ -608,6 +609,12 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
             state = "partial" if counts.get("COMPLETED") else "failed"
     elif counts.get("PENDING") == len(executions):
         state = "prepared"
+    from src.dispatch_control import read as dispatch_intent
+    intent = dispatch_intent(batch)
+    if terminal and intent['desired']=='cancelled' and not counts.get('NEEDS_ATTENTION'):
+        state='cancelled'
+    if not terminal and intent['desired'] == 'paused':
+        state = 'pausing' if lease.get('lease_status') == 'fresh' else 'paused'
     actions = (
         ["export"] if terminal or any(row["exportable"] for row in executions) else []
     )

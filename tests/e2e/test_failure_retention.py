@@ -225,6 +225,18 @@ def test_cancel_does_not_retain_and_legacy_manifest_is_unchanged(fixture):
     assert not store.get(row["key"])["resource_held"]
 
 
+def test_batch_cancel_preserves_sealed_investigative_scene_and_cancels_queue(fixture):
+    from src.e2e.engine import cancel_batch
+    store, row, _ = failed(fixture)
+    original = store.get(row['key'])
+    with patch('src.e2e.engine.reap', side_effect=AssertionError('release is a separate action')):
+        cancel_batch(fixture.root, fixture.config)
+    assert store.get(row['key']) == original
+    assert all(value['phase'] == 'CANCELLED' for value in store.rows()[1:])
+    assert store.summary()['execution_resources_held'] == 0
+    assert store.summary()['retained_sandboxes_held'] == 1
+
+
 def test_corrupted_backup_prevents_retained_vm_deletion(fixture):
     store, row, _ = failed(fixture)
     archive = fixture.root / row["execution_root"] / "backups/execution-original.zip"
