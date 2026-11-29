@@ -49,6 +49,8 @@ def freeze_input(container, output, task, transcript):
         docker('cp', container + ':' + transcript, root / 'transcript.jsonl')
     else:
         (root / 'transcript.jsonl').write_text('', encoding='utf-8')
+    from .cli_scoring_inputs import read_scoring_transcript
+    read_scoring_transcript(root / 'transcript.jsonl')
     image = json.loads(docker('inspect', container))[0]['Image']
     atomic_json(root / 'task.json', task)
     files = input_inventory(root)
@@ -257,6 +259,11 @@ def score(input_root, output, config, agentcube_config=None):
     if task.get('managed_scoring') or config.get('judge_instructions'):
         from .managed_cases.scoring import score as managed_score
         return managed_score(source,output,config,agentcube_config)
+    from .cli_scoring_inputs import read_scoring_transcript
+    # A missing directory/file is an evaluator evidence fault, never a valid
+    # zero for an apparently empty candidate response.
+    read_scoring_transcript(source / 'transcript.jsonl')
+    transcript_sha = file_sha256(source / 'transcript.jsonl')
     if task.get('metric_profile') == 'web-site-gen' and config['transport'] != 'agentcube-desktop':
         raise ValueError('Web 场景暂仅支持 AgentCube 桌面评分')
     channel = output / 'channel'
@@ -269,6 +276,10 @@ def score(input_root, output, config, agentcube_config=None):
         docker('exec', name, 'mkdir', '-p', '/tmp_workspace')
         docker('cp', str(source / 'workspace') + '/.', name + ':/tmp_workspace')
         docker('cp', source / 'transcript.jsonl', name + ':/tmp/cli-transcript.jsonl')
+        docker('exec', name, 'python', '-c',
+               "from pathlib import Path;import hashlib;p=Path('/tmp/cli-transcript.jsonl');"
+               "assert p.is_file() and not p.is_symlink(),'CLI_SCORING_TRANSCRIPT_NOT_FILE';"
+               f"assert hashlib.sha256(p.read_bytes()).hexdigest()=={transcript_sha!r},'CLI_SCORING_TRANSCRIPT_COPY_DRIFT'")
         if config['transport'] != 'api':
             os.environ['WCB_JUDGE_CHANNEL'] = '/scoring-channel'
         if config['transport'] != 'api':
