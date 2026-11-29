@@ -807,6 +807,13 @@ def grade_the_task(
     return result
 
 def save_usage(output_dir: Path, result: dict, usage: dict, task_id: str) -> dict:
+    from src.utils.task_timing import read_task_timing
+    try:
+        harness = json.loads((output_dir / 'execution_status.json').read_text()).get('harness', '')
+    except (OSError, ValueError, AttributeError):
+        harness = ''
+    timing = read_task_timing(output_dir, harness)
+    usage = {**usage, 'task_duration_seconds': timing['seconds'], 'task_timing': timing}
     result["usage"] = usage
     if usage["request_count"] > 0:
         cost_status = str(usage.get("cost_status") or "reported")
@@ -824,9 +831,7 @@ def save_usage(output_dir: Path, result: dict, usage: dict, task_id: str) -> dic
             cost_display,
         )
     usage_path = output_dir / "usage.json"
-    usage_path.write_text(
-        json.dumps(usage, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    _write_json_atomically(usage_path, usage)
     logger.info("[%s] Usage written to %s", task_id, usage_path)
     return result
 
