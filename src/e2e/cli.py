@@ -109,6 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
     resume.add_argument("--recovery-receipt", type=Path, help="按已确认的原批次状态登记执行器恢复升级")
     recovery_check = commands.add_parser("recovery-check", help="只读预检原批次的执行器恢复升级")
     _batch(recovery_check)
+    recovery_check.add_argument('--complete-unfinished', action='store_true', help='预检安全可补跑的异常及取消轮次，保留成功结果')
     rerun = commands.add_parser("rerun-case", help="仅为一个用例的所选轮次创建新执行版本")
     _batch(rerun)
     _agentcube(rerun)
@@ -505,7 +506,7 @@ def _public_command(args):
         return protocol.describe(args.repo_root)
     if args.command == "recovery-check":
         from .recovery import inspect_recovery
-        return inspect_recovery(_batch_root(args))
+        return inspect_recovery(_batch_root(args), complete_unfinished=args.complete_unfinished)
     if args.command == "catalog":
         return protocol.catalog(args.repo_root, args.scenario, args.dataset, args.library_dataset)
     if args.command == "environment-status":

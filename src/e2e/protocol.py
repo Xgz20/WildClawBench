@@ -102,6 +102,7 @@ def describe(repo: Path) -> dict:
             "execution-selection-rerun-v1",
             "case-attention-isolation-v1",
             "execution-recovery-upgrade-v1",
+            "execution-recovery-completion-v1",
             "failed-sandbox-retention-v1",
             "execution-version-history-v1",
             "versioned-result-export-v1",
