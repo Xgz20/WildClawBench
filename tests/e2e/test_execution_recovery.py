@@ -219,3 +219,125 @@ def test_attention_absence_check_never_uses_a_changed_account(fixture):
     _reconcile_attention_resource(store, row['key'], driver)
     driver.client.confirm_session_absent.assert_not_called()
     assert store.get(row['key'])['resource_held']
+
+
+def completion_request(root):
+    check = inspect_recovery(root, complete_unfinished=True)
+    return {'schema': SCHEMA, 'recovery_id': 'complete-unfinished', 'source_revision': 'b' * 40,
+            'target_revision': check['target_revision'], 'manifest_sha256': check['basis']['manifest_sha256'],
+            'basis_sha256': check['basis_sha256'], 'rerun_keys': check['completion_plan']['rerun_keys']}
+
+
+def test_completion_runs_only_13_cancelled_and_one_stopped_attention_out_of_40(fixture):
+    from src.e2e.common import atomic_json
+    root = fixture.root.parent / 'forty'; root.mkdir()
+    manifest = deepcopy(fixture.manifest); manifest['plan']['batch_id'] = 'forty'
+    atomic_json(root / 'batch.json', manifest)
+    items = []
+    for run in range(1, 5):
+        for task in manifest['tasks']:
+            key = f"unit/run-{run:04d}/{task['task_id']}"
+            attempt = f"exec-{run}-{task['task_id']}"
+            items.append(dict(key=key, unit_id='unit', task_id=task['task_id'], run_index=run,
+                              attempt_id=attempt, execution_root=f'executions/{key}/{attempt}'))
+    store = BatchStore(root); store.initialize(manifest, items)
+    for index, row in enumerate(store.rows()):
+        store.update(row['key'], 'COMPLETED' if index < 26 else 'CANCELLED' if index < 39 else 'NEEDS_ATTENTION',
+                     runtime=fixture.config.public(), resource_held=False)
+    before = {row['key']: row for row in store.rows()}
+    completed = list(before.values())[:26]
+    sentinel = root / completed[0]['execution_root'] / 'result.txt'
+    sentinel.parent.mkdir(parents=True); sentinel.write_bytes(b'original success')
+    request = completion_request(root)
+    plan = inspect_recovery(root, complete_unfinished=True)['completion_plan']
+    assert (plan['retry_count'], plan['unstarted_cancelled_count'], plan['blocked_count']) == (14, 13, 0)
+    result = run_batch(root, fixture.config, recovery=request, driver_factory=fixture.factory)
+    assert result['phase_counts'] == {'COMPLETED': 40}
+    assert len(fixture.provider.calls) == 14
+    for index, row in enumerate(store.rows()):
+        if index < 26:
+            assert row == before[row['key']]
+        else:
+            assert row['attempt_id'] != before[row['key']]['attempt_id']
+            assert row['execution_version'] == 2
+            assert row['runtime'] == fixture.config.public()
+            assert store.versions(row['key'])[0]['attempt_id'] == before[row['key']]['attempt_id']
+    assert sentinel.read_bytes() == b'original success'
+    run_batch(root, fixture.config, recovery=request, driver_factory=fixture.factory)
+    assert len(fixture.provider.calls) == 14
+
+
+def test_completion_does_not_replace_unknown_inflight_or_held_attention(fixture):
+    from src.e2e.recovery import completion_plan
+    store = BatchStore(fixture.root); rows = store.rows()
+    store.update(rows[0]['key'], 'NEEDS_ATTENTION', resource_held=True, session_id='still-unknown')
+    store.update(rows[1]['key'], 'RUNNING', resource_held=True, dispatch_armed_at='sent', session_id='inflight')
+    store.update(rows[2]['key'], 'FAILED', resource_held=True, session_id='release-unconfirmed')
+    store.update(rows[3]['key'], 'CANCELLED', resource_held=False)
+    plan = completion_plan(store.rows())
+    assert plan['rerun_keys'] == [rows[3]['key']]
+    assert plan['blocked_count'] == 2
+    before = store.rows()
+    request = completion_request(fixture.root)
+    with controller_lock(fixture.root):
+        register_recovery(fixture.root, request)
+    after = store.rows()
+    for index in range(3):
+        assert after[index]['attempt_id'] == before[index]['attempt_id']
+        assert after[index].get('jobs') == before[index].get('jobs')
+    assert after[3]['execution_version'] == 2
+
+
+@pytest.mark.parametrize('change', ['omit', 'success', 'duplicate', 'drift'])
+def test_completion_plan_is_atomic_and_bound_to_confirmation(fixture, change):
+    store = BatchStore(fixture.root); rows = store.rows()
+    store.update(rows[0]['key'], 'COMPLETED')
+    store.update(rows[1]['key'], 'CANCELLED')
+    request = completion_request(fixture.root)
+    if change == 'omit': request['rerun_keys'] = []
+    if change == 'success': request['rerun_keys'].append(rows[0]['key'])
+    if change == 'duplicate': request['rerun_keys'] *= 2
+    if change == 'drift': store.update(rows[1]['key'], 'NEEDS_ATTENTION', resource_held=True)
+    before = store.rows()
+    with controller_lock(fixture.root), pytest.raises(E2EError, match='PLAN_INVALID|STATE_DRIFT'):
+        register_recovery(fixture.root, request)
+    assert store.rows() == before
+    assert all(len(store.versions(row['key'])) == 1 for row in before)
+
+
+def test_legacy_recovery_never_repeats_failed_or_cancelled(fixture):
+    store = BatchStore(fixture.root); rows = store.rows()
+    store.update(rows[0]['key'], 'FAILED'); store.update(rows[1]['key'], 'CANCELLED')
+    before = store.rows()[:2]
+    run_batch(fixture.root, fixture.config, recovery=recovery_request(fixture.root), driver_factory=fixture.factory)
+    assert store.rows()[:2] == before
+    assert len(fixture.provider.calls) == 8
+
+
+def test_completion_keeps_old_scoring_material_bound_to_old_execution_version(fixture):
+    store = BatchStore(fixture.root); row = store.rows()[0]
+    store.update(row['key'], 'FAILED', resource_held=False)
+    score = {'backup_sha256': 'f' * 64, 'score': {'valid': False, 'total_score': None}}
+    store.publish_ready(row['key'], score)
+    request = completion_request(fixture.root)
+    with controller_lock(fixture.root):
+        receipt = register_recovery(fixture.root, request)
+        assert register_recovery(fixture.root, request) == receipt
+        with pytest.raises(E2EError, match='REQUEST_CONFLICT'):
+            register_recovery(fixture.root, {**request, 'rerun_keys': []})
+    assert store.scoring_for_version(row['key'], row['attempt_id']) == score
+    assert store.scoring_rows() == []
+    assert store.get(row['key'])['execution_version'] == 2
+
+
+def test_completion_cli_previews_cancelled_rows_without_mutation(fixture):
+    from src.e2e.cli import main
+    store = BatchStore(fixture.root)
+    for row in store.rows(): store.update(row['key'], 'CANCELLED')
+    before = store.rows()
+    output = io.StringIO()
+    with patch('src.e2e.cli._batch_root', return_value=fixture.root), contextlib.redirect_stdout(output):
+        assert main(['--api-version', '1', 'recovery-check', '--workspace-root', str(fixture.root.parent),
+                     '--batch-id', 'batch', '--complete-unfinished']) == 0
+    assert json.loads(output.getvalue())['data']['completion_plan']['retry_count'] == 10
+    assert store.rows() == before and fixture.provider.calls == []

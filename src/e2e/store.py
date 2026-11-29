@@ -287,28 +287,35 @@ class BatchStore:
             active_scores = db.execute("SELECT key,phase FROM scoring WHERE phase IN ('CLAIMED','RUNNING','NEEDS_ATTENTION')").fetchall()
             if any(row["key"] in keys for row in active_scores):
                 raise E2EError("RERUN_SCORING_STILL_ACTIVE")
-            db.execute("CREATE TABLE IF NOT EXISTS execution_history (key TEXT NOT NULL,attempt_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,scoring_data TEXT,PRIMARY KEY(key,attempt_id))")
-            attempts = {}
-            for row in selected:
-                version = row.get("execution_version", 1)
-                previous_score = db.execute("SELECT data FROM scoring WHERE key=?", (row["key"],)).fetchone()
-                historical = {**row, "execution_version": version, "superseded_at": utc_now()}
-                db.execute("INSERT INTO execution_history VALUES (?,?,?,?,?)", (
-                    row["key"], row["attempt_id"], version, json.dumps(historical), previous_score[0] if previous_score else None))
-                attempt = "exec-" + uuid.uuid4().hex
-                fresh = {key: row[key] for key in ("key", "unit_id", "task_id", "run_index")}
-                fresh.update(attempt_id=attempt, execution_root=(Path(row["execution_root"]).parent / attempt).as_posix(),
-                             execution_version=version + 1, previous_attempt_id=row["attempt_id"],
-                             rerun_request_id=request_id, executor_revision=executor_revision, created_at=utc_now())
-                db.execute("DELETE FROM scoring WHERE key=?", (row["key"],))
-                db.execute("UPDATE executions SET phase='PENDING',resource_held=0,data=? WHERE key=?", (json.dumps(fresh), row["key"]))
-                db.execute("INSERT INTO events(at,kind,item_key,data) VALUES (?,?,?,?)", (
-                    utc_now(), "EXECUTION_RERUN_REQUESTED", row["key"], json.dumps({"attempt_id": attempt,
-                    "previous_attempt_id": row["attempt_id"], "execution_version": version + 1, "request_id": request_id})))
-                attempts[row["key"]] = attempt
+            attempts = self._replace_attempts(db, selected, request_id, executor_revision)
             receipt = {"request_id": request_id, "request_sha256": digest(request), "attempts": attempts, "created_at": utc_now()}
             db.execute("INSERT INTO metadata VALUES (?,?)", (metadata_key, json.dumps(receipt)))
             return receipt
+
+    def _replace_attempts(self, db, selected, request_id, executor_revision, *, preserve_runtime=False):
+        """Reset prevalidated versions in the caller's transaction, preserving history."""
+        db.execute("CREATE TABLE IF NOT EXISTS execution_history (key TEXT NOT NULL,attempt_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,scoring_data TEXT,PRIMARY KEY(key,attempt_id))")
+        attempts = {}
+        for row in selected:
+            version = row.get("execution_version", 1)
+            previous_score = db.execute("SELECT data FROM scoring WHERE key=?", (row["key"],)).fetchone()
+            historical = {**row, "execution_version": version, "superseded_at": utc_now()}
+            db.execute("INSERT INTO execution_history VALUES (?,?,?,?,?)", (
+                row["key"], row["attempt_id"], version, json.dumps(historical), previous_score[0] if previous_score else None))
+            attempt = "exec-" + uuid.uuid4().hex
+            fresh = {key: row[key] for key in ("key", "unit_id", "task_id", "run_index")}
+            fresh.update(attempt_id=attempt, execution_root=(Path(row["execution_root"]).parent / attempt).as_posix(),
+                         execution_version=version + 1, previous_attempt_id=row["attempt_id"],
+                         rerun_request_id=request_id, executor_revision=executor_revision, created_at=utc_now())
+            if preserve_runtime and row.get("runtime"):
+                fresh["runtime"] = row["runtime"]
+            db.execute("DELETE FROM scoring WHERE key=?", (row["key"],))
+            db.execute("UPDATE executions SET phase='PENDING',resource_held=0,data=? WHERE key=?", (json.dumps(fresh), row["key"]))
+            db.execute("INSERT INTO events(at,kind,item_key,data) VALUES (?,?,?,?)", (
+                utc_now(), "EXECUTION_RERUN_REQUESTED", row["key"], json.dumps({"attempt_id": attempt,
+                "previous_attempt_id": row["attempt_id"], "execution_version": version + 1, "request_id": request_id})))
+            attempts[row["key"]] = attempt
+        return attempts
 
     def update(self, key: str, phase: str, *, resource_held: bool | None = None, **fields) -> dict:
         with self.transaction() as db:
