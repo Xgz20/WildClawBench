@@ -19,7 +19,7 @@ class CliScoringTests(unittest.TestCase):
             source = root / 'source'
             (source / 'workspace').mkdir(parents=True)
             atomic_json(source / 'task.json', {'task_id': 'rule-only', 'automated_checks': 'fixture', 'grading_type': 'automated'})
-            (source / 'transcript.jsonl').write_text('')
+            (source / 'transcript.jsonl').write_text('{"role":"assistant","content":"done"}\n')
             atomic_json(source / 'manifest.json', {'schema': 'wildclawbench.cli-scoring-input/v1', 'image': 'frozen', 'files': inventory(source)})
             with patch.dict('os.environ', {}), patch('src.cli_scoring.docker'), patch('src.cli_scoring.desktop_judge') as judge, \
                     patch('src.utils.grading.run_grading', return_value={'overall_score': 1.0}):

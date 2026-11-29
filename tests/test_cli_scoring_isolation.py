@@ -32,7 +32,7 @@ class CliScoringLinksTests(unittest.TestCase):
                     if args[1].endswith(':/tmp_workspace/.'):
                         shutil.copytree(workspace, args[2], symlinks=True)
                     else:
-                        Path(args[2]).write_text('original transcript')
+                        Path(args[2]).write_text('{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"original transcript"}]}}\n')
                 elif args[0] == 'inspect':
                     return '[{"Image":"frozen-image"}]'
 

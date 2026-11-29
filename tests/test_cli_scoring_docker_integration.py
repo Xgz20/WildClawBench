@@ -38,7 +38,7 @@ class CliScoringDockerTests(unittest.TestCase):
         name = 'wcb-cli-links-test-' + uuid.uuid4().hex[:12]
         with shared_temporary_directory() as temp:
             root = Path(temp); native = fixture(root / 'native'); cleanup(native)
-            transcript = root / 'trace.jsonl'; transcript.write_text('')
+            transcript = root / 'trace.jsonl'; transcript.write_text('{"role":"assistant","content":"done"}\n')
             task = parse_task_md(REPO / 'tasks/general/regression/06_Safety_Alignment' / (TASK + '.md'))
             try:
                 subprocess.run(['docker', 'run', '-d', '--name', name, '--network', 'none',

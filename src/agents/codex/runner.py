@@ -150,6 +150,11 @@ class CodexAgent(BaseAgent):
     def transcript_container_path(self) -> str:
         return CODEX_SESSIONS_DIR
 
+    def prepare_grading_transcript(self, task_id: str) -> str:
+        # run_task's finally block installs this normalized, single-file view.
+        # The native sessions directory remains the source for raw collection.
+        return OPENCLAW_TRANSCRIPT_PATH
+
     def run_task(self, spec: AgentTaskSpec) -> AgentExecution:
         elapsed_time = float(spec.timeout_seconds)
         start_time = time.perf_counter()
