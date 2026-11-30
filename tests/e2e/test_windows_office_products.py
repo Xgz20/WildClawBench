@@ -106,6 +106,7 @@ def test_doubao_native_reasoning_checks_readback_instead_of_click_success():
         def _click(self, control):
             if isinstance(control, str) and self.apply: self.current = control
         def _stage(self, text): self.stages.append(text)
+        def set_prompt(self, prompt): pass
 
     scope = {"DoubaoWorkUiAutomation": Menu, "DoubaoWorkReasoning": SimpleNamespace(coerce=lambda value: SimpleNamespace(value={"high": "高"}[value])),
              "_contains": lambda text, needle: needle in text, "_norm": lambda text: text.strip(),
@@ -141,12 +142,81 @@ def test_doubao_runtime_preserves_exact_prompt_at_both_send_sites(monkeypatch):
         runtime.adapt_sources(source + b'\n# drift', ui, 'high')
 
 
+def test_prompt_clipboard_is_restored_after_exact_composer_readback(monkeypatch):
+    from itertools import count
+    from types import ModuleType, SimpleNamespace
+    import sys
+    from src.e2e.doubao_runtime import READBACK
+
+    clipboard = ModuleType('win32clipboard'); clipboard.value = 'previous'
+    keyboard = ModuleType('pywinauto.keyboard')
+    package = ModuleType('pywinauto'); package.__path__ = []
+    active = None
+    def send_keys(keys, **kwargs):
+        if keys == '^c': clipboard.value = active.editor if not active.corrupt else 'truncated'
+    keyboard.send_keys = send_keys
+    monkeypatch.setitem(sys.modules, 'win32clipboard', clipboard)
+    monkeypatch.setitem(sys.modules, 'pywinauto', package)
+    monkeypatch.setitem(sys.modules, 'pywinauto.keyboard', keyboard)
+
+    class Editor:
+        def __init__(self): self.editor = ''; self.corrupt = False; self.stages = []
+        @staticmethod
+        def _clipboard_read(module): return module.value
+        @staticmethod
+        def _clipboard_write(module, value): module.value = value
+        def set_prompt(self, prompt):
+            old = self._clipboard_read(clipboard)
+            self._clipboard_write(clipboard, prompt)
+            self._clipboard_write(clipboard, old)
+            # Simulate Electron consuming Ctrl+V after the old finally block.
+            self.editor = clipboard.value
+        def _stage(self, value): self.stages.append(value)
+
+    ticks = count()
+    scope = {'DoubaoWorkUiAutomation': Editor, 'DoubaoWorkAutomationError': ValueError,
+             'time': SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda seconds: None)}
+    exec(READBACK, scope)
+    active = Editor(); active.set_prompt('中文\n完整题面')
+    assert active.editor == '中文\n完整题面'
+    assert active._wcb_prompt_sha256 == hashlib.sha256('中文\n完整题面'.encode()).hexdigest()
+    assert clipboard.value == 'previous'
+    active = Editor(); active.corrupt = True
+    with pytest.raises(ValueError, match='READBACK_MISMATCH'): active.set_prompt('complete prompt')
+    assert active._wcb_prompt_sha256 is None and clipboard.value == 'previous'
+
+
+def test_doubao_binds_only_controller_session_across_chromium_profiles(tmp_path):
+    from unittest.mock import Mock
+    from src.e2e.backend import DoubaoWorkSandboxDriver
+    path = tmp_path / 'source.jsonl'
+    context = fixture(path, 'doubaowork', 'prompt', {})
+    driver = object.__new__(DoubaoWorkSandboxDriver)
+    driver.staging = tmp_path / 'staging'; driver.unit = {'model': '自动'}
+    driver.client = Mock(); driver.client.download.return_value = json.dumps(context['product_report']).encode()
+    driver.client.windows_download.return_value = path.read_bytes()
+    primary = driver.native_root + r'\Profile 2\.doubaowork\agent_mode\workspace\.sessions\sid\agents\main\system\trajectory.jsonl'
+    other = primary.replace('\\sid\\', '\\unrelated\\')
+    entry = {'Length': path.stat().st_size, 'Sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+    driver._inventory_native = lambda sid: {primary: entry, other: entry}
+    driver._read_diagnostics = lambda sid: context['diagnostics']
+    driver._usage_rows = lambda sid, session_id: []
+    _, binding = driver._bound_native('owned-vm', {}, context['report'], {}, 'prompt', 'before-cleanup')
+    assert binding['session']['session_id'] == 'sid'
+    driver.client.windows_download.assert_called_once_with('owned-vm', primary)
+    assert read_json(driver.staging / 'metadata/before-cleanup-native-scope.json')['excluded_paths'] == [other]
+
+
 @pytest.mark.parametrize("product", ["qwenwork", "doubaowork"])
-def test_general_seal_and_frozen_scoring_handoff(tmp_path, product):
+@pytest.mark.parametrize("scene", ["general", "web"])
+def test_seal_and_frozen_scoring_handoff(tmp_path, product, scene):
     repo = Path(__file__).resolve().parents[2]
     plan = {"batch_id": product + "-handoff", "selection": {"scenario": "general", "dataset": "general-custom60-v1",
         "task_ids": ["03_Social_Interaction_task_003_colleague_leave_reply"]},
         "units": [{"harness": product, "model": "高级" if product == "qwenwork" else "自动"}]}
+    if scene == "web":
+        plan["selection"] = {"scenario": "web", "library_dataset": "web-custom",
+                             "task_ids": ["07_Website_Generation_task_001_daymark_product_website"]}
     batch = prepare_batch(repo, tmp_path, plan)
     assert normalize_plan(plan)["units"][0]["template"] == "winarena-pc-20261125-a"
     assert ("agentcube", product) in DRIVERS
@@ -165,6 +235,7 @@ def test_general_seal_and_frozen_scoring_handoff(tmp_path, product):
             atomic_json(self.staging / "metadata/report.json", context["report"])
             (self.staging / "collect/workspace").mkdir(parents=True)
             (self.staging / "collect/workspace/answer.txt").write_text("done")
+            if scene == "web": (self.staging / "collect/workspace/index.html").write_text("<html><body>done</body></html>")
             atomic_json(self.staging / "collect/evidence/diagnostics.json", {"product_version": "synthetic"})
             return {"identity": identity, "binding": bound, "native_path": "native/session.jsonl", "report": context["report"],
                 "workspace": "collect/workspace", "cleanup": {"schema": "wildclawbench.agentcube-process-cleanup/v1", "phase": "completed",
@@ -176,9 +247,14 @@ def test_general_seal_and_frozen_scoring_handoff(tmp_path, product):
         assert store.rows()[0]["phase"] == "COMPLETED", store.rows()[0].get("error")
         claim = store.claim_score("fixture", 1, mode="streaming")
         context = prepare_scoring_context(batch, claim["key"], claim["claim_id"])
-        assert context["verification"]["status"] == "PASS"
-        record = read_json(Path(context["context_root"]) / context["execution_record"])
-        assert record["harness"]["id"] == product
+        if scene == "general":
+            assert context["verification"]["status"] == "PASS"
+            record = read_json(Path(context["context_root"]) / context["execution_record"])
+            assert record["harness"]["id"] == product
+        else:
+            record = read_json(Path(context["context_root"]) / context["score_task_root"] / "execution_record.json")
+            assert record["usage"]["total_tokens"] == (120 if product == "qwenwork" else None)
+            assert record["tools"]["call_count"] == 1
     finally:
         for path in tmp_path.rglob("*"):
             if path.is_dir(): path.chmod(0o700)

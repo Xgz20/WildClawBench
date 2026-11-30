@@ -48,6 +48,44 @@ def _wcb_reasoning(self, reasoning):
     raise DoubaoWorkControlNotFound("reasoning readback unverified: " + target)
 
 DoubaoWorkUiAutomation.select_reasoning = _wcb_reasoning
+
+_wcb_original_set_prompt = DoubaoWorkUiAutomation.set_prompt
+def _wcb_set_prompt(self, prompt):
+    import hashlib
+    import uuid
+    import win32clipboard
+    from pywinauto.keyboard import send_keys
+    original_write = self._clipboard_write
+    previous = self._clipboard_read(win32clipboard)
+    self._wcb_prompt_sha256 = None
+    # Electron can read the clipboard after Ctrl+V returns. Defer the old
+    # method's finally/restore until the composer has consumed and exposed it.
+    def hold_until_readback(clipboard, value):
+        if value == prompt:
+            original_write(clipboard, value)
+    self._clipboard_write = hold_until_readback
+    try:
+        _wcb_original_set_prompt(self, prompt)
+        marker = 'wcb-copy-pending-' + uuid.uuid4().hex
+        original_write(win32clipboard, marker)
+        send_keys('^a', pause=0.05)
+        send_keys('^c', pause=0.05)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            observed = self._clipboard_read(win32clipboard)
+            if isinstance(observed, str) and observed != marker:
+                if observed.replace('\\r\\n', '\\n').strip() == prompt.replace('\\r\\n', '\\n').strip():
+                    self._wcb_prompt_sha256 = hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+                    self._wcb_prompt_observed_sha256 = hashlib.sha256(observed.encode('utf-8')).hexdigest()
+                    self._stage('set_prompt: full composer copy-back verified')
+                    return
+            time.sleep(0.2)
+        raise DoubaoWorkAutomationError('DOUBAOWORK_PROMPT_READBACK_MISMATCH')
+    finally:
+        self._clipboard_write = original_write
+        original_write(win32clipboard, previous)
+
+DoubaoWorkUiAutomation.set_prompt = _wcb_set_prompt
 '''
 
 
@@ -89,6 +127,8 @@ def _wcb_workflow(self):
     value.update(reasoning=self._wcb_reasoning, actual_reasoning=self._wcb_actual_reasoning,
                  reasoning_verified=self._wcb_actual_reasoning is not None,
                  actual_model=self._wcb_actual_model,
+                 prompt_verified_sha256=getattr(self._automation, "_wcb_prompt_sha256", None),
+                 prompt_observed_sha256=getattr(self._automation, "_wcb_prompt_observed_sha256", None),
                  runtime_profile="wildclawbench.doubaowork-runtime/v1", prompt_transport="unchanged")
     return value
 DoubaoWorkUiDriver.configure = _wcb_configure

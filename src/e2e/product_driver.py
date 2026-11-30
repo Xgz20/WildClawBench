@@ -69,6 +69,16 @@ $out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write(
         atomic_json(self.staging / "metadata" / ("native-" + stage + ".json"), after)
         changed = [path for path in after if before.get(path) != after[path]]
         product = json.loads(self.client.download(sid, f"/logs/agent/native-trajectory/{self.product}-trajectory/report.json"))
+        if self.product == "doubaowork":
+            selected_session = product.get("session_id")
+            if not isinstance(selected_session, str) or not selected_session:
+                raise E2EError("PRODUCT_NATIVE_SESSION_MISSING")
+            # Other browser profiles and historical sessions are not inputs to
+            # this turn. The controller binds its fresh session before sending.
+            unrelated = [path for path in changed if PureWindowsPath(path).parents[3].name != selected_session]
+            changed = [path for path in changed if path not in unrelated]
+            atomic_json(self.staging / "metadata" / (stage + "-native-scope.json"),
+                        {"session_id": selected_session, "excluded_paths": unrelated, "selected_paths": changed})
         diagnostics = self._read_diagnostics(sid)
         usage_rows = self._usage_rows(sid, product.get("session_id", ""))
         atomic_json(self.staging / "metadata" / (self.product + "-product-report.json"), product)

@@ -92,6 +92,8 @@ export function analyzeProduct(bytes, input) {
     && productReport.workflow.prompt_transport === 'unchanged', 'RUNTIME_UNVERIFIED');
   if (product === 'doubaowork') ensure(typeof productReport.workflow.actual_model === 'string'
     && productReport.workflow.actual_model.replaceAll(' ', '').toLowerCase().startsWith(model.replaceAll(' ', '').toLowerCase()), 'MODEL_READBACK_MISMATCH');
+  if (product === 'doubaowork' && 'prompt_verified_sha256' in productReport.workflow)
+    ensure(productReport.workflow.prompt_verified_sha256 === sha(Buffer.from(prompt)), 'PROMPT_READBACK_UNVERIFIED');
   if (product === 'doubaowork' && effort) {
     ensure(productReport.workflow.reasoning === effort && productReport.workflow.reasoning_verified === true
       && productReport.workflow.actual_reasoning === {low: '低', medium: '中', high: '高'}[effort]

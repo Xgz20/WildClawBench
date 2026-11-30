@@ -927,7 +927,9 @@ class QwenWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
 
 class DoubaoWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
     product = "doubaowork"
-    native_root = r"C:\Users\Docker\.doubaowork\agent_mode\workspace\.sessions"
+    # The installed client uses a Chromium profile (Profile 2 on the current
+    # template). The controller may choose any profile; bind its exact session.
+    native_root = r"C:\Users\Docker\AppData\Local\DoubaoWork\User Data"
     native_pattern = "trajectory.jsonl"
 
 DRIVERS[("agentcube", "qwenwork")] = QwenWorkSandboxDriver
