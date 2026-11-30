@@ -10,6 +10,7 @@ from .product_trace import normalize_product
 
 class ProductSandboxMixin:
     def _prepare_runtime(self, sid):
+        from .backend import powershell, _decode_output
         script = """import hashlib, importlib.util, json, pathlib, typing
 from controller.contracts.models import ProductUIConfig, RunRequestV2
 product = PRODUCT
@@ -23,6 +24,15 @@ print(json.dumps({'products': list(typing.get_args(RunRequestV2.model_fields['pr
         atomic_json(self.staging / "metadata/controller-capabilities.json", value)
         if self.product not in value.get("products", []) or not {"model", "permission", "mode"} <= {"model", *value.get("ui_fields", [])}:
             raise E2EError("DEPLOYED_CONTROLLER_PRODUCT_UNSUPPORTED: " + self.product)
+        display_name = "千问办公" if self.product == "qwenwork" else "豆包工作"
+        script = r"""$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';
+$rows=@(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue|Where-Object {$_.DisplayName -eq '__NAME__'}|Select-Object DisplayName,DisplayVersion);
+$out=ConvertTo-Json -InputObject $rows -Compress;[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($out)))
+""".replace("__NAME__", display_name)
+        installed = _decode_output(self.client.windows_execute(sid, powershell(script), timeout=30))
+        atomic_json(self.staging / "metadata/installed-client.json", {"product": self.product,
+            "version": installed[0].get("DisplayVersion") if len(installed) == 1 else None,
+            "source": "Windows installed application registry", "observations": installed})
         if self.product == "doubaowork":
             from .doubao_runtime import prepare
             prepare(self, sid)

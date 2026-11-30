@@ -106,8 +106,10 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
                    "catalog_sha256": release["catalog_sha256"], "suite_sha256": release["suite_sha256"]}
     identity = ready["identity"]
     diagnostics = read_json(restored / "collect/evidence/diagnostics.json")
+    installed = restored / "metadata/installed-client.json"
+    client_version = read_json(installed).get("version") if installed.is_file() else diagnostics.get("product_version")
     public_unit = {"unit_id": unit["unit_id"], "task_ids": [task["task_id"]],
-                   "harness": {"id": unit["harness"], "platform": "windows-x86_64", "version": diagnostics.get("product_version")},
+                   "harness": {"id": unit["harness"], "platform": "windows-x86_64", "version": client_version},
                    "model": {"requested_id": unit["model"], "reasoning_effort": unit.get("reasoning_effort")},
                    "execution_mode": "automatic"}
     packages = temporary / "packages"

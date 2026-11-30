@@ -180,7 +180,7 @@ $proof.phase='completed';foreach($entry in @{after=$after;late_process_detected=
         script=script.replace('AStudio.exe','WorkBuddy.exe').replace('Programs\\AStudio\\','Programs\\WorkBuddy\\').replace('Programs\\AStudio Data\\','Programs\\WorkBuddy Data\\')
     elif product in {"qwenwork", "doubaowork"}:
         executable, directory = (("QwenWorkCN.exe", r"*\Programs\QwenWorkCN\*") if product == "qwenwork"
-                                 else ("DoubaoWork.exe", r"*\Doubao\DoubaoWork\*"))
+                                 else ("DoubaoWork.exe", r"*\DoubaoWork\*"))
         script = script.replace("AStudio.exe", executable)
         script = script.replace(r"*\Programs\AStudio\*", directory).replace(r"*\Programs\AStudio Data\*", directory)
     elif product == "chatgpt-desktop":
