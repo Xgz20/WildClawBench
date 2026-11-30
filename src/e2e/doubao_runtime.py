@@ -77,6 +77,7 @@ def _wcb_set_prompt(self, prompt):
                 if observed.replace('\\r\\n', '\\n').strip() == prompt.replace('\\r\\n', '\\n').strip():
                     self._wcb_prompt_sha256 = hashlib.sha256(prompt.encode('utf-8')).hexdigest()
                     self._wcb_prompt_observed_sha256 = hashlib.sha256(observed.encode('utf-8')).hexdigest()
+                    send_keys('{RIGHT}', pause=0.02)
                     self._stage('set_prompt: full composer copy-back verified')
                     return
             time.sleep(0.2)
@@ -122,6 +123,51 @@ def _wcb_send_task(self):
 
 DoubaoWorkUiAutomation._wcb_read_navigation = _wcb_read_navigation
 DoubaoWorkUiAutomation.send_task = _wcb_send_task
+
+def _wcb_terminal_footer(self):
+    import re
+    navigation = getattr(self, '_wcb_submission_navigation', None)
+    if not navigation: return None
+    for control in self.window.descendants(control_type='Document'):
+        try:
+            if str(control.legacy_properties().get('Value', '')) != navigation['uri']: continue
+            text = control.iface_text.DocumentRange.GetText(-1)
+            matches = list(re.finditer(r'共用时\\s*(?:(\\d+)\\s*小时\\s*)?(?:(\\d+)\\s*分(?:钟)?\\s*)?(\\d+)\\s*秒', text))
+            if len(matches) != 1: return None
+            hours, minutes, seconds = (int(v or 0) for v in matches[0].groups())
+            return {'source': 'native-uia-completion-footer/v1', 'conversation_id': navigation['conversation_id'],
+                    'agent_duration_seconds': hours * 3600 + minutes * 60 + seconds}
+        except Exception: continue
+    return None
+
+class _WcbNativeCompleted(Exception):
+    def __init__(self, answer): self.answer = answer
+_wcb_original_wait = getattr(DoubaoWorkUiAutomation, 'wait_for_answer_stable', None)
+def _wcb_wait(self, *, probe_native_answer=None, **kwargs):
+    if _wcb_original_wait is None: raise DoubaoWorkAutomationError('native wait contract missing')
+    original_entries = self._entries
+    def entries_with_native_terminal():
+        terminal = self._wcb_terminal_footer()
+        if terminal and probe_native_answer:
+            # The visible terminal footer and the owned, quiet native final
+            # must agree. Background job timers must not keep a finished reply
+            # in the old global UI-signature loop indefinitely.
+            answer = probe_native_answer()
+            if answer:
+                self._wcb_terminal_witness = terminal
+                raise _WcbNativeCompleted(answer)
+        return original_entries()
+    self._entries = entries_with_native_terminal
+    try:
+        return _wcb_original_wait(self, probe_native_answer=probe_native_answer, **kwargs)
+    except _WcbNativeCompleted as completed:
+        self._stage('completion: native footer and owned native final verified')
+        return completed.answer
+    finally:
+        self._entries = original_entries
+
+DoubaoWorkUiAutomation._wcb_terminal_footer = _wcb_terminal_footer
+DoubaoWorkUiAutomation.wait_for_answer_stable = _wcb_wait
 '''
 
 
@@ -185,6 +231,7 @@ def _wcb_workflow(self):
                  prompt_verified_sha256=getattr(self._automation, "_wcb_prompt_sha256", None),
                  prompt_observed_sha256=getattr(self._automation, "_wcb_prompt_observed_sha256", None),
                  native_navigation=self._wcb_navigation,
+                 native_terminal=getattr(self._automation, "_wcb_terminal_witness", None),
                  runtime_profile="wildclawbench.doubaowork-runtime/v1", prompt_transport="unchanged")
     return value
 DoubaoWorkUiDriver.configure = _wcb_configure
