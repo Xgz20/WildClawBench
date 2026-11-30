@@ -1,6 +1,21 @@
 {
   "default": "v0.4",
   "versions": {
+    "v0.5": {
+      "image": "wildclawbench-e2e-scorer:v0.5",
+      "default_platform": "linux/amd64",
+      "platform_images": {"linux/amd64": "wildclawbench-e2e-scorer:v0.5-amd64"},
+      "context": "v5",
+      "dockerfile": "v5/Dockerfile",
+      "assets": ["Dockerfile", "validate_runtime.py", "build-prepared.sh"],
+      "harnesses": ["codex", "deepseek-harness", "claudecode"],
+      "build_args": {
+        "EVAL_BASE_IMAGE": "wildclawbench-e2e-scorer:v0.4-amd64",
+        "CODEX_VERSION": "0.172.0",
+        "DSH_VERSION": "0.2.2-rc.5",
+        "CLAUDE_CODE_VERSION": "2.1.330"
+      }
+    },
     "v0.1": {
       "image": "wildclawbench-e2e-scorer:codex-0.171.0-office-v2",
       "context": "v1",

@@ -158,6 +158,9 @@ def _result_row(item, state, work: Path):
                 'total_score': score['result']['total_score'], 'judge': score.get('judge'),
                 'agent_used': result['agent_used'], 'agent_identity': result.get('agent_identity'), 'verification': state['verification'], 'artifacts': state.get('artifacts', {})}
     error = state.get('error')
+    if state.get('job_id'):
+        # Host control state is outside the agent's writable /job mount.
+        common['scoring_attempt_id'] = 'headless-' + state['job_id'][-32:]
     execution_not_ready = state.get('phase') == 'execution_unscored'
     status = 'evaluation_error' if error and error != 'SCORING_CANCELLED' and not execution_not_ready else 'unscored'
     return {**common, 'status': status, 'total_score': None, 'error': error or 'SCORING_NOT_FINISHED',

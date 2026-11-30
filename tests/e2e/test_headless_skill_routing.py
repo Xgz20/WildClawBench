@@ -19,9 +19,17 @@ class HeadlessSkillRoutingTests(unittest.TestCase):
    with self.subTest(grading=grading,evidence=evidence,review=review),tempfile.TemporaryDirectory() as d:
     (prompt,metadata),actions=self.prepare(Path(d),grading=grading,evidence=evidence,review=review)
     self.assertEqual(actions,expected);self.assertEqual(metadata['rule_evidence_required'],evidence);self.assertEqual(metadata['rule_review_required'],review);self.assertIn('CLI',prompt)
+    if review:
+     self.assertIn('完成规则复核后的 prepare-semantics',prompt)
+     self.assertNotIn('不重复 prepare-semantics',prompt)
+    else:self.assertIn('不重复 prepare-semantics',prompt)
  def test_aggregation_runtime_mismatch_stops_before_any_worker_or_judge(self):
   with tempfile.TemporaryDirectory() as d,self.assertRaisesRegex(RuntimeError,'AGGREGATION_SCORING_PYTHON_MISMATCH'):
    self.prepare(Path(d),profile='independent-business-capability/v2',python=(3,12,16))
+ def test_automated_tasks_do_not_require_semantic_video_probe(self):
+  with tempfile.TemporaryDirectory() as d,patch.object(worker,'prepare_video_environment') as probe:
+   self.prepare(Path(d),grading='automated')
+   probe.assert_not_called()
  def test_image_browser_alias_is_resolved_before_frozen_skill_preflight(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d);real=root/'runtime/browsers';real.mkdir(parents=True)

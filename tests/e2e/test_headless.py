@@ -94,6 +94,17 @@ class HeadlessContractTests(unittest.TestCase):
                 self.assertEqual(score_one(*args), result)
                 docker.assert_not_called()
 
+    def test_failed_worker_keeps_scoring_attempt_identity_without_inventing_a_score(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'request.json').write_text(json.dumps({'scoring_attempt_id':'forged-by-agent'}))
+            item={'key':'k','task_id':'t','unit_id':'u','run_index':1,'attempt_id':'exec-original'}
+            result=_result_row(item,{'job_id':'job-'+'1'*32,'error':'SCORING_AGENT_EXIT_1','container_released':True},root)
+            self.assertEqual(result['scoring_attempt_id'],'headless-'+'1'*32)
+            self.assertEqual(result['execution_attempt_id'],'exec-original')
+            self.assertEqual(result['status'],'evaluation_error')
+            self.assertIsNone(result['total_score'])
+
     def test_context_keeps_relative_links_and_rejects_link_target_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

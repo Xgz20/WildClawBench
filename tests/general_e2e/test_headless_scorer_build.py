@@ -45,6 +45,21 @@ class HeadlessScorerBuildTests(unittest.TestCase):
             self.assertFalse(any(b'private-proxy' in path.read_bytes() for path in context.rglob('*') if path.is_file()))
             self.assertNotIn('.env', (context / '.dockerignore').read_text().splitlines()[1:])
 
+    def test_v5_media_recipe_preserves_parent_cli_pins_and_default(self):
+        import argparse
+        builder = runpy.run_path(str(ROOT / 'tools/e2e-build/build_headless_scorer.py'))
+        args = argparse.Namespace(version='v0.5', platform='linux/amd64', tag=None, context=None,
+            eval_base_image=None, node_runtime_image=None, codex_version=None, dsh_version=None,
+            claude_code_version=None)
+        entry = builder['resolve_version'](args)
+        self.assertEqual(args.tag, 'wildclawbench-e2e-scorer:v0.5-amd64')
+        self.assertEqual(args.eval_base_image, 'wildclawbench-e2e-scorer:v0.4-amd64')
+        self.assertEqual(args.codex_version, '0.172.0')
+        self.assertFalse(entry.get('npm_cli_cache'))
+        self.assertEqual(json.loads((ROOT/'docker/e2e-scorer/versions.json').read_text())['default'], 'v0.4')
+        self.assertIn('ffmpeg', (ROOT/'docker/e2e-scorer/v5/Dockerfile').read_text())
+        self.assertIn("result['video']", (ROOT/'docker/e2e-scorer/v5/validate_runtime.py').read_text())
+
     def test_default_arm64_keeps_portable_recipe(self):
         import argparse
         resolver = runpy.run_path(str(ROOT / 'tools/e2e-build/build_headless_scorer.py'))['resolve_version']
