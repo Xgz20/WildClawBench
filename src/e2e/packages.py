@@ -16,9 +16,12 @@ from .engine import load_batch
 from .handoff import export_scoring_context
 from .preparation import _revision
 from .store import BatchStore
+from .export_support import ExportProgress, PACKAGE_MEMBERS, PACKAGE_BYTES, project_web_execution, verify_projection
 
 
 PACKAGE_SCHEMA = "wildclawbench.sandbox-result-package/v1"
+COMPACT_PACKAGE_SCHEMA = "wildclawbench.sandbox-result-package/v2"
+PACKAGE_SCHEMAS = {PACKAGE_SCHEMA, COMPACT_PACKAGE_SCHEMA}
 
 
 def _protect_scoring_contexts(root: Path, index: dict):
@@ -122,6 +125,23 @@ def _parent_general_report_inputs(batch: Path, stage: Path, manifest: dict, rows
 
 def export_package(batch: Path, output: Path, *, keys: list[str] | None = None, purpose="results", include_unsealed=False,
                    verification_skill: Path | None = None, include_history=False) -> dict:
+    if output.exists() or output.with_suffix(output.suffix + ".json").exists():
+        raise E2EError("EXPORT_DESTINATION_EXISTS")
+    progress = ExportProgress(output)
+    progress.update("validate", force=True)
+    try:
+        result = _export_package(batch, output, keys=keys, purpose=purpose, include_unsealed=include_unsealed,
+                                 verification_skill=verification_skill, include_history=include_history, progress=progress)
+        progress.update("completed", force=True, status="completed", completed=1, total=1,
+                        archive_bytes=output.stat().st_size)
+        return result
+    except BaseException as error:
+        progress.update("failed", force=True, status="failed", error=str(error)[:1000])
+        raise
+
+
+def _export_package(batch: Path, output: Path, *, keys=None, purpose="results", include_unsealed=False,
+                    verification_skill=None, include_history=False, progress) -> dict:
     manifest = load_batch(batch)
     if purpose not in {"results", "scoring"}:
         raise E2EError("EXPORT_PURPOSE_INVALID")
@@ -137,15 +157,23 @@ def export_package(batch: Path, output: Path, *, keys: list[str] | None = None, 
     current_attempts = {row["key"]: row["attempt_id"] for row in selected}
     if include_history:
         selected = [row for row in store.versions() if row["key"] in current_attempts]
+    web_tasks = {task["task_id"] for task in manifest["tasks"] if task.get("scene") == "web"}
+    compact = any(row["task_id"] in web_tasks for row in selected)
+    schema = COMPACT_PACKAGE_SCHEMA if compact else PACKAGE_SCHEMA
     if output.exists() or output.with_suffix(output.suffix + ".json").exists():
         raise E2EError("EXPORT_DESTINATION_EXISTS")
     output.parent.mkdir(parents=True, exist_ok=True)
     directory = tempfile.mkdtemp(prefix=".sandbox-export-", dir=output.parent)
+    scratch_paths = []
     try:
         stage = Path(directory).resolve()
         rows_exported = []
         skill_roots = {}
         task_inputs = []
+        if compact:
+            progress.update("prepare", total=len(selected))
+            verify_installed(batch, "web", manifest["compatibility"]["web"])
+        progress.update("prepare", force=True, completed=0, total=len(selected), omitted_entries=0, omitted_bytes=0)
         selected_ids = {row["task_id"] for row in selected}
         for task in manifest["tasks"]:
             if task["task_id"] in selected_ids and task.get("input_root"):
@@ -153,36 +181,60 @@ def export_package(batch: Path, output: Path, *, keys: list[str] | None = None, 
                 target = stage / "task-inputs" / task["task_id"]
                 shutil.copytree(source, target)
                 task_inputs.append({"task_id": task["task_id"], "path": target.relative_to(stage).as_posix()})
-        for row in selected:
+        for position, row in enumerate(selected, 1):
+            progress.update(task_id=row["task_id"], force=True)
             execution = inside(batch, row["execution_root"])
             if not (execution / "backups/backup-receipt.json").exists():
                 if keys and not include_unsealed:
                     raise E2EError("SELECTED_EXECUTION_NOT_SEALED")
                 continue
-            receipt, _ = verify_backup(execution)
+            projected = row["task_id"] in web_tasks
+            receipt = read_json(execution / "backups/backup-receipt.json") if projected else verify_backup(execution)[0]
             capsule_id = digest(receipt["identity"])
             capsule = stage / "capsules" / capsule_id
-            capsule.mkdir(parents=True)
-            shutil.copyfile(inside(execution, receipt["archive"]), capsule / "execution-original.zip")
-            exported_receipt = {**receipt, "archive": "execution-original.zip"}
-            atomic_json(capsule / "receipt.json", exported_receipt)
+            scratch = None
+            verified_source = None
+            if projected:
+                scratch = Path(tempfile.mkdtemp(prefix=".export-source-", dir=output.parent))
+                scratch_paths.append(scratch)
+                original, projection = project_web_execution(execution, capsule, scratch / "original", progress)
+                verified_source = (scratch / "original", original)
+                progress.update(omitted_entries=progress.value["omitted_entries"] + projection["omitted_entries"],
+                                omitted_bytes=progress.value["omitted_bytes"] + projection["omitted_bytes"])
+            else:
+                capsule.mkdir(parents=True)
+                shutil.copyfile(inside(execution, receipt["archive"]), capsule / "execution-original.zip")
+                exported_receipt = {**receipt, "archive": "execution-original.zip"}
+                atomic_json(capsule / "receipt.json", exported_receipt)
             entry = {"execution": row, "capsule": capsule.relative_to(stage).as_posix(), "identity": receipt["identity"]}
+            if projected:
+                entry["projection"] = "projection.json"
             supplements = []
             for relative in row.get("supplemental_executions", []):
                 source = inside(batch, relative)
-                supplemental, _ = verify_backup(source)
+                supplemental = read_json(source / "backups/backup-receipt.json") if projected else verify_backup(source)[0]
                 if any(supplemental["identity"].get(key) != value for key, value in receipt["identity"].items()):
                     raise E2EError("SUPPLEMENTAL_EXECUTION_IDENTITY_MISMATCH")
                 target = capsule / "supplements" / digest(supplemental["identity"])
-                target.mkdir(parents=True)
-                shutil.copyfile(inside(source, supplemental["archive"]), target / "execution-original.zip")
-                atomic_json(target / "receipt.json", {**supplemental, "archive": "execution-original.zip"})
-                supplements.append({"capsule": target.relative_to(stage).as_posix(), "identity": supplemental["identity"]})
+                if projected:
+                    with tempfile.TemporaryDirectory(prefix=".export-supplement-", dir=output.parent) as tmp:
+                        try:
+                            _, extra = project_web_execution(source, target, Path(tmp) / "original", progress)
+                        finally:
+                            remove_temporary_tree(Path(tmp))
+                    supplements.append({"capsule": target.relative_to(stage).as_posix(), "identity": supplemental["identity"],
+                                        "projection": "projection.json"})
+                else:
+                    target.mkdir(parents=True)
+                    shutil.copyfile(inside(source, supplemental["archive"]), target / "execution-original.zip")
+                    atomic_json(target / "receipt.json", {**supplemental, "archive": "execution-original.zip"})
+                    supplements.append({"capsule": target.relative_to(stage).as_posix(), "identity": supplemental["identity"]})
             entry["supplements"] = supplements
             if purpose == "scoring" and (execution / "execution-ready.json").exists():
                 context_root = stage / "contexts" / capsule_id
                 context = export_scoring_context(batch, row["key"], context_root, verification_skill=verification_skill,
-                                                 attempt_id=row["attempt_id"])
+                                                 attempt_id=row["attempt_id"], verified_source=verified_source,
+                                                 installed_verified=projected)
                 skill_source = Path(context["installed_skills"])
                 scene = context["scene"]
                 if scene not in skill_roots:
@@ -197,10 +249,13 @@ def export_package(batch: Path, output: Path, *, keys: list[str] | None = None, 
             elif purpose == "scoring":
                 entry["scoring_unavailable_reason"] = "EXECUTION_NOT_READY_FOR_SCORING"
             rows_exported.append(entry)
+            if scratch:
+                remove_temporary_tree(scratch)
+            progress.update(completed=position, force=True)
         if not rows_exported and not include_unsealed:
             raise E2EError("NO_SEALED_EXECUTIONS_TO_EXPORT")
         atomic_json(stage / "parent-batch.json", manifest)
-        index = {"schema": PACKAGE_SCHEMA, "parent_batch_id": batch.name, "parent_batch_sha256": digest(manifest),
+        index = {"schema": schema, "parent_batch_id": batch.name, "parent_batch_sha256": digest(manifest),
                  "purpose": purpose, "created_at": utc_now(), "parent_scope": [row["key"] for row in rows],
                  "selected_scope": selected_scope, "task_inputs": task_inputs,
                  "version_policy": "all" if include_history else "final-only", "current_attempts": current_attempts,
@@ -212,10 +267,15 @@ def export_package(batch: Path, output: Path, *, keys: list[str] | None = None, 
         index["local_reports"] = _local_report_inputs(batch, stage, manifest, final_exported) if purpose == "scoring" else []
         index["parent_reports"] = _parent_general_report_inputs(batch, stage, manifest, rows, final_exported) if purpose == "scoring" else []
         index["exporter_revision"] = _revision(Path(__file__).resolve().parents[2])
+        if compact:
+            index["workspace_export_policy"] = {"profile": "skill-runtime-filtered-v1",
+                "omitted_entries": progress.value["omitted_entries"], "omitted_bytes": progress.value["omitted_bytes"],
+                "original_backups": "retained-on-server", "source_provenance": "capsule/source-receipt.json and source-seal.json"}
         atomic_json(stage / "package-index.json", index)
         (stage / "LOCAL_START.md").write_text(
             "# 本地评分与报告接续\n\n"
-            "本包保留完整父范围、执行原件、原生文本与轨迹、备份和回执。\n\n"
+            "本包保留完整父范围、原生文本与轨迹、产物和回执。Web下载副本按已验收Skill策略排除node_modules、.cache、.vite；"
+            "完整备份保留在服务器，包内source-receipt、source-seal和projection记录来源及剔除范围，不冒充逐字完整原件。\n\n"
             "在本地 WildClawBench 环境使用 eval/run_e2e.py import --workspace-root <本地工作根> "
             "--archive <本ZIP> 完成成员校验、恢复和路径映射。也可通过 --receipt 提供外部校验回执。\n\n"
             "读取生成的 import-receipt.json 中 scoring_contexts。每项 context_root 是本题标准材料，"
@@ -238,48 +298,77 @@ def export_package(batch: Path, output: Path, *, keys: list[str] | None = None, 
             "purpose=results 只提供原始执行资料。purpose=scoring 另提供成功题的标准评分输入和冻结 Skill。"
             "失败题的 scoring_unavailable_reason、部分轨迹和原始失败资料随包保留。\n",
             encoding="utf-8")
+        progress.update("inventory", force=True, task_id=None)
         descriptor = os.open(stage / "package-integrity.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
         with os.fdopen(descriptor, "w", encoding="utf-8") as integrity:
             freeze_metadata_files(stage)
             _protect(stage, allow_symlinks=True)
-            files = [row for row in inventory(stage, allow_symlinks=True) if row["path"] != "package-integrity.json"]
-            json.dump({"schema": PACKAGE_SCHEMA, "entries": files}, integrity, ensure_ascii=False, indent=2)
+            files = [row for row in inventory(stage, allow_symlinks=True,
+                on_entry=lambda row, count: progress.update(completed=count)) if row["path"] != "package-integrity.json"]
+            if len(files) + 1 > PACKAGE_MEMBERS or sum(row.get("size", 0) for row in files) > PACKAGE_BYTES:
+                raise E2EError("RESULT_PACKAGE_LIMIT_EXCEEDED_BEFORE_COMPRESSION")
+            json.dump({"schema": schema, "entries": files}, integrity, ensure_ascii=False, separators=(",", ":"))
             integrity.flush()
             os.fsync(integrity.fileno())
         temporary = output.with_name("." + output.name + "." + uuid.uuid4().hex + ".tmp")
+        files.append({"path": "package-integrity.json", "kind": "file",
+                      "size": (stage / "package-integrity.json").stat().st_size})
+        total_bytes = sum(row.get("size", 0) for row in files)
+        if total_bytes > PACKAGE_BYTES:
+            raise E2EError("RESULT_PACKAGE_LIMIT_EXCEEDED_BEFORE_COMPRESSION")
+        progress.update("compress", force=True, total=total_bytes, completed=0, unit="bytes")
         try:
-            with zipfile.ZipFile(temporary, "x", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-                for row in inventory(stage, allow_symlinks=True):
-                    write_zip_member(archive, stage, row)
-            _verify_package(temporary)
+            completed = 0
+            with zipfile.ZipFile(temporary, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as archive:
+                for row in files:
+                    if row["kind"] in {"directory", "symlink"}:
+                        write_zip_member(archive, stage, row)
+                        completed += row.get("size", 0)
+                    else:
+                        path = inside(stage, row["path"])
+                        info = zipfile.ZipInfo.from_file(path, row["path"])
+                        info.compress_type = zipfile.ZIP_STORED if path.suffix.lower() in {".zip", ".png", ".jpg", ".jpeg", ".woff2", ".mp4"} else zipfile.ZIP_DEFLATED
+                        info._compresslevel = 1
+                        with path.open("rb") as source, archive.open(info, "w", force_zip64=True) as target:
+                            while chunk := source.read(1024 * 1024):
+                                target.write(chunk); completed += len(chunk)
+                                progress.update(completed=completed, archive_bytes=temporary.stat().st_size)
+                    progress.update(completed=completed, archive_bytes=temporary.stat().st_size)
+            progress.update("verify", force=True, total=total_bytes, completed=0, unit="bytes")
+            _verify_package(temporary, progress=progress)
             temporary.rename(output)
         finally:
             temporary.unlink(missing_ok=True)
     finally:
+        progress.update("cleanup", force=True)
+        for scratch in scratch_paths:
+            if scratch.exists():
+                remove_temporary_tree(scratch)
         try:
             remove_temporary_tree(Path(directory))
         except OSError as error:
             atomic_json(output.parent / (Path(directory).name + "-cleanup.json"), {
                 "schema": "wildclawbench.temporary-cleanup-deferred/v1", "retained_path": directory,
                 "error": str(error), "created_at": utc_now()})
-    receipt = {"schema": PACKAGE_SCHEMA, "archive": output.name, "archive_sha256": file_sha256(output),
+    receipt = {"schema": schema, "archive": output.name, "archive_sha256": file_sha256(output),
                "purpose": purpose, "parent_batch_id": batch.name, "execution_count": len(rows_exported)}
     atomic_json(output.with_suffix(output.suffix + ".json"), receipt, create=True)
     return receipt
 
 
-def _verify_package(path: Path) -> dict:
+def _verify_package(path: Path, *, progress=None) -> dict:
     import hashlib
     with zipfile.ZipFile(path) as archive:
-        members = _members(archive, allow_symlinks=True)
+        members = _members(archive, allow_symlinks=True, max_members=PACKAGE_MEMBERS, max_bytes=PACKAGE_BYTES)
         document = json.loads(archive.read("package-integrity.json"))
-        if document.get("schema") != PACKAGE_SCHEMA:
+        if document.get("schema") not in PACKAGE_SCHEMAS:
             raise E2EError("RESULT_PACKAGE_SCHEMA_UNSUPPORTED")
         entries = document["entries"]
         if len({row["path"] for row in entries}) != len(entries):
             raise E2EError("RESULT_PACKAGE_DUPLICATE_ENTRY")
         if set(members) != {row["path"] for row in entries} | {"package-integrity.json"}:
             raise E2EError("RESULT_PACKAGE_MEMBER_SET_MISMATCH")
+        completed = 0
         for row in entries:
             info = members[row["path"]]
             if info.is_dir() != (row["kind"] == "directory"):
@@ -296,11 +385,14 @@ def _verify_package(path: Path) -> dict:
                 with archive.open(info) as stream:
                     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                         h.update(chunk)
+                        completed += len(chunk)
+                        if progress:
+                            progress.update(completed=completed)
                 if h.hexdigest() != row["sha256"]:
                     raise E2EError("RESULT_PACKAGE_MEMBER_DRIFT: " + row["path"])
         index = json.loads(archive.read("package-index.json"))
         parent = json.loads(archive.read("parent-batch.json"))
-        if index.get("schema") != PACKAGE_SCHEMA or digest(parent) != index.get("parent_batch_sha256"):
+        if index.get("schema") != document["schema"] or digest(parent) != index.get("parent_batch_sha256"):
             raise E2EError("RESULT_PACKAGE_PARENT_BINDING_INVALID")
         return index
 
@@ -308,9 +400,9 @@ def _verify_package(path: Path) -> dict:
 def import_package(archive: Path, receipt_path: Path | None, workspace: Path) -> dict:
     index = _verify_package(archive)
     receipt = read_json(receipt_path) if receipt_path else {
-        "schema": PACKAGE_SCHEMA, "archive": archive.name, "archive_sha256": file_sha256(archive),
+        "schema": index["schema"], "archive": archive.name, "archive_sha256": file_sha256(archive),
         "purpose": index["purpose"], "parent_batch_id": index["parent_batch_id"]}
-    if receipt.get("schema") != PACKAGE_SCHEMA or file_sha256(archive) != receipt.get("archive_sha256"):
+    if receipt.get("schema") != index["schema"] or file_sha256(archive) != receipt.get("archive_sha256"):
         raise E2EError("RESULT_PACKAGE_ARCHIVE_INVALID")
     imports = workspace / "imports"
     imports.mkdir(parents=True, exist_ok=True)
@@ -332,6 +424,8 @@ def import_package(archive: Path, receipt_path: Path | None, workspace: Path) ->
                     raise E2EError("IMPORTED_PACKAGE_INPUT_DRIFT")
         for entry in index["exported"]:
             for capsule_entry in [entry, *entry.get("supplements", [])]:
+                if capsule_entry.get("projection"):
+                    verify_projection(inside(destination, capsule_entry["capsule"]))
                 execution = inside(destination, capsule_entry["capsule"]) / "execution"
                 imported_receipt = verify_execution(execution)
                 capsule_receipt = read_json(inside(destination, capsule_entry["capsule"]) / "receipt.json")
@@ -341,7 +435,8 @@ def import_package(archive: Path, receipt_path: Path | None, workspace: Path) ->
         return {**previous, "status": "already_imported"}
     temporary = imports / (".import-" + uuid.uuid4().hex)
     try:
-        extract_zip(archive, temporary, readonly_data=True, allow_symlinks=True)
+        extract_zip(archive, temporary, readonly_data=True, allow_symlinks=True,
+                    max_members=PACKAGE_MEMBERS, max_bytes=PACKAGE_BYTES)
         _protect_scoring_contexts(temporary, index)
         with zipfile.ZipFile(archive) as source:
             expected = json.loads(source.read("package-integrity.json"))["entries"]
@@ -357,12 +452,14 @@ def import_package(archive: Path, receipt_path: Path | None, workspace: Path) ->
                 capsule_receipt = read_json(capsule / "receipt.json")
                 if capsule_receipt["identity"] != capsule_entry["identity"]:
                     raise E2EError("IMPORTED_CAPSULE_IDENTITY_MISMATCH")
-                import_execution(capsule / "execution-original.zip", capsule / "receipt.json", capsule / "execution")
+                if capsule_entry.get("projection"):
+                    verify_projection(capsule)
+                import_execution(capsule / capsule_receipt["archive"], capsule / "receipt.json", capsule / "execution")
             if entry.get("scoring_context"):
                 context = entry["scoring_context"]
                 contexts.append({**context, "context_root": str(inside(destination, context["context_root"])),
                                  "installed_skills": str(inside(destination, context["installed_skills"]))})
-        local = {"schema": PACKAGE_SCHEMA, "status": "imported", "archive_sha256": receipt["archive_sha256"],
+        local = {"schema": index["schema"], "status": "imported", "archive_sha256": receipt["archive_sha256"],
                  "parent_batch_id": index["parent_batch_id"], "purpose": index["purpose"],
                  "execution_count": len(index["exported"]), "scoring_contexts": contexts,
                  "local_reports": [{**row, "path": str(inside(destination, row["path"]))} for row in index.get("local_reports", [])],

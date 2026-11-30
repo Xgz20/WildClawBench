@@ -146,10 +146,10 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
     store.publish_ready(item["key"], ready)
 
 
-def verify_ready(root: Path, item: dict, manifest: dict) -> dict:
+def verify_ready(root: Path, item: dict, manifest: dict, *, verified_source=None) -> dict:
     execution = inside(root, item["execution_root"])
     ready = read_json(execution / "execution-ready.json")
-    original, receipt = execution_source(execution)
+    original, receipt = verified_source if verified_source is not None else execution_source(execution)
     binding = read_json(original / "metadata/native-binding.json")
     outcome = read_json(original / "metadata/result.json")
     index = read_json(original / "trace/trace-index.json")

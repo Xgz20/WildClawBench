@@ -301,11 +301,12 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
 
 
 def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task: dict, unit: dict, ready: dict,
-                 restored: Path, verification_skill: Path | None = None):
+                 restored: Path, verification_skill: Path | None = None, *, installed_verified=False):
     if verification_skill is not None:
         raise E2EError("SUPPLEMENTAL_GENERAL_COLLECTOR_REQUIRES_GENERAL_SCENE")
     assets = manifest["compatibility"]["web"]
-    verify_installed(batch, "web", assets)
+    if not installed_verified:
+        verify_installed(batch, "web", assets)
     installed = inside(batch, assets["installed_skills"])
     prepare = load_script(installed / "prepare-web-e2e-workspaces/scripts/prepare_web_e2e_workspaces.py", "sandbox_frozen_web_prepare")
     scoring_prepare = load_script(installed / "prepare-web-e2e-workspaces/scripts/prepare_scoring_workspace.py", "sandbox_frozen_web_scoring_prepare")
@@ -425,10 +426,10 @@ def prepare_scoring_context(batch: Path, key: str, claim_id: str, *, verificatio
 
 
 def export_scoring_context(batch: Path, key: str, destination: Path, *, verification_skill: Path | None = None,
-                           attempt_id: str | None = None) -> dict:
+                           attempt_id: str | None = None, verified_source=None, installed_verified=False) -> dict:
     manifest = load_batch(batch)
     item = BatchStore(batch).get_version(key, attempt_id) if attempt_id else BatchStore(batch).get(key)
-    ready = verify_ready(batch, item, manifest)
+    ready = verify_ready(batch, item, manifest, verified_source=verified_source)
     unit = next(unit for unit in manifest["units"] if unit["unit_id"] == item["unit_id"])
     task = next(task for task in manifest["tasks"] if task["task_id"] == item["task_id"])
     supplemental = verification_skill
@@ -445,19 +446,23 @@ def export_scoring_context(batch: Path, key: str, destination: Path, *, verifica
             if digest(inventory(supplemental)) != verifier["inventory_sha256"]:
                 raise E2EError("SUPPLEMENTAL_COLLECTOR_DRIFT")
     return _materialize_context(batch, manifest, item, task, unit, ready, destination, None,
-                                verification_skill=supplemental)
+                                verification_skill=supplemental, verified_source=verified_source,
+                                installed_verified=installed_verified)
 
 
-def _materialize_context(batch, manifest, item, task, unit, ready, destination, claim_id, *, verification_skill=None):
+def _materialize_context(batch, manifest, item, task, unit, ready, destination, claim_id, *, verification_skill=None,
+                         verified_source=None, installed_verified=False):
     execution = inside(batch, item["execution_root"])
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name("." + destination.name + ".preparing-" + uuid.uuid4().hex)
     temporary.mkdir()
     try:
-        restored = temporary / "execution-source"
-        restore_execution(execution, restored)
+        restored = verified_source[0] if verified_source is not None else temporary / "execution-source"
+        if verified_source is None:
+            restore_execution(execution, restored)
         method = _general_context if task["scene"] == "general" else _web_context
-        result = method(batch, temporary, manifest, item, task, unit, ready, restored, verification_skill)
+        result = method(batch, temporary, manifest, item, task, unit, ready, restored, verification_skill,
+                        **({"installed_verified": installed_verified} if task["scene"] == "web" else {}))
         source = {"schema": "wildclawbench.task-execution-handoff/v1", "identity": ready["identity"],
                   "parent_batch_id": batch.name, "parent_batch_sha256": digest(manifest),
                   "parent_task_ids": unit["task_ids"], "run_index": item["run_index"],

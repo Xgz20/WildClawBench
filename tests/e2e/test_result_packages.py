@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 from src.e2e.artifacts import freeze_metadata_files, inventory
 from src.e2e.common import read_json
+from src.e2e.common import E2EError
+from src.e2e.export_support import ExportProgress, RUNTIME_DIRS, RUNTIME_POLICY, runtime_member
 from src.e2e.engine import run_batch
 from src.e2e.packages import export_package, import_package
 from tests.e2e import test_scheduler as scheduler_fixture
@@ -19,6 +21,42 @@ class ResultPackageTests(unittest.TestCase):
 
     def tearDown(self):
         self.fixture.tearDown()
+
+    def test_export_progress_has_all_stages_and_inventories_stage_only_once(self):
+        output = self.fixture.root / "exports/progress.zip"
+        phases = []
+        original = ExportProgress.update
+        def capture(progress, phase=None, **kwargs):
+            if phase:
+                phases.append(phase)
+            return original(progress, phase, **kwargs)
+        with patch.object(ExportProgress, 'update', capture), patch('src.e2e.packages.inventory', wraps=inventory) as scan:
+            export_package(self.fixture.root, output, keys=["unit/run-0001/t0"])
+        progress = read_json(output.with_suffix('.zip.progress.json'))
+        self.assertEqual(progress['status'], 'completed')
+        self.assertEqual(progress['phase'], 'completed')
+        self.assertTrue({'prepare', 'inventory', 'compress', 'verify', 'cleanup', 'completed'}.issubset(phases))
+        self.assertEqual(scan.call_count, 1)
+
+    def test_oversize_is_rejected_before_compression_and_has_a_failure_receipt(self):
+        output = self.fixture.root / "exports/too-large.zip"
+        with patch('src.e2e.packages.PACKAGE_BYTES', 1):
+            with self.assertRaisesRegex(E2EError, 'BEFORE_COMPRESSION'):
+                export_package(self.fixture.root, output, keys=["unit/run-0001/t0"])
+        progress = read_json(output.with_suffix('.zip.progress.json'))
+        self.assertEqual(progress['status'], 'failed')
+        self.assertIn('LIMIT_EXCEEDED', progress['error'])
+        self.assertFalse(output.exists())
+        self.assertFalse(any(output.parent.glob('.execution-results.zip.*')))
+
+    def test_filter_is_the_verified_web_skill_policy_and_preserves_source_files(self):
+        self.assertEqual(RUNTIME_DIRS, {'.cache', '.vite', 'node_modules'})
+        self.assertEqual(RUNTIME_POLICY['schema_version'], 'wildclawbench.web-e2e-runtime-directory-policy/v1')
+        for path in ['collect/workspace/app/node_modules/pkg/a.js', 'failure-quiesced-collect/workspace/.vite/a']:
+            self.assertTrue(runtime_member(path))
+        for path in ['collect/workspace/package-lock.json', 'collect/workspace/src/app.js',
+                     'trace/node_modules/call.json', 'collect/workspace/dist/app.js', 'collect/workspace/__pycache__/answer.pyc']:
+            self.assertFalse(runtime_member(path))
 
     def test_cleanup_failure_preserves_a_verified_export_and_receipt(self):
         output = self.fixture.root / "exports/result.zip"

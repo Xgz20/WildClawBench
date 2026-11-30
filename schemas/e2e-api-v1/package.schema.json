@@ -14,7 +14,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "wildclawbench.sandbox-result-package/v1"
+      "enum": ["wildclawbench.sandbox-result-package/v1", "wildclawbench.sandbox-result-package/v2"]
     },
     "parent_batch_id": {
       "type": "string"

@@ -52,7 +52,7 @@ def copy_stream_readonly(source, destination: Path, mode=0o444):
         _protect_office_inode(destination, output.fileno())
 
 
-def inventory(root: Path, *, allow_symlinks=False) -> list[dict]:
+def inventory(root: Path, *, allow_symlinks=False, on_entry=None) -> list[dict]:
     if root.is_symlink() or not root.is_dir():
         raise E2EError("ARTIFACT_ROOT_INVALID")
     rows = []
@@ -76,6 +76,8 @@ def inventory(root: Path, *, allow_symlinks=False) -> list[dict]:
         if path.is_file():
             row.update(size=path.stat().st_size, sha256=file_sha256(path))
         rows.append(row)
+        if on_entry:
+            on_entry(row, len(rows))
     return rows
 
 
@@ -176,7 +178,8 @@ def quarantine_local_metadata(root: Path, expected_files: set[str], quarantine: 
     return records
 
 
-def _members(archive: zipfile.ZipFile, *, allow_symlinks=False) -> dict[str, zipfile.ZipInfo]:
+def _members(archive: zipfile.ZipFile, *, allow_symlinks=False, max_members=100_000,
+             max_bytes=MAX_ARCHIVE_BYTES) -> dict[str, zipfile.ZipInfo]:
     members = {}
     total = 0
     for info in archive.infolist():
@@ -195,7 +198,7 @@ def _members(archive: zipfile.ZipFile, *, allow_symlinks=False) -> dict[str, zip
                 raise E2EError(str(error)) from error
         members[name] = info
         total += info.file_size
-        if len(members) > 100_000 or total > MAX_ARCHIVE_BYTES:
+        if len(members) > max_members or total > max_bytes:
             raise E2EError("ARCHIVE_LIMIT_EXCEEDED")
     for name in members:
         for parent in relative_path(name).parents:
@@ -278,13 +281,14 @@ def _verify_archive(path: Path, expected_seal_sha: str | None = None) -> dict:
         return manifest
 
 
-def extract_zip(archive_path: Path, destination: Path, *, strip_root: bool = False, readonly_data: bool = False, allow_symlinks=False):
+def extract_zip(archive_path: Path, destination: Path, *, strip_root: bool = False, readonly_data: bool = False,
+                allow_symlinks=False, max_members=100_000, max_bytes=MAX_ARCHIVE_BYTES):
     if destination.exists():
         raise E2EError("EXTRACT_DESTINATION_EXISTS")
     destination.mkdir(parents=True)
     try:
         with zipfile.ZipFile(archive_path) as archive:
-            members = _members(archive, allow_symlinks=allow_symlinks)
+            members = _members(archive, allow_symlinks=allow_symlinks, max_members=max_members, max_bytes=max_bytes)
             roots = {relative_path(name).parts[0] for name in members}
             if strip_root and len(roots) != 1:
                 raise E2EError("ARCHIVE_ROOT_AMBIGUOUS")

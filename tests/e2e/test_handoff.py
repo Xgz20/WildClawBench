@@ -133,6 +133,13 @@ class WebHandoffTests(unittest.TestCase):
                         atomic_json(self.staging / 'metadata/prompt.json', metadata)
                         (self.staging / 'metadata/effective-prompt.md').write_bytes(self.task['prompt'].encode())
                     outcome = super().execute()
+                    # The evaluated Harness may leave rebuildable dependencies.
+                    # They stay in its immutable original, but not in downloads.
+                    for name in ('node_modules/pkg', '.cache', '.vite'):
+                        target = self.staging / 'collect/workspace' / name
+                        target.mkdir(parents=True)
+                        (target / 'runtime.js').write_text('runtime dependency' * 100)
+                    (self.staging / 'collect/workspace/package-lock.json').write_text('{"lockfileVersion":3}')
                     if mention:
                         row = self.store.get(self.item['key'])
                         witness = {'status': 'passed', 'verified_after_execution': True,
@@ -180,9 +187,39 @@ class WebHandoffTests(unittest.TestCase):
                 self.assertEqual(current["phase"], "RUNNING")
                 self.assertTrue(Path(current["orchestration"]["state_file"]).is_file())
                 archive = Path(directory) / "download.zip"
+                from src.e2e.common import file_sha256
+                from src.e2e.export_support import verify_projection
+                original_row = store.rows()[0]
+                original_zip = batch / original_row['execution_root'] / 'backups/execution-original.zip'
+                original_sha = file_sha256(original_zip)
                 export_package(batch, archive, purpose="scoring")
+                self.assertEqual(file_sha256(original_zip), original_sha)
+                with zipfile.ZipFile(original_zip) as original:
+                    self.assertTrue(any('/node_modules/' in name for name in original.namelist()))
+                with zipfile.ZipFile(archive) as downloaded:
+                    package_index = json.loads(downloaded.read('package-index.json'))
+                    self.assertEqual(package_index['schema'], 'wildclawbench.sandbox-result-package/v2')
+                    self.assertGreater(package_index['workspace_export_policy']['omitted_entries'], 0)
+                    self.assertFalse(any('node_modules' in name.split('/') for name in downloaded.namelist()))
+                    import io
+                    for name in downloaded.namelist():
+                        if name.endswith('execution-export.zip'):
+                            with zipfile.ZipFile(io.BytesIO(downloaded.read(name))) as capsule:
+                                self.assertFalse(any('node_modules' in path.split('/') for path in capsule.namelist()))
+                                self.assertIn('collect/workspace/package-lock.json', capsule.namelist())
                 imported = import_package(archive, None, Path(directory) / "recipient")
+                self.assertEqual(import_package(archive, None, Path(directory) / "recipient")['status'], 'already_imported')
+                capsule_root = next((Path(imported['scoring_contexts'][0]['context_root']).parents[1] / 'capsules').iterdir())
+                verify_projection(capsule_root)
                 self.assertEqual(imported["scoring_contexts"][0]["scene"], "web")
+                web_context = imported["scoring_contexts"][0]
+                skill_root = Path(web_context['installed_skills'])
+                unit_root = Path(web_context['context_root']) / web_context['unit_root']
+                init = subprocess.run(['node', str(skill_root / 'orchestrate-web-e2e/scripts/scoring-control.mjs'),
+                    'init', '--package-root', str(unit_root), '--score-slots', '1',
+                    '--score-skill-dir', str(skill_root / 'score-web-e2e')],
+                    capture_output=True, text=True)
+                self.assertEqual(init.returncode, 0, init.stderr + init.stdout)
                 report_config = Path(imported["local_reports"][0]["path"])
                 self.assertTrue(report_config.is_file())
                 self.assertIn("web-e2e-detailed-v1", report_config.read_text())

@@ -115,6 +115,8 @@ def describe(repo: Path) -> dict:
             "cancel",
             "restore",
             "offline-export",
+            "compact-web-export-v1",
+            "export-progress-v1",
             "offline-parent-report-inputs",
             "headless-general-scoring",
             "agentcube-desktop-scoring-v1",
