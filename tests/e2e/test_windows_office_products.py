@@ -280,7 +280,8 @@ def test_seal_and_frozen_scoring_handoff(tmp_path, product, scene):
         plan["selection"] = {"scenario": "web", "library_dataset": "web-custom",
                              "task_ids": ["07_Website_Generation_task_001_daymark_product_website"]}
     batch = prepare_batch(repo, tmp_path, plan)
-    assert normalize_plan(plan)["units"][0]["template"] == "winarena-pc-20261125-a"
+    assert normalize_plan(plan)["units"][0]["template"] == (
+        "winarena-pc-20261130-a" if product == "qwenwork" else "winarena-pc-20261125-a")
     assert ("agentcube", product) in DRIVERS
     provider = Provider()
 

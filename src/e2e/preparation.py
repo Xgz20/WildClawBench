@@ -313,7 +313,8 @@ def normalize_plan(raw: dict) -> dict:
         default_template = (
             DEFAULT_CHATGPT_DESKTOP_TEMPLATE
             if raw_unit.get("harness") == "chatgpt-desktop" else
-            "winarena-pc-20261125-a" if raw_unit.get("harness") in {"qwenwork", "doubaowork"} else DEFAULT_AGENTCUBE_TEMPLATE
+            "winarena-pc-20261130-a" if raw_unit.get("harness") == "qwenwork" else
+            "winarena-pc-20261125-a" if raw_unit.get("harness") == "doubaowork" else DEFAULT_AGENTCUBE_TEMPLATE
         )
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
                 "model": raw_unit.get("model"), "reasoning_effort": raw_unit.get("reasoning_effort"),
