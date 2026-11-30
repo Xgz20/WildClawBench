@@ -13,8 +13,30 @@ const stamp = value => {
   const date = new Date(typeof value === 'number' && value < 1e11 ? value * 1000 : value);
   return value != null && Number.isFinite(date.getTime()) ? date.toISOString() : null;
 };
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const ordered = value => Array.isArray(value) ? value.map(ordered)
+  : value && typeof value === 'object'
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, ordered(value[key])]))
+    : value;
+const same = (a, b) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 const deliveryHint = '\n\n请在对话中直接用文字完整作答，不要生成文档文件。';
+
+function qwenSkillContext(row, nodes) {
+  const r = row.value;
+  if (r.type !== 'user' || r.isMeta !== true || r.humanInput != null
+      || typeof r.message?.content !== 'string') return false;
+  const match = /^Base directory for this skill: ([^\r\n]+)\r?\n/.exec(r.message.content);
+  if (!match) return false;
+  const result = nodes.get(r.parentUuid)?.value;
+  const owner = nodes.get(result?.parentUuid)?.value;
+  if (result?.type !== 'user' || result.isSidechain || owner?.type !== 'assistant'
+      || owner.isSidechain || !Array.isArray(result.message?.content)
+      || !Array.isArray(owner.message?.content)) return false;
+  const skill = win32.basename(match[1].trim());
+  return /^[A-Za-z0-9_-]+$/.test(skill) && result.message.content.some(block =>
+    block.type === 'tool_result' && canonical(textOf(block.content)) === 'Launching skill: ' + skill
+    && owner.message.content.some(call => call.type === 'tool_use' && call.name === 'Skill'
+      && call.id === block.tool_use_id && call.input?.skill === skill));
+}
 
 function qwenTurn(rows, prompt, sid) {
   ensure(rows.every(({ value }) => !value.sessionId || value.sessionId === sid), 'SESSION_MISMATCH');
@@ -35,10 +57,28 @@ function qwenTurn(rows, prompt, sid) {
   ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
   const start = branch.indexOf(users[0]);
   const turn = branch.slice(start);
-  ensure(!turn.slice(1).some(r => r.value.type === 'user' && !(
+  const skillContexts = new Set(turn.filter(row => qwenSkillContext(row, nodes)).map(row => row.line));
+  ensure(!turn.slice(1).some(r => r.value.type === 'user' && !skillContexts.has(r.line) && !(
     Array.isArray(r.value.message?.content) && r.value.message.content.length
     && r.value.message.content.every(b => b.type === 'tool_result'))), 'ADDITIONAL_USER_TURN');
-  return turn;
+  // Parallel tool results may be siblings of the active parent chain.
+  // Reattach only direct result children of calls owned by this exact turn.
+  const owners = new Map();
+  for (const row of turn) if (row.value.type === 'assistant'
+      && Array.isArray(row.value.message?.content)) {
+    for (const block of row.value.message.content) if (block.type === 'tool_use') {
+      ensure(!owners.has(block.id), 'TOOL_CALL_INVALID');
+      owners.set(block.id, row.value.uuid);
+    }
+  }
+  const included = new Set(turn.map(row => row.line));
+  const results = rows.filter(row => !included.has(row.line) && row.value.type === 'user'
+    && !row.value.isSidechain && Array.isArray(row.value.message?.content)
+    && row.value.message.content.length && row.value.message.content.every(block =>
+      block.type === 'tool_result' && owners.has(block.tool_use_id)
+      && owners.get(block.tool_use_id) === row.value.parentUuid));
+  return [...turn, ...results].sort((a, b) => a.line - b.line)
+    .map(row => skillContexts.has(row.line) ? {...row, nativeMeta: 'skill_context'} : row);
 }
 
 function qwenUsage(rows, requestIds, sid, product) {
@@ -149,7 +189,11 @@ export function analyzeProduct(bytes, input) {
     const r = row.value, role = product === 'qwenwork' ? r.type : r.role;
     const content = product === 'qwenwork' ? r.message?.content : r.content;
     const text = textOf(content);
-    if (['user', 'assistant'].includes(role) && text) emit(row, `${role}_message`, {role, content: text});
+    if (['user', 'assistant'].includes(role) && text) {
+      if (product === 'qwenwork' && row.nativeMeta === 'skill_context')
+        emit(row, 'status', {content: text, native_status: row.nativeMeta});
+      else emit(row, `${role}_message`, {role, content: text});
+    }
     if (role === 'assistant') {
       const blocks = product === 'qwenwork' ? (Array.isArray(content) ? content : []) : [];
       const toolCalls = product === 'qwenwork' ? blocks.filter(b => b.type === 'tool_use') : r.tool_calls ?? [];
