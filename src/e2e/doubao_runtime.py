@@ -13,44 +13,38 @@ PROFILE = "wildclawbench.doubaowork-runtime/v1"
 DRIVER_SHA = "b51d7a360b9bcd0b5e71f18a06e4b76ec61d3de6e228336be67ba19517987a30"
 UI_SHA = "2a36ceb61053f7e65ed7f46c3a9a03d6b3b9a3e038f01f6c301a7bdc2619e54d"
 
-# UIA's checked/toggle state is read again after reopening the native submenu.
-# Focus, a visible option, or a click alone cannot establish the selected value.
+# Read the current native submenu label again after selecting; a click or a
+# visible option does not establish the selected strength.
 READBACK = '''
 def _wcb_reasoning(self, reasoning):
     target = DoubaoWorkReasoning.coerce(reasoning).value
-    def options():
+    for attempt in range(3):
+        self._press_escape(); self._press_escape()
         self._activate()
         items = self._open_menu(self._model_trigger(wait=8))
         header = next((item for item in items if _contains(item.window_text(), "推理强度")), None)
         if header is None:
             self._press_escape()
             raise DoubaoWorkControlNotFound("reasoning submenu unavailable")
-        self._click(header)
-        time.sleep(0.6)
-        return [(entry[1], entry[3]) for entry in self._entries() if _norm(entry[1]) in {"低", "中", "高"}]
-    def checked(control):
-        for method in (lambda: control.iface_toggle.CurrentToggleState == 1,
-                       lambda: bool(control.iface_selection_item.CurrentIsSelected),
-                       lambda: bool(control.legacy_properties().get("State", 0) & 16)):
-            try:
-                if method(): return True
-            except Exception:
-                pass
-        return False
-    for attempt in range(2):
-        entries = options()
-        selected = { _norm(name) for name, control in entries if checked(control) }
-        if selected == {target}:
+        label = _norm(header.window_text())
+        selected = label.removeprefix("推理强度").strip()
+        if selected == target:
             self._press_escape(); self._press_escape()
             self._stage("reasoning readback verified: " + target)
             return target
-        option = next((control for name, control in entries if _norm(name) == target), None)
+        # This item is a submenu. Invoke/click can close the parent menu and
+        # leave stale coordinates over a model row; expand/hover opens it.
+        try:
+            header.expand()
+        except Exception:
+            header.move_mouse_input()
+        time.sleep(0.6)
+        option = next((entry[3] for entry in self._entries() if _norm(entry[1]) == target), None)
         if option is None:
             self._press_escape()
             raise DoubaoWorkControlNotFound("reasoning option unavailable: " + target)
         self._click(option)
         time.sleep(0.5)
-        self._press_escape(); self._press_escape()
     raise DoubaoWorkControlNotFound("reasoning readback unverified: " + target)
 
 DoubaoWorkUiAutomation.select_reasoning = _wcb_reasoning
@@ -70,13 +64,18 @@ def adapt_sources(driver: bytes, ui: bytes, effort: str | None):
             if self._wcb_reasoning:
                 stage = "set_reasoning"
                 self._wcb_actual_reasoning = automation.select_reasoning(self._wcb_reasoning)
+            self._wcb_actual_model = automation._model_trigger_text()
+            if not self._wcb_actual_model.replace(" ", "").casefold().startswith(self._model.replace(" ", "").casefold()):
+                raise DoubaoWorkAutomationError("model changed during reasoning selection")
 ''')
     # Artifact tasks must retain their requested file outputs. The old driver
     # unconditionally appended "do not generate documents" even to file tasks.
-    hint = 'instruction + _CHAT_DELIVERY_HINT'
-    if source.count(hint) != 1:
+    hint = 'automation.set_prompt(instruction + _CHAT_DELIVERY_HINT)'
+    # The pinned template has an initial send and a recovery send. Retain the
+    # collector's accepted-input variants; change both actual send sites only.
+    if source.count(hint) != 2:
         raise E2EError("DOUBAOWORK_PROMPT_TRANSPORT_UNSUPPORTED")
-    source = source.replace(hint, 'instruction')
+    source = source.replace(hint, 'automation.set_prompt(instruction)')
     source += '''
 _wcb_original_configure = DoubaoWorkUiDriver.configure
 _wcb_original_workflow = DoubaoWorkUiDriver._workflow_details
@@ -84,10 +83,13 @@ async def _wcb_configure(self, config, credentials=None):
     await _wcb_original_configure(self, config, credentials)
     self._wcb_reasoning = REASONING
     self._wcb_actual_reasoning = None
+    self._wcb_actual_model = None
 def _wcb_workflow(self):
     value = _wcb_original_workflow(self)
     value.update(reasoning=self._wcb_reasoning, actual_reasoning=self._wcb_actual_reasoning,
-                 reasoning_verified=self._wcb_actual_reasoning is not None)
+                 reasoning_verified=self._wcb_actual_reasoning is not None,
+                 actual_model=self._wcb_actual_model,
+                 runtime_profile="wildclawbench.doubaowork-runtime/v1", prompt_transport="unchanged")
     return value
 DoubaoWorkUiDriver.configure = _wcb_configure
 DoubaoWorkUiDriver._workflow_details = _wcb_workflow
@@ -103,7 +105,9 @@ def prepare(driver, sid):
     if receipt_path.exists():
         # A partially dispatched attempt is never reconfigured by resume.
         return
-    remote = "/wgui/guest/products/doubaowork/"
+    # The Windows guest imports the SMB source, not the Linux controller's
+    # independent /wgui copy. Updating only /wgui leaves the old guest active.
+    remote = "/shared/wgui/guest/products/doubaowork/"
     sources = {name: driver.client.download(sid, remote + name) for name in ("ui_driver.py", "ui_automation.py")}
     changed = adapt_sources(sources["ui_driver.py"], sources["ui_automation.py"], driver.unit.get("reasoning_effort"))
     evidence = driver.staging / "metadata/doubaowork-runtime"

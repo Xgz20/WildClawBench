@@ -88,9 +88,14 @@ export function analyzeProduct(bytes, input) {
     && diagnostics.instruction_sha256 === sha(Buffer.from(prompt))
     && same(diagnostics.workflow, productReport.workflow), 'DISPATCH_UNVERIFIED');
   const effort = input.requested_effort === 'none' ? null : input.requested_effort ?? null;
+  if (product === 'doubaowork') ensure(productReport.workflow.runtime_profile === 'wildclawbench.doubaowork-runtime/v1'
+    && productReport.workflow.prompt_transport === 'unchanged', 'RUNTIME_UNVERIFIED');
+  if (product === 'doubaowork') ensure(typeof productReport.workflow.actual_model === 'string'
+    && productReport.workflow.actual_model.replaceAll(' ', '').toLowerCase().startsWith(model.replaceAll(' ', '').toLowerCase()), 'MODEL_READBACK_MISMATCH');
   if (product === 'doubaowork' && effort) {
     ensure(productReport.workflow.reasoning === effort && productReport.workflow.reasoning_verified === true
-      && productReport.workflow.actual_reasoning === {low: '低', medium: '中', high: '高'}[effort], 'REASONING_UNVERIFIED');
+      && productReport.workflow.actual_reasoning === {low: '低', medium: '中', high: '高'}[effort]
+      && productReport.workflow.actual_model.split(/\s+/).at(-1) === productReport.workflow.actual_reasoning, 'REASONING_UNVERIFIED');
   }
   const sid = productReport.session_id;
   ensure(typeof sid === 'string' && sid.length > 0 && ownership?.session_id === sid

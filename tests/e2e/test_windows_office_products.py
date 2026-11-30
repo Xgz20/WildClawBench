@@ -19,6 +19,8 @@ from tests.e2e.test_scheduler import FakeDriver, Provider
 
 def fixture(path, product, prompt, identity):
     workflow = {"model": "高级" if product == "qwenwork" else "自动", "permission": "full_access", "mode": "通用", "workspace": GUEST_WORKSPACE}
+    if product == "doubaowork":
+        workflow.update(runtime_profile="wildclawbench.doubaowork-runtime/v1", prompt_transport="unchanged", actual_model="自动 中")
     if product == "qwenwork":
         rows = [
             {"type": "user", "uuid": "u", "parentUuid": None, "sessionId": "sid", "cwd": GUEST_WORKSPACE,
@@ -75,6 +77,8 @@ def test_qwen_usage_requires_complete_bound_reconciliation(tmp_path):
     context = fixture(path, "qwenwork", "prompt", {})
     context["usage_rows"][-1]["data"]["input_tokens"] += 1
     assert normalize_product(path, **context)["usage"] is None
+    context["usage_rows"] = []
+    assert normalize_product(path, **context)["usage"] is None
 
 
 def test_doubao_explicit_reasoning_requires_actual_readback(tmp_path):
@@ -84,10 +88,57 @@ def test_doubao_explicit_reasoning_requires_actual_readback(tmp_path):
     with pytest.raises(E2EError, match="REASONING_UNVERIFIED"):
         normalize_product(path, **context)
     for value in [context["product_report"]["workflow"], context["diagnostics"]["workflow"]]:
-        value.update(reasoning="high", actual_reasoning="高", reasoning_verified=True)
+        value.update(reasoning="high", actual_reasoning="高", reasoning_verified=True, actual_model="自动 高")
     assert normalize_product(path, **context)["reasoning_effort"] == "high"
-    context["usage_rows"] = []
-    assert normalize_product(path, **context)["usage"] is None
+
+
+def test_doubao_native_reasoning_checks_readback_instead_of_click_success():
+    from types import SimpleNamespace
+    from src.e2e.doubao_runtime import READBACK
+
+    class Menu:
+        def __init__(self, *, apply=True): self.current = "中"; self.apply = apply; self.stages = []
+        def _activate(self): pass
+        def _press_escape(self): pass
+        def _model_trigger(self, **kwargs): return "trigger"
+        def _open_menu(self, trigger): return [SimpleNamespace(window_text=lambda: "推理强度 " + self.current, expand=lambda: None)]
+        def _entries(self): return [("MenuItem", name, None, name) for name in ["低", "中", "高"]]
+        def _click(self, control):
+            if isinstance(control, str) and self.apply: self.current = control
+        def _stage(self, text): self.stages.append(text)
+
+    scope = {"DoubaoWorkUiAutomation": Menu, "DoubaoWorkReasoning": SimpleNamespace(coerce=lambda value: SimpleNamespace(value={"high": "高"}[value])),
+             "_contains": lambda text, needle: needle in text, "_norm": lambda text: text.strip(),
+             "DoubaoWorkControlNotFound": ValueError, "time": SimpleNamespace(sleep=lambda seconds: None)}
+    exec(READBACK, scope)
+    menu = Menu()
+    assert menu.select_reasoning("high") == "高" and menu.current == "高"
+    menu = Menu(apply=False)
+    with pytest.raises(ValueError, match="readback unverified"):
+        menu.select_reasoning("high")
+    assert not menu.stages
+
+
+def test_doubao_runtime_preserves_exact_prompt_at_both_send_sites(monkeypatch):
+    from src.e2e import doubao_runtime as runtime
+    source = b'''class DoubaoWorkUiDriver:
+    def run(self):
+        if True:
+            if True:
+                automation.select_model(self._model)
+                automation.set_prompt(instruction + _CHAT_DELIVERY_HINT)
+                automation.set_prompt(instruction + _CHAT_DELIVERY_HINT)
+                accepted = instruction + _CHAT_DELIVERY_HINT
+'''
+    ui = b'class DoubaoWorkUiAutomation: pass\n'
+    monkeypatch.setattr(runtime, "DRIVER_SHA", hashlib.sha256(source).hexdigest())
+    monkeypatch.setattr(runtime, "UI_SHA", hashlib.sha256(ui).hexdigest())
+    changed = runtime.adapt_sources(source, ui, "high")["ui_driver.py"].decode()
+    assert changed.count('automation.set_prompt(instruction)') == 2
+    assert 'accepted = instruction + _CHAT_DELIVERY_HINT' in changed
+    assert "self._wcb_reasoning = 'high'" in changed
+    with pytest.raises(E2EError, match="SOURCE_UNSUPPORTED"):
+        runtime.adapt_sources(source + b'\n# drift', ui, 'high')
 
 
 @pytest.mark.parametrize("product", ["qwenwork", "doubaowork"])

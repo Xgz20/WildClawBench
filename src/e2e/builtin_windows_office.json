@@ -1,4 +1,5 @@
 {
+  "schema": "wildclawbench.e2e-capabilities/v1",
   "profiles": [
     {
       "id": "qwenwork-winarena-pc-20261125-a",
