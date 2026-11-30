@@ -164,5 +164,3 @@ $out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write(
                 failures.append({"file": name, "error": str(error)})
         _check_native_binding(self.staging, stage, changed, bound, failures)
         return bound[0]
-
-

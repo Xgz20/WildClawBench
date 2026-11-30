@@ -15,9 +15,9 @@
 
 登录态来自母盘。执行器不会读取或注入 Mac 上的 QwenWork / DoubaoWork 登录文件，也不会运行 AStudio 专用的账号或安装替换。新沙箱必须已经登录并具备执行权限；仅安装客户端不代表登录可用。
 
-### 当前实机阻塞（2026-11-30）
+### 实机验证与未完成项（2026-11-30）
 
-尚未达到可合并的完整真实验收条件。旧 20261125 模板中的 QwenWork 登录曾阻塞；新 20261130 模板已实测登录账号 1012，并读回高级及完全访问权限，正在接续真实评测。
+QwenWork 已在本地平台完成通用真实工作3题与Web3题执行（各三并发），原生轨迹、Token、任务耗时和执行导出已核验，六个执行沙箱均查询确认回收。通用三题均有有效评分，平台报告已验证资源指标。Web三题的AStudio评分因原生截图取证契约未满足而异常，未计能力分，完整Web评分验收仍未完成。按用户要求不使用ChatGPT沙箱评分，相关复核组已取消并确认回收。详见[逐题验收记录](../validation/qwenwork-integration-20261130.md)。
 
 QwenWork 的新模板能力绑定 `WindowsAgentArena@3154a9119c022c7e0a050e2234df91b59d2229e3`。实机共享 guest 与该修订的驱动摘要相同：`142430d9f7e0eb7c50a837e3d5659f93337005bd9ad606b0546151cc220da8d0`。旧 `qwenwork-winarena-pc-20261125-a` 能力条目继续保留；显式指定旧模板的冻结配置不会被默认模板更新改写。
 
@@ -25,7 +25,7 @@ DoubaoWork 2.36.15 的多个独立 Windows 实例继承了相同的原生设备�
 
 无题面探针在保留账号资料的情况下尝试独立设备初始化，客户端原生日志返回 `DeviceRegisterSDK failed`，新设备编号为空。此探索仅发生在可销毁探针中，没有修改母盘或随代码自动执行。需要由客户端/模板侧解决每个克隆实例的原生设备注册后，再进行三并发工具隔离探针和全新真实批次验收。
 
-`src/e2e/doubao_device.py` 在发题前保存脱敏设备摘要，拒绝已确认重复的母盘标识（`DOUBAOWORK_TEMPLATE_DEVICE_CLONED`）或缺失的原生注册（`DOUBAOWORK_DEVICE_REGISTRATION_MISSING`）。未知摘要不等于已证明隔离；新模板仍须实测多实例独立注册和工具路由。不会通过写入任意设备编号绕过注册，也不会导出包含密钥的 `Local State`。本地开发平台的 DoubaoWork 执行开关暂时关闭，既有验证批次标记作废，不用于评分或正式报告。
+`src/e2e/doubao_device.py` 在发题前保存脱敏设备摘要，拒绝已确认重复的母盘标识（`DOUBAOWORK_TEMPLATE_DEVICE_CLONED`）或缺失的原生注册（`DOUBAOWORK_DEVICE_REGISTRATION_MISSING`）。未知摘要不等于已证明隔离；新模板仍须实测多实例独立注册和工具路由。不会通过写入任意设备编号绕过注册，也不会导出包含密钥的 `Local State`。平台在没有管理员显式策略时默认关闭 DoubaoWork；本地开关也已关闭，既有验证批次标记作废，不用于评分或正式报告。MaaS源码同步基线、已证实的MAC/设备缓存复用以及原生注册失败的边界见[设备分析](doubao-clone-device-analysis.md)。
 
 逻辑工作区仍为 `/tmp_workspace`，Windows 映射由现有工作区层负责，输入包不包含私有 GT。
 
