@@ -9,6 +9,41 @@ from .product_trace import normalize_product
 
 
 class ProductSandboxMixin:
+    def _inventory_native(self, sid):
+        if self.product != "doubaowork":
+            return super()._inventory_native(sid)
+        from .backend import powershell, _decode_output
+        selected = getattr(self, "_native_session_id", None)
+        row = self.store.get(self.key) if getattr(self, "store", None) else {}
+        if row.get("dispatch_armed_at") and not selected:
+            try:
+                data = json.loads(self.client.windows_download(sid, r"C:\ProgramData\WGUI\staging\native-navigation.json").decode("utf-8-sig"))
+                if isinstance(data, dict) and {"code", "data"} <= data.keys(): data = data["data"]
+                if (isinstance(data, dict) and data.get("source") == "native-uia-document-url/v1"
+                        and data.get("prompt_sha256") == hashlib.sha256(self._prompt_input()[0]).hexdigest()
+                        and data.get("uri") == "chrome://doubaowork-chat/chat/" + str(data.get("conversation_id"))):
+                    selected = self._native_session_id = data["conversation_id"]
+            except (FileNotFoundError, ValueError):
+                pass
+            if not selected:
+                # Failed submissions without a bound UI identity must never
+                # export other users' synchronized conversation caches.
+                return {}
+        import re
+        if selected and not re.fullmatch(r"[0-9A-Za-z_-]{1,128}", selected):
+            raise E2EError("PRODUCT_NATIVE_SESSION_INVALID")
+        script = r"""$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$rows=@();
+$root='C:\Users\Docker\AppData\Local\DoubaoWork\User Data';$selected='__SESSION__';
+foreach($profile in @(Get-ChildItem -LiteralPath $root -Directory|Where-Object {$_.Name -match '^(Default|Profile [0-9]+)$'})){
+ $sessions=Join-Path $profile.FullName '.doubaowork\agent_mode\workspace\.sessions';if($selected){$sessions=Join-Path $sessions $selected};
+ if(Test-Path -LiteralPath $sessions){$rows+=@(Get-ChildItem -LiteralPath $sessions -Recurse -Filter 'trajectory.jsonl' -File|Select-Object FullName,Length,@{Name='Sha256';Expression={(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()}})}
+};$out=ConvertTo-Json -InputObject $rows -Compress;[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($out)))
+""".replace("__SESSION__", selected or "")
+        rows = _decode_output(self.client.windows_execute(sid, powershell(script), timeout=120))
+        if not isinstance(rows, list) or len(rows) > 10_000:
+            raise E2EError("NATIVE_INVENTORY_INVALID")
+        return {item["FullName"]: item for item in rows}
+
     def _prepare_runtime(self, sid):
         from .backend import powershell, _decode_output
         script = """import hashlib, importlib.util, json, pathlib, typing
@@ -65,10 +100,12 @@ $out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write(
 
     def _bound_native(self, sid, before, report, identity, prompt, stage):
         from .backend import GUEST_WORKSPACE, _check_native_binding
+        product = json.loads(self.client.download(sid, f"/logs/agent/native-trajectory/{self.product}-trajectory/report.json"))
+        if self.product == "doubaowork" and product.get("completion_source") == "doubaowork_native_trace":
+            self._native_session_id = product.get("session_id")
         after = self._inventory_native(sid)
         atomic_json(self.staging / "metadata" / ("native-" + stage + ".json"), after)
         changed = [path for path in after if before.get(path) != after[path]]
-        product = json.loads(self.client.download(sid, f"/logs/agent/native-trajectory/{self.product}-trajectory/report.json"))
         if self.product == "doubaowork":
             selected_session = product.get("session_id")
             if not isinstance(selected_session, str) or not selected_session:

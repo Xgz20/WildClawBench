@@ -174,6 +174,12 @@ export function analyzeProduct(bytes, input) {
   const anchors = new Set(scoped.map(r => r.value.requestTokenAnchor?.requestId).filter(Boolean));
   const usage = product === 'qwenwork' ? qwenUsage(input.usage_rows, anchors, sid, productReport) : null;
   const metric = (value, basis) => ({value, status: value == null ? 'unavailable' : 'observed', basis});
+  const terminal = productReport.workflow.native_terminal;
+  if (product === 'doubaowork' && terminal) ensure(terminal.source === 'native-uia-completion-footer/v1'
+    && terminal.conversation_id === sid && Number.isSafeInteger(terminal.agent_duration_seconds)
+    && terminal.agent_duration_seconds >= 0, 'NATIVE_TIMING_UNVERIFIED');
+  const agentSeconds = product === 'qwenwork' && elapsed != null ? elapsed / 1000
+    : product === 'doubaowork' && terminal ? terminal.agent_duration_seconds : null;
   const metrics = {usage: {
     input_tokens: metric(usage?.input_tokens ?? null, 'bound QwenWork session segments reconciled with turn.finished'),
     output_tokens: metric(usage?.output_tokens ?? null, 'bound QwenWork session segments reconciled with turn.finished'),
@@ -183,7 +189,9 @@ export function analyzeProduct(bytes, input) {
     requests: {request_count: metric(usage?.request_count ?? null, 'bound reconciled model request IDs'), request_attempt_count: metric(null, 'not exposed')},
     tools: {call_count: metric(missing.length ? null : calls.size, 'unique native tool IDs with paired results')},
     timing: {duration_seconds: metric(product === 'doubaowork' && elapsed != null ? elapsed / 1000 : null, 'controller accepted_at to finished_at on same clock'),
-      agent_duration_seconds: metric(product === 'qwenwork' && elapsed != null ? elapsed / 1000 : null, 'native user to terminal timestamps; no synthetic ATIF timestamps')}};
+      agent_duration_seconds: metric(agentSeconds, product === 'doubaowork' && terminal
+        ? 'native completion footer scoped to the acknowledged conversation'
+        : 'native user to terminal timestamps; no synthetic ATIF timestamps')}};
   if (product === 'doubaowork') for (const field of Object.values(metrics.usage)) field.basis = 'DoubaoWork does not expose token usage';
   const nativeModels = [...new Set(scoped.map(r => r.value.message?.model ?? r.value.model).filter(Boolean))];
   return {schema: 'wildclawbench.agentcube-product-native-binding/v1', adapter, identity,
@@ -194,7 +202,7 @@ export function analyzeProduct(bytes, input) {
     user_line: scoped[0].line, terminal_line: finalRow.line, native_event_count: rows.length,
     filtered_native_event_count: rows.length - scoped.length, events, calls: [...calls].map(([id, c]) => ({...c, result_sequence: results.get(id)})),
     missing, final_response: final, usage, native_started_at: started, native_finished_at: finished,
-    native_duration_ms: product === 'qwenwork' ? elapsed : null,
+    native_duration_ms: agentSeconds == null ? null : agentSeconds * 1000,
     native_resources: {metrics, collection: {warnings: usage ? [] : [`${product}-token-usage-unavailable`]}},
     controller_binding: {product, product_report: productReport, diagnostics, ownership, usage_rows: input.usage_rows ?? []}};
 }

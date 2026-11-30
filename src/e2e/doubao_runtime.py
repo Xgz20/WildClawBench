@@ -117,6 +117,9 @@ def _wcb_send_task(self):
         navigation = self._wcb_read_navigation()
         if navigation and navigation['conversation_id'] not in getattr(self, '_wcb_native_baseline', set()):
             self._wcb_submission_navigation = navigation
+            import json
+            from pathlib import Path
+            (Path('C:/ProgramData/WGUI/staging') / 'native-navigation.json').write_text(json.dumps(navigation), encoding='utf-8')
             break
         time.sleep(0.2)
     return result
