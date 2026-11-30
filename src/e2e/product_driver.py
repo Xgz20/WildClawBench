@@ -9,13 +9,27 @@ from .product_trace import normalize_product
 
 
 class ProductSandboxMixin:
+    def salvage(self):
+        # A failure before native-before was saved must not turn the synced
+        # browser history into this attempt's diagnostic export.
+        self._failure_inventory_scope = True
+        try:
+            return super().salvage()
+        finally:
+            self._failure_inventory_scope = False
+
     def _inventory_native(self, sid):
         if self.product != "doubaowork":
-            return super()._inventory_native(sid)
+            selected = getattr(self, "_native_session_id", None)
+            if getattr(self, "_failure_inventory_scope", False) and not selected:
+                return {}
+            rows = super()._inventory_native(sid)
+            return {path: info for path, info in rows.items()
+                    if not selected or PureWindowsPath(path).stem == selected}
         from .backend import powershell, _decode_output
         selected = getattr(self, "_native_session_id", None)
         row = self.store.get(self.key) if getattr(self, "store", None) else {}
-        if row.get("dispatch_armed_at") and not selected:
+        if (row.get("dispatch_armed_at") or getattr(self, "_failure_inventory_scope", False)) and not selected:
             try:
                 data = json.loads(self.client.windows_download(sid, r"C:\ProgramData\WGUI\staging\native-navigation.json").decode("utf-8-sig"))
                 if isinstance(data, dict) and {"code", "data"} <= data.keys(): data = data["data"]
@@ -69,6 +83,8 @@ $out=ConvertTo-Json -InputObject $rows -Compress;[Console]::Out.Write([Convert]:
             "version": installed[0].get("DisplayVersion") if len(installed) == 1 else None,
             "source": "Windows installed application registry", "observations": installed})
         if self.product == "doubaowork":
+            from .doubao_device import verify
+            verify(self, sid)
             from .doubao_runtime import prepare
             prepare(self, sid)
 
@@ -101,7 +117,7 @@ $out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write(
     def _bound_native(self, sid, before, report, identity, prompt, stage):
         from .backend import GUEST_WORKSPACE, _check_native_binding
         product = json.loads(self.client.download(sid, f"/logs/agent/native-trajectory/{self.product}-trajectory/report.json"))
-        if self.product == "doubaowork" and product.get("completion_source") == "doubaowork_native_trace":
+        if product.get("completion_source") == self.product + "_native_trace":
             self._native_session_id = product.get("session_id")
         after = self._inventory_native(sid)
         atomic_json(self.staging / "metadata" / ("native-" + stage + ".json"), after)

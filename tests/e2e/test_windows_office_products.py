@@ -17,6 +17,45 @@ from src.e2e.store import BatchStore
 from tests.e2e.test_scheduler import FakeDriver, Provider
 
 
+@pytest.mark.parametrize("observation,code", [
+    ({"registered": True, "device_sha256": "5961b0dd3501e3069be8da356ef49c8376f1e085c26ff714eec9189eb914cf20"}, "TEMPLATE_DEVICE_CLONED"),
+    ({"registered": False, "device_sha256": hashlib.sha256(b"").hexdigest()}, "DEVICE_REGISTRATION_MISSING"),
+    ({"registered": True, "device_sha256": "not-a-digest"}, "DEVICE_OBSERVATION_INVALID"),
+])
+def test_doubao_device_gate_rejects_cloned_or_missing_registration(observation, code):
+    from src.e2e.doubao_device import validate
+    with pytest.raises(E2EError, match=code):
+        validate(observation)
+
+
+@pytest.mark.parametrize("product", ["doubaowork", "qwenwork"])
+def test_failure_before_submission_never_exports_synced_history(product):
+    from types import SimpleNamespace
+    from src.e2e.product_driver import ProductSandboxMixin
+
+    class Base:
+        def salvage(self):
+            return self._inventory_native("owned")
+        def _inventory_native(self, sid):
+            pytest.fail("Must not enumerate unowned history")
+    class Driver(ProductSandboxMixin, Base):
+        pass
+
+    reads = []
+    def download(sid, path):
+        reads.append(path)
+        raise FileNotFoundError(path)
+    driver = Driver()
+    driver.product = product
+    driver.key = "attempt"
+    driver.store = SimpleNamespace(get=lambda key: {})
+    driver.client = SimpleNamespace(windows_download=download,
+        windows_execute=lambda *args, **kwargs: pytest.fail("Must not enumerate unowned history"))
+    assert driver.salvage() == {}
+    assert not driver._failure_inventory_scope
+    assert reads == ([r"C:\ProgramData\WGUI\staging\native-navigation.json"] if product == "doubaowork" else [])
+
+
 def fixture(path, product, prompt, identity):
     workflow = {"model": "高级" if product == "qwenwork" else "自动", "permission": "full_access", "mode": "通用", "workspace": GUEST_WORKSPACE}
     if product == "doubaowork":
