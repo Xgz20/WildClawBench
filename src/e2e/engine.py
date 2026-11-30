@@ -133,6 +133,12 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
         archived=read_json(original/"metadata/native-binding.json")
         binding=normalize_workbuddy(inside(original,outcome["native_path"]),identity=outcome["identity"],prompt=prompt,guest_cwd=archived["session"]["cwd"],
             requested_model=unit["model"],requested_max_mode=unit.get("max_mode",False),report=outcome["report"],**{k:archived["controller_binding"][k] for k in ["product_report","diagnostics"]})
+    elif unit["harness"] in {"qwenwork", "doubaowork"}:
+        from .product_trace import normalize_product
+        archived = read_json(original / "metadata/native-binding.json")
+        binding = normalize_product(inside(original, outcome["native_path"]), identity=outcome["identity"],
+            prompt=prompt, guest_cwd=archived["session"]["cwd"], requested_model=unit["model"],
+            requested_effort=unit.get("reasoning_effort"), report=outcome["report"], **archived["controller_binding"])
     else:
         binding = normalize_rollout(inside(original, outcome["native_path"]), identity=outcome["identity"], prompt=prompt,
                                     guest_cwd=outcome["binding_cwd"] if "binding_cwd" in outcome else

@@ -1,0 +1,95 @@
+"""Native QwenWork and DoubaoWork execution on an existing Windows template."""
+import hashlib
+import json
+from pathlib import PureWindowsPath
+import shlex
+
+from .common import E2EError, atomic_json
+from .product_trace import normalize_product
+
+
+class ProductSandboxMixin:
+    def _prepare_runtime(self, sid):
+        script = """import hashlib, importlib.util, json, pathlib, typing
+from controller.contracts.models import ProductUIConfig, RunRequestV2
+product = PRODUCT
+spec = importlib.util.find_spec('guest.products.' + product + '.ui_driver')
+root = pathlib.Path(spec.origin).parent if spec and spec.origin else None
+print(json.dumps({'products': list(typing.get_args(RunRequestV2.model_fields['product'].annotation)),
+ 'ui_fields': list(ProductUIConfig.model_fields),
+ 'driver_sha256': hashlib.sha256((root/'ui_driver.py').read_bytes()).hexdigest() if root else None}))
+""".replace("PRODUCT", repr(self.product))
+        value = json.loads(self.client.checked(sid, "/opt/wgui-venv/bin/python -c " + shlex.quote(script), timeout=30))
+        atomic_json(self.staging / "metadata/controller-capabilities.json", value)
+        if self.product not in value.get("products", []) or not {"model", "permission", "mode"} <= {"model", *value.get("ui_fields", [])}:
+            raise E2EError("DEPLOYED_CONTROLLER_PRODUCT_UNSUPPORTED: " + self.product)
+        if self.product == "doubaowork":
+            from .doubao_runtime import prepare
+            prepare(self, sid)
+
+    def _read_diagnostics(self, sid):
+        value = json.loads(self.client.windows_download(sid, r"C:\ProgramData\WGUI\staging\diagnostics.json").decode("utf-8-sig"))
+        if isinstance(value, dict) and {"code", "msg", "data"} <= value.keys():
+            if value["code"] != 0:
+                raise E2EError("PRODUCT_DIAGNOSTICS_DOWNLOAD_REJECTED")
+            value = value["data"]
+        return value
+
+    def _usage_rows(self, sid, session_id):
+        from .backend import powershell, _decode_output
+        if self.product != "qwenwork":
+            return []
+        # The primary conversation is selected first. Never scrape other users'
+        # session directories or trust a controller token total without its log.
+        script = r"""$ErrorActionPreference='Stop';$rows=@();$sid=__SESSION__;
+$roots=@(Get-ChildItem -LiteralPath 'C:\Users\Docker\.qwenworkcn\logs\sessions' -Directory -ErrorAction SilentlyContinue|ForEach-Object {Join-Path $_.FullName $sid}|Where-Object {Test-Path -LiteralPath $_});
+if($roots.Count -eq 1){$files=@(Get-ChildItem -LiteralPath (Join-Path $roots[0] 'segments') -Filter '*.jsonl' -File);foreach($f in $files){if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'USAGE_LINK_FORBIDDEN'};foreach($line in [IO.File]::ReadAllLines($f.FullName)){if($line.Trim()){$rows+=($line|ConvertFrom-Json)}}}};
+$out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($out)))
+""".replace("__SESSION__", "'" + session_id.replace("'", "''") + "'")
+        try:
+            rows = _decode_output(self.client.windows_execute(sid, powershell(script), timeout=60))
+            return rows if isinstance(rows, list) else []
+        except Exception as error:
+            atomic_json(self.staging / "metadata/usage-collection-warning.json", {"error": str(error)})
+            return []
+
+    def _bound_native(self, sid, before, report, identity, prompt, stage):
+        from .backend import GUEST_WORKSPACE, _check_native_binding
+        after = self._inventory_native(sid)
+        atomic_json(self.staging / "metadata" / ("native-" + stage + ".json"), after)
+        changed = [path for path in after if before.get(path) != after[path]]
+        product = json.loads(self.client.download(sid, f"/logs/agent/native-trajectory/{self.product}-trajectory/report.json"))
+        diagnostics = self._read_diagnostics(sid)
+        usage_rows = self._usage_rows(sid, product.get("session_id", ""))
+        atomic_json(self.staging / "metadata" / (self.product + "-product-report.json"), product)
+        atomic_json(self.staging / "metadata" / (self.product + "-diagnostics.json"), diagnostics)
+        atomic_json(self.staging / "metadata" / (self.product + "-usage-segments.json"), usage_rows)
+        directory = self.staging / "native" / stage
+        directory.mkdir(parents=True, exist_ok=True)
+        bound, failures = [], []
+        for path in changed:
+            windows_path = PureWindowsPath(path)
+            if not windows_path.is_relative_to(PureWindowsPath(self.native_root)):
+                raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
+            # trajectory.jsonl is repeated in Doubao subagents. A digest prefix
+            # prevents overwrites even when a failed attempt has multiple logs.
+            name = hashlib.sha256(path.encode()).hexdigest()[:12] + "-" + windows_path.name
+            data = self.client.windows_download(sid, path)
+            if len(data) != after[path]["Length"] or hashlib.sha256(data).hexdigest() != after[path]["Sha256"]:
+                raise E2EError("NATIVE_TRANSFER_MISMATCH")
+            local = directory / name
+            local.write_bytes(data)
+            session_id = windows_path.stem if self.product == "qwenwork" else windows_path.parents[3].name
+            ownership = {"source_path": path, "session_id": session_id, "fresh": path not in before,
+                         "changed_count": len(changed), "raw_sha256": hashlib.sha256(data).hexdigest()}
+            try:
+                binding = normalize_product(local, product=self.product, identity=identity, prompt=prompt,
+                    guest_cwd=GUEST_WORKSPACE, requested_model=self.unit["model"], requested_effort=self.unit.get("reasoning_effort"), report=report,
+                    product_report=product, diagnostics=diagnostics, ownership=ownership, usage_rows=usage_rows)
+                bound.append((local, binding))
+            except E2EError as error:
+                failures.append({"file": name, "error": str(error)})
+        _check_native_binding(self.staging, stage, changed, bound, failures)
+        return bound[0]
+
+

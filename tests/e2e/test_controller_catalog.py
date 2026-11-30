@@ -10,8 +10,8 @@ from src.e2e.preparation import normalize_plan
 def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connections():
     catalog = builtin_catalog()
     profiles = default_profiles()
-    assert {p["harness"] for p in profiles} == {"astronstudio", "workbuddy", "chatgpt-desktop"}
-    assert {p["template"] for p in profiles if p["harness"] != "chatgpt-desktop"} == {DEFAULT_AGENTCUBE_TEMPLATE}
+    assert {p["harness"] for p in profiles} == {"astronstudio", "workbuddy", "chatgpt-desktop", "qwenwork", "doubaowork"}
+    assert {p["template"] for p in profiles if p["harness"] in {"astronstudio", "workbuddy"}} == {DEFAULT_AGENTCUBE_TEMPLATE}
     desktop = next(p for p in profiles if p["harness"] == "chatgpt-desktop")
     assert desktop["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE
     assert desktop["template_namespace"] == "agentcube-windows"
@@ -38,7 +38,7 @@ def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connecti
 
 def test_default_chatgpt_profile_is_independent_of_the_shared_template():
     profiles = default_profiles(template="another-astudio-template")
-    assert {row["template"] for row in profiles if row["harness"] != "chatgpt-desktop"} == {"another-astudio-template"}
+    assert {row["template"] for row in profiles if row["harness"] in {"astronstudio", "workbuddy"}} == {"another-astudio-template"}
     desktop = next(row for row in profiles if row["harness"] == "chatgpt-desktop")
     assert desktop["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE
     desktop["models"].clear()
@@ -52,7 +52,7 @@ def test_describe_publishes_default_chatgpt_and_preserves_explicit_file_replacem
     repo = Path(__file__).resolve().parents[2]
     description = describe(repo)
     assert {row["harness"] for row in description["profiles"] if row["enabled"]} == {
-        "astronstudio", "workbuddy", "chatgpt-desktop"
+        "astronstudio", "workbuddy", "chatgpt-desktop", "qwenwork", "doubaowork"
     }
     desktop = next(row for row in description["profiles"] if row["harness"] == "chatgpt-desktop")
     external = tmp_path / "capabilities.json"

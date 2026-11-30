@@ -205,7 +205,7 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
     binding = proof["native_binding"]
     # Preserve native clock values. Flow duration stays unavailable because the
     # guest timestamps have not been calibrated against the controller clock.
-    if unit["harness"]=="workbuddy":
+    if unit["harness"] in {"workbuddy", "qwenwork", "doubaowork"}:
         started_at=binding.get("native_started_at");finished_at=binding.get("native_finished_at")
     else:
         native_path = next((evidence / "trace/raw").glob("rollout-*.jsonl"))
@@ -224,7 +224,7 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
               "model": {"requested_id": unit["model"], "actual_id": ready["actual_model"],
                         "reasoning_effort": ready["reasoning_effort"], "verification_status": "verified"},
               "execution": {"business_status": "completed", "started_at": started_at,
-                            "finished_at": finished_at, "duration_seconds": None,
+                            "finished_at": finished_at, "duration_seconds": resources["metrics"]["timing"]["duration_seconds"]["value"],
                             "agent_duration_seconds": (binding["native_duration_ms"] / 1000
                                 if isinstance(binding.get("native_duration_ms"), (int, float)) else None), "error": None},
               "prompt": {"sha256": task["prompt_sha256"], "send_status": "sent", "sent_at": started_at},
@@ -310,7 +310,7 @@ def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task:
     prepare = load_script(installed / "prepare-web-e2e-workspaces/scripts/prepare_web_e2e_workspaces.py", "sandbox_frozen_web_prepare")
     scoring_prepare = load_script(installed / "prepare-web-e2e-workspaces/scripts/prepare_scoring_workspace.py", "sandbox_frozen_web_scoring_prepare")
     source = read_json(inside(batch, task["input_root"]) / "private-scoring/web-task-source.json")
-    harness_name = {"astronstudio": "AstronStudio", "workbuddy": "WorkBuddy",
+    harness_name = {"astronstudio": "AstronStudio", "workbuddy": "WorkBuddy", "qwenwork": "QwenWork", "doubaowork": "DoubaoWork",
                     "chatgpt-desktop": "ChatGPT 桌面端"}.get(unit["harness"], unit["harness"])
     identity = ready["identity"]
     package = temporary / "unit"

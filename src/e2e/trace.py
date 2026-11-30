@@ -411,7 +411,7 @@ def ensure_resource_coverage(document: dict) -> dict:
 
 
 def resource_metrics(identity: dict, binding: dict, sources: list[dict]) -> dict:
-    if binding.get("adapter")=="agentcube-workbuddy-native":
+    if binding.get("adapter") in {"agentcube-workbuddy-native", "agentcube-qwenwork-native", "agentcube-doubaowork-native"}:
         native=binding["native_resources"]
         return ensure_resource_coverage({"schema_id":"urn:wildclawbench:schema:general-e2e:resource-metrics:v1","schema_version":1,"identity":identity,
             "collection":{"collector":binding["adapter"],"version":"0.1.0","status":"partial","collected_at":utc_now(),"sources":sources,"excluded_scope":["controller","judge","unlinked_child_agents"],"known_subtotals":native.get("collection",{}).get("known_subtotals",{}),"warnings":native.get("collection",{}).get("warnings",[])},"metrics":native["metrics"]})

@@ -312,7 +312,8 @@ def normalize_plan(raw: dict) -> dict:
             raise E2EError("HARNESS_UNIT_UNKNOWN_KEYS")
         default_template = (
             DEFAULT_CHATGPT_DESKTOP_TEMPLATE
-            if raw_unit.get("harness") == "chatgpt-desktop" else DEFAULT_AGENTCUBE_TEMPLATE
+            if raw_unit.get("harness") == "chatgpt-desktop" else
+            "winarena-pc-20261125-a" if raw_unit.get("harness") in {"qwenwork", "doubaowork"} else DEFAULT_AGENTCUBE_TEMPLATE
         )
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
                 "model": raw_unit.get("model"), "reasoning_effort": raw_unit.get("reasoning_effort"),
@@ -321,7 +322,7 @@ def normalize_plan(raw: dict) -> dict:
                 "timeout_override": raw_unit.get("timeout_override", plan["timeout_override"])}
         if not isinstance(unit["model"], str) or not unit["model"].strip():
             raise E2EError("TESTED_MODEL_REQUIRED")
-        if unit["harness"] not in {"astronstudio", "workbuddy", "chatgpt-desktop"} or unit["backend"] != "agentcube":
+        if unit["harness"] not in {"astronstudio", "workbuddy", "chatgpt-desktop", "qwenwork", "doubaowork"} or unit["backend"] != "agentcube":
             raise E2EError("SANDBOX_DRIVER_UNAVAILABLE: " + str(unit["harness"]))
         if type(unit["max_concurrency"]) is not int or unit["max_concurrency"] < 1:
             raise E2EError("UNIT_CONCURRENCY_INVALID")
@@ -338,6 +339,14 @@ def normalize_plan(raw: dict) -> dict:
                 unit["chatgpt_permission"] = permission
             elif unit["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
                 unit["chatgpt_permission"] = "full access"
+        elif unit["harness"] == "doubaowork":
+            if unit["reasoning_effort"] not in {None, "none", "low", "medium", "high"}:
+                raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
+            if unit["reasoning_effort"] == "none": unit["reasoning_effort"] = None
+        elif unit["harness"] == "qwenwork":
+            if unit["reasoning_effort"] not in {None, "none"}:
+                raise E2EError("PRODUCT_REASONING_NOT_SUPPORTED: model tier is selected through model")
+            unit["reasoning_effort"] = None
         elif unit["reasoning_effort"] is not None and str(unit["reasoning_effort"]).casefold() not in {"none", "high", "max"}:
             raise E2EError("ASTUDIO_REASONING_UNSUPPORTED")
         if "chatgpt_permission" in raw_unit and unit["harness"] != "chatgpt-desktop":

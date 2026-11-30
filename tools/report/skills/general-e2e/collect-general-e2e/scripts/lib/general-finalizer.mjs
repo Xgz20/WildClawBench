@@ -41,6 +41,7 @@ import { readFrozenStartRejection } from '../../vendor/e2e-shared/astronstudio-s
 import { verifyChildSdkArchive } from '../../vendor/e2e-shared/workbuddy-jsonl-metrics/children.mjs';
 import { verifyAgentCubeNative } from './agentcube-native-verification.mjs';
 import { verifyAgentCubeWorkBuddy } from '../../vendor/e2e-shared/general-resource-supplements/agentcube-workbuddy-binding.mjs';
+import { verifyAgentCubeProduct } from '../../vendor/e2e-shared/general-resource-supplements/agentcube-product-binding.mjs';
 import { verifyArchivedLoomy, verifyLoomyResources } from '../../vendor/e2e-shared/loomy/verification.mjs';
 import {loadDiagnosticArtifacts,loadFrameworkAuditArtifacts} from "../../vendor/e2e-shared/astronstudio-runtime/diagnostics.mjs";
 
@@ -824,6 +825,11 @@ async function verifyCollectionWithReceipt(options, unitRoot, receiptSource) {
     if(record.harness?.id==='workbuddy' && index.adapter?.id==='agentcube-workbuddy-native'){
       const declaredState=await readJsonFile(join(evidenceRoot,'execution','automation-state.json'));
       await verifyAgentCubeWorkBuddy({unitRoot,traceRoot,index,stateBytes:declaredState.bytes,record});
+    }
+    if (['qwenwork', 'doubaowork'].includes(record.harness?.id)
+        && index.adapter?.id === `agentcube-${record.harness.id}-native`) {
+      const declaredState = await readJsonFile(join(evidenceRoot, 'execution', 'automation-state.json'));
+      await verifyAgentCubeProduct({unitRoot, traceRoot, index, stateBytes: declaredState.bytes, record});
     }
     if (record.harness?.id === 'astronstudio') {
       const declaredState = await readJsonFile(join(evidenceRoot, 'execution', 'automation-state.json'));

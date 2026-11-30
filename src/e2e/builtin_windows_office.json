@@ -1,0 +1,116 @@
+{
+  "profiles": [
+    {
+      "id": "qwenwork-winarena-pc-20261125-a",
+      "harness": "qwenwork",
+      "display_name": "QwenWork",
+      "backend": "agentcube",
+      "template": "winarena-pc-20261125-a",
+      "template_namespace": "agentcube-windows",
+      "enabled": true,
+      "models": [
+        {
+          "id": "标准",
+          "display_name": "标准",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none"
+          ]
+        },
+        {
+          "id": "高级",
+          "display_name": "高级",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none"
+          ]
+        },
+        {
+          "id": "Qwen3.8-Max",
+          "display_name": "Qwen3.8-Max",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none"
+          ]
+        }
+      ],
+      "reasoning_efforts": [
+        "none"
+      ],
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "default_model": "高级",
+      "default_permission": "full access",
+      "controller_revision": "4adaa72571149964ac0d8e44dcfab3228b79a14a",
+      "model_catalog_source": "windows-agent-arena-native-tier",
+      "driver_sha256": "9cb1b3574a3a707160d9ea11f5e4b59b01c1538b30934490a12de71ee9322b44",
+      "allow_unlisted_builtin_models": false,
+      "custom_models_supported": false,
+      "client_version": "1.5.0"
+    },
+    {
+      "id": "doubaowork-winarena-pc-20261125-a",
+      "harness": "doubaowork",
+      "display_name": "DoubaoWork",
+      "backend": "agentcube",
+      "template": "winarena-pc-20261125-a",
+      "template_namespace": "agentcube-windows",
+      "enabled": true,
+      "models": [
+        {
+          "id": "自动",
+          "display_name": "自动",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "豆包 2.1 Lite",
+          "display_name": "豆包 2.1 Lite",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "豆包 2.1 Pro",
+          "display_name": "豆包 2.1 Pro",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "reasoning_efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "default_model": "自动",
+      "default_permission": "full access",
+      "controller_revision": "4adaa72571149964ac0d8e44dcfab3228b79a14a",
+      "model_catalog_source": "windows-agent-arena-native-tier",
+      "driver_sha256": "b51d7a360b9bcd0b5e71f18a06e4b76ec61d3de6e228336be67ba19517987a30",
+      "allow_unlisted_builtin_models": false,
+      "custom_models_supported": false,
+      "client_version": "2.36.15"
+    }
+  ]
+}

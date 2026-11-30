@@ -11,6 +11,7 @@ from .common import E2EError
 
 CATALOG = Path(__file__).with_name("builtin_models.json")
 CHATGPT_PROFILE = Path(__file__).with_name("builtin_chatgpt_desktop.json")
+OFFICE_PROFILES = Path(__file__).with_name("builtin_windows_office.json")
 
 
 def builtin_catalog():
@@ -177,4 +178,4 @@ def default_profiles(template=DEFAULT_AGENTCUBE_TEMPLATE):
     desktop = json.loads(CHATGPT_PROFILE.read_text(encoding="utf-8"))
     if desktop["template"] != DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
         raise E2EError("CHATGPT_DEFAULT_TEMPLATE_MISMATCH")
-    return [*profiles, desktop]
+    return [*profiles, desktop, *json.loads(OFFICE_PROFILES.read_text(encoding="utf-8"))["profiles"]]
