@@ -424,11 +424,15 @@ def import_package(archive: Path, receipt_path: Path | None, workspace: Path) ->
                     raise E2EError("IMPORTED_PACKAGE_INPUT_DRIFT")
         for entry in index["exported"]:
             for capsule_entry in [entry, *entry.get("supplements", [])]:
+                capsule = inside(destination, capsule_entry["capsule"])
                 if capsule_entry.get("projection"):
-                    verify_projection(inside(destination, capsule_entry["capsule"]))
-                execution = inside(destination, capsule_entry["capsule"]) / "execution"
+                    verify_projection(capsule)
+                expected_archive = "execution-export.zip" if capsule_entry.get("projection") else "execution-original.zip"
+                capsule_receipt = read_json(capsule / "receipt.json")
+                if capsule_receipt["archive"] != expected_archive:
+                    raise E2EError("IMPORTED_CAPSULE_ARCHIVE_PATH_INVALID")
+                execution = capsule / "execution"
                 imported_receipt = verify_execution(execution)
-                capsule_receipt = read_json(inside(destination, capsule_entry["capsule"]) / "receipt.json")
                 if imported_receipt["identity"] != capsule_entry["identity"] or imported_receipt["archive_sha256"] != capsule_receipt["archive_sha256"]:
                     raise E2EError("IMPORTED_CAPSULE_BINDING_DRIFT")
         _protect_scoring_contexts(destination, index)
@@ -452,9 +456,12 @@ def import_package(archive: Path, receipt_path: Path | None, workspace: Path) ->
                 capsule_receipt = read_json(capsule / "receipt.json")
                 if capsule_receipt["identity"] != capsule_entry["identity"]:
                     raise E2EError("IMPORTED_CAPSULE_IDENTITY_MISMATCH")
+                expected_archive = "execution-export.zip" if capsule_entry.get("projection") else "execution-original.zip"
+                if capsule_receipt["archive"] != expected_archive:
+                    raise E2EError("IMPORTED_CAPSULE_ARCHIVE_PATH_INVALID")
                 if capsule_entry.get("projection"):
                     verify_projection(capsule)
-                import_execution(capsule / capsule_receipt["archive"], capsule / "receipt.json", capsule / "execution")
+                import_execution(capsule / expected_archive, capsule / "receipt.json", capsule / "execution")
             if entry.get("scoring_context"):
                 context = entry["scoring_context"]
                 contexts.append({**context, "context_root": str(inside(destination, context["context_root"])),

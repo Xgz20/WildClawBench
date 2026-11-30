@@ -1,4 +1,6 @@
 import errno
+import hashlib
+import json
 import os
 import unittest
 import zipfile
@@ -57,6 +59,26 @@ class ResultPackageTests(unittest.TestCase):
         for path in ['collect/workspace/package-lock.json', 'collect/workspace/src/app.js',
                      'trace/node_modules/call.json', 'collect/workspace/dist/app.js', 'collect/workspace/__pycache__/answer.pyc']:
             self.assertFalse(runtime_member(path))
+
+    def test_capsule_receipt_cannot_redirect_import_to_a_host_archive(self):
+        output = self.fixture.root / "exports/safe.zip"
+        export_package(self.fixture.root, output, keys=["unit/run-0001/t0"])
+        with zipfile.ZipFile(output) as source:
+            members = [(info, source.read(info)) for info in source.infolist()]
+        receipt_name = next(info.filename for info, _ in members if info.filename.startswith('capsules/') and info.filename.endswith('/receipt.json'))
+        data = dict((info.filename, raw) for info, raw in members)
+        value = json.loads(data[receipt_name]); value['archive'] = '../../outside.zip'
+        data[receipt_name] = json.dumps(value).encode()
+        integrity = json.loads(data['package-integrity.json'])
+        row = next(row for row in integrity['entries'] if row['path'] == receipt_name)
+        row.update(size=len(data[receipt_name]), sha256=hashlib.sha256(data[receipt_name]).hexdigest())
+        data['package-integrity.json'] = json.dumps(integrity).encode()
+        malicious = output.with_name('redirected.zip')
+        with zipfile.ZipFile(malicious, 'w') as archive:
+            for info, _ in members:
+                archive.writestr(info, data[info.filename])
+        with self.assertRaisesRegex(E2EError, 'CAPSULE_ARCHIVE_PATH_INVALID'):
+            import_package(malicious, None, self.fixture.root / 'rejected-import')
 
     def test_cleanup_failure_preserves_a_verified_export_and_receipt(self):
         output = self.fixture.root / "exports/result.zip"
