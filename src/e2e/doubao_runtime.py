@@ -86,6 +86,42 @@ def _wcb_set_prompt(self, prompt):
         original_write(win32clipboard, previous)
 
 DoubaoWorkUiAutomation.set_prompt = _wcb_set_prompt
+
+def _wcb_read_navigation(self):
+    import re
+    values = {}
+    if self.window is None:
+        return None
+    for control in self.window.descendants(control_type='Document'):
+        try:
+            if not control.is_visible(): continue
+            uri = str(control.legacy_properties().get('Value', ''))
+            match = re.fullmatch(r'chrome://doubaowork-chat/chat/([0-9]{10,25})', uri)
+            if match:
+                values[match[1]] = {'source': 'native-uia-document-url/v1', 'conversation_id': match[1],
+                    'uri': uri, 'prompt_sha256': getattr(self, '_wcb_prompt_sha256', None), 'observed_at_epoch': time.time()}
+        except Exception:
+            continue
+    return next(iter(values.values())) if len(values) == 1 else None
+
+_wcb_original_send_task = DoubaoWorkUiAutomation.send_task
+def _wcb_send_task(self):
+    if not getattr(self, '_wcb_prompt_sha256', None):
+        raise DoubaoWorkAutomationError('DOUBAOWORK_PROMPT_READBACK_REQUIRED')
+    result = _wcb_original_send_task(self)
+    self._wcb_submitted = True
+    self._wcb_submission_navigation = None
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        navigation = self._wcb_read_navigation()
+        if navigation and navigation['conversation_id'] not in getattr(self, '_wcb_native_baseline', set()):
+            self._wcb_submission_navigation = navigation
+            break
+        time.sleep(0.2)
+    return result
+
+DoubaoWorkUiAutomation._wcb_read_navigation = _wcb_read_navigation
+DoubaoWorkUiAutomation.send_task = _wcb_send_task
 '''
 
 
@@ -117,11 +153,30 @@ def adapt_sources(driver: bytes, ui: bytes, effort: str | None):
     source += '''
 _wcb_original_configure = DoubaoWorkUiDriver.configure
 _wcb_original_workflow = DoubaoWorkUiDriver._workflow_details
+_wcb_original_native_sessions = DoubaoWorkUiDriver._native_sessions
 async def _wcb_configure(self, config, credentials=None):
     await _wcb_original_configure(self, config, credentials)
     self._wcb_reasoning = REASONING
     self._wcb_actual_reasoning = None
     self._wcb_actual_model = None
+    self._wcb_baseline_sessions = set()
+    self._wcb_navigation = None
+def _wcb_native_sessions(self):
+    paths = _wcb_original_native_sessions(self)
+    if paths is None:
+        return None
+    automation = self._automation
+    if not automation or not getattr(automation, '_wcb_submitted', False):
+        self._wcb_baseline_sessions = {p.name for p in paths}
+        if automation: automation._wcb_native_baseline = set(self._wcb_baseline_sessions)
+        return paths
+    # Browser profiles synchronize other conversations during parallel runs.
+    # Use the current document's native ID, never the newest modified log.
+    navigation = self._wcb_navigation or getattr(automation, '_wcb_submission_navigation', None) or automation._wcb_read_navigation()
+    if not navigation or navigation['conversation_id'] in self._wcb_baseline_sessions:
+        return set()
+    self._wcb_navigation = navigation
+    return {p for p in paths if p.name == navigation['conversation_id']}
 def _wcb_workflow(self):
     value = _wcb_original_workflow(self)
     value.update(reasoning=self._wcb_reasoning, actual_reasoning=self._wcb_actual_reasoning,
@@ -129,10 +184,12 @@ def _wcb_workflow(self):
                  actual_model=self._wcb_actual_model,
                  prompt_verified_sha256=getattr(self._automation, "_wcb_prompt_sha256", None),
                  prompt_observed_sha256=getattr(self._automation, "_wcb_prompt_observed_sha256", None),
+                 native_navigation=self._wcb_navigation,
                  runtime_profile="wildclawbench.doubaowork-runtime/v1", prompt_transport="unchanged")
     return value
 DoubaoWorkUiDriver.configure = _wcb_configure
 DoubaoWorkUiDriver._workflow_details = _wcb_workflow
+DoubaoWorkUiDriver._native_sessions = _wcb_native_sessions
 '''.replace("REASONING", repr(None if effort in {None, "none"} else effort))
     ui_source = ui.decode("utf-8") + READBACK
     compile(source, "doubaowork/ui_driver.py", "exec")

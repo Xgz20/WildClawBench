@@ -100,6 +100,12 @@ export function analyzeProduct(bytes, input) {
       && productReport.workflow.actual_model.split(/\s+/).at(-1) === productReport.workflow.actual_reasoning, 'REASONING_UNVERIFIED');
   }
   const sid = productReport.session_id;
+  if (product === 'doubaowork' && productReport.workflow.native_navigation) {
+    const navigation = productReport.workflow.native_navigation;
+    ensure(navigation.source === 'native-uia-document-url/v1' && navigation.conversation_id === sid
+      && navigation.uri === `chrome://doubaowork-chat/chat/${sid}`
+      && navigation.prompt_sha256 === sha(Buffer.from(prompt)), 'NAVIGATION_BINDING_MISMATCH');
+  }
   ensure(typeof sid === 'string' && sid.length > 0 && ownership?.session_id === sid
     && ownership.changed_count === 1 && ownership.fresh === true, 'FRESH_SESSION_REQUIRED');
   ensure(ownership.raw_sha256 === sha(bytes), 'RAW_HASH_MISMATCH');

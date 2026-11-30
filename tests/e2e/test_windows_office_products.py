@@ -107,6 +107,7 @@ def test_doubao_native_reasoning_checks_readback_instead_of_click_success():
             if isinstance(control, str) and self.apply: self.current = control
         def _stage(self, text): self.stages.append(text)
         def set_prompt(self, prompt): pass
+        def send_task(self): pass
 
     scope = {"DoubaoWorkUiAutomation": Menu, "DoubaoWorkReasoning": SimpleNamespace(coerce=lambda value: SimpleNamespace(value={"high": "高"}[value])),
              "_contains": lambda text, needle: needle in text, "_norm": lambda text: text.strip(),
@@ -172,6 +173,7 @@ def test_prompt_clipboard_is_restored_after_exact_composer_readback(monkeypatch)
             # Simulate Electron consuming Ctrl+V after the old finally block.
             self.editor = clipboard.value
         def _stage(self, value): self.stages.append(value)
+        def send_task(self): pass
 
     ticks = count()
     scope = {'DoubaoWorkUiAutomation': Editor, 'DoubaoWorkAutomationError': ValueError,
@@ -184,6 +186,27 @@ def test_prompt_clipboard_is_restored_after_exact_composer_readback(monkeypatch)
     active = Editor(); active.corrupt = True
     with pytest.raises(ValueError, match='READBACK_MISMATCH'): active.set_prompt('complete prompt')
     assert active._wcb_prompt_sha256 is None and clipboard.value == 'previous'
+
+
+def test_native_navigation_uses_visible_document_identity_only():
+    from types import SimpleNamespace
+    import time
+    from src.e2e.doubao_runtime import READBACK
+    class UI:
+        def set_prompt(self, prompt): pass
+        def send_task(self): pass
+    scope = {'DoubaoWorkUiAutomation': UI, 'time': time}
+    exec(READBACK, scope)
+    def document(uri, visible=True):
+        return SimpleNamespace(is_visible=lambda: visible, legacy_properties=lambda: {'Value': uri})
+    ui = UI(); ui._wcb_prompt_sha256 = 'expected'
+    ui.window = SimpleNamespace(descendants=lambda **kw: [document('chrome://doubaowork-chat/chat/38457633860027650'),
+        document('chrome://doubaowork-chat/chat/38457469761573890', False)])
+    value = ui._wcb_read_navigation()
+    assert value['conversation_id'] == '38457633860027650' and value['prompt_sha256'] == 'expected'
+    ui.window = SimpleNamespace(descendants=lambda **kw: [document('chrome://doubaowork-chat/chat/38457633860027650'),
+        document('chrome://doubaowork-chat/chat/38457469761573890')])
+    assert ui._wcb_read_navigation() is None
 
 
 def test_doubao_binds_only_controller_session_across_chromium_profiles(tmp_path):
@@ -255,6 +278,7 @@ def test_seal_and_frozen_scoring_handoff(tmp_path, product, scene):
             record = read_json(Path(context["context_root"]) / context["score_task_root"] / "execution_record.json")
             assert record["usage"]["total_tokens"] == (120 if product == "qwenwork" else None)
             assert record["tools"]["call_count"] == 1
+            assert record["execution"]["duration_seconds"] == (None if product == "qwenwork" else 2)
     finally:
         for path in tmp_path.rglob("*"):
             if path.is_dir(): path.chmod(0o700)

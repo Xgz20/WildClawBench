@@ -336,7 +336,9 @@ def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task:
         shutil.copyfile(prompt_lock, execution_task / "metadata/prompt.json")
     resources = read_json(restored / "resource-metrics.json")
     record = prepare.execution_record(identity["batch_id"], unit["harness"], harness_name, ready["actual_model"], task["task_id"])
-    record["execution"].update(status="completed", agent_duration_seconds=resources["metrics"]["timing"]["agent_duration_seconds"]["value"])
+    record["execution"].update(status="completed",
+        duration_seconds=resources["metrics"]["timing"]["duration_seconds"]["value"],
+        agent_duration_seconds=resources["metrics"]["timing"]["agent_duration_seconds"]["value"])
     record["usage"].update({key: metric["value"] for group in ("usage", "requests")
                             for key, metric in resources["metrics"][group].items()})
     record["tools"]["call_count"] = resources["metrics"]["tools"]["call_count"]["value"]
