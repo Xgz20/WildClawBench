@@ -1,0 +1,39 @@
+{
+  "schema": "legal-eval.scorer-v05-server-build/v1",
+  "completed_at": "2026-11-30T13:01:59.904225+00:00",
+  "server": "172.31.101.44",
+  "build_root": "/data1/astron/claw/astronclaw-eval/image-builds/scorer-v0.5-amd64-20261130-1981a1f8",
+  "source_revision": "1981a1f8117f4e09b11eb3d90e31dd0df3885f65",
+  "image_tag": "wildclawbench-e2e-scorer:v0.5-amd64",
+  "image_id": "sha256:c5106f78dc50988a67e97f4fcf970cef1ec0a21a339f461638be6c1fa696a846",
+  "platform": "linux/amd64",
+  "parent_image_id": "sha256:3798a15285795624643c8599ae0436dbf7f9d964644b1faac0fd7184fcc3c47b",
+  "parent_image_unchanged": true,
+  "application_containers_unchanged": true,
+  "health": {
+    "status": "ok"
+  },
+  "runtime": {
+    "codex": "codex-cli 0.172.0",
+    "dsh": "0.2.2-rc.5",
+    "claudecode": "2.1.330 (Claude Code)",
+    "python": "3.11.9"
+  },
+  "checks": {
+    "managed_runtime": "PASS",
+    "cli_versions": "PASS",
+    "office": "PASS",
+    "browser": "PASS",
+    "synthetic_video": "PASS",
+    "original_media": "PASS",
+    "original_media_files": 2
+  },
+  "model_calls": 0,
+  "cicd_deployed": false,
+  "scoring_defaults_changed": false,
+  "existing_evaluations_changed": false,
+  "validation_sha256": "1d247a0725e2a3878d4bb012f57232c21de776bc37ccc5c2a2f3adc48efb87bd",
+  "case_media_sha256": "1fc1ab16221ba70c4a4025d85aed409aa05ec794abed1e3315a34e2cbea72f07",
+  "visible_to_backend_docker_context": true,
+  "backend_docker_context": "default"
+}
