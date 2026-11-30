@@ -101,6 +101,7 @@ def describe(repo: Path) -> dict:
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
             "case-attention-isolation-v1",
+            "execution-attention-reconcile-v1",
             "execution-recovery-upgrade-v1",
             "execution-recovery-completion-v1",
             "dispatch-controls-v1",

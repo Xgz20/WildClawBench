@@ -68,6 +68,30 @@ python eval/run_e2e.py --api-version 1 rerun-selected \
 `--cancel-before-dispatch` 仍创建可审计的新版本，但取消其派发。
 原 `rerun-case`、单轮重跑、执行历史和版本化导出接口保持兼容。
 
+## 单轮异常资源核验
+
+发布 `execution-attention-reconcile-v1` 的发行支持 `reconcile-attention`：
+
+```bash
+python eval/run_e2e.py --api-version 1 reconcile-attention \
+  --workspace-root /absolute/results --batch-id example \
+  --execution-key unit-a/run-0001/task-1 \
+  --expected-attempt-id exec-original --expected-session-id original-session \
+  --request-id inspect-original-001 --agentcube-config /absolute/identity.json
+```
+
+原观察器须退出、执行控制锁须空闲。命令只处理身份匹配的 `NEEDS_ATTENTION`
+轮次，使用原账号、端点与 session 核验。默认仅查询；只有平台明确返回该精确
+session 不存在，才释放本地资源占位。存活、超时、鉴权错误和泛化 404 均不视为证明。
+显式添加 `--cancel-original` 才请求回收该轮原沙箱；异步回收仍须核验消失。
+这会结束原任务，尚未采集的沙箱内资料可能无法保留，操作前应确认放弃原任务。
+
+结果采用 `wildclawbench.execution-attention-reconciliation/v1`，`can_rerun`
+仅表示资源已确认收口。原阶段、错误、attempt、已采集材料和其他轮次不改变；
+处理回执另存于旧执行目录的 `control/`。不创建任务、不发送 Prompt、不生成评分
+交接。随后由用户单独请求重跑，旧记录保留为历史，新版本需要重新评分。
+缺少 session ID 的创建异常仍须使用前述创建观测与归属核验流程，禁止猜测实例。
+
 ## 本地接续与覆盖
 
 结果包的 `selected_scope` 是本次导出范围，`parent_scope` 保留父批次全部执行身份。`not_exported` 与 `unavailable_executions` 区分未选择和未封存条目。选中题目的 `task-inputs/` 同时保留题目定义、发送 Prompt、依赖和私有评分材料。

@@ -1,0 +1,117 @@
+from copy import deepcopy
+from unittest.mock import Mock
+
+import pytest
+
+from src.e2e.attention import reconcile_attention
+from src.e2e.agentcube import AgentCubeConfig, PlatformError
+from src.e2e.common import E2EError
+from src.e2e.store import BatchStore
+from tests.e2e import test_scheduler as fixtures
+
+
+@pytest.fixture
+def attention():
+    fixture=fixtures.SchedulerTests();fixture.setUp()
+    store=BatchStore(fixture.root);row=store.rows()[0]
+    store.update(row['key'],'NEEDS_ATTENTION',resource_held=True,session_id='original-session',
+        runtime=fixture.config.public(),dispatch_armed_at='sent',error={'code':'FileNotFoundError','message':'report.json'},
+        preservation_error='FAILED_EXECUTION_COLLECTION_INCOMPLETE')
+    path=fixture.root/row['execution_root']/'staging/metadata'
+    path.mkdir(parents=True);(path/'failure.json').write_text('{"original":"evidence"}')
+    client=Mock()
+    client.confirm_session_absent.return_value={'confirmed':True,'session_id':'original-session','disposition':'already_absent'}
+    yield fixture,store,row,client
+    fixture.tearDown()
+
+
+def invoke(f,store,row,client,**kwargs):
+    return reconcile_attention(f.root,row['key'],row['attempt_id'],'original-session','one-request',f.config,
+        client_factory=lambda _:client,**kwargs)
+
+
+def test_confirmed_absence_releases_only_selected_reservation_without_dispatch(attention):
+    f,store,row,client=attention
+    before=deepcopy(store.rows());manifest=(f.root/'batch.json').read_bytes()
+    result=invoke(*attention)
+    after=store.get(row['key'])
+    assert result['can_rerun'] and not after['resource_held'] and after['phase']=='NEEDS_ATTENTION'
+    assert after['attempt_id']==row['attempt_id'] and after['preservation_error']==before[0]['preservation_error']
+    assert store.rows()[1:]==before[1:]
+    assert (f.root/'batch.json').read_bytes()==manifest
+    assert (f.root/row['execution_root']/'staging/metadata/failure.json').read_text()=='{"original":"evidence"}'
+    assert not (f.root/row['execution_root']/'execution-ready.json').exists()
+    client.confirm_session_absent.assert_called_once_with('original-session')
+    client.delete_session.assert_not_called();client.create_session.assert_not_called();client.submit_job.assert_not_called()
+    # The same attempt is now eligible for a new, explicitly requested version.
+    for other in store.rows()[1:]:store.update(other['key'],'CANCELLED',resource_held=False)
+    store.rerun_case(row['unit_id'],row['task_id'],'explicit-retry')
+    assert store.get(row['key'])['execution_version']==2
+    assert store.versions(row['key'])[0]['attempt_id']==row['attempt_id']
+
+
+@pytest.mark.parametrize('failure',['live','wrong_id','lookup_error'])
+def test_unconfirmed_state_never_releases_original_or_deletes_it(attention,failure):
+    f,store,row,client=attention;before=store.get(row['key'])
+    if failure=='lookup_error':client.confirm_session_absent.side_effect=PlatformError('NETWORK_UNAVAILABLE')
+    elif failure=='wrong_id':client.confirm_session_absent.return_value={'confirmed':True,'session_id':'different'}
+    else:client.confirm_session_absent.return_value={'confirmed':False,'session_id':'original-session'}
+    result=invoke(*attention)
+    assert not result['can_rerun'] and store.get(row['key'])==before
+    client.delete_session.assert_not_called()
+
+
+def test_explicit_cancel_targets_only_recorded_session_and_keeps_partial_evidence(attention):
+    f,store,row,client=attention
+    client.delete_session.return_value={'confirmed':True,'http_status':204}
+    result=invoke(*attention,cancel_original=True)
+    assert result['can_rerun'] and result['proof']['disposition']=='cancelled_by_operator'
+    client.delete_session.assert_called_once_with('original-session')
+    client.confirm_session_absent.assert_not_called();client.submit_job.assert_not_called()
+    assert (f.root/row['execution_root']/'staging/metadata/failure.json').exists()
+    assert store.get(row['key'])['phase']=='NEEDS_ATTENTION'
+
+
+def test_async_cancel_requires_exact_absence_proof_before_releasing(attention):
+    f,store,row,client=attention
+    client.delete_session.return_value={'confirmed':False,'http_status':202}
+    client.confirm_session_absent.side_effect=PlatformError('SESSION_ABSENCE_NOT_CONFIRMED')
+    result=invoke(*attention,cancel_original=True)
+    assert not result['can_rerun'] and store.get(row['key'])['resource_held']
+
+
+def test_changed_attempt_session_and_account_are_rejected_before_network(attention):
+    f,store,row,client=attention
+    for attempt,sid,config in [('other','original-session',f.config),
+        (row['attempt_id'],'other',f.config),(row['attempt_id'],'original-session',AgentCubeConfig(user_id='other'))]:
+        with pytest.raises(E2EError,match='IDENTITY'):
+            reconcile_attention(f.root,row['key'],attempt,sid,'bad-request',config,client_factory=lambda _:client)
+    client.confirm_session_absent.assert_not_called();client.delete_session.assert_not_called()
+    assert store.get(row['key'])['resource_held']
+
+
+def test_original_observer_lock_must_be_idle(attention):
+    from src.e2e.store import controller_lock
+    f,store,row,client=attention
+    with controller_lock(f.root):
+        with pytest.raises(E2EError,match='CONTROLLER_ALREADY_RUNNING'):invoke(*attention)
+    client.confirm_session_absent.assert_not_called()
+
+
+def test_machine_command_returns_resolution_receipt_not_execution_snapshot(attention,monkeypatch,capsys):
+    import json
+    from src.e2e.cli import main
+    from src.e2e import attention as module
+    f,store,row,client=attention
+    monkeypatch.setattr(AgentCubeConfig,'load',lambda _:f.config)
+    monkeypatch.setattr(module,'AgentCubeClient',lambda _:client)
+    # The CLI uses workspace/batches/<batch-id> while this fixture uses a direct root.
+    target=f.root.parent/'batches'/f.root.name;target.parent.mkdir();f.root.rename(target);f.root=target
+    result=main(['--api-version','1','reconcile-attention','--workspace-root',str(target.parent.parent),
+        '--batch-id',target.name,'--execution-key',row['key'],'--expected-attempt-id',row['attempt_id'],
+        '--expected-session-id','original-session','--request-id','cli-inspection'])
+    receipt=json.loads(capsys.readouterr().out)
+    assert result==0 and receipt['type']=='result'
+    assert receipt['data']['schema']=='wildclawbench.execution-attention-reconciliation/v1'
+    assert receipt['data']['can_rerun'] and 'executions' not in receipt['data']
+    client.delete_session.assert_not_called();client.submit_job.assert_not_called()

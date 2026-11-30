@@ -153,6 +153,14 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile.add_argument("--execution-key", required=True)
     reconcile.add_argument("--platform-proof", type=Path, required=True)
     reconcile.add_argument("--expected-proof-sha256", required=True)
+    attention = commands.add_parser('reconcile-attention', help='核验单轮原沙箱，或显式终止原任务后放开新版本重跑；不派题')
+    _batch(attention)
+    _agentcube(attention)
+    attention.add_argument('--execution-key', required=True)
+    attention.add_argument('--expected-attempt-id', required=True)
+    attention.add_argument('--expected-session-id', required=True)
+    attention.add_argument('--request-id', required=True)
+    attention.add_argument('--cancel-original', action='store_true')
     restore = commands.add_parser("restore", help="从原始备份生成新的本地工作副本")
     _batch(restore)
     restore.add_argument("--execution-key", required=True)
@@ -327,6 +335,14 @@ def _reconcile_absent_creation(args):
     from .creation_recovery import reconcile_absent_creation
     return reconcile_absent_creation(_batch_root(args), args.execution_key, args.platform_proof.resolve(),
                                      args.expected_proof_sha256, AgentCubeConfig.load(args.agentcube_config))
+
+
+def _reconcile_attention(args):
+    from .agentcube import AgentCubeConfig
+    from .attention import reconcile_attention
+    return reconcile_attention(_batch_root(args), args.execution_key, args.expected_attempt_id,
+        args.expected_session_id, args.request_id, AgentCubeConfig.load(args.agentcube_config),
+        cancel_original=args.cancel_original)
 
 
 def _retention_reap(args):
@@ -532,7 +548,7 @@ def main(argv=None) -> int:
             return 2
     handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "execution-history": _execution_history,
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup, "retention-reap": _retention_reap,
-                "reconcile-absent-creation": _reconcile_absent_creation, "validate-preprocess": _validate_preprocess,
+                "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "validate-preprocess": _validate_preprocess,
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score, "desktop-score": _desktop_score, "general-report": _general_report,
                 **{name: _public_command for name in ("describe", "catalog", "preflight", "events", "artifacts", "environment-status", "inspect-preprocess-asset", "recovery-check")}}
     try:
