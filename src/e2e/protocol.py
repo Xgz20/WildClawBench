@@ -120,6 +120,7 @@ def describe(repo: Path) -> dict:
             "offline-parent-report-inputs",
             "headless-general-scoring",
             "agentcube-desktop-scoring-v1",
+            "desktop-scoring-unlimited-concurrency-v1",
             "agentcube-desktop-scoring-effort-v1",
             "agentcube-desktop-scoring-models-v1",
             "agentcube-chatgpt-desktop-scoring-v1",

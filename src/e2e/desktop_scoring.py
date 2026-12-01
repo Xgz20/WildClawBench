@@ -113,8 +113,9 @@ def _config(value):
             config["reasoning_effort"] = effort
     identifier(config["template"], "template")
     config["template_binding"] = normalize_template_binding(value.get("template_binding"))
-    for key, lo, hi in (("concurrency", 1, 8), ("timeout_seconds", 60, 14400)):
-        if type(config[key]) is not int or not lo <= config[key] <= hi:
+    concurrency_limit = None if harness == "astudio" and os.environ.get("WCB_PUBLIC_UNLIMITED_CONCURRENCY") == "1" else 8
+    for key, lo, hi in (("concurrency", 1, concurrency_limit), ("timeout_seconds", 60, 14400)):
+        if type(config[key]) is not int or config[key] < lo or (hi is not None and config[key] > hi):
             raise E2EError("DESKTOP_SCORING_PARAMETER_INVALID")
     return config
 

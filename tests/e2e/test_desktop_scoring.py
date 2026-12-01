@@ -34,6 +34,21 @@ def browser_event(server, name, call, output, arguments=None):
 
 
 class DesktopScoringTests(unittest.TestCase):
+    def test_openapi_concurrency_is_positive_and_environment_scoped(self):
+        with patch.dict(scoring.os.environ):
+            scoring.os.environ.pop("WCB_PUBLIC_UNLIMITED_CONCURRENCY", None)
+            with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
+                scoring._config({**CONFIG, "concurrency": 100})
+            scoring.os.environ["WCB_PUBLIC_UNLIMITED_CONCURRENCY"] = "1"
+            self.assertEqual(scoring._config({**CONFIG, "concurrency": 100})["concurrency"], 100)
+            with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
+                scoring._config({**CONFIG, "harness": "chatgpt-desktop", "reasoning_effort": "low", "concurrency": 100})
+            for value in [0, -1, True, 1.5, "20", None]:
+                with self.subTest(value=value), self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
+                    scoring._config({**CONFIG, "concurrency": value})
+            with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
+                scoring._config({**CONFIG, "concurrency": 100, "timeout_seconds": 14401})
+
     def test_installation_uses_short_polls_and_waits_for_atomic_worker_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
             driver = object.__new__(scoring.ScoringDriver)
