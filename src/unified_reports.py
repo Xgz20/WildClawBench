@@ -109,15 +109,22 @@ def materials(source, item, task):
             root = Path(spec['path'])
             if root.is_symlink() or not any(root.resolve().is_relative_to(Path(base).resolve()) for base in source['roots']):
                 raise ValueError('REPORT_SOURCE_PATH_INVALID')
-            actual = inventory(root)
             expected = spec['entries']
+            # Frozen task inputs can intentionally contain relative links (for
+            # example bounded cleanup). Inventory link bytes without following
+            # them, and admit only links declared in the original input seal.
+            actual = inventory(root, allow_symlinks=any(entry['kind'] == 'symlink' for entry in expected))
+            observed = {entry['path']: entry for entry in actual}
             if {(entry['path'].rstrip('/'), entry['kind']) for entry in actual} != {(entry['path'].rstrip('/'), entry['kind']) for entry in expected}:
                 raise ValueError('REPORT_MATERIAL_DRIFT')
             for entry in expected:
                 if entry['kind'] == 'file':
                     checked({'path': str(root / entry['path']), 'sha256': entry['sha256']}, source['roots'])
                 elif entry['kind'] == 'symlink':
-                    raise ValueError('REPORT_SOURCE_SYMLINK')
+                    # Older input manifests bind link bytes by size/SHA only.
+                    fields = ('size', 'sha256') + (('target',) if 'target' in entry else ())
+                    if any(observed[entry['path']].get(field) != entry.get(field) for field in fields):
+                        raise ValueError('REPORT_MATERIAL_DRIFT')
             result[key] = _path_tree_sha256(root)
     if set(result) != {'workspace_exec_sha256', 'ground_truth_sha256'} or any(
             not isinstance(value, str) or len(value) != 64 for value in [*result.values(), original_task]):

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from src import unified_reports as reports
-from src.e2e.common import atomic_json, digest, file_sha256
+from src.e2e.common import E2EError, atomic_json, digest, file_sha256
 from src.utils.task_parser import parse_task_md
 from src.utils.eval_provenance import _path_tree_sha256
 from src.e2e.artifacts import inventory
@@ -76,6 +76,67 @@ echo true
         self.assertNotIn('mean_score', data['overall']['score'])
         self.assertEqual(data['rounds'][0]['total_score'], 0)
         self.assertEqual(data['presentation']['tables']['用例对比']['rows'][0], ['task1', 50, 50, 0])
+
+    def freeze_link(self, target='data.txt'):
+        link=self.exec_root/'original-link';link.symlink_to(target)
+        provenance=json.loads(self.provenance.read_text())
+        provenance['workspace_exec_sha256']=_path_tree_sha256(self.exec_root)
+        atomic_json(self.provenance,provenance)
+        task=json.loads(self.cli_task.read_text());task['_contract_provenance']=provenance
+        atomic_json(self.cli_task,task)
+        atomic_json(self.manifest,{'files':[{'path':'task.json','sha256':file_sha256(self.cli_task)}]})
+        for source in self.sources:
+            for row in source['rows']:
+                if source['kind']=='cli':
+                    row['provenance_file']['sha256']=file_sha256(self.provenance)
+                    row['task_file']['sha256']=file_sha256(self.cli_task)
+                    row['input_manifest']['sha256']=file_sha256(self.manifest)
+                    score=Path(row['score_file']['path']);receipt=json.loads(score.read_text())
+                    receipt['source_manifest_sha256']=digest(json.loads(self.manifest.read_text()))
+                    atomic_json(score,receipt);row['score_file']['sha256']=file_sha256(score)
+                else:
+                    row['materials']['workspace_exec_sha256']['entries']=inventory(self.exec_root,allow_symlinks=True)
+        return link
+
+    def test_declared_relative_and_dangling_links_keep_cross_platform_fingerprints(self):
+        for target in ('data.txt','missing-frozen-target'):
+            with self.subTest(target=target):
+                link=self.freeze_link(target)
+                before=link.lstat()
+                snapshot=reports.prepare(self.spec)
+                self.assertEqual(snapshot['task_ids'],['task1'])
+                self.assertEqual(snapshot['units'][0]['rows'][0]['task_definition']['materials'],
+                                 snapshot['units'][1]['rows'][0]['task_definition']['materials'])
+                self.assertEqual(link.readlink(),Path(target))
+                self.assertEqual(link.lstat().st_mtime_ns,before.st_mtime_ns)
+                link.unlink()
+
+    def test_link_target_drift_and_uncontained_links_are_rejected(self):
+        link=self.freeze_link();link.unlink();link.symlink_to('other-in-workspace')
+        with self.assertRaisesRegex(ValueError,'REPORT_MATERIAL_DRIFT'):
+            reports.prepare(self.spec)
+        link.unlink();link.symlink_to('../outside-workspace')
+        with self.assertRaisesRegex(E2EError,'WORKSPACE_LINK_TARGET_OUTSIDE'):
+            reports.prepare(self.spec)
+
+    def test_undeclared_links_and_task_file_links_remain_rejected(self):
+        link=self.exec_root/'not-in-frozen-inventory';link.symlink_to('data.txt')
+        with self.assertRaisesRegex(E2EError,'UNSUPPORTED_ARTIFACT_TYPE'):
+            reports.prepare(self.spec)
+        link.unlink()
+        original=self.task.with_name('original-task.md');self.task.rename(original);self.task.symlink_to(original.name)
+        with self.assertRaisesRegex(ValueError,'REPORT_SOURCE_PATH_INVALID'):
+            reports.prepare(self.spec)
+
+    def test_legacy_link_entries_verify_target_bytes_using_frozen_size_and_sha(self):
+        link=self.freeze_link()
+        for row in self.sources[1]['rows']:
+            for entry in row['materials']['workspace_exec_sha256']['entries']:
+                if entry['kind']=='symlink':entry.pop('target')
+        reports.prepare(self.spec)
+        link.unlink();link.symlink_to('different-target')
+        with self.assertRaisesRegex(ValueError,'REPORT_MATERIAL_DRIFT'):
+            reports.prepare(self.spec)
 
     def test_errors_and_missing_never_become_zero(self):
         row = self.sources[0]['rows'][1]
