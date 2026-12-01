@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import tempfile
 import uuid
 
 from .e2e.common import digest, file_sha256, read_json, atomic_json
@@ -24,6 +25,7 @@ from . import report_layouts, report_observations, report_web
 SPEC = 'wildclawbench.unified-report-spec/v1'
 SNAPSHOT = 'wildclawbench.unified-report-snapshot/v1'
 REPORT = 'wildclawbench.unified-report/v2'
+PREFLIGHT = 'wildclawbench.unified-report-preflight/v1'
 CONTRACT_FIELDS = ('task_id', 'prompt', 'automated_checks', 'llm_judge_rubric',
                    'rubric_criteria', 'grading_type', 'grading_weights', 'judge_evidence', 'env', 'skills', 'warmup')
 
@@ -31,6 +33,7 @@ CONTRACT_FIELDS = ('task_id', 'prompt', 'automated_checks', 'llm_judge_rubric',
 def describe():
     core, script = general.report_module()
     return {'schema': SPEC, 'snapshot_schema': SNAPSHOT, 'report_schema': REPORT,
+            'preflight_schema':PREFLIGHT,
             'adapter_sha256': file_sha256(Path(__file__)), 'report_skill_sha256': file_sha256(script),
             'renderer_sha256': file_sha256(Path(general.__file__)),
             'round_aggregation_sha256': file_sha256(Path(__file__).parent / 'e2e/round_reports.py'),
@@ -259,7 +262,9 @@ def _row(source, item, core):
     # native duration inferred from the orchestration duration.
     for field, value in (item.get('resources') or {}).items():
         if field in resource:
-            resource[field] = observation(value, source['kind'] + ' frozen execution receipt')
+            resource[field] = observation(value, item.get('resource_basis',{}).get(field,source['kind'] + ' frozen execution receipt'))
+            if resource[field]['complete'] and item.get('resource_status',{}).get(field) in {'observed','inferred'}:
+                resource[field]['status']=item['resource_status'][field]
     if scene=='web' and state=='valid' and native_web:
         collection=receipt.get('usage',{}).get('collection',{})
         for field,group,_ in core.RESOURCE_FIELDS:
@@ -495,6 +500,18 @@ def build(snapshot):
         presentation['sheet_order'].append(name)
     data['presentation']=presentation
     return data
+
+
+def preflight(snapshot):
+    """Exercise the same statistics and renderers without publishing a report."""
+    data=build(snapshot)
+    report_layouts.markdown(data)
+    report_layouts.html(data)
+    with tempfile.TemporaryDirectory(prefix='wcb-report-preflight-') as temporary:
+        general.xlsx(data,Path(temporary)/'report.xlsx')
+    return {'schema':PREFLIGHT,'snapshot_sha256':snapshot['snapshot_sha256'],
+            'presentation_schema':data['presentation'].get('schema_version'),
+            'sheet_order':data['presentation']['sheet_order']}
 
 
 def generate(snapshot, output):

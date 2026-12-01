@@ -12,6 +12,15 @@ from src.e2e.artifacts import inventory
 
 
 class UnifiedReportsTests(unittest.TestCase):
+    def test_preflight_runs_all_renderers_without_mutating_snapshot_or_publishing(self):
+        snapshot=reports.prepare(self.spec);before=copy.deepcopy(snapshot)
+        checked=reports.preflight(snapshot)
+        self.assertEqual(checked['schema'],reports.PREFLIGHT)
+        self.assertEqual(checked['snapshot_sha256'],snapshot['snapshot_sha256'])
+        self.assertIn('Agent能力对比',checked['sheet_order'])
+        self.assertEqual(snapshot,before)
+        self.assertFalse((self.root/'report.xlsx').exists())
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)

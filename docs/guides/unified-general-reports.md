@@ -65,9 +65,19 @@ JSON、Markdown、HTML、XLSX 共用同一组 `presentation.tables`。
 ```bash
 python eval/run_unified_report.py --describe
 python eval/run_unified_report.py --spec source-spec.json --prepare-only --output source-snapshot.json
+python eval/run_unified_report.py --snapshot source-snapshot.json --validate-only
 python eval/run_unified_report.py --snapshot source-snapshot.json --output /new/report-directory
 ```
 
 输出：`report.json`、`report.md`、`report.html`、`report.xlsx`、`source-snapshot.json`、`report-manifest.json`。
 原子发布新目录，来源快照或产物漂移时失败关闭。同一目录同一来源可幂等回读。
 离线复算读取已校验快照，不再次读取失去访问权的原始材料；它不替代对原始证据的重新验收。
+
+`--validate-only` 复用正式统计、领导版 Markdown/HTML 和 Excel 渲染器，在临时目录验证后清理，
+不发布报告。读取器以 `preflight_schema=wildclawbench.unified-report-preflight/v1` 声明能力，平台据此
+将统计及导出纳入预检。平台保存请求时应以 JSON 文本封存原始快照，避免数据库 JSON 浮点格式化
+改变权重字面值及快照摘要；不能通过四舍五入权重或忽略校验绕过漂移。
+
+资源来源可带 `resource_basis/resource_status` 记录精确换算依据。例如部分 CLI 的原输入不含缓存，
+平台在三项完整时相加换算含缓存输入；Codex 原输入已含缓存，不再次相加。派生统计标记 `inferred`，
+原执行用量及评分文件保持不变。
