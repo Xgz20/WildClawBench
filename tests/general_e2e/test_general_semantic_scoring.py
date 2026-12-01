@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 import tempfile
@@ -10,7 +11,7 @@ from unittest.mock import patch
 
 from eval_general_e2e.contracts import validate_contract_file
 from eval_general_e2e.datasets.bundle import build_default_bundle
-from tests.general_e2e.test_local_scoring_runtime import Fixture, MAPPED_RESULTS_RULE, RUNTIME
+from tests.general_e2e.test_local_scoring_runtime import Fixture, MAPPED_RESULTS_RULE, RUNTIME, load_module
 from tests.general_e2e.test_native_artifact_text import write_docx
 from tests.general_e2e.test_native_presentation_text import write_pptx
 from tests.general_e2e.test_native_word_structure import write_word
@@ -116,6 +117,46 @@ class GeneralSemanticScoringTests(unittest.TestCase):
             candidate_id,
             transcript_id,
         )
+
+    def test_semantic_preflight_rejects_bad_citations_without_poisoning_attempt(self) -> None:
+        attempt = self._hybrid_attempt('preflight')
+        response, candidate, transcript = self._prepare_and_query(attempt)
+        for row, evidence, query in zip(response['criteria'], [candidate, transcript], ['query-0001', 'query-0002']):
+            row.update(status='judged', score=0.5, reason='合成证据仅支持部分得分，按冻结标准核验。', evidence_ids=[evidence],
+                       review={'query_ids': [query], 'supporting_evidence_checked': True,
+                               'contradicting_evidence_checked': True, 'absence_claim': False,
+                               'complete_event_range_checked': False})
+        draft = attempt / 'judge-response-input.json'
+        response['criteria'][0]['review']['query_ids'] = ['query-0002']
+        draft.write_text(json.dumps(response), encoding='utf-8')
+        def snapshot():
+            return {str(p.relative_to(attempt)): p.read_bytes() for p in attempt.rglob('*') if p.is_file()}
+        before = snapshot()
+        with self.assertRaisesRegex(RUNTIME.ScoringRuntimeError, 'SEMANTIC_CITATION_NOT_QUERIED'):
+            RUNTIME.record_semantics_attempt(attempt_root=attempt, response_path=draft, check_only=True)
+        self.assertEqual(snapshot(), before)
+        response['criteria'][0]['review']['query_ids'] = ['query-0001']
+        draft.write_text(json.dumps(response), encoding='utf-8')
+        before = snapshot()
+        checked = RUNTIME.record_semantics_attempt(attempt_root=attempt, response_path=draft, check_only=True)
+        self.assertTrue(checked['check_only'])
+        builder = load_module('semantic_preflight_packager', REPO_ROOT / 'tools/e2e-build/build_skill_packages.py')
+        packages = self.root / 'packages'
+        built = builder.build_skill_packages(REPO_ROOT, packages, skill_names=['score-general-e2e'], source_revision='f'*40)
+        with zipfile.ZipFile(packages / built['skills'][0]['archive']) as archive:
+            archive.extractall(self.root / 'installed')
+        skill = self.root / 'installed/score-general-e2e'
+        self.assertTrue((skill / 'vendor/e2e-shared/wildclawbench_grading_core/__init__.py').is_file())
+        checked_cli = subprocess.run([sys.executable, str(skill / 'scripts/score_general_e2e.py'), 'check-semantics',
+            '--attempt-root', str(attempt), '--response', str(draft)], capture_output=True, text=True)
+        self.assertEqual(checked_cli.returncode, 0, checked_cli.stdout + checked_cli.stderr)
+        self.assertTrue(json.loads(checked_cli.stdout)['check_only'])
+        self.assertEqual(snapshot(), before)
+        RUNTIME.record_semantics_attempt(attempt_root=attempt, response_path=draft)
+        RUNTIME.finalize_score_attempt(attempt_root=attempt)
+        self.assertTrue(RUNTIME.verify_score_attempt(attempt)['score_valid'])
+        with self.assertRaisesRegex(RUNTIME.ScoringRuntimeError, 'SEMANTIC_ATTEMPT_ALREADY_TERMINAL'):
+            RUNTIME.record_semantics_attempt(attempt_root=attempt, response_path=draft, check_only=True)
 
     def test_all_frozen_semantic_contracts_parse_exact_keys_weights_and_anchors(self) -> None:
         parsed_count = 0

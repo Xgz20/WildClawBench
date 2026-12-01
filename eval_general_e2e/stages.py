@@ -16,7 +16,7 @@ PREPARE_SKILL_VERSION = "0.3.7"
 EXECUTE_SKILL_VERSION = "0.15.31"
 COLLECT_SKILL_VERSION = "0.12.39"
 ORCHESTRATE_SKILL_VERSION = "0.11.101"
-SCORE_SKILL_VERSION = "0.29.10"
+SCORE_SKILL_VERSION = "0.29.11"
 RUN_SKILL_VERSION = "0.7.37"
 REPORT_SKILL_VERSION = "0.11.0"
 
@@ -39,7 +39,7 @@ class GeneralE2ESkillSpec:
         return payload
 
     def metadata(self) -> Dict[str, object]:
-        return {
+        metadata = {
             "schema_version": SKILL_METADATA_SCHEMA,
             "name": self.name,
             "version": self.version,
@@ -48,6 +48,9 @@ class GeneralE2ESkillSpec:
             "implementation_status": self.implementation_status,
             "stages": list(self.stages),
         }
+        if self.name == 'score-general-e2e':
+            metadata['semantic_preflight_command'] = 'check-semantics'
+        return metadata
 
 
 GENERAL_E2E_SKILLS: Tuple[GeneralE2ESkillSpec, ...] = (

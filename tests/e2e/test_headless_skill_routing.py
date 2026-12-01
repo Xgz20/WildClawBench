@@ -7,6 +7,7 @@ from src.e2e import headless_worker as worker
 class HeadlessSkillRoutingTests(unittest.TestCase):
  def prepare(self,root,*,grading='hybrid',profile=None,evidence=False,review=False,python=(3,11,18),browser=None,browser_probe=None):
   attempt=root/'attempt';attempt.mkdir();skill=root/'skills/score-general-e2e';skill.mkdir(parents=True)
+  (skill/'skill-metadata.json').write_text('{"semantic_preflight_command":"check-semantics"}')
   (attempt/'attempt-manifest.json').write_text(json.dumps({'paths':{'contract':'contract.json','runtime_lock':'runtime-lock.json'},'runtime':{'business_capability_profile':profile,'rule_review_profile':'review' if review else None}}))
   (attempt/'contract.json').write_text(json.dumps({'grading_type':grading}));(attempt/'runtime-lock.json').write_text(json.dumps({'python':{'major':3,'minor':11}}))
   (root/'skills/orchestrate-general-e2e/scripts').mkdir(parents=True);(root/'skills/orchestrate-general-e2e/scripts/orchestrate_general_e2e.py').write_text('frozen');(root/'skills/orchestrate-general-e2e/skill-metadata.json').write_text('{"version":"frozen"}')
@@ -26,6 +27,12 @@ class HeadlessSkillRoutingTests(unittest.TestCase):
  def test_aggregation_runtime_mismatch_stops_before_any_worker_or_judge(self):
   with tempfile.TemporaryDirectory() as d,self.assertRaisesRegex(RuntimeError,'AGGREGATION_SCORING_PYTHON_MISMATCH'):
    self.prepare(Path(d),profile='independent-business-capability/v2',python=(3,12,16))
+ def test_cli_response_uses_a_draft_and_checks_before_publishing(self):
+  with tempfile.TemporaryDirectory() as d:
+   (prompt,_),_=self.prepare(Path(d))
+   self.assertIn('judge-response-input.json',prompt)
+   self.assertIn('不要直接创建 semantic/response.json',prompt)
+   self.assertIn('check-semantics --attempt-root',prompt)
  def test_automated_tasks_do_not_require_semantic_video_probe(self):
   with tempfile.TemporaryDirectory() as d,patch.object(worker,'prepare_video_environment') as probe:
    self.prepare(Path(d),grading='automated')
