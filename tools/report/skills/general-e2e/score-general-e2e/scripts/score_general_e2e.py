@@ -6313,7 +6313,7 @@ def _validate_declared_claim_reviews(contract, request, response):
 
 
 def record_semantics_attempt(
-    *, attempt_root: Path, response_path: Path
+    *, attempt_root: Path, response_path: Path, check_only: bool = False
 ) -> dict[str, Any]:
     root = attempt_root.expanduser().resolve(strict=True)
     verify_attempt(root)
@@ -6532,6 +6532,13 @@ def record_semantics_attempt(
                 "code": "SEMANTIC_RECORD_UNEXPECTED",
                 "message": str(exc) or type(exc).__name__,
             }
+    if check_only:
+        # Replay the exact importer validations without publishing terminal
+        # files. A later import still revalidates all current locks and queries.
+        if error is not None:
+            raise ScoringRuntimeError(error["code"], error["message"])
+        return {"status": "PASS", "check_only": True,
+                "response_sha256": raw_sha, "query_log_sha256": query_log_sha}
     audit = {
         "schema_version": SEMANTIC_AUDIT_SCHEMA,
         "identity": manifest["identity"],
@@ -8022,9 +8029,10 @@ def main(argv: list[str] | None = None) -> int:
     aggregation.add_argument('--response',required=True,type=Path)
     aggregation.add_argument('--runtime-python',required=True,type=Path)
 
-    record_semantics = subparsers.add_parser("record-semantics")
-    record_semantics.add_argument("--attempt-root", required=True, type=Path)
-    record_semantics.add_argument("--response", required=True, type=Path)
+    for action in ("check-semantics", "record-semantics"):
+        semantics = subparsers.add_parser(action)
+        semantics.add_argument("--attempt-root", required=True, type=Path)
+        semantics.add_argument("--response", required=True, type=Path)
 
     run_api_judge = subparsers.add_parser("run-api-judge")
     run_api_judge.add_argument("--attempt-root", required=True, type=Path)
@@ -8157,10 +8165,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == 'check-aggregation':
             result=semantic_aggregation.check(sys.modules[__name__],attempt_root=args.attempt_root,response_path=args.response,runtime_python=args.runtime_python)
-        elif args.command == "record-semantics":
+        elif args.command in {"check-semantics", "record-semantics"}:
             result = record_semantics_attempt(
                 attempt_root=args.attempt_root,
                 response_path=args.response,
+                check_only=args.command == "check-semantics",
             )
         elif args.command == "run-api-judge":
             result = run_api_judge_attempt(attempt_root=args.attempt_root)

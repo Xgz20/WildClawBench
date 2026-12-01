@@ -13,8 +13,8 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-from .artifacts import inventory, remove_temporary_tree, _protect_office_inode, OFFICE_SUFFIXES
-from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, utc_now
+from .artifacts import extract_zip, inventory, remove_temporary_tree, _protect_office_inode, OFFICE_SUFFIXES
+from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .engine import load_batch, verify_ready
 from .handoff import export_scoring_context
 from .store import BatchStore, controller_lock, refresh_controller_heartbeat
@@ -83,6 +83,21 @@ def docker(config, *arguments, timeout=60, check=True):
     if check and result.returncode:
         raise E2EError('SCORING_DOCKER_ERROR: ' + result.stderr[-1500:])
     return result
+
+
+def _install_score_skill(source: Path, target: Path, packages: Path):
+    source = source.resolve()
+    repo = source.parents[4] if len(source.parents) > 4 else None
+    if (repo is not None and source == repo / 'tools/report/skills/general-e2e/score-general-e2e'
+            and (repo / 'tools/e2e-build/build_skill_packages.py').is_file()):
+        # Repository Skills are source trees. Publish their complete vendored
+        # closure, just as the supplemental collection verifier does.
+        builder = load_script(repo / 'tools/e2e-build/build_skill_packages.py', 'headless_score_skill_builder')
+        built = builder.build_skill_packages(repo, packages, skill_names=['score-general-e2e'])
+        extract_zip(packages / built['skills'][0]['archive'], target, strip_root=True)
+    else:
+        shutil.copytree(source, target, copy_function=shutil.copyfile,
+                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
 
 
 def inspect_container(config, name):
@@ -260,8 +275,7 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
                 target = work / 'skills/score-general-e2e'
                 # Only this job's unused clone changes; batch Skills and prior attempts stay frozen.
                 remove_temporary_tree(target)
-                shutil.copytree(source, target, copy_function=shutil.copyfile,
-                                ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
+                _install_score_skill(source, target, work / 'score-skill-packages')
             request = {**config, 'task_id': item['task_id'], 'scene': 'general',
                        'scoring_attempt_id': 'headless-' + job_id[-32:]}
             atomic_json(work / 'request.json', request, create=True)

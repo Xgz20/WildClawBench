@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from src.e2e.common import E2EError, file_sha256, digest
-from src.e2e.headless import normalize_config, inspect_container, owned, _private_environment, _check_files, _result_row
+from src.e2e.headless import normalize_config, inspect_container, owned, _private_environment, _check_files, _result_row, _install_score_skill
 from src.e2e.headless import _admit_immutable_inputs, score_one
 from src.e2e.artifacts import remove_temporary_tree, inventory
 
@@ -150,6 +150,15 @@ class HeadlessContractTests(unittest.TestCase):
             (root / 'grader.py').write_text('changed reader')
             with self.assertRaisesRegex(E2EError, 'HEADLESS_SCORE_SKILL_DRIFT'):
                 normalize_config(configured)
+
+    def test_reader_skill_is_packaged_with_its_complete_vendor_dependencies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            repo=Path(__file__).resolve().parents[2]
+            _install_score_skill(repo/'tools/report/skills/general-e2e/score-general-e2e', root/'installed',root/'packages')
+            self.assertTrue((root/'installed/vendor/e2e-shared/wildclawbench_grading_core/__init__.py').is_file())
+            self.assertTrue((root/'installed/scripts/offline_video_validate.py').is_file())
+            self.assertEqual(json.loads((root/'installed/skill-metadata.json').read_text())['semantic_preflight_command'],'check-semantics')
 
     @unittest.skipUnless(sys.platform == 'darwin', 'macOS bind-mount input protection')
     def test_host_admission_blocks_office_inode_replacement_without_changing_bytes(self):

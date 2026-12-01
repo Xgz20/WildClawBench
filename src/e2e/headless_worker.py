@@ -80,6 +80,16 @@ def prepare_judge_input(prefix, attempt, skill, config):
         if rule_review else
         '当前 Worker 已完成 verify、适用的规则执行和 prepare-semantics；'
         '核对已有 request、catalog、模板后直接继续，不重复 prepare-semantics。')
+    transport += (
+        '响应草稿写入 attempt 根目录的新文件 judge-response-input.json，'
+        '不要直接创建 semantic/response.json：这是 record-semantics 发布的保留终态文件，'
+        '直接写入会使首次导入也被拒绝。query_ids 必须使用 query-evidence 返回的实际 query_id，'
+        '不能按命令次数推算；目录查询只证明目录中的证据，不能代替正文查询。')
+    if read(skill / 'skill-metadata.json').get('semantic_preflight_command') == 'check-semantics':
+        transport += (
+            '提交前必须先运行 check-semantics --attempt-root <attempt> --response <草稿路径>。'
+            '该命令只读预检，不生成分数或终态；失败时按实际证据查询修正草稿再检查，'
+            '通过后才运行 record-semantics。不得捏造查询或自动改变评分来通过预检。')
     return prompt + '\n\n' + transport, {'prompt_reader_version': read(ROOT / 'skills/orchestrate-general-e2e/skill-metadata.json')['version'],
         'prompt_reader_entry_sha256': sha(ROOT / 'skills/orchestrate-general-e2e/scripts/orchestrate_general_e2e.py'),
         'scoring_python': lock['python'], 'rule_evidence_required': rule_evidence, 'rule_review_required': rule_review}
