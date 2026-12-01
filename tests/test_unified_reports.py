@@ -142,9 +142,42 @@ echo true
         row = self.sources[0]['rows'][1]
         row.update(score_status='evaluation_error', total_score=None, error='judge failure')
         data = reports.build(reports.prepare(self.spec))
-        self.assertEqual(data['units'][0]['score']['mean_score'], 0)
-        self.assertIsNone(data['rounds'][1]['total_score'])
-        self.assertEqual(data['rounds'][1]['score_status'], 'evaluation_error')
+        self.assertEqual(next(unit for unit in data['units'] if unit['unit_id']=='cli')['score']['mean_score'], 0)
+        missing=next(row for row in data['rounds'] if row['unit_id']=='cli' and row['run_index']==2)
+        self.assertIsNone(missing['total_score'])
+        self.assertEqual(missing['score_status'], 'evaluation_error')
+
+    def test_all_tables_and_excel_follow_overall_unit_rank_without_mutating_sources(self):
+        from openpyxl import load_workbook
+        snapshot=reports.prepare(self.spec)
+        base=copy.deepcopy(snapshot['units'][0])
+        units=[]
+        for identifier,label,scores in [('zero','零分',[0,0]),('missing','未评分',[None,None]),
+                                        ('low','低分',[.2,.2]),('z-tie','同分Z',[.9,.9]),('a-tie','同分A',[.9,.9])]:
+            unit=copy.deepcopy(base);unit.update(id=identifier,label=label)
+            for row,score in zip(unit['rows'],scores,strict=True):
+                row.update(unit_id=identifier,total_score=score,score_status='valid' if score is not None else 'unscored')
+            units.append(unit)
+        snapshot['units']=units;snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
+        before=copy.deepcopy(snapshot)
+        data=reports.build(snapshot)
+        ids=['a-tie','z-tie','low','zero','missing'];labels=['同分A','同分Z','低分','零分','未评分']
+        self.assertEqual([unit['unit_id'] for unit in data['units']],ids)
+        for name,view in data['presentation']['tables'].items():
+            if name=='用例对比':
+                self.assertEqual(view['headers'][1:-1],labels)
+                self.assertEqual(view['rows'][0][1:-1],[90,90,20,0,None])
+            else:
+                wanted=ids if name=='来源索引' else labels
+                self.assertEqual(list(dict.fromkeys(row[0] for row in view['rows'])),wanted,name)
+        output=self.root/'ranked.xlsx';reports.general.xlsx(data,output)
+        book=load_workbook(output)
+        for name in data['presentation']['sheet_order']:
+            view=data['presentation']['tables'][name]
+            self.assertEqual([cell.value for cell in book[name][1]],view['headers'])
+            self.assertEqual([list(row) for row in book[name].iter_rows(min_row=2,max_row=1+len(view['rows']),values_only=True)],
+                             [[('-' if value is None else None if value=='' else value) for value in row] for row in view['rows']],name)
+        self.assertEqual(snapshot,before)
 
     def test_configuration_discloses_inherited_case_template_identity(self):
         snapshot = reports.prepare(self.spec)

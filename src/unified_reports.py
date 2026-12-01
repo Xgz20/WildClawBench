@@ -322,12 +322,16 @@ def build(snapshot):
     frozen = validate_snapshot(snapshot)
     core, _ = general.report_module()
     units, tasks, rounds, overview, categories, difficulties, details, resources, lineage, configurations = [], [], [], [], [], [], [], [], [], []
+    prepared = []
     for source in frozen['units']:
         by_task = defaultdict(list)
         for row in source['rows']:
             by_task[row['task_id']].append(row)
         cases = [aggregate_case(sorted(values, key=lambda row: row['run_index']), source['id']) for values in by_task.values()]
         stats = core.score_summary(cases)
+        prepared.append((source, cases, stats))
+    prepared.sort(key=lambda item: (item[2]['mean_score'] is None, -(item[2]['mean_score'] or 0), item[0]['id']))
+    for source, cases, stats in prepared:
         model = source['model']
         model_label = model.get('actual_id') or str(model.get('requested_id') or '未知模型') + '（配置值，未回读）'
         label = source['label']
