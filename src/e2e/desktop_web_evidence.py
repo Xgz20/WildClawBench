@@ -117,6 +117,22 @@ def _published_capture(arguments, payload, tabs, source):
     return filename, {"sha256": file_sha256(raw), "bytes": size, "url": tabs[tab_id], "tabId": tab_id}
 
 
+def _astudio_image_read(tool, arguments, payload):
+    if tool == "understand_image" and payload.get("finish_reason") == "stop":
+        images = arguments.get("images")
+        # A single observation can only be attributed to one screenshot.
+        if not isinstance(images, list) or len(images) != 1:
+            return None
+        path, observation = images[0], payload.get("content")
+    elif tool == "image_understanding":
+        path, observation = arguments.get("image"), payload.get("text")
+    else:
+        return None
+    if isinstance(path, str) and isinstance(observation, str) and observation.strip():
+        return path, observation
+    return None
+
+
 def verify_native_browser(binding, private, score_input, *, raw_captures=None):
     references = _referenced_screenshots(score_input)
     opened = False
@@ -150,11 +166,10 @@ def verify_native_browser(binding, private, score_input, *, raw_captures=None):
             if filename in captures:
                 raise E2EError("DESKTOP_SCORING_NATIVE_CAPTURE_INVALID")
             captures[filename] = index, status, capture
-        elif tool == ("acode_apps", "image_understanding"):
-            path = arguments.get("image")
-            observation = payload.get("text")
-            if isinstance(path, str) and isinstance(observation, str) and observation.strip():
-                reads.append((index, status, path, observation))
+        elif tool[0] == "acode_apps" and isinstance(arguments, dict):
+            read = _astudio_image_read(tool[1], arguments, payload)
+            if read:
+                reads.append((index, status, *read))
 
     if not opened:
         raise E2EError("DESKTOP_SCORING_NATIVE_BROWSER_EVIDENCE_MISSING")

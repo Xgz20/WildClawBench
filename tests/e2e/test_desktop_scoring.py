@@ -13,7 +13,7 @@ import zipfile
 from src.e2e import desktop_scoring as scoring
 from src.e2e.agentcube import AgentCubeConfig
 from src.e2e.backend import astudio_model_from_catalog
-from src.e2e.common import E2EError, atomic_json, file_sha256
+from src.e2e.common import E2EError, atomic_json, digest, file_sha256
 from src.e2e.desktop_web_bundle_guest import unpack
 
 
@@ -119,9 +119,14 @@ class DesktopScoringTests(unittest.TestCase):
         self.assertIn('astron_browser_save_screenshot', prompt)
         self.assertIn('先完成一张原生截图', prompt)
         self.assertIn('禁止编写 CDP', prompt)
+        self.assertIn('understand_image', prompt)
+        self.assertIn('image_understanding', prompt)
         chatgpt = scoring._prompt('web', 'case', None, None, 'attempt', {**CONFIG, 'harness': 'chatgpt-desktop'})
         self.assertIn('tab.getScreenshot', chatgpt)
+        self.assertIn('screenshot_receiver', chatgpt)
         self.assertNotIn('astron_browser_save_screenshot', chatgpt)
+        self.assertNotIn('understand_image', chatgpt)
+        self.assertNotIn('image_understanding', chatgpt)
 
     def test_chatgpt_subscription_uses_the_guest_account_without_gateway_credentials(self):
         base = {**CONFIG, "harness": "chatgpt-desktop", "model": "gpt-6.2-sol",
@@ -432,15 +437,36 @@ class DesktopScoringTests(unittest.TestCase):
                             "path": ntpath.join(guest, "browser-captures", "native-unused.png"),
                             "mimeType": "image/png", "bytes": len(image),
                         }})),
-                browser_event("acode_apps", "image_understanding", "read", {"structuredContent": {"text": "页面可见"}},
-                              {"image": ntpath.join(guest, "evidence", filename)}),
             ]}
             score = {"site_url": url, "criteria": [{"evidence": [{"type": "screenshot", "path": relative}]}]}
             with self.assertRaisesRegex(E2EError, "NATIVE_CAPTURE_INVALID"):
                 scoring.verify_native_browser(binding, private, score)
+            image_path = ntpath.join(guest, "evidence", filename)
+            observation = "页面可见"
+            response = {"content": observation, "finish_reason": "stop", "model": "vision-model"}
+            request = {"images": [image_path], "prompt": "页面是否可见？"}
+            for label, args, result in (
+                ("relative path", {**request, "images": [relative]}, {"structuredContent": response}),
+                ("different image", {**request, "images": [ntpath.join(guest, "browser-captures", filename)]},
+                 {"structuredContent": response}),
+                ("multiple images", {**request, "images": [image_path, image_path]}, {"structuredContent": response}),
+                ("incomplete observation", request, {"structuredContent": {**response, "finish_reason": "length"}}),
+                ("blank observation", request, {"structuredContent": {**response, "content": " "}}),
+                ("failed call", request, {"structuredContent": response, "isError": True}),
+            ):
+                with self.subTest(label=label), self.assertRaisesRegex(E2EError, "IMAGE_UNDERSTANDING_MISSING"):
+                    events = [*binding["events"], browser_event("acode_apps", "understand_image", "read", result, args)]
+                    scoring.verify_native_browser({"events": events}, private, score, raw_captures=captures)
+            read = browser_event("acode_apps", "understand_image", "read", {"structuredContent": response}, request)
+            with self.assertRaisesRegex(E2EError, "IMAGE_UNDERSTANDING_MISSING"):
+                scoring.verify_native_browser({"events": [read, *binding["events"]]}, private, score, raw_captures=captures)
+            binding["events"].append(read)
             verified = scoring.verify_native_browser(binding, private, score, raw_captures=captures)
             self.assertEqual(verified["screenshots"][0]["tab_id"], tab)
             self.assertEqual(verified["screenshots"][0]["capture_call_id"], "capture")
+            self.assertEqual(verified["screenshots"][0]["image_understanding"], [
+                {"call_id": "read", "observation_sha256": digest(observation)},
+            ])
             binding["events"][2]["tool"]["arguments"]["fullPage"] = True
             with self.assertRaisesRegex(E2EError, "NATIVE_CAPTURE_INVALID"):
                 scoring.verify_native_browser(binding, private, score, raw_captures=captures)

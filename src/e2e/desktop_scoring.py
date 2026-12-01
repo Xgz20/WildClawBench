@@ -152,9 +152,10 @@ def _prompt(scene, task_id, record, archive, attempt, config):
                 "保存 private-scoring/score_input.json，运行 finalize_score，停止受管服务并清理运行时副本。"
             )
         return header + (
-            "先读 desktop-scoring-tooling/desktop_web_browser.md。工作目录已包含 Web Skill 所需的 workspace 和 private-scoring。按上述分类和实际项目说明启动站点，"
+            "先读 desktop-scoring-tooling/desktop_web_browser.md，浏览器取证按这份 AStudio 指引执行。工作目录已包含 Web Skill 所需的 workspace 和 private-scoring。按上述分类和实际项目说明启动站点，"
             "只通过 127.0.0.1 服务。使用 AStudio 原生浏览器操作页面、观察实际状态并保存宽屏和窄屏证据。"
-            "使用 AStudio 原生浏览器保存视口 PNG（fullPage=false），每张截图都先回传到 evidence 并调用 image_understanding 读图，再写入评分引用。"
+            "使用 AStudio 原生浏览器保存视口 PNG（fullPage=false），每张截图先回传到 evidence，再用 understand_image 独立读图，images 只传接收器回执里的这一张截图绝对路径。"
+            "旧版客户端提供 image_understanding 时，按指引传单个 image。取得观察后再写入评分引用。"
             "截图前先按实际可用接口选择：优先使用 astron_browser_tab + astron_browser_inspect(action=screenshot,path=...)；"
             "如客户端提供 astron_browser_save_screenshot，则使用该接口及其返回的 filename、sha256。"
             "先完成一张原生截图→接收回执→独立读图的闭环，再继续逐项评分。"
