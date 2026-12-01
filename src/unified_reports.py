@@ -1,4 +1,4 @@
-"""Verified, offline General comparison reports for CLI and desktop executions.
+"""Verified, offline General/Web reports for CLI and desktop executions.
 
 This is an explicit source adapter, not a synthetic General E2E submission.
 The canonical report Skill supplies score statistics and existing renderers.
@@ -19,21 +19,31 @@ from .e2e.store import controller_lock
 from .utils.task_parser import parse_task_md
 from .utils.eval_provenance import _path_tree_sha256
 from .e2e.artifacts import inventory
+from . import report_layouts, report_observations, report_web
 
 SPEC = 'wildclawbench.unified-report-spec/v1'
 SNAPSHOT = 'wildclawbench.unified-report-snapshot/v1'
-REPORT = 'wildclawbench.unified-general-report/v1'
+REPORT = 'wildclawbench.unified-report/v2'
 CONTRACT_FIELDS = ('task_id', 'prompt', 'automated_checks', 'llm_judge_rubric',
                    'rubric_criteria', 'grading_type', 'grading_weights', 'judge_evidence', 'env', 'skills', 'warmup')
 
 
 def describe():
-    _, script = general.report_module()
+    core, script = general.report_module()
     return {'schema': SPEC, 'snapshot_schema': SNAPSHOT, 'report_schema': REPORT,
             'adapter_sha256': file_sha256(Path(__file__)), 'report_skill_sha256': file_sha256(script),
             'renderer_sha256': file_sha256(Path(general.__file__)),
             'round_aggregation_sha256': file_sha256(Path(__file__).parent / 'e2e/round_reports.py'),
-            'task_parser_sha256': file_sha256(Path(__file__).parent / 'utils/task_parser.py')}
+            'task_parser_sha256': file_sha256(Path(__file__).parent / 'utils/task_parser.py'),
+            'presentation_schema':report_layouts.SCHEMA,
+            'presentation_sha256':file_sha256(Path(report_layouts.__file__)),
+            'observation_adapter_sha256':file_sha256(Path(report_observations.__file__)),
+            'web_adapter_sha256':file_sha256(Path(report_web.__file__)),
+            'web_reference_sha256':file_sha256(Path(report_web.reader().__file__)),
+            'native_timing_sha256':file_sha256(Path(__file__).parent/'utils/task_timing.py'),
+            'canonical_views_sha256':file_sha256(Path(core.report_views.__file__)),
+            'canonical_scripts_sha256':digest({path.name:file_sha256(path) for path in sorted(script.parent.glob('*.py'))}),
+            'reference_sha256':digest(core.report_views.load_references())}
 
 
 def checked(ref, roots):
@@ -94,6 +104,18 @@ def observation(value=None, basis='not collected'):
 
 def materials(source, item, task):
     original_task = item['task_file']['sha256']
+    if item.get('web_materials'):
+        spec=item['web_materials'];root=Path(spec['path'])
+        if not spec.get('entries') or root.is_symlink() or not any(root.resolve().is_relative_to(Path(base).resolve()) for base in source['roots']):
+            raise ValueError('REPORT_MATERIAL_IDENTITY_MISSING')
+        expected={entry['path']:entry for entry in spec['entries']}
+        actual={entry['path']:entry for entry in inventory(root) if entry['path']!='task-definition.json'}
+        if set(expected)!=set(actual):raise ValueError('REPORT_MATERIAL_DRIFT')
+        for name,entry in expected.items():
+            if entry['kind']!=actual[name]['kind']:raise ValueError('REPORT_MATERIAL_DRIFT')
+            if entry['kind']=='file':checked({'path':str(root/name),'sha256':entry['sha256']},source['roots'])
+        return {'workspace_exec_sha256':_path_tree_sha256(root/'execution/workspace'),
+                'ground_truth_sha256':_path_tree_sha256(root/'private-scoring')},original_task
     if source['kind'] == 'cli':
         value = document(item['provenance_file'], source['roots'])
         if value.get('provenance_status') != 'complete' or value.get('task_id') != item['task_id']:
@@ -136,8 +158,9 @@ def _row(source, item, core):
     roots = source['roots']
     task_path = checked(item['task_file'], roots)
     task = document(item['task_file'], roots) if item['task_format'] == 'cli-json' else parse_task_md(task_path, raw=content(item['task_file'], roots))
-    if str(task.get('metric_profile', '')).startswith('web-'):
-        raise ValueError('REPORT_GENERAL_REQUIRED')
+    is_web=str(task.get('metric_profile','')).startswith(('web-','artifactsbench')) or 'web-site-gen' in task.get('tags',[])
+    scene=source.get('scene','general')
+    if (scene=='web')!=is_web:raise ValueError('REPORT_SCENARIO_MISMATCH')
     definition = contract(task)
     if definition['task_id'] != item['task_id']:
         raise ValueError('REPORT_TASK_IDENTITY_MISMATCH')
@@ -148,9 +171,27 @@ def _row(source, item, core):
     for ref in files:
         checked(ref, roots)
     state, score, judge = item['score_status'], None, None
+    checkpoint_values = {'values':{},'sources':[]}
+    web_metrics={}
     if state == 'valid':
         receipt = document(item['score_file'], roots)
-        if source['kind'] == 'cli':
+        native_web=scene=='web' and receipt.get('schema_version')=='wildclawbench.web-e2e-task-score/v1'
+        if native_web:
+            if source['kind']!='e2e':raise ValueError('REPORT_WEB_PROFILE_MISSING')
+            if receipt.get('identity',{}).get('task_id')!=item['task_id']:raise ValueError('REPORT_TASK_IDENTITY_MISMATCH')
+            if source['kind']=='e2e':
+                bound=document(item['score_set_file'],roots)
+                matches=[entry for entry in bound.get('executions',[]) if entry['execution_key']==item['execution_key']]
+                if len(matches)!=1 or matches[0].get('execution_attempt_id')!=item['execution_attempt_id'] or matches[0].get('score_sha256')!=item['score_file']['sha256']:
+                    raise ValueError('REPORT_E2E_SCORE_IDENTITY_MISMATCH')
+            web_metrics=report_web.measurement(receipt,source['kind']);score=web_metrics['score']
+            provenance=receipt.get('provenance') or {}
+            native_workspace=report_web.source_workspace_sha(item['web_materials']['entries'])
+            for key,expected in [('task_sha256',original_task),('workspace_exec_sha256',native_workspace)]:
+                if provenance.get(key) is not None and provenance[key]!=expected:raise ValueError('REPORT_WEB_PROVENANCE_MISMATCH')
+            if item['total_score'] not in {web_metrics['raw_score'],score}:raise ValueError('REPORT_SCORE_VALUE_MISMATCH')
+            judge={'protocol':web_metrics['profile'],'harness':source['scorer'].get('harness'),'model':source['scorer'].get('model')}
+        elif source['kind'] == 'cli':
             if receipt.get('schema') == 'wildclawbench.cli-score/v1' and not item.get('input_manifest'):
                 raise ValueError('REPORT_CLI_SCORING_INPUT_MISSING')
             if item.get('input_manifest'):
@@ -174,8 +215,15 @@ def _row(source, item, core):
             if str(grading.get('llm_notes', '')).lstrip().startswith('judge failed:'):
                 raise ValueError('REPORT_CLI_SCORE_INVALID')
             score = scores.get('overall_score')
+            checkpoint_values['values']={key:value for key,value in scores.items()
+                if type(value) in (int,float) and math.isfinite(value)}
+            for criterion in task.get('rubric_criteria',[]):
+                key=criterion['key']
+                if key in checkpoint_values['values']:
+                    checkpoint_values['values'].setdefault('llm_judge.'+key,checkpoint_values['values'][key])
             judge = {'protocol':grading.get('protocol'),'template_revision_id':(verified or {}).get('template_revision_id'),'template_sha256':grading.get('template_sha256'),'context_sha256':grading.get('context_sha256'), 'receipt_schema': receipt.get('schema', 'legacy-cli-score'),
                      **{key: receipt.get('config', {}).get(key) for key in ('harness', 'model', 'reasoning_effort')}}
+            if scene=='web':web_metrics=report_web.measurement(receipt,source['kind'])
         else:
             if (receipt.get('identity', {}).get('task_id') != item['task_id']
                     or receipt.get('execution', {}).get('attempt_id') != item['execution_attempt_id']
@@ -184,6 +232,10 @@ def _row(source, item, core):
                 raise ValueError('REPORT_E2E_SCORE_IDENTITY_MISMATCH')
             score = receipt['result'].get('total_score')
             judge = receipt.get('judge')
+            checkpoint_values=core.report_views.checkpoints(receipt,checked(item['score_file'],roots),core.resolve_file,file_sha256)
+            for ref in checkpoint_values.get('sources',[]):
+                extra=core.resolve_file(Path(item['score_file']['path']).parent,ref['path'],'checkpoint source')
+                reference={'path':str(extra),'sha256':ref['sha256']};checked(reference,roots);files.append(reference)
             if receipt.get('schema')=='wildclawbench.managed-e2e-score/v1':
                 from src.managed_cases.scoring import verify_score
                 path=checked(item['score_file'],roots).parent
@@ -194,10 +246,10 @@ def _row(source, item, core):
             original_dataset = source['dataset'].get('original')
             if original_dataset and receipt.get('dataset') != original_dataset:
                 raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
-        if type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 1 or score != item['total_score']:
+        if type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 1 or (not native_web and score != item['total_score']):
             raise ValueError('REPORT_SCORE_VALUE_MISMATCH')
         files.append(item['score_file'])
-        if definition['grading_type'] == 'automated' or receipt.get('scoring', {}).get('method') == 'rules':
+        if scene=='general' and (definition['grading_type'] == 'automated' or receipt.get('scoring', {}).get('method') == 'rules'):
             judge = {'protocol': 'not-required', 'model': None, 'reasoning_effort': None}
     elif state not in {'unscored', 'evaluation_error'} or item.get('total_score') is not None:
         raise ValueError('REPORT_SCORE_STATE_INVALID')
@@ -208,20 +260,40 @@ def _row(source, item, core):
     for field, value in (item.get('resources') or {}).items():
         if field in resource:
             resource[field] = observation(value, source['kind'] + ' frozen execution receipt')
+    if scene=='web' and state=='valid' and native_web:
+        collection=receipt.get('usage',{}).get('collection',{})
+        for field,group,_ in core.RESOURCE_FIELDS:
+            value=receipt.get({'requests':'usage','timing':'execution'}.get(group,group),{}).get(field)
+            status=collection.get('metrics',{}).get(field,{}).get('status','legacy')
+            if status in {'observed','inferred','legacy'}:
+                resource[field]=observation(value,'原执行 Web 回执：'+status)
+                if resource[field]['complete']:resource[field]['status']=status
+            elif status=='partial':
+                resource[field]=observation(None,'原执行 Web 回执：部分统计')
+                known=collection.get('known_subtotals',{}).get(field,value)
+                if type(known) in (int,float) and math.isfinite(known) and known>=0:resource[field].update(known_subtotal=known,status='partial')
+        tools={'status':'unavailable','total':resource['call_count']['value'],'by_tool':{}}
+    else:tools=report_observations.enrich(source,item,core,resource,files,checked,observation)
     row = {'run_id': source['id'] + '::r' + str(item['run_index']) + '::' + item['task_id'],
         'unit_id': source['id'], 'task_id': item['task_id'], 'task_name': meta.get('name') or item['task_id'],
+        'scene':scene,'web_metrics':web_metrics,
+        'execution_cost_usd':receipt.get('usage',{}).get('cost_usd') if scene=='web' and state=='valid' else item.get('resources',{}).get('cost_usd'),
+        'execution_format_accuracy':receipt.get('tools',{}).get('format_accuracy') if scene=='web' and state=='valid' else None,
         'category': meta.get('category') or task.get('category') or 'unknown',
-        'difficulty': meta.get('difficulty'), 'modality': meta.get('modality') or task.get('modality'),
+        'difficulty':receipt.get('identity',{}).get('difficulty',meta.get('difficulty')) if scene=='web' and state=='valid' and native_web else meta.get('difficulty'),
+        'modality': meta.get('modality') or task.get('modality'),
         'execution_mode': 'automatic', 'harness': source['harness'], 'model': source['model'],
         'human_assistance': {'mode': 'automatic'}, 'execution_attempt_id': item['execution_attempt_id'],
-        'execution_phase': item.get('execution_phase'), 'execution_status': item['execution_status'],
+        'execution_phase': item.get('execution_phase'), 'execution_status':
+            receipt.get('execution',{}).get('status',item['execution_status']) if scene=='web' and state=='valid' and native_web else item['execution_status'],
         'execution_error': item.get('execution_error'), 'execution_started_at': None, 'execution_finished_at': None,
         'timing_clock_comparable': False, 'evidence_completeness': item.get('evidence_completeness', 'partial'),
         'score_status': state, 'scoring_attempt_id': item.get('scoring_attempt_id'), 'judge': judge,
-        'components': None, 'evaluation': None, 'total_score': score, 'invalid_reason': item.get('error'),
+        'components': receipt.get('components') if state=='valid' else None,
+        'evaluation': receipt.get('evaluation') if state=='valid' else None, 'total_score': score, 'invalid_reason': item.get('error'),
         'resource_collection_status': 'partial' if any(value['complete'] for value in resource.values()) else 'unavailable',
-        'resource': resource, 'checkpoints': {'values': {}, 'sources': []},
-        'tool_calls': {'status': 'unavailable', 'total': None, 'by_tool': {}},
+        'resource': resource, 'checkpoints': checkpoint_values,
+        'tool_calls': tools,
         'task_definition': {'task_id': item['task_id'], 'status': 'complete', 'prompt': definition['prompt'],
             'task_sha256': item['task_file']['sha256'], 'source_task_sha256': original_task,
             'contract_sha256': digest(definition), 'materials': material_hashes,
@@ -239,6 +311,7 @@ def prepare(spec):
         raise ValueError('REPORT_REQUEST_INVALID')
     core, _ = general.report_module()
     units, seen, definitions, dataset, expected_tasks = [], set(), {}, None, None
+    scenes=set()
     for source in spec['units']:
         if source['id'] in seen or source['kind'] not in {'cli', 'e2e'}:
             raise ValueError('REPORT_SOURCE_DUPLICATE')
@@ -256,6 +329,8 @@ def prepare(spec):
                 raise ValueError('REPORT_ROUND_DUPLICATE_OR_INVALID')
             keys.add(key)
             row = _row(source, item, core)
+            scenes.add(row['scene'])
+            if len(scenes)>1:raise ValueError('REPORT_SCENARIO_MISMATCH')
             fingerprint = digest({'definition': row['task_definition']['source_task_sha256'],
                 'contract': row['task_definition']['contract_sha256'], 'materials': row['task_definition']['materials']})
             if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
@@ -270,10 +345,13 @@ def prepare(spec):
             'dataset': source['dataset'], 'harness': source['harness'], 'model': source['model'],
             'scorer': source['scorer'], 'selection': source['selection'], 'rows': rows})
     dataset = {**dataset, 'digest': digest(definitions), 'identity_mode': 'selected-frozen-contracts-and-materials/v1'}
-    result = {'schema': SNAPSHOT, 'name': spec['name'], 'dataset': dataset, 'units': units,
+    result = {'schema': SNAPSHOT, 'name': spec['name'], 'dataset': dataset, 'units': units,'scene':next(iter(scenes)),
               'task_ids': expected_tasks, 'reader': describe(), 'aggregation': 'case-valid-rounds/v1'}
     if not any(row['score_status'] == 'valid' for unit in units for row in unit['rows']):
         raise ValueError('REPORT_NO_VALID_SCORES')
+    if scenes=={'web'}:
+        profiles={row.get('web_metrics',{}).get('profile') for unit in units for row in unit['rows'] if row['score_status']=='valid'}
+        if len(profiles)!=1 or not profiles.issubset({report_web.DETAILED,report_web.ARTIFACTS}):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
     result['snapshot_sha256'] = digest(result)
     return result
 
@@ -343,7 +421,8 @@ def build(snapshot):
             (source['scorer'].get('judge_template') or {}).get('template_revision_id') or ' / '.join(actual_templates) or '用例/场景冻结模板',
             ' / '.join(actual_template_hashes) or (source['scorer'].get('judge_template') or {}).get('template_sha256'),source['dataset'].get('release'),source['id']])
         units.append({'unit_id': source['id'], 'label': label, 'kind': source['kind'], 'harness': source['harness'],
-            'model': model, 'scorer': source['scorer'], 'source': source['selection'], 'score': stats})
+            'model': model, 'scorer': source['scorer'], 'source': source['selection'], 'score': stats,
+            'execution_mode':'automatic','resources':core.resource_summary(cases),'judge_groups':core.judge_groups(cases)})
         tasks.extend(cases);rounds.extend(source['rows'])
         overview.append([label, stats['mean_score'] * 100 if stats['mean_score'] is not None else None,
             len(cases), stats['valid_score_count'], stats['evaluation_error_count'], stats['unscored_count'],
@@ -386,8 +465,8 @@ def build(snapshot):
         {str(index): '0.00' for index in range(1, len(units)+2)}, ['无效或缺席成绩保持空值；只有至少两个有效成绩时计算分差。'])
     # Preserve the familiar order while rendering every artifact from one data source.
     order = ['总览', '分类对比', '难度对比', '用例对比', '分轮明细', '评分配置', '资源覆盖', '来源索引']
-    return {'schema_version': REPORT, 'title': frozen['name'], 'generated_at': datetime.now(timezone.utc).isoformat(),
-        'dataset': frozen['dataset'], 'scope': {'unique_task_count': len(frozen['task_ids']), 'task_ids': frozen['task_ids'],
+    data = {'schema_version': REPORT, 'title': frozen['name'], 'generated_at': datetime.now(timezone.utc).isoformat(),
+        'dataset': frozen['dataset'],'scene':frozen.get('scene','general'), 'scope': {'unique_task_count': len(frozen['task_ids']), 'task_ids': frozen['task_ids'],
             'task_run_count': len(rounds), 'unit_count': len(units), 'case_result_count': len(tasks),
             'unique_execution_count': len({(row['lineage']['source_kind'], row['execution_attempt_id'], row['task_id']) for row in rounds})},
         'units': units, 'tasks': tasks, 'rounds': rounds, 'overall': {'score': {key: value for key, value in core.score_summary(tasks).items()
@@ -396,6 +475,26 @@ def build(snapshot):
         'lineage': {'snapshot_sha256': snapshot['snapshot_sha256'], 'reader': frozen['reader']},
         'semantics': {'aggregation': 'case-valid-rounds/v1', 'cross_units': '比较对象分别计算成绩，不跨模型/Harness/裁判协议混算全局平均分。',
             'dataset_identity': '所选冻结题面、Rubric 及执行/私有评分素材的内容指纹；原数据集发行身份分别保留在来源快照。'}}
+    data['overall'].update(resources=core.resource_summary(tasks),judge_groups=core.judge_groups(tasks))
+    if frozen.get('scene')=='web':
+        data['presentation']=report_web.build(data)
+        for unit in units:
+            unit['source_label']=unit['label'];unit['label']=data['presentation']['unit_labels'][unit['unit_id']]
+        return data
+    presentation=report_layouts.general(data,core)
+    display=presentation['unit_labels']
+    views['用例对比']['headers'][1:len(units)+1]=[display[unit['unit_id']] for unit in units]
+    for row,original in zip(views['分轮明细']['rows'],rounds):row[0]=display[original['unit_id']]
+    for row in views['评分配置']['rows']:row[0]=display[row[-1]]
+    for index,unit in enumerate(units):
+        for row in views['资源覆盖']['rows'][index*len(core.RESOURCE_FIELDS):(index+1)*len(core.RESOURCE_FIELDS)]:row[0]=display[unit['unit_id']]
+        unit['source_label']=unit['label'];unit['label']=display[unit['unit_id']]
+    for name in ('用例对比','分轮明细','评分配置','资源覆盖','来源索引'):
+        presentation['tables'][name]=views[name]
+        presentation['tables'][name]['render_blocks']=report_layouts.blocks(views[name])
+        presentation['sheet_order'].append(name)
+    data['presentation']=presentation
+    return data
 
 
 def generate(snapshot, output):
@@ -423,8 +522,8 @@ def _generate(snapshot, output):
     data = build(snapshot)
     atomic_json(staging / 'report.json', data)
     atomic_json(staging / 'source-snapshot.json', snapshot)
-    (staging / 'report.md').write_text(general.markdown(data), encoding='utf-8')
-    (staging / 'report.html').write_text(general.standalone_html(data), encoding='utf-8')
+    (staging / 'report.md').write_text(report_layouts.markdown(data), encoding='utf-8')
+    (staging / 'report.html').write_text(report_layouts.html(data), encoding='utf-8')
     general.xlsx(data, staging / 'report.xlsx')
     artifacts = {kind: {'path': name, 'sha256': file_sha256(staging / name), 'bytes': (staging / name).stat().st_size}
         for kind, name in [('json', 'report.json'), ('md', 'report.md'), ('html', 'report.html'), ('xlsx', 'report.xlsx'), ('snapshot', 'source-snapshot.json')]}

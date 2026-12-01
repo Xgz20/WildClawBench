@@ -1,4 +1,4 @@
-"""Offline adapter for mixed CLI/desktop General reports; never runs a judge."""
+"""Offline adapter for CLI/desktop General and Web reports; never runs a judge."""
 import argparse
 import json
 from pathlib import Path

@@ -497,27 +497,41 @@ def xlsx(data, destination):
             if block['title']:
                 sheet.cell(offset, 1, block['title']).font = Font(bold=True, color='334155'); offset += 1
             header_row = offset
+            groups=matrix.get('header_groups',[]);depth=2 if groups else 1
             for col, label in enumerate(matrix['headers'], 1):
-                cell = sheet.cell(header_row, col, label); cell.font = Font(color='FFFFFF', bold=True); cell.fill = PatternFill('solid', fgColor='334155')
+                grouped=next((group for group in groups if group['start']<=col-1<=group['end']),None)
+                line=header_row+1 if grouped else header_row
+                if groups and not grouped:sheet.merge_cells(start_row=header_row,start_column=col,end_row=header_row+1,end_column=col)
+                cell = sheet.cell(line, col, label); cell.font = Font(color='FFFFFF', bold=True); cell.fill = PatternFill('solid', fgColor=grouped.get('color','#334155').lstrip('#') if grouped else '334155')
+                cell.alignment=Alignment(wrap_text=True,vertical='center',horizontal='center')
+            for group in groups:
+                sheet.merge_cells(start_row=header_row,start_column=group['start']+1,end_row=header_row,end_column=group['end']+1)
+                cell=sheet.cell(header_row,group['start']+1,group['title']);cell.font=Font(color='FFFFFF',bold=True)
+                cell.fill=PatternFill('solid',fgColor=group.get('color','#334155').lstrip('#'))
+                cell.alignment=Alignment(horizontal='center',vertical='center',wrap_text=True)
             for index, row in enumerate(matrix['rows']):
-                r = header_row + index + 1
+                r = header_row + index + depth
                 for c, value in enumerate(row, 1):
+                    span=matrix.get('cell_spans',{}).get(f'{index}:{c-1}',{})
+                    if span.get('row_span',1)==0 or span.get('col_span',1)==0:continue
+                    if span.get('row_span',1)>1 or span.get('col_span',1)>1:
+                        sheet.merge_cells(start_row=r,start_column=c,end_row=r+span.get('row_span',1)-1,end_column=c+span.get('col_span',1)-1)
                     if isinstance(value, str) and len(value) > 32700: value = value[:32650] + '…（节选，完整内容见报告 JSON）'
                     cell = sheet.cell(r, c, '-' if value is None else value)
                     if isinstance(cell.value, str): cell.data_type = 's'
                     cell.alignment = Alignment(vertical='top', wrap_text=True)
                     if isinstance(value, (int, float)) and not isinstance(value, bool): cell.number_format = matrix.get('formats', {}).get(str(c - 1), '0.00' if isinstance(value, float) else '#,##0')
                     observed = score_value(matrix, index, c - 1, value)
-                    eligible = score_column(name, matrix['headers'][c - 1], c - 1) or matrix.get('layout') == 'case_compare' and 10 <= c - 1 < 10 + len(matrix.get('unit_scores', [[]])[index])
+                    eligible = (c-1 in matrix['score_columns'] if 'score_columns' in matrix else score_column(name, matrix['headers'][c - 1], c - 1)) or matrix.get('layout') == 'case_compare' and 10 <= c - 1 < 10 + len(matrix.get('unit_scores', [[]])[index])
                     if eligible and observed is not None:
                         color = 'DCFCE7' if observed >= 90 else 'DBEAFE' if observed >= 70 else 'FEF3C7' if observed >= 50 else 'FEE2E2';cell.fill = PatternFill('solid', fgColor=color)
                     annotation = matrix.get('cell_annotations', {}).get(f'{index}:{c - 1}')
                     if annotation and annotation.get('status') == 'partial':
                         cell.fill = PatternFill('solid', fgColor='FFFBE6');cell.comment = Comment('部分统计/已知小计：' + json.dumps(annotation.get('coverage', {}), ensure_ascii=False), 'AStudio Eval')
                 sheet.row_dimensions[r].height = 54 if any(isinstance(v, str) and len(v) > 60 for v in row) else 24
-            end = header_row + len(matrix['rows'])
+            end = header_row + depth - 1 + len(matrix['rows'])
             if offset == 1 or not sheet.auto_filter.ref:
-                sheet.auto_filter.ref = f'A{header_row}:{sheet.cell(max(header_row, end), len(matrix["headers"])).column_letter}{max(header_row, end)}';sheet.freeze_panes = f'B{header_row + 1}'
+                sheet.auto_filter.ref = f'A{header_row+depth-1}:{sheet.cell(max(header_row, end), len(matrix["headers"])).column_letter}{max(header_row, end)}';sheet.freeze_panes = f'B{header_row + depth}'
             offset = end + 3
             if block['title']:
                 for note in matrix.get('notes', []):

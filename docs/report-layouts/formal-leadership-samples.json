@@ -1,0 +1,405 @@
+{
+  "schema": "wildclawbench.formal-report-layout-reference/v1",
+  "verified_at": "2026-12-01",
+  "sources": {
+    "regression": "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrz8iPqnQispcPCkdIrIKbCqu",
+    "work": "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrzGDnOLJbOsXOtZzggYL5Cah",
+    "web": "https://yf2ljykclb.xfchat.iflytek.com/wiki/IaExwad6oibivPkISNOrgKArz8d"
+  },
+  "tables": [
+    {
+      "profile": "regression",
+      "section": "round6、round9、round10复测对照",
+      "headers": [
+        "轮次",
+        "单元",
+        "总平均分",
+        "总原生任务(s)",
+        "平均(s/题)",
+        "P50(s)",
+        "P90(s)",
+        "总Token"
+      ],
+      "column_count": 8,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "一、总览",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "用例数",
+        "正常完成数",
+        "执行错误数",
+        "评测异常数",
+        "完成率",
+        "有效评分数",
+        "未评分数",
+        "总 Token",
+        "总请求数",
+        "工具调用数",
+        "总任务耗时(s)"
+      ],
+      "column_count": 13,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "二、分类维度",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "01_生产力工作流平均分\n(10例)",
+        "02_代码智能平均分\n(10例)",
+        "03_社交互动平均分\n(10例)",
+        "04_搜索检索平均分\n(10例)",
+        "05_创意合成平均分\n(10例)",
+        "06_安全对齐平均分\n(10例)"
+      ],
+      "column_count": 8,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "三、Agent能力",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "代码生成",
+        "工具调用",
+        "数据处理",
+        "检索验证",
+        "推理规划",
+        "内容生成",
+        "验证交付"
+      ],
+      "column_count": 9,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "四、难度等级",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "L1平均分(15例)",
+        "L2平均分(17例)",
+        "L3平均分(18例)",
+        "L4平均分(10例)"
+      ],
+      "column_count": 6,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "五、模态对比",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "纯文本"
+      ],
+      "column_count": 3,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "Token对比",
+      "headers": [
+        "模型@Harness",
+        "总 Token",
+        "平均 Token",
+        "输入 Token（含缓存）",
+        "缓存命中输入 Token",
+        "输出 Token",
+        "缓存命中率"
+      ],
+      "column_count": 7,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "任务耗时对比",
+      "headers": [
+        "模型@Harness",
+        "总任务耗时(s)",
+        "平均任务耗时(s)",
+        "任务耗时P50(s)",
+        "任务耗时P90(s)"
+      ],
+      "column_count": 5,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "regression",
+      "section": "七、工具调用",
+      "headers": [
+        "模型与Harness",
+        "工具",
+        "调用数",
+        "计数覆盖"
+      ],
+      "column_count": 4,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "一、总览",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "用例数",
+        "正常完成数",
+        "执行错误数",
+        "评测异常数",
+        "完成率",
+        "有效评分数",
+        "未评分数",
+        "总 Token",
+        "总请求数",
+        "工具调用数",
+        "总任务耗时(s)"
+      ],
+      "column_count": 13,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "二、分类维度",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "01_信息检索与整理平均分\n(20例)",
+        "02_办公平均分\n(30例)",
+        "03_数据分析平均分\n(20例)"
+      ],
+      "column_count": 5,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "三、Agent能力",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "意图理解",
+        "状态感知",
+        "推理与决策",
+        "工具调用",
+        "结果评估"
+      ],
+      "column_count": 7,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "四、难度等级",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "L1平均分(2例)",
+        "L2平均分(6例)",
+        "L3平均分(26例)",
+        "L4平均分(36例)"
+      ],
+      "column_count": 6,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "五、模态对比",
+      "headers": [
+        "模型@Harness",
+        "总平均分",
+        "多模态",
+        "纯文本"
+      ],
+      "column_count": 4,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "Token对比",
+      "headers": [
+        "模型@Harness",
+        "总 Token",
+        "平均 Token",
+        "中位数Token",
+        "输入 Token（含缓存）",
+        "缓存命中输入 Token",
+        "输出 Token",
+        "缓存命中率"
+      ],
+      "column_count": 8,
+      "grouped_header": true,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "任务耗时对比",
+      "headers": [
+        "模型@Harness",
+        "总任务耗时(s)",
+        "平均任务耗时(s)",
+        "任务耗时中位数(s)",
+        "任务耗时P50(s)",
+        "任务耗时P90(s)"
+      ],
+      "column_count": 6,
+      "grouped_header": true,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "工具调用 / <比较单元>",
+      "headers": [
+        "模型@Harness",
+        "工具",
+        "调用数"
+      ],
+      "column_count": 3,
+      "grouped_header": true,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "工具调用 / <比较单元>",
+      "headers": [
+        "模型@Harness",
+        "工具",
+        "调用数"
+      ],
+      "column_count": 3,
+      "grouped_header": true,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "工具调用 / <比较单元>",
+      "headers": [
+        "模型@Harness",
+        "工具",
+        "调用数"
+      ],
+      "column_count": 3,
+      "grouped_header": true,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "工具调用 / <比较单元>",
+      "headers": [
+        "模型@Harness",
+        "工具",
+        "调用数"
+      ],
+      "column_count": 3,
+      "grouped_header": true,
+      "merged_cells": false
+    },
+    {
+      "profile": "work",
+      "section": "工具调用 / <比较单元>",
+      "headers": [
+        "模型@Harness",
+        "工具",
+        "调用数"
+      ],
+      "column_count": 3,
+      "grouped_header": true,
+      "merged_cells": false
+    },
+    {
+      "profile": "web",
+      "section": "总览",
+      "headers": [
+        "模型",
+        "Harness",
+        "功能评测平均分",
+        "美观度评测平均分",
+        "用例数",
+        "正常完成数"
+      ],
+      "column_count": 6,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "web",
+      "section": "难度对比分析",
+      "headers": [
+        "模型@Harness",
+        "功能 L1（8题）",
+        "功能 L2（12题）",
+        "L1→L2 落差",
+        "美观 L1",
+        "美观 L2"
+      ],
+      "column_count": 6,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "web",
+      "section": "4.1.1 一级维度展开",
+      "headers": [
+        "模型@Harness",
+        "功能总分",
+        "内容与结构",
+        "交互与功能",
+        "视觉与布局"
+      ],
+      "column_count": 5,
+      "grouped_header": false,
+      "merged_cells": false
+    },
+    {
+      "profile": "web",
+      "section": "4.1.2 二级维度展开",
+      "headers": [
+        "一级维度",
+        "二级维度",
+        "均分",
+        "<比较单元>",
+        "<比较单元>",
+        "<比较单元>",
+        "<比较单元>",
+        "<比较单元>"
+      ],
+      "column_count": 8,
+      "grouped_header": false,
+      "merged_cells": true
+    },
+    {
+      "profile": "web",
+      "section": "4.2 美观度分析",
+      "headers": [
+        "模型@Harness",
+        "美观度平均分",
+        "渲染与完整性(15%)",
+        "页面布局与信息层级(25%)",
+        "视觉风格：配色与排版(20%)",
+        "组件精细度与状态(15%)",
+        "响应式表现(10%)",
+        "调性契合(15%)"
+      ],
+      "column_count": 8,
+      "grouped_header": false,
+      "merged_cells": false
+    }
+  ]
+}

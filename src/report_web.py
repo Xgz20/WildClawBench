@@ -1,0 +1,289 @@
+"""Web report projection over native task scores, without changing any score."""
+from collections import defaultdict
+from pathlib import Path
+from functools import lru_cache
+import hashlib
+import math
+
+from .e2e.common import load_script
+from . import report_layouts
+
+DETAILED='web-e2e-detailed-v1'
+ARTIFACTS='artifactsbench-web-v1'
+
+
+@lru_cache(maxsize=1)
+def reader():
+    return load_script(Path(__file__).resolve().parents[1]/'tools/report/skills/web-e2e/report-web-e2e/scripts/aggregate_web_e2e_results.py','unified_web_metric_reference')
+
+
+def number(value):return type(value) in (int,float) and math.isfinite(value)
+
+
+def source_workspace_sha(entries):
+    """Original Web sha256_tree contract, distinct from General path-tree-v1."""
+    checksum=hashlib.sha256();prefix='execution/workspace/'
+    for entry in sorted(entries,key=lambda item:item['path']):
+        if entry['kind']=='file' and entry['path'].startswith(prefix):
+            checksum.update(entry['path'][len(prefix):].encode('utf-8'))
+            checksum.update(b'\0');checksum.update(bytes.fromhex(entry['sha256']))
+    return checksum.hexdigest()
+
+
+def mean(values):
+    values=[value for value in values if number(value)]
+    return sum(values)/len(values) if values else None
+
+
+def measurement(receipt,kind):
+    if receipt.get('schema_version')=='wildclawbench.web-e2e-task-score/v1':
+        profile=receipt.get('metric_profile')
+        if profile not in {DETAILED,ARTIFACTS}:raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
+        if receipt.get('evaluation',{}).get('status')!='completed':raise ValueError('REPORT_WEB_SCORE_INVALID')
+        metric=receipt.get('metrics',{});total=metric.get('total_score')
+        if not number(total) or not 0<=total<=100:raise ValueError('REPORT_WEB_SCORE_INVALID')
+        for field in ('primary_dimensions','secondary_dimensions'):
+            if not isinstance(metric.get(field,{}),dict) or any(value is not None and (not number(value) or not 0<=value<=100) for value in metric.get(field,{}).values()):
+                raise ValueError('REPORT_WEB_SCORE_INVALID')
+        aesthetic=metric.get('aesthetic') or {}
+        if not isinstance(aesthetic,dict):raise ValueError('REPORT_WEB_SCORE_INVALID')
+        if aesthetic:
+            status=aesthetic.get('status')
+            if status not in {'completed','evaluation_error','not_applicable'}:raise ValueError('REPORT_WEB_SCORE_INVALID')
+            if status=='completed':
+                if profile!=DETAILED or not number(aesthetic.get('score')) or not 0<=aesthetic['score']<=100:
+                    raise ValueError('REPORT_WEB_SCORE_INVALID')
+                for field in ('primary_dimensions','secondary_dimension_scores'):
+                    values=aesthetic.get(field,{})
+                    if not isinstance(values,dict) or any(value is not None and (not number(value) or not 0<=value<=100) for value in values.values()):
+                        raise ValueError('REPORT_WEB_SCORE_INVALID')
+                statuses=aesthetic.get('secondary_dimensions',{})
+                if not isinstance(statuses,dict) or any(not isinstance(value,str) or value not in {'MET','PARTIAL','UNMET','NA'} for value in statuses.values()):
+                    raise ValueError('REPORT_WEB_SCORE_INVALID')
+                for key,value in statuses.items():
+                    if key in aesthetic.get('secondary_dimension_scores',{}) and aesthetic['secondary_dimension_scores'][key]!={'MET':100,'PARTIAL':50,'UNMET':0,'NA':None}[value]:
+                        raise ValueError('REPORT_WEB_SCORE_INVALID')
+            elif aesthetic.get('score') is not None:raise ValueError('REPORT_WEB_SCORE_INVALID')
+        if profile==ARTIFACTS and (metric.get('primary_dimensions') or metric.get('secondary_dimensions')):
+            raise ValueError('REPORT_WEB_SCORE_INVALID')
+        return {'profile':profile,'score':total/100,'raw_score':total,
+            'primary':metric.get('primary_dimensions',{}),'secondary':metric.get('secondary_dimensions',{}),
+            'aesthetic':aesthetic,'criteria':receipt.get('evaluation',{}).get('criteria',[])}
+    scores=receipt.get('scores',receipt) if kind=='cli' else {}
+    dimensions=scores.get('_dimensions',{})
+    if dimensions.get('metric_profile')!='web-site-gen':raise ValueError('REPORT_WEB_PROFILE_MISSING')
+    def values(group):
+        return {key:(item.get('score') if isinstance(item,dict) else item)*100
+            for key,item in dimensions.get(group,{}).items()
+            if number(item.get('score') if isinstance(item,dict) else item)}
+    return {'profile':DETAILED,'score':scores['overall_score'],'raw_score':scores['overall_score'],
+        'primary':values('primary'),'secondary':values('secondary'),'aesthetic':{},'criteria':[],
+        'evidence_mode':dimensions.get('evidence_mode')}
+
+
+def build(data):
+    core=reader();profiles={row.get('web_metrics',{}).get('profile') for row in data['rounds'] if row['score_status']=='valid'}
+    if len(profiles)!=1 or not profiles.issubset({DETAILED,ARTIFACTS}):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
+    profile=next(iter(profiles));detailed=profile==DETAILED
+    table=lambda headers,rows,formats=None,notes=None:{'headers':headers,'rows':rows,'formats':formats or {},'notes':notes or []}
+    from .e2e.general_reports import report_module
+    canonical,_=report_module();reference=report_layouts.general(data,canonical)
+    labels=reference['unit_labels']
+    units=[]
+    for unit in data['units']:
+        cases=[row for row in data['tasks'] if row['unit_id']==unit['unit_id']]
+        observations=[row for row in data['rounds'] if row['unit_id']==unit['unit_id']]
+        by_task=defaultdict(list)
+        for row in observations:by_task[row['task_id']].append(row)
+        def metrics(group,key=None,difficulty=None,by_task=by_task):
+            values=[]
+            for rows in by_task.values():
+                if difficulty is not None and (rows[0].get('difficulty') or 'unknown')!=difficulty:continue
+                scores=[]
+                for row in rows:
+                    if row['score_status']!='valid':continue
+                    record=row.get('web_metrics',{})
+                    if group=='aesthetic':
+                        aesthetic=record.get('aesthetic',{})
+                        value=aesthetic.get('score') if aesthetic.get('status')=='completed' else None
+                    elif group=='aesthetic_primary':
+                        aesthetic=record.get('aesthetic',{});value=aesthetic.get('primary_dimensions',{}).get(key) if aesthetic.get('status')=='completed' else None
+                    elif group=='aesthetic_secondary':
+                        aesthetic=record.get('aesthetic',{});item=aesthetic.get('secondary_dimensions',{}).get(key)
+                        value=item.get('average_score') if isinstance(item,dict) else {'MET':100,'PARTIAL':50,'UNMET':0}.get(item)
+                        if aesthetic.get('status')!='completed':value=None
+                    else:value=record.get(group,{}).get(key)
+                    if number(value):scores.append(value)
+                values.append(mean(scores))
+            return mean(values)
+        units.append({'unit':unit,'cases':cases,'rounds':observations,'label':labels[unit['unit_id']],
+            'primary':{key:metrics('primary',key) for key in core.PRIMARY_LABELS},
+            'aesthetic':metrics('aesthetic'),'aesthetic_primary':{key:metrics('aesthetic_primary',key) for key in core.AESTHETIC_PRIMARY_LABELS},
+            'aesthetic_secondary':{key:metrics('aesthetic_secondary',key) for key in core.AESTHETIC_SECONDARY_LABELS},'metric':metrics})
+    declared={criterion.get('secondary') for row in data['rounds'] for criterion in row.get('web_metrics',{}).get('criteria',[])}
+    secondary=list(dict.fromkeys([key for key in core.SECONDARY_LABELS if key in declared or any(key in r.get('web_metrics',{}).get('secondary',{}) for r in data['rounds'])]+
+        sorted({key for r in data['rounds'] for key in r.get('web_metrics',{}).get('secondary',{}) if key not in core.SECONDARY_LABELS})))
+    secondary_labels={key:core.SECONDARY_LABELS.get(key,key) for key in secondary}
+    summary_headers=['模型','Harness','推理强度','总平均分','得分率','满分率']+(['美观度总分'] if detailed else [])+[
+        '用例数','正常完成数','执行错误数','超时数','评测异常数','完成率','总请求数','工具调用数','总tokens','总成本(USD)','任务耗时(s)','流程耗时(s)']
+    summary=[]
+    for item in units:
+        unit=item['unit'];cases=item['cases'];n=len(cases)
+        value=lambda field:unit['resources'][field]['total']
+        completed=sum(row['execution_status']=='completed' for row in cases)
+        score=unit['score']['mean_score'];costs=[row.get('execution_cost_usd') for row in item['rounds']]
+        summary.append([unit['model'].get('display_name') or unit['model'].get('actual_id') or unit['model'].get('requested_id'),
+            unit['harness']['id'],unit['model'].get('reasoning_effort'),score*100 if score is not None else None,score*100 if score is not None else None,
+            sum(row['score_status']=='valid' and row['total_score']==1 for row in cases)/n*100 if n and unit['score']['valid_score_count'] else None,
+            *([item['aesthetic']] if detailed else []),n,completed,
+            sum(row['execution_status'] in {'failed','candidate_error','execution_error'} for row in cases),
+            sum(row['execution_status']=='timeout' for row in cases),sum(row['score_status']=='evaluation_error' for row in cases),
+            completed/n*100 if n else None,value('request_count'),value('call_count'),value('total_tokens'),
+            sum(costs) if costs and all(number(cost) and cost>=0 for cost in costs) else None,value('agent_duration_seconds'),value('duration_seconds')])
+    first=table(summary_headers,summary,{str(i):'0.00' for i in ([3,4,5,6,12,16,17,18] if detailed else [3,4,5,11,15,16,17])},
+        ['沿用原有效评分，不将未评分或评测异常伪造为能力零分。',
+         '美观度单独统计，不参与功能总分。' if detailed else 'ArtifactsBench 轻量 Profile 仅提供原总分与难度，不扩展维度成绩。'])
+    first['score_columns']=[3,4,5]+([6] if detailed else [])
+    first['cell_annotations']={}
+    for index,item in enumerate(units):
+        valid=item['unit']['score']['valid_score_count'];count=len(item['cases'])
+        if valid<count:
+            for col in [3,4,5]:first['cell_annotations'][f'{index}:{col}']={'status':'partial','coverage':{'known':valid,'total':count}}
+        for field,col in [('request_count',13 if detailed else 12),('call_count',14 if detailed else 13),
+                          ('total_tokens',15 if detailed else 14),('agent_duration_seconds',17 if detailed else 16),('duration_seconds',18 if detailed else 17)]:
+            resource=item['unit']['resources'][field]
+            if resource['total'] is None and resource['known_subtotal'] is not None:
+                first['rows'][index][col]=resource['known_subtotal']
+                first['cell_annotations'][f'{index}:{col}']={'status':'partial','coverage':resource['coverage']}
+    first['notes'].append('部分有效评分的得分率仅覆盖有效用例；满分率以冻结用例数为分母，缺失评分时为已知下限。黄色及 * 表示部分统计，完整覆盖见覆盖表。')
+    main_blocks=[{'title':'结果与效率指标','view':first}]
+    colors={'content_structure':'#2F75B5','interaction_function':'#548235','visual_layout':'#8064A2',
+        'render_integrity':'#2F75B5','layout_hierarchy':'#548235','color_typography':'#C55A11',
+        'component_state':'#8064A2','responsive':'#008C95','tone_fit':'#A64D79'}
+    def dimension(title,keys,names,value,parents=None,parent_names=None):
+        view=table(['模型@Harness','总平均分' if title.startswith('站点') else '美观度总分',*[names[key] for key in keys]],
+            [[item['label'],(item['unit']['score']['mean_score']*100 if item['unit']['score']['mean_score'] is not None else None) if title.startswith('站点') else item['aesthetic'],
+              *[value(item,key) for key in keys]] for item in units],{str(i):'0.00' for i in range(1,len(keys)+2)})
+        view['score_columns']=list(range(1,len(keys)+2))
+        if parents:
+            grouped=[]
+            for col,key in enumerate(keys,2):
+                parent=parents.get(key,'other')
+                if grouped and grouped[-1]['key']==parent:grouped[-1]['end']=col
+                else:grouped.append({'key':parent,'title':(parent_names or {}).get(parent,parent),'start':col,'end':col,'color':colors.get(parent,'#334155')})
+            view['header_groups']=grouped
+        main_blocks.append({'title':title,'view':view})
+    if detailed:
+        dimension('站点评测一级维度汇总',list(core.PRIMARY_LABELS),core.PRIMARY_LABELS,lambda item,key:item['primary'][key])
+        dimension('站点评测二级维度汇总',secondary,secondary_labels,lambda item,key:item['metric']('secondary',key),core.SECONDARY_PRIMARY,core.PRIMARY_LABELS)
+        dimension('美观度一级维度汇总',list(core.AESTHETIC_PRIMARY_LABELS),core.AESTHETIC_PRIMARY_LABELS,lambda item,key:item['aesthetic_primary'][key])
+        dimension('美观度二级维度汇总',list(core.AESTHETIC_SECONDARY_LABELS),core.AESTHETIC_SECONDARY_LABELS,lambda item,key:item['aesthetic_secondary'][key],core.AESTHETIC_SECONDARY_PRIMARY,core.AESTHETIC_PRIMARY_LABELS)
+        cross=[];spans={}
+        for parent,label in core.PRIMARY_LABELS.items():
+            keys=[key for key in secondary if core.SECONDARY_PRIMARY.get(key)==parent]
+            keys.sort(key=lambda key:(mean([item['metric']('secondary',key) for item in units]) is None,
+                -(mean([item['metric']('secondary',key) for item in units]) or 0),key))
+            start=len(cross)
+            for key in keys:
+                values=[item['metric']('secondary',key) for item in units]
+                cross.append([label if len(cross)==start else '',secondary_labels[key],mean(values),*values])
+            if keys:
+                spans[f'{start}:0']={'row_span':len(keys)}
+                for row in range(start+1,len(cross)):spans[f'{row}:0']={'row_span':0}
+        matrix=table(['一级维度','二级维度','均分',*[item['label'] for item in units]],cross,
+                     {str(i):'0.00' for i in range(2,len(units)+3)},
+                     ['跨单元的指标均分只作维度参考，不用作任何单元的总分。'])
+        matrix.update(cell_spans=spans,score_columns=list(range(2,len(units)+3)))
+        main_blocks.append({'title':'功能二级维度交叉对比','view':matrix})
+    cover=table(['模型@Harness','有效评分','冻结用例']+(['美观度样本'] if detailed else []),[
+        [item['label'],item['unit']['score']['valid_score_count'],len(item['cases']),
+         *([sum(any(r['score_status']=='valid' and r.get('web_metrics',{}).get('aesthetic',{}).get('status')=='completed'
+                 for r in case.get('rounds',[case])) for case in item['cases'])] if detailed else [])] for item in units],
+        notes=['无像素或美观度回执的来源保持未知，不根据功能总分推算美观度；逐指标缺失不补零。'] if detailed else ['缺失指标保持未知，不补零。'])
+    main_blocks.append({'title':'有效评分与美观度覆盖','view':cover})
+    main={**first,'notes':[],'render_blocks':main_blocks}
+    difficulties=sorted({row.get('difficulty') or 'unknown' for row in data['tasks']})
+    difficulty=table(['模型@Harness','总平均分',*[f'{key}平均分({len({r["task_id"] for r in data["tasks"] if (r.get("difficulty") or "unknown")==key})}例)' for key in difficulties]],
+        [[item['label'],item['unit']['score']['mean_score']*100 if item['unit']['score']['mean_score'] is not None else None,
+          *[mean([row['total_score']*100 for row in item['cases'] if (row.get('difficulty') or 'unknown')==key and row['score_status']=='valid']) for key in difficulties]] for item in units],
+        {str(i):'0.00' for i in range(1,len(difficulties)+2)})
+    if detailed:
+        difficulty_rows=[]
+        for item in units:
+            functional=[mean([row['total_score']*100 for row in item['cases'] if (row.get('difficulty') or 'unknown')==key and row['score_status']=='valid']) for key in difficulties]
+            delta=[functional[1]-functional[0] if all(number(value) for value in functional) else None] if len(difficulties)==2 else []
+            difficulty_rows.append([item['label'],*functional,*delta,*[item['metric']('aesthetic',difficulty=key) for key in difficulties]])
+        comparison=table(['模型@Harness',*[f'功能 {key}' for key in difficulties],*([f'{difficulties[0]}→{difficulties[1]} 落差'] if len(difficulties)==2 else []),
+            *[f'美观 {key}' for key in difficulties]],difficulty_rows,
+            {str(i):'0.00' for i in range(1,1+2*len(difficulties)+(1 if len(difficulties)==2 else 0))},
+            ['难度落差为后一难度均分减前一难度均分；功能与美观度分别统计，缺失不补零。'])
+        comparison['score_columns']=[*range(1,1+len(difficulties)),*range(1+len(difficulties)+(1 if len(difficulties)==2 else 0),len(comparison['headers']))]
+        difficulty['render_blocks']=[{'title':'难度等级总分对比','view':{**difficulty}},
+                                    {'title':'功能与美观度难度对比','view':comparison}]
+    # General's native-resource views implement the same paired token and timing
+    # populations; keep their coverage tables and per-cell partial markers.
+    original=reference['tables']['效率对比']
+    def project(view,columns,headers):
+        annotations={}
+        for key,value in view.get('cell_annotations',{}).items():
+            row,col=map(int,key.split(':'))
+            if col in columns:annotations[f'{row}:{columns.index(col)}']=value
+        return table(headers,[[row[col] for col in columns] for row in view['rows']],
+            {str(i):view.get('formats',{}).get(str(col),'#,##0') for i,col in enumerate(columns)},view.get('notes',[]))|{'cell_annotations':annotations}
+    token_headers=['模型@Harness','总 Token','平均 Token','输入 Token（含缓存）','普通输入 Token','缓存命中输入 Token','缓存写入输入 Token','输出 Token','缓存命中率']
+    token=project(original,[original['headers'].index(header) for header in token_headers],token_headers)
+    original_timing=original['timing_table']
+    median=next(header for header in ('任务耗时P50(s)','任务耗时中位数/P50(s)','任务耗时中位数(s)') if header in original_timing['headers'])
+    timing_keys=['模型@Harness','总任务耗时(s)','平均任务耗时(s)',median,'任务耗时P90(s)']
+    timing=project(original_timing,[original_timing['headers'].index(header) for header in timing_keys],
+        ['模型@Harness','任务耗时(s)','平均任务耗时(s)','任务耗时P50(s)','任务耗时P90(s)'])
+    resources={labels[unit['unit_id']]:unit['resources'] for unit in data['units']}
+    for row in timing['rows']:
+        if resources[row[0]]['agent_duration_seconds']['total'] is None:row[3]=row[4]=None
+    timing['notes']=['任务耗时来自原生主任务；平均值以冻结用例数为分母。P50/P90仅在逐题原生计时完整时展示，缺失不使用流程耗时代替。']
+    coverage=table(['模型@Harness','指标','完整总量','已知小计','完整覆盖','部分记录数','推导记录数','来源状态'],
+        [[labels[unit['unit_id']],value['label'],value['total'],value['known_subtotal'],
+          f"{value['coverage']['known']}/{value['coverage']['total']}",value['partial_case_count'],value['status_counts'].get('inferred',0),
+          '; '.join(f'{key}:{count}' for key,count in value['status_counts'].items())]
+         for unit in data['units'] for value in unit['resources'].values()])
+    efficiency={**token,'notes':[],'render_blocks':[{'title':'Token 对比（总 Token 升序，缺失值置末）','view':token},
+        {'title':'任务耗时对比（任务耗时升序，缺失值置末）','view':timing},
+        {'title':'资源数据覆盖','view':coverage}]}
+    base_headers=['用例ID','用例名称','难度','模型','Harness','推理强度','模型@Harness','执行状态','评测状态','总分']
+    resource_headers=['任务耗时(s)','流程耗时(s)','总tokens','请求数','成本(USD)','工具调用数','格式准确率','输入tokens','输出tokens','缓存读取Token','缓存写入Token','采集说明']
+    primary=list(core.PRIMARY_LABELS) if detailed else []
+    detail_headers=[*base_headers,*(['美观度总分'] if detailed else []),*resource_headers,
+        *[core.PRIMARY_LABELS[key] for key in primary],*[secondary_labels[key] for key in secondary],
+        '用例轮次','执行版本','评分版本']
+    detail_rows=[]
+    for row in data['rounds']:
+        field=lambda key:row['resource'][key]['value']
+        aesthetic=row.get('web_metrics',{}).get('aesthetic',{})
+        detail_rows.append([row['task_id'],row['task_name'],row.get('difficulty'),row['model'].get('display_name') or row['model'].get('requested_id'),
+            row['harness']['id'],row['model'].get('reasoning_effort'),labels[row['unit_id']],row['execution_status'],row['score_status'],
+            row['total_score']*100 if row['total_score'] is not None else None,
+            *([aesthetic.get('score') if aesthetic.get('status')=='completed' else None] if detailed else []),
+            field('agent_duration_seconds'),field('duration_seconds'),field('total_tokens'),field('request_count'),row.get('execution_cost_usd'),
+            field('call_count'),row.get('execution_format_accuracy'),field('input_tokens'),field('output_tokens'),
+            field('cache_read_input_tokens'),field('cache_creation_input_tokens'),row.get('web_metrics',{}).get('evidence_mode') or row['resource_collection_status'],
+            *[row.get('web_metrics',{}).get('primary',{}).get(key) for key in primary],
+            *[row.get('web_metrics',{}).get('secondary',{}).get(key) for key in secondary],
+            row['run_index'],row.get('execution_version'),row.get('score_version')])
+    details=table(detail_headers,detail_rows)
+    tables={'站点评测指标':main,'效率对比':efficiency,'难度对比':difficulty,'用例对比明细':details}
+    def checklist(item,key):
+        counts={state.lower()+'_count':sum(row['score_status']=='valid' and row.get('web_metrics',{}).get('aesthetic',{}).get('status')=='completed' and
+            row.get('web_metrics',{}).get('aesthetic',{}).get('secondary_dimensions',{}).get(key)==state for row in item['rounds']) for state in ('MET','PARTIAL','UNMET','NA')}
+        applicable=counts['met_count']+counts['partial_count']+counts['unmet_count'];score_sum=counts['met_count']*100+counts['partial_count']*50
+        return {**counts,'count_basis':'original-scoring-rounds','applicable_count':applicable,'score_sum':score_sum,
+            'round_average_score':score_sum/applicable if applicable else None,'met_rate':counts['met_count']/applicable*100 if applicable else None,
+            'average_score':item['aesthetic_secondary'][key],'aggregation':'case-valid-rounds/v1'}
+    data['web_summary']={'metric_profile':profile,'units':{item['unit']['unit_id']:{
+        'primary_dimensions':item['primary'],'secondary_dimensions':{key:item['metric']('secondary',key) for key in secondary},
+        'aesthetic_score':item['aesthetic'],'aesthetic_primary_dimensions':item['aesthetic_primary'],
+        'aesthetic_secondary_dimensions':{key:checklist(item,key)
+            for key in core.AESTHETIC_SECONDARY_LABELS} if detailed else {}} for item in units}}
+    for view in tables.values():view.setdefault('render_blocks',report_layouts.blocks(view))
+    return {'schema_version':report_layouts.SCHEMA,'scenario':'web','metric_profile':profile,
+        'sheet_order':list(tables),'tables':tables,'unit_labels':labels,
+        'chapter_order':list(tables),'chapter_titles':{'站点评测指标':'一、站点评测指标','效率对比':'二、效率与资源','难度对比':'三、难度等级','用例对比明细':'附录、用例对比明细'}}

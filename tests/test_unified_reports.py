@@ -163,21 +163,45 @@ echo true
         data=reports.build(snapshot)
         ids=['a-tie','z-tie','low','zero','missing'];labels=['同分A','同分Z','低分','零分','未评分']
         self.assertEqual([unit['unit_id'] for unit in data['units']],ids)
+        canonical=[data['presentation']['unit_labels'][key] for key in ids]
         for name,view in data['presentation']['tables'].items():
             if name=='用例对比':
-                self.assertEqual(view['headers'][1:-1],labels)
+                self.assertEqual(view['headers'][1:-1],canonical)
                 self.assertEqual(view['rows'][0][1:-1],[90,90,20,0,None])
-            else:
-                wanted=ids if name=='来源索引' else labels
+            elif name in {'总览','分类对比','Agent能力对比','难度对比','模态对比'}:
+                self.assertEqual(list(dict.fromkeys(row[0] for row in view['rows'])),canonical,name)
+            elif name not in {'效率对比','工具调用对比'}:
+                wanted=ids if name=='来源索引' else canonical
                 self.assertEqual(list(dict.fromkeys(row[0] for row in view['rows'])),wanted,name)
         output=self.root/'ranked.xlsx';reports.general.xlsx(data,output)
         book=load_workbook(output)
         for name in data['presentation']['sheet_order']:
             view=data['presentation']['tables'][name]
-            self.assertEqual([cell.value for cell in book[name][1]],view['headers'])
-            self.assertEqual([list(row) for row in book[name].iter_rows(min_row=2,max_row=1+len(view['rows']),values_only=True)],
-                             [[('-' if value is None else None if value=='' else value) for value in row] for row in view['rows']],name)
+            cursor=1
+            for block in view.get('render_blocks',[{'view':view}]):
+                matrix=block['view'];sheet=book[name]
+                header=next(index for index in range(cursor,sheet.max_row+1)
+                    if [sheet.cell(index,col+1).value for col in range(len(matrix['headers']))]==matrix['headers'])
+                actual=[list(row) for row in sheet.iter_rows(min_row=header+1,max_row=header+len(matrix['rows']),max_col=len(matrix['headers']),values_only=True)]
+                expected=[[('-' if value is None else None if value=='' else value) for value in row] for row in matrix['rows']]
+                self.assertEqual(actual,expected,name+' / '+str(block.get('title')))
+                cursor=header+len(matrix['rows'])+1
         self.assertEqual(snapshot,before)
+
+    def test_leadership_report_includes_all_published_general_main_tables(self):
+        from src.report_layouts import markdown
+        data=reports.build(reports.prepare(self.spec));p=data['presentation']
+        self.assertEqual(p['schema_version'],'wildclawbench.leadership-presentation/v2')
+        self.assertEqual(p['sheet_order'][:7],['总览','效率对比','分类对比','难度对比','Agent能力对比','模态对比','工具调用对比'])
+        self.assertEqual(p['tables']['总览']['headers'][:13],['模型@Harness','总平均分','用例数','正常完成数','执行错误数','评测异常数','完成率','有效评分数','未评分数','总 Token','总请求数','工具调用数','总任务耗时(s)'])
+        titles=[block['title'] for block in p['tables']['效率对比']['render_blocks']]
+        self.assertTrue(any('Token' in str(title) for title in titles))
+        self.assertTrue(any('耗时' in str(title) for title in titles))
+        self.assertIn('普通输入 Token',p['tables']['效率对比']['headers'])
+        text=markdown(data)
+        for chapter in ['一、总览','二、分类维度','三、Agent能力','四、难度等级','五、模态对比','六、效率与资源','七、工具调用']:
+            self.assertIn('## '+chapter,text)
+        self.assertIn('### 任务耗时对比',text)
 
     def test_configuration_discloses_inherited_case_template_identity(self):
         snapshot = reports.prepare(self.spec)
