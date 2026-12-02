@@ -1,12 +1,13 @@
 {
   "schema_version": "wildclawbench.web-e2e-skill/v1",
   "name": "execute-web-e2e",
-  "version": "1.22.0",
+  "version": "1.22.1",
   "stages": [
     "execute"
   ],
   "supported_metric_profiles": [
     "web-e2e-detailed-v1",
-    "artifactsbench-web-v1"
+    "artifactsbench-web-v1",
+    "web-3d-modeling-v1"
   ]
 }

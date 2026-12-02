@@ -1,12 +1,13 @@
 {
   "schema_version": "wildclawbench.web-e2e-skill/v1",
   "name": "orchestrate-web-e2e",
-  "version": "0.3.27",
+  "version": "0.3.28",
   "stages": [
     "score"
   ],
   "supported_metric_profiles": [
     "web-e2e-detailed-v1",
-    "artifactsbench-web-v1"
+    "artifactsbench-web-v1",
+    "web-3d-modeling-v1"
   ]
 }

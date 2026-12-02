@@ -409,6 +409,7 @@ def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task:
     scoring_prepare.prepare_scoring_workspace(package, package / "scoring.zip")
     shutil.rmtree(overlay)
     return {"scene": "web", "unit_root": "unit", "installed_skills": str(installed),
+            "metric_profile": task["metric_profile"],
             "score_task_root": f"unit/score/tasks/{task['task_id']}", "scoring_package": "unit/scoring.zip",
             "candidate_sha256": snapshot["sha256"]}
 

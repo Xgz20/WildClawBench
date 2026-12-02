@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src import wildclawbench_web3d as web3d
 from .contracts import FAIL, Issue
 from .task_files import TaskDocument
 
@@ -261,7 +262,8 @@ def validate_website_contract(
     """Validate one ``web-site-gen`` task without importing task code."""
     issues: list[Issue] = []
     sub_category = doc.metadata.get("sub_category")
-    if sub_category not in WEBSITE_SUB_CATEGORIES:
+    is_3d = sub_category == web3d.SUB_CATEGORY
+    if not is_3d and sub_category not in WEBSITE_SUB_CATEGORIES:
         issues.append(
             _issue(
                 "WEBSITE_SUB_CATEGORY_INVALID",
@@ -292,7 +294,7 @@ def validate_website_contract(
             dimension_errors.append(
                 f"Criterion {criterion.number} key 非法: {criterion.key or '<missing>'}"
             )
-        if criterion.primary not in ALLOWED_PRIMARY_DIMENSIONS:
+        if criterion.primary not in (web3d.PRIMARY_LABELS if is_3d else ALLOWED_PRIMARY_DIMENSIONS):
             dimension_errors.append(
                 f"Criterion {criterion.number} primary 非法: {criterion.primary or '<missing>'}"
             )
@@ -357,7 +359,14 @@ def validate_website_contract(
         checker_path = repo_root / "eval/checks/website/tasks" / f"{module_name}.py"
 
     layout_errors: list[str] = []
-    if doc.path.is_relative_to(repo_root / "tasks/web/custom"):
+    if is_3d:
+        dataset = doc.path.parent.parent.name
+        expected_workspace = (repo_root / "workspace/web" / dataset / doc.category / doc.task_id).resolve()
+        if doc.metadata.get("metric_profile") != web3d.METRIC_PROFILE:
+            layout_errors.append("3D 用例须声明 web-3d-modeling-v1")
+        if dataset not in {"3d-modeling", "3d-modeling-rsi"} or not doc.path.is_relative_to(repo_root / "tasks/web" / dataset):
+            layout_errors.append("3D 题面须位于常规或 RSI 的独立目录")
+    elif doc.path.is_relative_to(repo_root / "tasks/web/custom"):
         expected_workspace = (repo_root / "workspace/web/custom" / doc.category / doc.task_id).resolve()
     else:
         expected_workspace = (repo_root / WEBSITE_WORKSPACE_ROOT / (module_name or "<invalid-task-id>")).resolve()
@@ -378,6 +387,13 @@ def validate_website_contract(
                 },
             )
         )
+
+    if is_3d:
+        try:
+            web3d.scoring_policy([{**vars(item), "rubric": item.body} for item in criteria])
+        except ValueError as exc:
+            issues.append(_issue("WEBSITE_3D_RUBRIC_INVALID", str(exc), doc))
+        return issues
 
     if module_name is None or not checker_path.is_file():
         issues.append(

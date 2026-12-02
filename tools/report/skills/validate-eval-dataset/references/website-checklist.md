@@ -12,6 +12,8 @@
 8. Workspace 必须为 `workspace/extension/07_Website_Generation/task_<序号>_<slug>` 且包含 `exec/`。这是当前 `src/utils/website_checks.py` 实际复制评测素材的固定契约。
 9. 检查器字符串常量引用 `/tmp_workspace_eval` 时，对应 Workspace 的 `eval/` 必须包含 `.gitkeep` 以外的评测素材。
 
+`3D建模与交互` 场景使用桌面 Web E2E 评分，单题沿用原始 3D 题面的操作、三档分值和一至两个核心项。静态校验检查四个一级维度、十二个二级维度的归属、40/25/20/15 的一级权重和桌面工作目录。该场景无需旧容器入口的逐题 Playwright 检查器。
+
 确定性缺失或不匹配均为 `FAIL`，对应问题码为：
 
 - `WEBSITE_CHECKER_MISSING`
@@ -28,3 +30,5 @@
 - `WEBSITE_EVAL_FIXTURE_MISSING`
 
 本 Skill 不在宿主机启动 npm、站点、Chromium 或 Playwright。定位器稳定性、真实交互、截图质量和浏览器依赖只能通过评测容器中的运行时测试确认，静态 `PASS` 不表示 Playwright 端到端已经执行成功。
+
+3D 用例分别位于 `tasks/web/3d-modeling/<category>/` 和 `tasks/web/3d-modeling-rsi/<category>/`，`Workspace Path` 对应 `workspace/web/<dataset>/<category>/<task_id>`，题面显式声明 `web-3d-modeling-v1`。

@@ -33,7 +33,7 @@ REPORT_CONFIG_SCHEMA = "wildclawbench.web-e2e-report-config/v1"
 SKILLS_MANIFEST_SCHEMA = "wildclawbench.web-e2e-skills-manifest/v1"
 SKILL_METADATA_SCHEMA = "wildclawbench.web-e2e-skill/v1"
 SCORE_SKILL_METADATA_SCHEMA = "wildclawbench.web-e2e-score-skill/v1"
-SKILL_VERSION = "4.4.2"
+SKILL_VERSION = "4.5.0"
 SKILL_SET_HASH_ALGORITHM = "wildclawbench.e2e-skill-set-sha256/v1"
 SKILL_INSTALL_CONTENT_HASH_ALGORITHM = "wildclawbench.skill-install-content-sha256/v1"
 SKILL_IDENTITY_FIELDS = ("name", "version", "content_sha256")
@@ -46,7 +46,8 @@ PACKAGED_SKILL_NAMES = (
 )
 DETAILED_PROFILE = "web-e2e-detailed-v1"
 ARTIFACTSBENCH_PROFILE = "artifactsbench-web-v1"
-SUPPORTED_METRIC_PROFILES = {DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE}
+WEB_3D_PROFILE = "web-3d-modeling-v1"
+SUPPORTED_METRIC_PROFILES = {DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE, WEB_3D_PROFILE}
 AESTHETIC_RUBRIC_ID = "web-aesthetic-v1"
 AESTHETIC_RUBRIC_VERSION = "1.1.0"
 AESTHETIC_RUBRIC_SOURCE = "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrz05uveZshD5b81aHYY2HIb3"
@@ -267,6 +268,15 @@ def resolve_metric_profile(metadata: dict, requested: str = "auto") -> str:
     return DETAILED_PROFILE
 
 
+def web_3d_contract():
+    from runpy import run_path
+    skill = Path(__file__).resolve().parents[1]
+    bundled = skill / "vendor/e2e-shared/web-3d/__init__.py"
+    if bundled.is_file():
+        return run_path(str(bundled))
+    return run_path(str(skill.parents[4] / "src/wildclawbench_web3d/__init__.py"))
+
+
 def scoring_config(metric_profile: str) -> dict:
     if metric_profile == ARTIFACTSBENCH_PROFILE:
         return {
@@ -325,10 +335,12 @@ def parse_criteria(rubric: str, path: Path, metric_profile: str = DETAILED_PROFI
         raise ValueError(f"Rubric criterion 编号不连续: {path}")
     if any(item["weight"] <= 0 for item in criteria):
         raise ValueError(f"Rubric criterion 权重必须为正数: {path}")
-    if metric_profile == DETAILED_PROFILE:
+    if metric_profile != ARTIFACTSBENCH_PROFILE:
         if any(not item["primary"] or not item["secondary"] for item in criteria):
             raise ValueError(f"Rubric criterion 缺少维度: {path}")
         allowed_primary = {"content_structure", "interaction_function", "visual_layout"}
+        if metric_profile == WEB_3D_PROFILE:
+            allowed_primary = web_3d_contract()["PRIMARY_LABELS"]
         invalid_primary = sorted({item["primary"] for item in criteria if item["primary"] not in allowed_primary})
         if invalid_primary:
             raise ValueError(f"Rubric criterion 一级维度非法 {invalid_primary}: {path}")
@@ -372,11 +384,21 @@ def parse_task(repo_root: Path, task_id: str, requested_profile: str = "auto") -
     workspace = workspace_raw if workspace_raw.is_absolute() else repo_root / workspace_raw
     workspace = workspace.resolve()
     exec_dir = workspace / "exec"
-    if metric_profile == DETAILED_PROFILE and not exec_dir.is_dir():
+    if metric_profile != ARTIFACTSBENCH_PROFILE and not exec_dir.is_dir():
         raise ValueError(f"Workspace 缺少 exec/: {task_id}: {workspace}")
     if metric_profile == ARTIFACTSBENCH_PROFILE and exec_dir.exists() and not exec_dir.is_dir():
         raise ValueError(f"Workspace exec 不是目录: {task_id}: {exec_dir}")
+    is_3d = metric_profile == WEB_3D_PROFILE
+    if is_3d != (metadata.get("sub_category") == "3D建模与交互"):
+        raise ValueError(f"3D 题面分类与 metric_profile 不一致：{task_id}")
     criteria = parse_criteria(sections["LLM Judge Rubric"], path, metric_profile)
+    scoring = scoring_config(metric_profile)
+    if is_3d:
+        scoring.update(web_3d_contract()["scoring_policy"](criteria))
+        scoring["aggregate"] = "weighted_mean_with_core_cap"
+        for criterion in criteria:
+            if criterion["primary"] in {"visual", "space"}:
+                criterion["evidence_policy"]["required_types"] = ["screenshot"]
     workspace_seed = exec_dir if exec_dir.is_dir() else None
     return {
         "task_id": task_id,
@@ -387,7 +409,7 @@ def parse_task(repo_root: Path, task_id: str, requested_profile: str = "auto") -
         "llm_judge_rubric": sections["LLM Judge Rubric"],
         "criteria": criteria,
         "metric_profile": metric_profile,
-        "scoring": scoring_config(metric_profile),
+        "scoring": scoring,
         "task_file": path,
         "task_source": path.relative_to(repo_root).as_posix(),
         "workspace": workspace,
@@ -548,7 +570,8 @@ def task_contract(
         "report_dimensions": (
             ["overall", "difficulty"]
             if task["metric_profile"] == ARTIFACTSBENCH_PROFILE
-            else ["overall", "difficulty", "primary", "secondary", "aesthetic"]
+            else ["overall", "difficulty", "primary", "secondary"]
+            + (["aesthetic"] if task["metric_profile"] == DETAILED_PROFILE else [])
         ),
         "aesthetic_metric": (
             {
@@ -1097,7 +1120,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--metric-profile",
         default="auto",
-        choices=("auto", DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE),
+        choices=("auto", *sorted(SUPPORTED_METRIC_PROFILES)),
         help="评分指标 Profile；auto 根据题目 source.benchmark 识别",
     )
     parser.add_argument(

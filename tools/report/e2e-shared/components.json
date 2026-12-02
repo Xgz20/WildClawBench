@@ -258,6 +258,16 @@
         "__init__.py",
         "rules.py"
       ]
+    },
+    {
+      "name": "web-3d",
+      "version": "1.0.0",
+      "source_root": "src/wildclawbench_web3d",
+      "vendor_root": "vendor/e2e-shared/web-3d",
+      "entrypoints": [
+        "__init__.py",
+        "dimensions.json"
+      ]
     }
   ]
 }

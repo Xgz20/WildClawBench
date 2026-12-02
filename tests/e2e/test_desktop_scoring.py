@@ -130,6 +130,11 @@ class DesktopScoringTests(unittest.TestCase):
         self.assertNotIn('understand_image', chatgpt)
         self.assertNotIn('image_understanding', chatgpt)
         self.assertNotIn('desktop_web_preflight.py', chatgpt)
+        for config in (CONFIG, {**CONFIG, 'harness': 'chatgpt-desktop'}):
+            three_d = scoring._prompt('web', 'case', None, None, 'attempt', config, metric_profile="web-3d-modeling-v1")
+            self.assertIn('3D 网页评分契约', three_d)
+            self.assertNotIn('宽屏和窄屏', three_d)
+
 
     def test_chatgpt_subscription_uses_the_guest_account_without_gateway_credentials(self):
         base = {**CONFIG, "harness": "chatgpt-desktop", "model": "gpt-6.2-sol",

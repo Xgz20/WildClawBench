@@ -14,6 +14,8 @@ import zipfile
 import sys
 import time
 
+from src.wildclawbench_web3d import METRIC_PROFILE as WEB_3D_PROFILE
+
 from . import windows_preprocess
 from .agentcube import AgentCubeConfig, PlatformError
 from .artifacts import extract_zip, inventory, remove_temporary_tree
@@ -130,7 +132,7 @@ def _copy(source, target):
     shutil.copytree(source, target, symlinks=True)
 
 
-def _prompt(scene, task_id, record, archive, attempt, config):
+def _prompt(scene, task_id, record, archive, attempt, config, *, metric_profile=None):
     header = (
         f"这是 WildClawBench 单题评分，题目 {task_id}，评分尝试 {attempt}。\n"
         f"读取并遵守 desktop-scoring-tooling/{SKILLS[scene]}/SKILL.md。路径和工具链见 desktop-scoring-tooling/installation.json。\n"
@@ -144,6 +146,11 @@ def _prompt(scene, task_id, record, archive, attempt, config):
             "由它只读服务冻结静态产物，无需 prepare，也不要用通用 start 再包装 serve_static.mjs。"
             "只有确需安装依赖、构建或运行项目命令时，才按 Skill prepare 运行时副本并使用通用 start。\n"
         )
+        if metric_profile == WEB_3D_PROFILE:
+            header += (
+                "本题使用 3D 网页评分契约。按冻结 Rubric 指定的桌面视口，实际操作环绕、缩放及所需交互，"
+                "为视觉表现和空间结构保留真实截图。核对静态入口及资源的离线自包含要求。独立美观度不适用。\n"
+            )
         if config["harness"] == "chatgpt-desktop":
             return header + (
                 "遵循 Skill 的 Codex Desktop 内置 Browser 指引，通过 127.0.0.1 访问受管站点，"
@@ -154,8 +161,9 @@ def _prompt(scene, task_id, record, archive, attempt, config):
             )
         return header + (
             "先读 desktop-scoring-tooling/desktop_web_browser.md，浏览器取证按这份 AStudio 指引执行。工作目录已包含 Web Skill 所需的 workspace 和 private-scoring。按上述分类和实际项目说明启动站点，"
-            "只通过 127.0.0.1 服务。使用 AStudio 原生浏览器操作页面、观察实际状态并保存宽屏和窄屏证据。"
-            "使用 AStudio 原生浏览器保存视口 PNG（fullPage=false），每张截图先回传到 evidence，再用 understand_image 独立读图，images 只传接收器回执里的这一张截图绝对路径。"
+            "只通过 127.0.0.1 服务。使用 AStudio 原生浏览器操作页面、观察实际状态。"
+            + ("按各 3D 检查点规定的视口取证。" if metric_profile == WEB_3D_PROFILE else "保存宽屏和窄屏证据。")
+            + "使用 AStudio 原生浏览器保存视口 PNG（fullPage=false），每张截图先回传到 evidence，再用 understand_image 独立读图，images 只传接收器回执里的这一张截图绝对路径。"
             "旧版客户端提供 image_understanding 时，按指引传单个 image。取得观察后再写入评分引用。"
             "截图前先按实际可用接口选择：优先使用 astron_browser_tab + astron_browser_inspect(action=screenshot,path=...)；"
             "如客户端提供 astron_browser_save_screenshot，则使用该接口及其返回的 filename、sha256。"
@@ -224,7 +232,7 @@ def _prepare(batch, item, work, attempt, config):
         target = workspace / archive
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(inside(context, archive), target)
-    prompt = _prompt(scene, item["task_id"], record, archive, attempt, config)
+    prompt = _prompt(scene, item["task_id"], record, archive, attempt, config, metric_profile=handoff.get("metric_profile"))
     (definition / "execution/PROMPT.md").write_text(prompt, encoding="utf-8")
     if scene == "web" and config["harness"] == "astudio":
         preflight = tooling / "astudio-web"

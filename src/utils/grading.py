@@ -293,6 +293,9 @@ def run_grading(
     The presence of `rubric_criteria` is the only switch; existing tasks have
     none and therefore keep their exact prior behaviour.
     """
+    from src.wildclawbench_web3d import METRIC_PROFILE
+    if metric_profile == METRIC_PROFILE:
+        raise ValueError("此 3D 题使用桌面 Web E2E 评分入口")
     if rubric_criteria:
         return _run_grading_v2(
             task_id=task_id,

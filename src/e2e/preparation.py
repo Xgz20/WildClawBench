@@ -84,10 +84,20 @@ def _current_general(repo: Path, dataset: str, selection: dict, web):
 def _web_catalog(repo: Path, web, library_dataset: str | None = None):
     from eval_general_e2e.datasets.layout import is_reading_or_archived_task
     from src.case_catalog import current_cases, dataset_entry
+    from src.wildclawbench_web3d import METRIC_PROFILE as web_3d_profile
     if library_dataset:
         entry = dataset_entry(repo, library_dataset)
         if entry["scene"] != "web" or "e2e" not in entry["modes"]:
             raise E2EError("CASE_LIBRARY_MODE_UNSUPPORTED")
+        if entry.get("web_release"):
+            from src.wildclawbench_web3d.releases import load_release
+            lock = load_release(repo, entry)
+            return [{
+                **{key: item[key] for key in ("task_id", "name", "category", "modality", "difficulty", "tags")},
+                "library_dataset": library_dataset, "scene": "web", "metric_profile": lock["metric_profile"],
+                "dataset": {"id": lock["dataset_id"], "digest": lock["dataset_digest"]},
+                "source": {key: item[key] for key in ("task_path", "task_sha256", "workspace_path", "workspace_lock_sha256")},
+            } for item in lock["tasks"]]
         paths = [repo / row["task_path"] for row in current_cases(repo, library_dataset, entry)]
     else:
         paths = sorted((repo / "tasks").rglob("*.md"))
@@ -105,6 +115,9 @@ def _web_catalog(repo: Path, web, library_dataset: str | None = None):
         tags = [str(value).strip().lower() for value in (raw_tags.split(",") if isinstance(raw_tags, str) else raw_tags)]
         if "web-site-gen" not in tags or "invalid" in tags:
             continue
+        profile = web.resolve_metric_profile(metadata)
+        if profile == web_3d_profile:
+            continue
         task_id = str(metadata.get("id") or path.stem)
         if task_id in seen:
             raise E2EError(f"WEB_TASK_AMBIGUOUS: {task_id}")
@@ -113,7 +126,7 @@ def _web_catalog(repo: Path, web, library_dataset: str | None = None):
                       "category": metadata.get("category") or path.parent.name,
                       "modality": metadata.get("modality"), "difficulty": metadata.get("difficulty"), "tags": tags,
                       "library_dataset": library_dataset,
-                      "scene": "web", "metric_profile": web.resolve_metric_profile(metadata),
+                      "scene": "web", "metric_profile": profile,
                       "source": {"task_path": path.relative_to(repo).as_posix(), "task_sha256": file_sha256(path)}})
     return tasks
 
@@ -223,6 +236,10 @@ def _write_general(task: dict, members: dict, destination: Path, prepare) -> dic
 
 
 def _write_web(task: dict, destination: Path, repo: Path, web) -> dict:
+    source = task["source"]
+    if "workspace_lock_sha256" in source:
+        from src.wildclawbench_web3d.releases import verify_files
+        verify_files(repo, task["task_id"], source)
     parsed = web.parse_task(repo, task["task_id"])
     if (parsed["task_sha256"] != task["source"]["task_sha256"]
             or parsed["workspace_sha256"] != task["source"]["workspace_sha256"]):

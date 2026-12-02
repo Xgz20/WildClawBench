@@ -28,6 +28,7 @@ python3 .agents/skills/prepare-web-e2e-workspaces/scripts/prepare_web_e2e_worksp
 同一批次只能使用一个 Profile，并写入 `task_contract.json`、Harness/batch manifest、回传包和报告配置：
 
 - `web-e2e-detailed-v1`：现有自建题。要求初始 Workspace 的 `exec/`、功能一级/二级维度和独立美观度指标。
+- `web-3d-modeling-v1`：自建 Web 的 3D 题，独立目录和四个一级维度，初始 Workspace 仍含 `exec/`。
 - `artifactsbench-web-v1`：ArtifactsBench 开源题。允许仓库中没有初始 Workspace，准备时生成只含 `.gitkeep` 的空 `workspace/`；Criterion 按原始 0–10 整数评分并归一化，只汇总总分和难度等级，不生成独立美观度指标。
 
 默认 `--metric-profile auto`：优先读取题目显式 `metric_profile`，否则 `source.benchmark: ArtifactsBench` 选择轻量 Profile，其余 Web 题选择详细 Profile。只有需要验证或覆盖来源元数据时才显式传 Profile；批次中自动识别出多种 Profile 时停止，不能静默混包。

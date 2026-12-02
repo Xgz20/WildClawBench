@@ -246,6 +246,27 @@ def run_finalize(
 
 
 class FinalizeWebE2EScoreTest(unittest.TestCase):
+    def test_3d_cap_depends_on_zero_in_a_declared_core_item(self) -> None:
+        for core, ordinary, expected in [(0, 1, 59), (0.5, 1, 92), (1, 0, 16), (0, 0.5, 42), (1, 1, 100)]:
+            with self.subTest(core=core, ordinary=ordinary), tempfile.TemporaryDirectory() as tmp:
+                values = fixtures()
+                contract, observations = values[1], values[3]["criteria"]
+                contract["metric_profile"] = "web-3d-modeling-v1"
+                values[3]["metric_profile"] = "web-3d-modeling-v1"
+                values[3].pop("aesthetic", None)
+                contract["criteria"][0].update(primary="intent", weight=0.16)
+                contract["criteria"][1].update(primary="space", weight=0.84)
+                contract["scoring"] = {"aggregate": "weighted_mean_with_core_cap",
+                                       "core_zero_cap": {"keys": ["content"], "max_score": 59}}
+                observations[0]["score"], observations[1]["score"] = core, ordinary
+                result = run_finalize(Path(tmp), values)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                score = json.loads((Path(tmp) / "private-scoring/task_score.json").read_text())
+                self.assertEqual(score["metrics"]["total_score"], expected)
+                self.assertEqual(score["metrics"]["aesthetic"]["status"], "not_applicable")
+                self.assertIn("space", score["metrics"]["primary_dimensions"])
+                self.assertEqual(score["metrics"]["core_zero_cap"]["zero_keys"], ["content"] if core == 0 else [])
+
     def test_managed_score_records_frozen_candidate_and_rejects_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             package_root = Path(tmp)
@@ -330,7 +351,7 @@ class FinalizeWebE2EScoreTest(unittest.TestCase):
         self.assertEqual(score["metrics"]["primary_dimensions"]["interaction_function"], 50)
         self.assertFalse(score["metrics"]["aesthetic"]["included_in_total"])
         self.assertEqual(score["metrics"]["aesthetic"]["score"], 100)
-        self.assertEqual(score["provenance"]["skill_version"], "4.5.6")
+        self.assertEqual(score["provenance"]["skill_version"], "4.6.0")
         self.assertEqual(score["metrics"]["aesthetic"]["primary_dimensions"]["layout_hierarchy"], 100)
         self.assertEqual(score["metrics"]["aesthetic"]["secondary_dimensions"]["v-01"], "MET")
         self.assertEqual(score["metrics"]["aesthetic"]["secondary_dimension_scores"]["v-01"], 100)

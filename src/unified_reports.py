@@ -262,6 +262,9 @@ def _row(source, item, core):
     receipt={}
     checkpoint_values = {'values':{},'sources':[]}
     web_metrics={}
+    frozen_web_profile = task.get('metric_profile')
+    if scene == 'web' and frozen_web_profile == report_web.WEB_3D:
+        web_metrics['profile'] = frozen_web_profile
     if state == 'valid':
         receipt = document(item['score_file'], roots)
         native_web=scene=='web' and receipt.get('schema_version')=='wildclawbench.web-e2e-task-score/v1'
@@ -274,6 +277,8 @@ def _row(source, item, core):
                 if len(matches)!=1 or matches[0].get('execution_attempt_id')!=item['execution_attempt_id'] or matches[0].get('score_sha256')!=item['score_file']['sha256']:
                     raise ValueError('REPORT_E2E_SCORE_IDENTITY_MISMATCH')
             web_metrics=report_web.measurement(receipt,source['kind']);score=web_metrics['score']
+            if report_web.WEB_3D in (frozen_web_profile, web_metrics['profile']) and web_metrics['profile'] != frozen_web_profile:
+                raise ValueError('REPORT_WEB_FROZEN_PROFILE_MISMATCH')
             provenance=receipt.get('provenance') or {}
             native_workspace=report_web.source_workspace_sha(item['web_materials']['entries'])
             for key,expected in [('task_sha256',original_task),('workspace_exec_sha256',native_workspace)]:
@@ -365,6 +370,18 @@ def _row(source, item, core):
                 if type(known) in (int,float) and math.isfinite(known) and known>=0:resource[field].update(known_subtotal=known,status='partial')
         tools={'status':'unavailable','total':resource['call_count']['value'],'by_tool':{}}
     else:tools=report_observations.enrich(source,item,core,resource,files,checked,observation)
+    if frozen_web_profile == report_web.WEB_3D:
+        # Native timing is independent of judge completion and of flow timing.
+        resource['agent_duration_seconds'] = core.metric_observation(None, 'agent_duration_seconds')
+        if native_ref := item.get('native_web_resource_metrics'):
+            native = document(native_ref, roots)
+            origin = native.get('identity') or {}
+            if origin.get('attempt_id') != item['execution_attempt_id'] or origin.get('task_id') != item['task_id']:
+                raise ValueError('REPORT_EXECUTION_RESOURCE_IDENTITY')
+            for field in ('agent_duration_seconds','total_tokens','request_count','call_count'):
+                resource[field] = core.metric_observation(native, field)
+        criteria = task.get('criteria') or definition.get('rubric_criteria') or web_metrics.get('criteria', [])
+        web_metrics['applicable_secondary'] = sorted({c['secondary'] for c in criteria if c.get('secondary')})
     row = {'run_id': source['id'] + '::r' + str(item['run_index']) + '::' + item['task_id'],
         'unit_id': source['id'], 'task_id': item['task_id'], 'task_name': meta.get('name') or item['task_id'],
         'scene':scene,'web_metrics':web_metrics,
@@ -442,8 +459,8 @@ def prepare(spec):
     if not any(row['score_status'] == 'valid' for unit in units for row in unit['rows']):
         raise ValueError('REPORT_NO_VALID_SCORES')
     if scenes=={'web'}:
-        profiles={row.get('web_metrics',{}).get('profile') for unit in units for row in unit['rows'] if row['score_status']=='valid'}
-        if len(profiles)!=1 or not profiles.issubset({report_web.DETAILED,report_web.ARTIFACTS}):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
+        profiles={row.get('web_metrics',{}).get('profile') for unit in units for row in unit['rows'] if row.get('web_metrics',{}).get('profile')}
+        if len(profiles)!=1 or not profiles.issubset(report_web.PROFILES):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
     result['comparison']=comparison_validity.assess(result['units'])
     result['snapshot_sha256'] = digest(result)
     return result

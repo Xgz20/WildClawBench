@@ -27,7 +27,11 @@ def _discover_website_tasks() -> list[tuple[Path, dict, str]]:
         metadata = yaml.safe_load(match.group(1))
         if not isinstance(metadata, dict) or "web-site-gen" not in normalize_tags(metadata.get("tags")):
             continue
+        if "artifactsbench" in normalize_tags(metadata.get("tags")):
+            continue  # This profile uses its source rubric, without a per-task checker.
         task = parse_task_md(path)
+        if task["metric_profile"] != "web-site-gen":
+            continue
         module_name = f"eval.checks.website.tasks.{website_check_module_name(task['task_id'])}"
         tasks.append((path, task, module_name))
     return tasks
