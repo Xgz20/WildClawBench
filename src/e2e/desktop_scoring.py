@@ -30,6 +30,7 @@ from .preparation import normalize_template_binding
 from .store import BatchStore, controller_lock, refresh_controller_heartbeat
 from .trace import model_identity
 from .windows_preprocess import diagnostic_code, public_diagnostics
+from .windows_runtime import FAILURE_LOG as ASTUDIO_RUNTIME_FAILURE_LOG
 
 CAPABILITY = "agentcube-desktop-scoring-v1"
 RESULT_SCHEMA = "wildclawbench.desktop-score-set/v1"
@@ -774,10 +775,16 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
                 row["failure_diagnostics"] = {"domain": "scoring_verification", "occurred_at": steps[-1]["occurred_at"],
                     "message": "评分产物校验失败：" + steps[-1]["error_code"]}
         elif driver:
-            diagnostic = driver.staging / "metadata/scoring-runtime-steps.jsonl"
-            if not diagnostic.is_file():
-                diagnostic = driver.staging / "metadata/scoring-install-failure.json"
-            row["artifacts"].update(_artifacts(work, log=diagnostic))
+            metadata = driver.staging / "metadata"
+            diagnostic = next((metadata / name for name in (ASTUDIO_RUNTIME_FAILURE_LOG,
+                               "scoring-runtime-steps.jsonl", "scoring-install-failure.json")
+                               if (metadata / name).is_file()), None)
+            if diagnostic:
+                row["artifacts"].update(_artifacts(work, log=diagnostic))
+                if diagnostic.name == ASTUDIO_RUNTIME_FAILURE_LOG:
+                    failure = read_json(diagnostic)
+                    row["failure_diagnostics"] = {"domain": "scoring_runtime", "occurred_at": failure["occurred_at"],
+                                                  "message": "AStudio 沙箱准备失败（" + failure["error_code"] + "）"}
         if driver and code == "CONTROLLER_EXECUTION_INCOMPLETE":
             row["artifacts"].update(driver.archive_incomplete_run(work))
             row.update(_incomplete_native_failure(work, row["artifacts"], driver))

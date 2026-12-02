@@ -11,10 +11,12 @@ import time
 from urllib.parse import urlsplit
 
 from .agentcube import PlatformError
-from .common import E2EError, atomic_json, digest, utc_now
+from .common import E2EError, atomic_json, digest, identifier, utc_now
 
 GUEST = r"C:\ProgramData\WGUI\runtime-bootstrap"
 DATA = r"C:\Users\Docker\AppData\Local\Programs\AStudio Data"
+FAILURE_LOG = "astudio-runtime-failure.json"
+RUNTIME_STAGES = {"starting", "quiescing", "downloading", "installing", "warming-model-catalog", "ready"}
 
 
 def validate_runtime(spec):
@@ -46,15 +48,39 @@ def read_session(path):
     return raw
 
 
-def installer_script(spec, identity=None, model="auto"):
+def installer_script(spec, identity=None, model="auto", *, attempt=None):
     # 安装和登录只修改运行环境，脚本与私有备份均位于候选 Workspace 之外。
     values = {"VERSION": spec["version"], "URL": spec["download_url"], "SIZE": str(spec["size"]),
               "SHA": spec["sha512"].lower(), "GUEST": GUEST, "DATA": DATA,
-              "IDENTITY": identity or digest(spec), "MODEL": model,
+              "IDENTITY": identity or digest(spec), "MODEL": model, "ATTEMPT": attempt or "",
               "RESTORE_SESSION": "$true" if spec.get("session_file") else "$false"}
     script = r'''$ErrorActionPreference='Stop'
 $dir='__GUEST__';$data='__DATA__';$exe='C:\Users\Docker\AppData\Local\Programs\AStudio\AStudio.exe';$restoreSession=__RESTORE_SESSION__
-function State($stage,$details){@{stage=$stage;details=$details;identity='__IDENTITY__';version='__VERSION__';utc=(Get-Date).ToUniversalTime().ToString('o')}|ConvertTo-Json -Depth 5 -Compress|Set-Content -Encoding UTF8 "$dir\status.json"}
+$runtimeStage='starting';$publishingStatus=$false;$installerExitCode=$null
+function State($stage,$details,$name='status.json'){
+ $script:runtimeStage=$stage
+ $script:publishingStatus=$true
+ $receipt=@{stage=$stage;details=$details;identity='__IDENTITY__';version='__VERSION__';attempt='__ATTEMPT__';utc=(Get-Date).ToUniversalTime().ToString('o')}|ConvertTo-Json -Depth 5 -Compress
+ $target=Join-Path $dir $name
+ $pending=Join-Path $dir ('.runtime-status-'+[Guid]::NewGuid().ToString('N')+'.tmp')
+ try {
+  [IO.File]::WriteAllText($pending,$receipt,[Text.Encoding]::UTF8)
+  for($i=0;;$i++){
+   try {
+    if([IO.File]::Exists($target)){[IO.File]::Replace($pending,$target,[NullString]::Value)}
+    else{[IO.File]::Move($pending,$target)}
+    $script:publishingStatus=$false
+    return
+   } catch {
+    $io=$_.Exception.GetBaseException()
+    if(($io -isnot [IO.IOException]) -or (($io.HResult -band 0xFFFF) -notin @(32,33)) -or $i -ge 19){throw}
+    Start-Sleep -Milliseconds 250
+   }
+  }
+ } finally {
+  Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+ }
+}
 function Version(){
  $f=[IO.File]::OpenRead('C:\Users\Docker\AppData\Local\Programs\AStudio\resources\app.asar');$r=New-Object IO.BinaryReader($f)
  try{$null=$r.ReadUInt32();$h=$r.ReadUInt32();$null=$r.ReadUInt32();$n=$r.ReadUInt32();$tree=([Text.Encoding]::UTF8.GetString($r.ReadBytes($n)))|ConvertFrom-Json;$entry=$tree.files.'package.json';$f.Position=8+$h+[long]$entry.offset;return (([Text.Encoding]::UTF8.GetString($r.ReadBytes($entry.size)))|ConvertFrom-Json).version}finally{$r.Close();$f.Close()}
@@ -79,7 +105,8 @@ try{
   & icacls $backup /inheritance:r /grant:r "$($who):(OI)(CI)F" 'SYSTEM:(OI)(CI)F'|Out-Null
   State 'installing' @{before=$before}
   $p=Start-Process $file -ArgumentList '/S','--updated','/KEEP_APP_DATA' -PassThru -Wait
-  if($p.ExitCode -ne 0){throw "ASTUDIO_INSTALLER_EXIT_$($p.ExitCode)"}
+  $installerExitCode=$p.ExitCode
+  if($installerExitCode -ne 0){throw "ASTUDIO_INSTALLER_EXIT_$installerExitCode"}
  }
  $after=Version
  if($after -ne '__VERSION__'){throw 'ASTUDIO_INSTALLED_VERSION_MISMATCH'}
@@ -120,11 +147,78 @@ try{
  for($i=0;$i -lt 30;$i++){if(!(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe})){break};Start-Sleep -Seconds 1}
  if(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe}){throw 'ASTUDIO_WARMUP_STILL_RUNNING'}
  State 'ready' @{before=$before;after=$after;installerSha512='__SHA__';model='__MODEL__';catalogCount=@($catalog.models).Count;catalogAccountMatched=$true;catalogFetchedAt=$catalog.fetchedAt;warmupStopped=$true;sessionRestored=$restoreSession;loginSource=$(if($restoreSession){'explicit_snapshot'}else{'template'})}
-}catch{State 'failed' @{error=$_.Exception.Message;errorType=$_.Exception.GetType().FullName;errorId=$_.FullyQualifiedErrorId};exit 1}
+}catch{
+ $failure=$_;$cause=$failure.Exception.GetBaseException()
+ $details=@{error=$cause.Message;errorType=$cause.GetType().FullName;errorId=$failure.FullyQualifiedErrorId;phase=$runtimeStage;statusWrite=$publishingStatus;before=$before}
+ if($cause -is [IO.IOException]){$details.winerror=$cause.HResult -band 0xFFFF}
+ if($null -ne $installerExitCode -and $installerExitCode -ne 0){$details.installerExitCode=$installerExitCode}
+ # A locked progress receipt must not prevent reporting a terminal failure.
+ State 'failed' $details 'status-failure.json'
+ exit 1
+}
 '''
     for key, value in values.items():
         script = script.replace("__" + key + "__", value.replace("'", "''"))
     return script
+
+
+def _status_reader(attempt):
+    names = "@('status-failure.json','status.json')" if attempt else "@('status.json')"
+    return rf"""
+$ErrorActionPreference='Stop';$dir='{GUEST}'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$sharing=[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+foreach($name in {names}){{
+ $file=$null;$reader=$null
+ try {{
+  $file=[IO.File]::Open((Join-Path $dir $name),[IO.FileMode]::Open,[IO.FileAccess]::Read,$sharing)
+  $reader=[IO.StreamReader]::new($file,[Text.Encoding]::UTF8)
+  $receipt=$reader.ReadToEnd()
+  if($receipt){{[Console]::Out.WriteLine($receipt)}}
+ }} catch {{
+  $io=$_.Exception.GetBaseException()
+  if(($io -isnot [IO.IOException]) -or (($io.HResult -band 0xFFFF) -notin @(2,3,32,33))){{throw}}
+ }} finally {{
+  if($reader){{$reader.Dispose()}}elseif($file){{$file.Dispose()}}
+ }}
+}}
+"""
+
+
+def _failure_receipt(driver, spec, status, *, unresolved=False):
+    details = status.get("details")
+    if not isinstance(details, dict):
+        details = {}
+    message = details.get("error")
+    code = "ASTUDIO_RUNTIME_PREPARATION_ERROR"
+    if unresolved:
+        code = "ASTUDIO_RUNTIME_PREPARATION_UNRESOLVED"
+    elif isinstance(message, str) and re.fullmatch(r"(?:ASTUDIO|ASTRON)_[A-Z0-9_]{1,80}", message):
+        code = message
+    elif details.get("statusWrite") is True or (
+        isinstance(message, str) and (GUEST + r"\status.json").casefold() in message.casefold()
+        and details.get("errorType") == "System.IO.IOException"
+    ):
+        code = "ASTUDIO_RUNTIME_STATUS_PUBLISH_FAILED"
+    phase = details.get("phase", status.get("stage"))
+    receipt = {"schema": "wildclawbench.astudio-runtime-failure/v1", "domain": "scoring_runtime",
+               "error_code": code, "target_version": spec["version"], "occurred_at": utc_now()}
+    if isinstance(phase, str) and phase in RUNTIME_STAGES:
+        receipt["phase"] = phase
+    before = details.get("before")
+    if isinstance(before, str) and re.fullmatch(r"\d+(?:\.\d+){1,3}", before):
+        receipt["installed_version"] = before
+    for field in ("errorType", "errorId"):
+        value = details.get(field)
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.,-]{0,127}", value):
+            receipt[field] = value
+    if type(details.get("winerror")) is int and 0 <= details["winerror"] <= 0xFFFF:
+        receipt["winerror"] = details["winerror"]
+    exit_code = details.get("installerExitCode")
+    if type(exit_code) is int and -(2 ** 31) <= exit_code < 2 ** 31:
+        receipt["installer_exit_code"] = exit_code
+    atomic_json(driver.staging / "metadata" / FAILURE_LOG, receipt)
+    return receipt
 
 
 def prepare_runtime(driver, sid, wgui, powershell):
@@ -146,16 +240,19 @@ def prepare_runtime(driver, sid, wgui, powershell):
         clock = driver.client.windows_execute(sid, powershell(script), timeout=30)
         atomic_json(driver.staging / "metadata/windows-clock.json", json.loads(clock["output"].strip()))
     if not state.get("launch_intent"):
-        remote = "/tmp/wcb-runtime-" + row["attempt_id"]
+        attempt = identifier(row["attempt_id"], "attempt_id")
+        remote = "/tmp/wcb-runtime-" + attempt
         driver.client.checked(sid, "mkdir -p " + shlex.quote(remote) + " && chmod 700 " + shlex.quote(remote))
         # Windows PowerShell 5.1 对无 BOM 脚本按本地代码页读取，中文注释可能吞掉后续行。
-        driver.client.upload(sid, remote + "/prepare.ps1", installer_script(spec, identity, model).encode("utf-8-sig"))
+        driver.client.upload(sid, remote + "/prepare.ps1",
+                             installer_script(spec, identity, model, attempt=attempt).encode("utf-8-sig"))
         if session:
             driver.client.upload(sid, remote + "/session.json", session)
         secure = "$d='" + GUEST + "';New-Item -ItemType Directory -Force $d|Out-Null;$who=[Security.Principal.WindowsIdentity]::GetCurrent().Name;icacls $d /inheritance:r /grant:r \"$($who):(OI)(CI)F\" 'SYSTEM:(OI)(CI)F'|Out-Null"
         driver.client.windows_execute(sid, powershell(secure), timeout=30)
         driver._checked_job("runtime-upload", wgui + " workspace upload --source " + shlex.quote(remote) + " --guest " + shlex.quote(GUEST))
-        state = {"identity": identity, "launch_intent": utc_now(), "version": spec["version"], "ready": False}
+        state = {"identity": identity, "launch_intent": utc_now(), "version": spec["version"],
+                 "status_attempt": attempt, "ready": False}
         driver._phase("PREPARING", runtime_prepare=state)
         launch = "$d='" + GUEST + "';Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',($d+'\\prepare.ps1') -RedirectStandardOutput ($d+'\\prepare.stdout') -RedirectStandardError ($d+'\\prepare.stderr')|Out-Null"
         try:
@@ -163,22 +260,37 @@ def prepare_runtime(driver, sid, wgui, powershell):
         except PlatformError:
             # 启动回执不明时只观察同一状态文件，不能再次执行安装/登录恢复。
             pass
+    attempt = state.get("status_attempt")
+    command = powershell(_status_reader(attempt))
+    last_status = {}
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
         driver.checkpoint()
         try:
-            result = driver.client.windows_execute(sid, powershell("Get-Content -Raw '" + GUEST + "\\status.json'"), timeout=30)
-            status = json.loads(result["output"].strip().lstrip("\ufeff"))
-            if status.get("version") != spec["version"] or status.get("identity") != identity:
-                time.sleep(2)
+            result = driver.client.windows_execute(sid, command, timeout=30)
+        except PlatformError:
+            result = {}
+        output = result.get("output")
+        for line in output.split("\n") if isinstance(output, str) else ():
+            try:
+                status = json.loads(line.strip().lstrip("\ufeff"))
+            except ValueError:
+                continue  # Old workers can still expose an incomplete in-place write.
+            if (not isinstance(status, dict) or status.get("version") != spec["version"]
+                    or status.get("identity") != identity or (attempt and status.get("attempt") != attempt)):
                 continue
+            last_status = status
+            stage = status.get("stage")
+            if stage == "failed":
+                diagnostic = _failure_receipt(driver, spec, status)
+                status["details"] = {"error": diagnostic["error_code"], **{
+                    key: diagnostic[key] for key in ("phase", "errorType", "errorId", "winerror") if key in diagnostic}}
             atomic_json(driver.staging / "metadata/astudio-runtime.json", status)
-            if status["stage"] == "failed":
-                raise E2EError("ASTUDIO_RUNTIME_PREPARATION_FAILED: " + str(status.get("details", {}).get("error", "unknown")))
-            if status["stage"] == "ready":
+            if stage == "failed":
+                raise E2EError("ASTUDIO_RUNTIME_PREPARATION_FAILED: " + diagnostic["error_code"])
+            if stage == "ready":
                 driver._phase("PREPARING", runtime_prepare={**state, "ready": True, "completed_at": utc_now()})
                 return
-        except (PlatformError, json.JSONDecodeError, KeyError):
-            pass
         time.sleep(2)
+    _failure_receipt(driver, spec, last_status, unresolved=True)
     raise PlatformError("ASTUDIO_RUNTIME_PREPARATION_UNRESOLVED", uncertain=True)

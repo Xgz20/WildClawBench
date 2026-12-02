@@ -325,6 +325,14 @@ class DesktopScoringTests(unittest.TestCase):
             self.assertLess(calls.index("archive_incomplete_run"), calls.index("client.delete_session"))
 
     def test_runtime_preparation_failure_keeps_step_receipt_after_release(self):
+        for name, cause in (
+            ("scoring-runtime-steps.jsonl", None),
+            (scoring.ASTUDIO_RUNTIME_FAILURE_LOG, "ASTUDIO_RUNTIME_STATUS_PUBLISH_FAILED"),
+        ):
+            with self.subTest(name=name):
+                self._assert_runtime_preparation_failure_log(name, cause)
+
+    def _assert_runtime_preparation_failure_log(self, name, cause):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             driver = Mock()
@@ -335,7 +343,9 @@ class DesktopScoringTests(unittest.TestCase):
                 def execute():
                     metadata = driver.staging / "metadata"
                     metadata.mkdir(parents=True)
-                    (metadata / "scoring-runtime-steps.jsonl").write_text('{"action":"bootstrap-runtime","error":"RUNTIME_BOOTSTRAP_FAILED"}\n')
+                    receipt = {"action": "bootstrap-runtime", "error_code": cause or "RUNTIME_BOOTSTRAP_FAILED",
+                               "occurred_at": "2026-12-02T05:54:25Z"}
+                    atomic_json(metadata / name, receipt)
                     kwargs["store"].update(None, "PREPARING", session_id="session", resource_held=True)
                     raise E2EError("RUNTIME_BOOTSTRAP_FAILED")
                 driver.execute.side_effect = execute
@@ -347,7 +357,12 @@ class DesktopScoringTests(unittest.TestCase):
             self.assertEqual(row["status"], "evaluation_error")
             self.assertFalse(row["agent_used"])
             self.assertTrue(row["container_released"])
-            self.assertTrue(row["artifacts"]["log"]["path"].endswith("scoring-runtime-steps.jsonl"))
+            archived = driver.staging / "metadata" / name
+            self.assertTrue(row["artifacts"]["log"]["path"].endswith(name))
+            self.assertEqual(row["artifacts"]["log"]["sha256"], file_sha256(archived))
+            if cause:
+                self.assertIn(cause, row["failure_diagnostics"]["message"])
+
     def test_native_visual_evidence_binds_capture_receiver_and_image_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp)
