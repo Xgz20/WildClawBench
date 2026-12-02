@@ -374,6 +374,31 @@ class GeneralReportViewsTests(unittest.TestCase):
         self.assertNotEqual(rows[0][0], rows[1][0])
         self.assertTrue(all(row[0].startswith("未知模型@") for row in rows))
 
+    def test_model_label_shows_verified_coverage_when_a_round_has_no_readback(self):
+        unit = self.data["units"][0]
+        good = {"actual_id": "spark-x2.6", "verification_status": "verified"}
+        for row in self.data["tasks"]:
+            row["model"].update(good)
+        row = self.data["tasks"][0]
+        completed = copy.deepcopy(row)
+        timed_out = copy.deepcopy(row)
+        timed_out.update(execution_phase="FAILED", execution_status="timeout", score_status="unscored")
+        timed_out["model"].update(actual_id=None, verification_status="unavailable")
+        row["model"].update(actual_id=None, verification_status="unavailable")
+        row["rounds"] = [completed, timed_out]
+        before = copy.deepcopy(self.data)
+
+        views = VIEWS.build_views(self.data, self.references)
+        expected_model = self.references["models"].get(good["actual_id"], good["actual_id"])
+        self.assertTrue(views["unit_labels"][unit["unit_id"]].startswith(
+            f'{expected_model}（{len(self.data["tasks"])}/{len(self.data["tasks"]) + 1}轮已核验）@'
+        ))
+        self.assertEqual(self.data, before)
+
+        timed_out["model"].update(actual_id="other-model", verification_status="verified")
+        views = VIEWS.build_views(self.data, self.references)
+        self.assertTrue(views["unit_labels"][unit["unit_id"]].startswith("混合模型@"))
+
     def test_client_versions_distinguish_units_without_a_round_suffix(self):
         other = copy.deepcopy(self.data["units"][0]);other["unit_id"] = "second-version"
         other["harness"]["version"] = "99.0"

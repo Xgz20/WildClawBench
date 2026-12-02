@@ -631,11 +631,25 @@ def build_views(data, references):
     applied_overrides = {}
     for unit in units:
         rows = [row for row in data["tasks"] if row["unit_id"] == unit["unit_id"]]
-        models, known, dispatched_count, undispatched_count = verified_model_scope(rows)
-        model_id = next(iter(models)) if known else None
-        model = references["models"].get(model_id, model_id) if known else ("混合模型" if len(models - {None}) > 1 else "未知模型")
+        # Aggregate cases can contain rounds with different model readbacks.
+        # Use the underlying observations for the label and its coverage.
+        model_rows = [round_row for row in rows for round_row in (row.get("rounds") or [row])]
+        observed, known, dispatched_count, undispatched_count = verified_model_scope(model_rows)
+        models = observed - {None}
+        if len(models) == 1:
+            model_id = next(iter(models))
+            model = references["models"].get(model_id, model_id)
+            if not known:
+                verified_count = sum(
+                    row["model"].get("verification_status") == "verified" and row["model"].get("actual_id") == model_id
+                    for row in model_rows
+                )
+                model += f"（{verified_count}/{len(model_rows)}轮已核验）"
+        else:
+            model = "混合模型" if models else "未知模型"
         if known and undispatched_count:
-            model += f"（{dispatched_count}题已核验，{undispatched_count}题未派发）"
+            measure = "题" if len(model_rows) == len(rows) else "轮"
+            model += f"（{dispatched_count}{measure}已核验，{undispatched_count}{measure}未派发）"
         requested_label = overrides.get("unit_model_labels", {}).get(unit["unit_id"])
         if requested_label:
             model = requested_label["label"]
