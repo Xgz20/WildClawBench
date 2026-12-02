@@ -100,6 +100,10 @@ def current_cases(repo: Path, dataset: str, entry: dict | None = None) -> list[d
 
 
 def releases(repo: Path, entry: dict) -> list[dict]:
+    if entry.get("web_release"):
+        from src.wildclawbench_web3d.releases import load_release
+        lock = load_release(repo, entry)
+        return [{"id": lock["dataset_id"], "recommended": True, "manifest": lock}]
     series = entry.get("release_series")
     if not series:
         return []
@@ -129,7 +133,7 @@ def frozen_cases(value: dict, dataset: str, current: dict[str, dict], *, scene: 
     fields = ("task_id", "name", "category", "difficulty", "modality", "grading_type", "tags", "timeout_seconds")
     return [
         {**{key: task.get(key) for key in fields}, "scene": scene, "library_dataset": dataset,
-         "category_display_name": current.get(task["task_id"], {}).get("category_display_name") or task["category"],
+         "category_display_name": current.get(task["task_id"], {}).get("category_display_name") or _CATEGORY_NAMES.get(task["category"], task["category"]),
          "capabilities": current.get(task["task_id"], {}).get("capabilities", [])}
         for task in value["manifest"]["tasks"] if "invalid" not in task.get("tags", [])
     ]
@@ -141,16 +145,20 @@ def index(repo: Path, dataset: str | None = None, release: str | None = None) ->
     for key, entry in registry["datasets"].items():
         if dataset and key != dataset:
             continue
-        current = current_cases(repo, key, entry)
         versions = releases(repo, entry)
+        frozen_only = bool(entry.get("web_release"))
+        current = (frozen_cases(versions[0], key, {}, scene=entry["scene"]) if frozen_only
+                   else current_cases(repo, key, entry))
         cases = current
         if release:
             version = next((item for item in versions if item["id"] == release), None)
             if version is None:
                 raise ValueError("CASE_LIBRARY_RELEASE_UNKNOWN")
-            cases = frozen_cases(version, key, {row["task_id"]: row for row in current}, scene=entry["scene"])
+            if not frozen_only:
+                cases = frozen_cases(version, key, {row["task_id"]: row for row in current}, scene=entry["scene"])
         groups.append({"id": key, "name": entry["name"], "scene": entry["scene"], "modes": entry["modes"],
                        "task_count": len(current), "draft_count": sum("draft" in row["tags"] for row in current),
+                       **({"frozen_only": True} if frozen_only else {}),
                        "releases": [release_summary(item) for item in versions],
                        "cases": [{k: v for k, v in row.items() if k not in {"task_path", "display_path", "category_key"}}
                                  for row in cases]})
@@ -162,7 +170,25 @@ def index(repo: Path, dataset: str | None = None, release: str | None = None) ->
 def document(repo: Path, dataset: str, task_id: str, release: str | None = None,
              *, material: str | None = None) -> dict | bytes:
     repo = repo.resolve()
-    if release:
+    entry = dataset_entry(repo, dataset)
+    if entry.get("web_release"):
+        from src.wildclawbench_web3d.releases import load_release, verify_files
+        lock = load_release(repo, entry)
+        if release and release != lock["dataset_id"]:
+            raise ValueError("CASE_LIBRARY_RELEASE_UNKNOWN")
+        task = next((row for row in lock["tasks"] if row["task_id"] == task_id), None)
+        if task is None:
+            raise ValueError("CASE_LIBRARY_TASK_UNKNOWN")
+        task_path, workspace = verify_files(repo, task_id, task)
+        public = workspace / "exec"
+        materials = [path.relative_to(public).as_posix() for path in sorted(public.rglob("*"))
+                     if path.is_file() and path.name != ".gitkeep"]
+        if material:
+            if material not in materials:
+                raise ValueError("CASE_LIBRARY_MATERIAL_UNKNOWN")
+            return (public / material).read_bytes()
+        text = task_path.read_text(encoding="utf-8")
+    elif release:
         from src.e2e.preparation import _general_catalog
         if release not in {item["id"] for item in releases(repo, dataset_entry(repo, dataset))}:
             raise ValueError("CASE_LIBRARY_RELEASE_UNKNOWN")

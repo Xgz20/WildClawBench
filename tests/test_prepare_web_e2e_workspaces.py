@@ -160,7 +160,7 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
         self.assertAlmostEqual(sum(item["weight"] for item in task["criteria"]), 1.0, places=3)
 
     def test_freezes_source_core_keys_and_weights_for_desktop_3d(self) -> None:
-        task = prepare_module.parse_task(REPO_ROOT, "07_Website_Generation_task_041_rainy_corner_store")
+        task = prepare_module.parse_task(REPO_ROOT, "07_Website_Generation_task_051_rainy_corner_store")
         contract = prepare_module.task_contract("batch", "revision", "codex", "Codex", task)
         self.assertEqual(contract["scoring"]["core_zero_cap"], {
             "keys": ["diorama_subject_and_orbit", "weather_and_light_controls"], "max_score": 59,

@@ -14,10 +14,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CATEGORY = "07_Website_Generation"
 TASKS_DIR = REPO_ROOT / "tasks" / "web" / "custom" / CATEGORY
 TASKS_3D_DIR = REPO_ROOT / "tasks" / "web" / "3d-modeling" / CATEGORY
+TASKS_3D_RSI_DIR = REPO_ROOT / "tasks" / "web" / "3d-modeling-rsi" / CATEGORY
 
 
 def web_task_paths():
-    return sorted([*TASKS_DIR.glob("*.md"), *TASKS_3D_DIR.glob("*.md")])
+    return sorted([*TASKS_DIR.glob("*.md"), *TASKS_3D_DIR.glob("*.md"), *TASKS_3D_RSI_DIR.glob("*.md")])
 
 
 def relative_workspace(path, task_id):
@@ -318,7 +319,8 @@ class WebsiteGenerationTaskContractTest(unittest.TestCase):
     def test_web_task_frontmatter_matches_the_website_metadata_contract(self) -> None:
         task_files = web_task_paths()
         self.assertEqual(len(list(TASKS_DIR.glob("*.md"))), len(EXPECTED_TASKS))
-        self.assertEqual(len(list(TASKS_3D_DIR.glob("*.md"))), 100)
+        self.assertEqual(len(list(TASKS_3D_DIR.glob("*.md"))), 50)
+        self.assertEqual(len(list(TASKS_3D_RSI_DIR.glob("*.md"))), 50)
         new_numbers = set()
 
         for path in task_files:
@@ -339,7 +341,7 @@ class WebsiteGenerationTaskContractTest(unittest.TestCase):
 
             with self.subTest(task_id=task_id):
                 expected_keys = set(EXPECTED_FRONTMATTER_KEYS)
-                if path.parent == TASKS_3D_DIR:
+                if path.parent in {TASKS_3D_DIR, TASKS_3D_RSI_DIR}:
                     expected_keys.add("metric_profile")
                     self.assertEqual(metadata["metric_profile"], web3d.METRIC_PROFILE)
                 self.assertEqual(set(metadata), expected_keys)
@@ -354,7 +356,7 @@ class WebsiteGenerationTaskContractTest(unittest.TestCase):
                 self.assertNotIn("application_type", metadata)
                 self.assertNotIn("acceptance_tests", metadata)
 
-        self.assertEqual(new_numbers, set(range(41, 141)))
+        self.assertEqual(new_numbers, set(range(1, 101)))
 
     def test_web_task_workspace_paths_resolve_to_extension_workspaces(self) -> None:
         for path in web_task_paths():

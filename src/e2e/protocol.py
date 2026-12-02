@@ -268,6 +268,8 @@ def resolve(
             raise E2EError("CASE_LIBRARY_MODE_UNSUPPORTED")
         if selection.get("dataset") and selection["dataset"] not in {item["id"] for item in releases(repo, entry)}:
             raise E2EError("CASE_LIBRARY_RELEASE_UNKNOWN")
+        if entry.get("web_release"):
+            selection = plan["selection"] = {**selection, "dataset": entry["web_release"]["id"]}
     web = canonical_script(
         repo, "web-e2e", "prepare-web-e2e-workspaces", "prepare_web_e2e_workspaces.py"
     )
@@ -290,8 +292,16 @@ def resolve(
     selected = eligible if library_dataset and scene == "general" and not selection.get("dataset") else _select(eligible, selection, repo, web)
     for task in selected:
         if task["scene"] == "web":
+            source = task["source"]
+            if "workspace_lock_sha256" in source:
+                from src.wildclawbench_web3d.releases import verify_files
+                verify_files(repo, task["task_id"], source)
             parsed = web.parse_task(repo, task["task_id"])
-            task["source"]["workspace_sha256"] = parsed["workspace_sha256"]
+            if (parsed["task_source"] != source["task_path"] or parsed["task_sha256"] != source["task_sha256"]
+                    or parsed["metric_profile"] != task["metric_profile"]
+                    or ("workspace_path" in source and parsed["workspace"] != (repo / source["workspace_path"]).resolve())):
+                raise E2EError("WEB_SOURCE_CHANGED_DURING_PREPARATION")
+            source["workspace_sha256"] = parsed["workspace_sha256"]
     if len({task["task_id"] for task in selected}) != len(selected):
         raise E2EError("CROSS_SCENE_TASK_ID_AMBIGUOUS")
     return plan, selected, members, manifest, web

@@ -1,0 +1,911 @@
+{
+  "schema_version": "wildclawbench.web-3d-dataset-lock/v1",
+  "dataset_id": "web-3d-rsi50-v1",
+  "metric_profile": "web-3d-modeling-v1",
+  "created_at": "2026-12-02T17:00:59+08:00",
+  "source_revision": "af8a36e723058e22caa3a10308c9391eac8790ab",
+  "task_count": 50,
+  "tasks": [
+    {
+      "task_id": "07_Website_Generation_task_051_rainy_corner_store",
+      "source_task_id": "07_Website_Generation_task_041_rainy_corner_store",
+      "name": "雨夜街角便利店",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_051_rainy_corner_store.md",
+      "task_sha256": "b8124b8dbcda8ac301086b052a210abf5e162b555cef10ba7e32d5d8c1f25a31",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_051_rainy_corner_store",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_052_alpine_cable_station",
+      "source_task_id": "07_Website_Generation_task_044_alpine_cable_station",
+      "name": "雪山索道木屋站",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_052_alpine_cable_station.md",
+      "task_sha256": "29bc75dfab8f958bd3dd5b8e3390c5b72971ec5a537df8e90bc1cb7a3745e683",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_052_alpine_cable_station",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_053_seasonal_zen_garden",
+      "source_task_id": "07_Website_Generation_task_047_seasonal_zen_garden",
+      "name": "京都枯山水四季庭院",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_053_seasonal_zen_garden.md",
+      "task_sha256": "5bc618e81a112d3b175cd6acebf08b4be671ac4adc575ba7f4bd13909dd7c8c1",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_053_seasonal_zen_garden",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_054_rainforest_terrarium",
+      "source_task_id": "07_Website_Generation_task_049_rainforest_terrarium",
+      "name": "玻璃生态瓶热带雨林",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_054_rainforest_terrarium.md",
+      "task_sha256": "e5d2afc256a26cd08423f21ceeeaeb58dbdaf367b5f8bfc9b5f18731a76f4b4a",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_054_rainforest_terrarium",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_055_deep_sea_observatory",
+      "source_task_id": "07_Website_Generation_task_051_deep_sea_observatory",
+      "name": "深海热液观测潜艇舱",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_055_deep_sea_observatory.md",
+      "task_sha256": "74353220bc503bf8179246cd4c6ebf5a6c8b49b0bd246c4855f551771bcb2431",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_055_deep_sea_observatory",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_056_victorian_glasshouse",
+      "source_task_id": "07_Website_Generation_task_052_victorian_glasshouse",
+      "name": "维多利亚玻璃花房切片",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_056_victorian_glasshouse.md",
+      "task_sha256": "bf1f4abcf42de6300b557a4e69f95971c06a5960fc5ee1523ff8408fa9ee051f",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_056_victorian_glasshouse",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_057_forest_ant_colony",
+      "source_task_id": "07_Website_Generation_task_053_forest_ant_colony",
+      "name": "林地蚁穴与根系剖面箱庭",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_057_forest_ant_colony.md",
+      "task_sha256": "bd6d11ce81f0aa2c981d50b6cdfc48cdd0600e44b6f74e2ca7e40fd814c9a5e2",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_057_forest_ant_colony",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_058_floating_watermill_island",
+      "source_task_id": "07_Website_Generation_task_056_floating_watermill_island",
+      "name": "云海瀑布风车浮空岛",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_058_floating_watermill_island.md",
+      "task_sha256": "15bf581cadec9c3ecba16d27e6e16fb93140d1405c4a38f4366f734ff81a8cda",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_058_floating_watermill_island",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_059_sahara_caravan_station",
+      "source_task_id": "07_Website_Generation_task_057_sahara_caravan_station",
+      "name": "撒哈拉绿洲驼队驿站",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_059_sahara_caravan_station.md",
+      "task_sha256": "ca48dbca2ce50817ebfbe88baaa5b2175306f844cca9a9f174c39cad62b45078",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_059_sahara_caravan_station",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_060_hourglass_worlds",
+      "source_task_id": "07_Website_Generation_task_058_hourglass_worlds",
+      "name": "沙漏双界微缩沙盘",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_060_hourglass_worlds.md",
+      "task_sha256": "090cfe7ae6094297b9a68e12f03b7480c70445563cd5642a0ce5604730d6138b",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_060_hourglass_worlds",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_061_crystal_airship_port",
+      "source_task_id": "07_Website_Generation_task_062_crystal_airship_port",
+      "name": "浮空晶石飞艇系留港",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_061_crystal_airship_port.md",
+      "task_sha256": "c179103b6fe0fd64a08bf59b74c8b0d567695bb7072c2cb3f5d902711fc0d7db",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_061_crystal_airship_port",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_062_canal_staircase_locks",
+      "source_task_id": "07_Website_Generation_task_063_canal_staircase_locks",
+      "name": "阶梯船闸运河工程切块",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_062_canal_staircase_locks.md",
+      "task_sha256": "906b5eed30a5bdbbd946b5ede96fd792c1ed2531aa3e626758d3094efad08494",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_062_canal_staircase_locks",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_063_particle_christmas_tree",
+      "source_task_id": "07_Website_Generation_task_065_particle_christmas_tree",
+      "name": "发光粒子交互圣诞树",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_063_particle_christmas_tree.md",
+      "task_sha256": "7be4ca023b6e940ea8f301d0547516c6b210954aa63c1d936d602d603bced897",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_063_particle_christmas_tree",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_064_ribbon_surprise_box",
+      "source_task_id": "07_Website_Generation_task_067_ribbon_surprise_box",
+      "name": "丝带分层惊喜礼物盒",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_064_ribbon_surprise_box.md",
+      "task_sha256": "644f12fa0893a60a926bdb60d62eafb0fafee476916b6d3c39fa8d262d5c040e",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_064_ribbon_surprise_box",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_065_spectrum_crystal_stage",
+      "source_task_id": "07_Website_Generation_task_069_spectrum_crystal_stage",
+      "name": "音律频谱晶柱光效舞台",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_065_spectrum_crystal_stage.md",
+      "task_sha256": "0167066375f52f96620ba42f6d2325fcce01e7b214eed063c024c34bcadf4327",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_065_spectrum_crystal_stage",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_066_tidal_nebula_vortex",
+      "source_task_id": "07_Website_Generation_task_070_tidal_nebula_vortex",
+      "name": "引力潮汐星云漩涡盒",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_066_tidal_nebula_vortex.md",
+      "task_sha256": "c8997bccdb2958223e5d49a7c99c017f89464ff7d4929d39f8c2f5d1debd8745",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_066_tidal_nebula_vortex",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_067_sky_lantern_wishes",
+      "source_task_id": "07_Website_Generation_task_071_sky_lantern_wishes",
+      "name": "千灯祈愿孔明灯海",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_067_sky_lantern_wishes.md",
+      "task_sha256": "157930b349c7bd761b33d74e1eccc4ad84bc752fcd0af3f0de806bb2710f9d88",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_067_sky_lantern_wishes",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_068_lantern_shadow_theater",
+      "source_task_id": "07_Website_Generation_task_073_lantern_shadow_theater",
+      "name": "元宵走马灯投影光影台",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_068_lantern_shadow_theater.md",
+      "task_sha256": "8f1e9791cda66086cdbff5b704c878c63d26349cdae854149dfb501c1ac2cf00",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_068_lantern_shadow_theater",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_069_prism_spectrometer",
+      "source_task_id": "07_Website_Generation_task_075_prism_spectrometer",
+      "name": "折光棱镜彩虹光谱仪",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_069_prism_spectrometer.md",
+      "task_sha256": "33f230bb7e3b1d61ce344496b6be467a5c281a4b2a24466570ee837954b629c4",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_069_prism_spectrometer",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_070_bioluminescent_jellyfish",
+      "source_task_id": "07_Website_Generation_task_078_bioluminescent_jellyfish",
+      "name": "深海荧光水母潮汐剧场",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_070_bioluminescent_jellyfish.md",
+      "task_sha256": "b759833a09a46ea6d968b921227266bcf31cf9de844d831ca9ad1f0b2be4ef34",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_070_bioluminescent_jellyfish",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_071_marbled_lacquer_fan",
+      "source_task_id": "07_Website_Generation_task_082_marbled_lacquer_fan",
+      "name": "水面漂漆团扇流光工坊",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_071_marbled_lacquer_fan.md",
+      "task_sha256": "69a811271f1e330443fa875dbb3080a711c2e7d6254d423392906e7dd77a9455",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_071_marbled_lacquer_fan",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_072_solar_eclipse_corona",
+      "source_task_id": "07_Website_Generation_task_084_solar_eclipse_corona",
+      "name": "日全食钻石环与日冕奇观台",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_072_solar_eclipse_corona.md",
+      "task_sha256": "8b396b7461563b1d1047a2c32fa72c5e2dc16b3950d8335bb0fca7d09c627c52",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_072_solar_eclipse_corona",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_073_glass_claw_machine",
+      "source_task_id": "07_Website_Generation_task_087_glass_claw_machine",
+      "name": "玻璃柜抓娃娃机",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_073_glass_claw_machine.md",
+      "task_sha256": "775a65b86535ebff036d41fde4993eda476ff869929effe3dffb4c5f2bf6c2ac",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_073_glass_claw_machine",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_074_mini_putting_green",
+      "source_task_id": "07_Website_Generation_task_088_mini_putting_green",
+      "name": "迷你果岭推杆高尔夫",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_074_mini_putting_green.md",
+      "task_sha256": "6667bd0d9ed632ef970b19e8b9e94c53b588fed7b79f9e5027a949d526a22000",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_074_mini_putting_green",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_075_cargo_ship_balance",
+      "source_task_id": "07_Website_Generation_task_091_cargo_ship_balance",
+      "name": "晃动货轮集装箱配重",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_075_cargo_ship_balance.md",
+      "task_sha256": "90147491055ec8ebb699fa7f81ae2c877fa76e8f392247e193e42cffe0fff4bf",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_075_cargo_ship_balance",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_076_wooden_pinball",
+      "source_task_id": "07_Website_Generation_task_093_wooden_pinball",
+      "name": "复古木质立体弹球台",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_076_wooden_pinball.md",
+      "task_sha256": "f480ab9cdb40c3a063d0d0217fb78ca33c9dc79bff6fe955dd7a505d81ce4f1b",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_076_wooden_pinball",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_077_floating_pipe_puzzle",
+      "source_task_id": "07_Website_Generation_task_094_floating_pipe_puzzle",
+      "name": "浮空立体水管连通谜题",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_077_floating_pipe_puzzle.md",
+      "task_sha256": "fc3290d8db22f0204155dae702c755f3773dda08152b2789b03711ea6c3ef185",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_077_floating_pipe_puzzle",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_078_mirror_laser_chamber",
+      "source_task_id": "07_Website_Generation_task_096_mirror_laser_chamber",
+      "name": "立体镜面激光反射室",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_078_mirror_laser_chamber.md",
+      "task_sha256": "853f90b44967544b5c325afdf69ca2104bcd280af9c7ea333d7dbfec04915aee",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_078_mirror_laser_chamber",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_079_curling_collision_arena",
+      "source_task_id": "07_Website_Generation_task_098_curling_collision_arena",
+      "name": "冰壶滑行撞击擂台",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_079_curling_collision_arena.md",
+      "task_sha256": "f8a3b45f5258127bfb79f99d03b0cbddfd5aa768dc289070894a2ee79f90108a",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_079_curling_collision_arena",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_080_gravity_slingshot",
+      "source_task_id": "07_Website_Generation_task_099_gravity_slingshot",
+      "name": "引力弹弓星核破障",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_080_gravity_slingshot.md",
+      "task_sha256": "ab43f79dac171cfe0cd55b9e5433fb283ca434f3aed54cb4cd9cc8b82474d3f2",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_080_gravity_slingshot",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_081_suspended_balance_mobile",
+      "source_task_id": "07_Website_Generation_task_102_suspended_balance_mobile",
+      "name": "多层悬吊天平调平器",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_081_suspended_balance_mobile.md",
+      "task_sha256": "8be928a1ff27d5c74069ecc7d1b1bade624a3d1ed13fd8422746efdeb11f8d6c",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_081_suspended_balance_mobile",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_082_clockwork_gear_train",
+      "source_task_id": "07_Website_Generation_task_104_clockwork_gear_train",
+      "name": "立体钟表齿轮啮合传动",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_082_clockwork_gear_train.md",
+      "task_sha256": "b44eea804d83603c21548238590944d430e1b1446e50fe11b907911051d381c0",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_082_clockwork_gear_train",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_083_travel_route_globe",
+      "source_task_id": "07_Website_Generation_task_106_travel_route_globe",
+      "name": "旅行航线纪念地球仪",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_083_travel_route_globe.md",
+      "task_sha256": "8c56cc1cb0f735f3253f5b783b1703107e84208a810deaa1df44b487d69a47f4",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_083_travel_route_globe",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_084_vinyl_listening_corner",
+      "source_task_id": "07_Website_Generation_task_107_vinyl_listening_corner",
+      "name": "黑胶唱片试听角落",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_084_vinyl_listening_corner.md",
+      "task_sha256": "9a60579eea05b4fe0872511181919f1da95fb71daee920b9e40de926345904d8",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_084_vinyl_listening_corner",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_085_keyboard_workstation_card",
+      "source_task_id": "07_Website_Generation_task_111_keyboard_workstation_card",
+      "name": "机械键盘工位个人名片",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_085_keyboard_workstation_card.md",
+      "task_sha256": "0200f206413c4546951562cdc515063f885c27a81055f0a45353f30b4720faee",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_085_keyboard_workstation_card",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_086_architectural_model_gallery",
+      "source_task_id": "07_Website_Generation_task_112_architectural_model_gallery",
+      "name": "清水混凝土建筑模型陈列室",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_086_architectural_model_gallery.md",
+      "task_sha256": "5eda2026d0cdfacc563ee81c21df26160dec1b42f7300924cbdba65e3fd9f0b0",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_086_architectural_model_gallery",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_087_film_darkroom_memories",
+      "source_task_id": "07_Website_Generation_task_113_film_darkroom_memories",
+      "name": "胶片暗房显影记忆室",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_087_film_darkroom_memories.md",
+      "task_sha256": "d37bb34b704ff2ea71144a5acc8e644e3a3e33e31875c05d1540fa504ec00aa5",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_087_film_darkroom_memories",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_088_tin_collection_box",
+      "source_task_id": "07_Website_Generation_task_114_tin_collection_box",
+      "name": "怀旧铁皮盒个人收藏箱",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_088_tin_collection_box.md",
+      "task_sha256": "dc7191910dfb373aa65fd2be26c370d00f8d541ffc55a3bc09e75fb1481103a0",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_088_tin_collection_box",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_089_brass_index_resume",
+      "source_task_id": "07_Website_Generation_task_117_brass_index_resume",
+      "name": "黄铜索引抽屉个人履历柜",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_089_brass_index_resume.md",
+      "task_sha256": "2596fcefc252fd204839d1d5c503f6eb596131e88ee71daa66893e6d1a518183",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_089_brass_index_resume",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_090_three_city_weather_crystal",
+      "source_task_id": "07_Website_Generation_task_119_three_city_weather_crystal",
+      "name": "个人三城栖居气象水晶仪",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_090_three_city_weather_crystal.md",
+      "task_sha256": "333456573769a5efec071b7397a188250cff125af91a68448baf78d7a3b6fbef",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_090_three_city_weather_crystal",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_091_magnetic_rubiks_cube",
+      "source_task_id": "07_Website_Generation_task_122_magnetic_rubiks_cube",
+      "name": "三阶磁力魔方",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_091_magnetic_rubiks_cube.md",
+      "task_sha256": "22b4ff21e2d6d2d3ae2dad65578ada23f5df2eab74c4bfbeb67ef66064d1ad7c",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_091_magnetic_rubiks_cube",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_092_mechanical_switch_board",
+      "source_task_id": "07_Website_Generation_task_123_mechanical_switch_board",
+      "name": "桌面机械解压开关板",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_092_mechanical_switch_board.md",
+      "task_sha256": "1ab70ad3a84aa664fef4397f2562c3045f0a7c27ff377c3eec37fa0312ab7214",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_092_mechanical_switch_board",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_093_brass_armillary_sphere",
+      "source_task_id": "07_Website_Generation_task_124_brass_armillary_sphere",
+      "name": "桌面黄铜浑天仪",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_093_brass_armillary_sphere.md",
+      "task_sha256": "5ef5ed20786ade6ac8193a258e60b3c9d1734983fd26ad6e5cd95b1104be5bc2",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_093_brass_armillary_sphere",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_094_mechanical_typewriter",
+      "source_task_id": "07_Website_Generation_task_125_mechanical_typewriter",
+      "name": "复古机械打字机",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_094_mechanical_typewriter.md",
+      "task_sha256": "ab8837bc0108d56bdbf2411e9009f6f64ff4fc5ed88006f98529832b23c9e128",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_094_mechanical_typewriter",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_095_hand_cranked_marble_lift",
+      "source_task_id": "07_Website_Generation_task_126_hand_cranked_marble_lift",
+      "name": "手摇齿轮弹珠阶梯滚道",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_095_hand_cranked_marble_lift.md",
+      "task_sha256": "574dc13ab60e700cfca12a668324b7054f87dded79d411ea2addb894a4d70aa7",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_095_hand_cranked_marble_lift",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_096_mechanical_flip_clock",
+      "source_task_id": "07_Website_Generation_task_129_mechanical_flip_clock",
+      "name": "复古机械翻页钟",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_096_mechanical_flip_clock.md",
+      "task_sha256": "687391e566899916bfaf2ce3ff3032720d6c20dbcab0d508f0784e392ffd46a5",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_096_mechanical_flip_clock",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_097_voxel_red_panda",
+      "source_task_id": "07_Website_Generation_task_133_voxel_red_panda",
+      "name": "蜷尾体素小熊猫",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_097_voxel_red_panda.md",
+      "task_sha256": "fe40377dae27945ed084b0812aa742eb334971c03cd6361b930764aeab818a9c",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_097_voxel_red_panda",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_098_clay_venus_flytrap",
+      "source_task_id": "07_Website_Generation_task_134_clay_venus_flytrap",
+      "name": "软陶贪吃捕蝇花",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_098_clay_venus_flytrap.md",
+      "task_sha256": "d575216174a28076bdf2df8391c5b2e639b6e96a43217a267d1f4db8b421be65",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_098_clay_venus_flytrap",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_099_celadon_lotus_censer",
+      "source_task_id": "07_Website_Generation_task_135_celadon_lotus_censer",
+      "name": "青瓷开合莲瓣香炉",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_099_celadon_lotus_censer.md",
+      "task_sha256": "4e44936692c8dcef94f810651f4e2d20bb0c60dd2cd8e7bb8b774dcad465af56",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_099_celadon_lotus_censer",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    },
+    {
+      "task_id": "07_Website_Generation_task_100_brass_steam_airship",
+      "source_task_id": "07_Website_Generation_task_136_brass_steam_airship",
+      "name": "黄铜蒸汽微缩飞艇",
+      "category": "07_Website_Generation",
+      "difficulty": "L3",
+      "modality": "pure-text",
+      "grading_type": "llm_judge",
+      "timeout_seconds": 900,
+      "tags": [
+        "custom",
+        "web-site-gen"
+      ],
+      "task_path": "tasks/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_100_brass_steam_airship.md",
+      "task_sha256": "234510069ed271f51c01c8dd0c4a029b759928a6ae699008680a7d4856edb9b0",
+      "workspace_path": "workspace/web/3d-modeling-rsi/07_Website_Generation/07_Website_Generation_task_100_brass_steam_airship",
+      "workspace_lock_sha256": "ec3262114f4678a3517b4c48b5fe15812543d119bdf7d3821d567dd9608e41b6"
+    }
+  ],
+  "dataset_digest": "2eb87c70b37a70a86657604f4d28481bdf63a7f03e68d74f45937be3f7144dbf"
+}

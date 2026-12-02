@@ -31,4 +31,4 @@
 
 本 Skill 不在宿主机启动 npm、站点、Chromium 或 Playwright。定位器稳定性、真实交互、截图质量和浏览器依赖只能通过评测容器中的运行时测试确认，静态 `PASS` 不表示 Playwright 端到端已经执行成功。
 
-3D 用例的独立目录为 `tasks/web/3d-modeling/<category>/`，`Workspace Path` 对应 `workspace/web/3d-modeling/<category>/<task_id>`，题面显式声明 `web-3d-modeling-v1`。
+3D 用例分别位于 `tasks/web/3d-modeling/<category>/` 和 `tasks/web/3d-modeling-rsi/<category>/`，`Workspace Path` 对应 `workspace/web/<dataset>/<category>/<task_id>`，题面显式声明 `web-3d-modeling-v1`。

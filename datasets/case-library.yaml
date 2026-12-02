@@ -43,10 +43,21 @@ datasets:
     task_root: tasks/web/custom
     modes: [cli, e2e]
   web-3d-modeling:
-    name: 自建 Web · 3D 网页
+    name: 自建 Web · 3D 常规评测
     scene: web
     task_root: tasks/web/3d-modeling
     modes: [e2e]
+    web_release:
+      id: web-3d-regular50-v1
+      manifest: datasets/web/3d-modeling/web-3d-regular50-v1.json
+  web-3d-modeling-rsi:
+    name: 自建 Web · 3D RSI
+    scene: web
+    task_root: tasks/web/3d-modeling-rsi
+    modes: [e2e]
+    web_release:
+      id: web-3d-rsi50-v1
+      manifest: datasets/web/3d-modeling-rsi/web-3d-rsi50-v1.json
   web-artifactsbench:
     name: ArtifactsBench
     scene: web

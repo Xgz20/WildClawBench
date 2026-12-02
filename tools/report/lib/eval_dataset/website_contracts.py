@@ -360,11 +360,12 @@ def validate_website_contract(
 
     layout_errors: list[str] = []
     if is_3d:
-        expected_workspace = (repo_root / "workspace/web/3d-modeling" / doc.category / doc.task_id).resolve()
+        dataset = doc.path.parent.parent.name
+        expected_workspace = (repo_root / "workspace/web" / dataset / doc.category / doc.task_id).resolve()
         if doc.metadata.get("metric_profile") != web3d.METRIC_PROFILE:
             layout_errors.append("3D 用例须声明 web-3d-modeling-v1")
-        if not doc.path.is_relative_to(repo_root / "tasks/web/3d-modeling"):
-            layout_errors.append("3D 题面须位于 tasks/web/3d-modeling")
+        if dataset not in {"3d-modeling", "3d-modeling-rsi"} or not doc.path.is_relative_to(repo_root / "tasks/web" / dataset):
+            layout_errors.append("3D 题面须位于常规或 RSI 的独立目录")
     elif doc.path.is_relative_to(repo_root / "tasks/web/custom"):
         expected_workspace = (repo_root / "workspace/web/custom" / doc.category / doc.task_id).resolve()
     else:
