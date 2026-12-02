@@ -15,6 +15,7 @@ import zipfile
 from src.e2e.backend import ObservationPaused
 from src.e2e.common import E2EError, atomic_json, digest, read_json, utc_now
 from src.e2e.preparation import normalize_plan
+from src.e2e import preprocess_windows_guest as guest
 from src.e2e.preprocessing import augment_prompt, effective, freeze_assets, frozen_prompt_directives, frozen_recipe, inspect_asset, selection
 from src.e2e.windows_preprocess import _receipt, _upload, apply_recipe, bind_running_acode, build_payload
 
@@ -118,6 +119,37 @@ class PreprocessingTests(unittest.TestCase):
                 with self.assertRaisesRegex(E2EError, "PREPROCESS_STEP_RECEIPT_INVALID"):
                     _receipt(driver, "owned-session", PureWindowsPath(r"C:\wcb"), job,
                              {"kind": "powershell", "timeout": 10}, str)
+
+    def test_acode_version_mismatch_reports_both_versions_and_restores_original_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work, installed = root / "work", root / "installed"
+            (work / "payload").mkdir(parents=True)
+            installed.mkdir()
+            for name in (guest.EXE, guest.MANIFEST):
+                (installed / name).write_bytes(b"original")
+                (work / "payload" / name).write_bytes(b"replacement")
+            binary = installed / guest.EXE
+            with patch.object(guest, "user_path", return_value=binary), patch.object(guest, "_reparse", return_value=False), \
+                    patch.object(guest, "run_command", return_value=(0, b"astron-code 1.0.7-rc.25\r\n")), \
+                    patch.object(guest, "runtime") as handshake:
+                with self.assertRaisesRegex(guest.StepError, "ASTUDIO_ACODE_VERSION_MISMATCH") as failure:
+                    guest.apply_acode(work, {"timeout": 120, "version": "1.0.7-rc.24"}, binary, installed)
+                handshake.assert_not_called()
+            diagnostics = {"expected_version": "1.0.7-rc.24", "actual_version": "1.0.7-rc.25"}
+            self.assertEqual(failure.exception.diagnostics, diagnostics)
+            for name in (guest.EXE, guest.MANIFEST):
+                self.assertEqual((installed / name).read_bytes(), b"original")
+
+            driver = SimpleNamespace(client=Mock(), stop=Mock(), checkpoint=Mock())
+            job = {"invocation": "original-invocation", "started_at": utc_now()}
+            sent = {"invocation": job["invocation"], "status": "failed", "duration_seconds": 1,
+                    "error": str(failure.exception), "diagnostics": {**diagnostics, "stdout": "discard"}}
+            output = "receipt:" + base64.b64encode(json.dumps(sent).encode()).decode()
+            driver.client.windows_execute.return_value = {"output": output}
+            observed = _receipt(driver, "owned-session", PureWindowsPath(r"C:\wcb"), job,
+                                {"kind": "acode", "timeout": 120}, str)
+            self.assertEqual(observed["diagnostics"], diagnostics)
 
     def test_zip_previews_reject_windows_path_collisions(self):
         with tempfile.TemporaryDirectory() as directory:

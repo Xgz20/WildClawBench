@@ -32,7 +32,7 @@ def diagnostic_code(error, default):
     return code if SIMPLE_ERROR.fullmatch(code) else default
 
 
-def public_diagnostics(value):
+def public_diagnostics(value, code=None):
     if not isinstance(value, dict):
         return {}
     data = {key: value[key] for key in ("line", "winerror", "rpc_code")
@@ -41,6 +41,11 @@ def public_diagnostics(value):
         field = value.get(key)
         if isinstance(field, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,63}", field):
             data[key] = field
+    if code == "ASTUDIO_ACODE_VERSION_MISMATCH":
+        for key in ("expected_version", "actual_version"):
+            field = value.get(key)
+            if isinstance(field, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,119}", field):
+                data[key] = field
     return data
 
 
@@ -236,7 +241,7 @@ def _receipt(driver, sid, guest, job, step, encode):
         if row["status"] == "failed":
             code = row.get("error")
             result["error"] = code if isinstance(code, str) and SIMPLE_ERROR.fullmatch(code) else "PREPROCESS_STEP_FAILED"
-            details = public_diagnostics(row.get("diagnostics"))
+            details = public_diagnostics(row.get("diagnostics"), result["error"])
             if details:
                 result["diagnostics"] = details
         elif step["kind"] != "powershell" and not {"before_sha256", "after_sha256"} <= result.keys():

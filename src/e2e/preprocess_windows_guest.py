@@ -537,8 +537,13 @@ def apply_acode(work, step, binary, home):
             if sha(current) != sha(work / "payload" / filename):
                 raise StepError("ASTUDIO_ACODE_INSTALL_DIGEST_MISMATCH")
         status, output = run_command([binary, "--version"], work, min(25, step["timeout"] - 5), capture=True)
-        if status != 0 or step["version"] not in re.findall(r"[A-Za-z0-9.-]+", output.decode("utf-8")):
-            raise StepError("ASTUDIO_ACODE_VERSION_MISMATCH")
+        expected = step["version"]
+        version_output = output.decode("utf-8", errors="replace").strip()
+        reported = re.fullmatch(r"(?:astron-code|acode) ([A-Za-z0-9][A-Za-z0-9.-]{0,119})", version_output)
+        actual = reported[1] if status == 0 and reported else None
+        matches = actual == expected if actual is not None else expected in re.findall(r"[A-Za-z0-9.-]+", version_output)
+        if status != 0 or not matches:
+            raise StepError("ASTUDIO_ACODE_VERSION_MISMATCH", expected_version=expected, actual_version=actual)
         with runtime(binary, home, work, step["timeout"] - 5):
             pass
         return {"before_sha256": before, "after_sha256": sha(binary), "version": step["version"]}
