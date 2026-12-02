@@ -3,6 +3,8 @@ name: score-general-e2e
 description: 对一个冻结的 General E2E 任务运行自动规则与指定语义裁判，生成证据可追溯的标准评分；不负责批量调度、执行 Harness 或报告汇总。
 ---
 
+`0.29.12` 为库存汇总题登记精确源码修复 Profile，支持有界字符串清理和内置类型检查；原题、候选、GT、权重及旧分保持。已识别的评分器不支持操作返回 `RULE_EVALUATOR_UNSUPPORTED`，不把未运行的业务用例计零。新尝试冻结共享修复版本，旧尝试仍按原 manifest 回放。
+
 `0.29.11` 增加只读 `check-semantics --attempt-root <attempt> --response <新草稿文件>`，重放正式导入的全部校验且不写终态或分数。必须先通过预检再正式导入；草稿使用 attempt 根目录的新文件 `judge-response-input.json`，不能写入保留的 `semantic/response.json`。引用使用查询实际返回的 ID，不按命令次数推算。预检通过后正式导入仍重新校验；旧终态保持不可重置，原 Rubric、权重和候选材料不改。
 
 `0.29.10` 为 CLI 视频评分增加离线 MP4/H.264/MPEG4 运行时探针。模型启动前核验合成视频的实际解码像素，能力不足时明确报告环境异常，不调用裁判，不将其计为候选零分。CLI 明确接续 Worker 已完成的准备阶段，禁止删除终态响应来重置评分；旧评分与媒体原件保持不变。

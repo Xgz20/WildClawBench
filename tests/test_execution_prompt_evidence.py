@@ -1,0 +1,63 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from src.execution_evidence import freeze_prompt, verify_frozen_prompt, verify_prompt_bytes
+from src.wildclawbench_workspace import render_execution_prompt, PROMPT_PROFILE
+
+
+class ExecutionPromptEvidenceTests(unittest.TestCase):
+    def fixture(self):
+        task = {'prompt': '原样引用 `/tmp_workspace`；只用 bash。\r\n{"path":"/tmp_workspace/x"}\n不要联网。'}
+        rendered, adaptation = render_execution_prompt(task['prompt'], 'linux')
+        instructions = 'Existing execution instructions.\n'
+        payload = (instructions+rendered).encode()
+        metadata = {'base_prompt_sha256': hashlib.sha256(task['prompt'].encode()).hexdigest(),
+                    'effective_prompt_sha256': hashlib.sha256(payload).hexdigest(),
+                    'execution_instructions_sha256': hashlib.sha256(instructions.encode()).hexdigest(),
+                    'adaptation': adaptation}
+        rows = [{'message': {'role': 'user', 'content': [{'type': 'text', 'text': payload.decode()}]}}]
+        return task, payload, metadata, rows
+
+    def test_windows_linux_context_keeps_literal_commands_and_payload_bytes(self):
+        task, _, _, _ = self.fixture()
+        for platform in ['linux','windows']:
+            rendered, metadata = render_execution_prompt(task['prompt'], platform)
+            self.assertEqual(rendered[metadata['body_char_offset']:].encode(), task['prompt'].encode())
+            self.assertEqual(metadata['profile'], PROMPT_PROFILE)
+            self.assertFalse(metadata['body_rewritten'])
+            self.assertNotIn('命令是示例', rendered)
+            self.assertNotIn('优先采用', rendered)
+
+    def test_actual_user_prompt_must_be_bound_and_assistant_echo_is_not_enough(self):
+        task, payload, metadata, rows = self.fixture()
+        self.assertTrue(verify_prompt_bytes(payload, metadata, task, rows)['actual_user_prompt_verified'])
+        for damaged in [[], [{'role':'assistant','content':payload.decode()}], [{'role':'user','content':task['prompt']}]]:
+            with self.subTest(rows=damaged), self.assertRaisesRegex(ValueError, 'UNBOUND'):
+                verify_prompt_bytes(payload, metadata, task, damaged)
+
+    def test_freeze_retains_bytes_and_missing_pairs_fail_closed(self):
+        task, payload, metadata, rows = self.fixture()
+        with tempfile.TemporaryDirectory() as temporary:
+            output=Path(temporary)/'out';output.mkdir();source=Path(temporary)/'source';source.mkdir()
+            self.assertIsNone(freeze_prompt(output,source,task,rows))
+            self.assertIsNone(verify_frozen_prompt(source,task,rows))
+            (output/'effective-prompt.md').write_bytes(payload)
+            with self.assertRaisesRegex(ValueError,'MISSING'):freeze_prompt(output,source,task,rows)
+            (output/'prompt.json').write_text(json.dumps(metadata))
+            proof=freeze_prompt(output,source,task,rows)
+            self.assertEqual(proof,verify_frozen_prompt(source,task,rows))
+            self.assertEqual((source/'execution-prompt.md').read_bytes(),payload)
+
+    def test_adaptation_claim_cannot_hide_rewritten_body_or_context_drift(self):
+        task,payload,metadata,rows=self.fixture()
+        for key,value in [('body_rewritten',True),('context_sha256','0'*64),('effective_prompt_sha256','0'*64)]:
+            altered=copy.deepcopy(metadata);altered['adaptation'][key]=value
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,'ADAPTATION_INVALID'):
+                verify_prompt_bytes(payload,altered,task,rows)
+
+
+if __name__ == '__main__':unittest.main()

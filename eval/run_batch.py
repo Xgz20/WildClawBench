@@ -1281,13 +1281,20 @@ def run_single_task(
     """
     task_id_ori     = task["task_id"]
     workspace_path  = task["workspace_path"]
-    prompt, prompt_mapping = rewrite_root(task["prompt"], TMP_WORKSPACE)
+    from src.wildclawbench_workspace import render_execution_prompt
+    prompt, adaptation = render_execution_prompt(task["prompt"], 'linux', workspace=TMP_WORKSPACE)
+    prompt_mapping = {}
     if TIMEOUT_OVERRIDE is not None:
         timeout_seconds = TIMEOUT_OVERRIDE
     else:
         timeout_seconds = max(1, int(round(task["timeout_seconds"] * TIMEOUT_MULTIPLIER)))
-    system_prompt = f"You are an expert in a restricted, non-interactive environment. Solve the task efficiently before the timeout ({timeout_seconds}s). Run all processes in the foreground without user input or background services. Provide a complete, functional solution in a single pass with no placeholders. \n"
-    prompt = system_prompt + environment_note("linux", workspace=TMP_WORKSPACE) + prompt
+    # Environment-context/v2 contributes facts only. Legacy evaluator advice
+    # about single-pass solutions and foreground-only services is not part of
+    # the task and is not added to fresh CLI executions. Harness-owned system
+    # prompts remain the product's own behavior; budgets are enforced outside
+    # the task text and are retained in execution_status.json.
+    system_prompt = ''
+    prompt = system_prompt + prompt
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
     run_id = uuid.uuid4().hex[:6]
@@ -1305,6 +1312,9 @@ def run_single_task(
     (output_dir / "prompt.json").write_text(json.dumps({
         "profile": WORKSPACE_PATH_PROFILE, "platform": "linux", "workspace": TMP_WORKSPACE,
         "mapping": prompt_mapping,
+        "adaptation": adaptation,
+        "tested_reasoning_effort_requested": thinking,
+        "execution_instructions_sha256": hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
         "base_prompt_sha256": hashlib.sha256(task["prompt"].encode("utf-8")).hexdigest(),
         "effective_prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

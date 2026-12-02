@@ -106,8 +106,11 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
                    "catalog_sha256": release["catalog_sha256"], "suite_sha256": release["suite_sha256"]}
     identity = ready["identity"]
     diagnostics = read_json(restored / "collect/evidence/diagnostics.json")
+    from .client_identity import read_observation
+    observed_client = read_observation(restored)
     public_unit = {"unit_id": unit["unit_id"], "task_ids": [task["task_id"]],
-                   "harness": {"id": unit["harness"], "platform": "windows-x86_64", "version": diagnostics.get("product_version")},
+                   "harness": {"id": unit["harness"], "platform": "windows-x86_64", "version":
+                               observed_client['product_version'] if observed_client else diagnostics.get("product_version")},
                    "model": {"requested_id": unit["model"], "reasoning_effort": unit.get("reasoning_effort")},
                    "execution_mode": "automatic"}
     packages = temporary / "packages"
@@ -187,6 +190,12 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
         shutil.copyfile(public_task / "base-PROMPT.md", evidence / "execution/base-prompt.md")
     if effective_prompt.is_file():
         shutil.copyfile(effective_prompt, evidence / "execution/effective-prompt.md")
+    if task.get('prompt_adaptation'):
+        # Do not reconstruct an old attempt using the current context template.
+        adaptation_file = inside(batch, task['input_root']) / 'execution/prompt-adaptation.json'
+        if read_json(adaptation_file) != task['prompt_adaptation']:
+            raise E2EError('EXECUTION_PROMPT_ADAPTATION_DRIFT')
+        shutil.copyfile(adaptation_file, evidence / 'execution/prompt-adaptation.json')
     resources = read_json(restored / "resource-metrics.json")
     if resources["collection"]["collector"] == ADAPTER and "coverage" not in resources["collection"]:
         ensure_resource_coverage(resources)
@@ -196,6 +205,13 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
     atomic_json(evidence / "resource-metrics.json", resources)
     (evidence / "metadata").mkdir(exist_ok=True)
     shutil.copyfile(restored / "metadata/report.json", evidence / "metadata/report.json")
+    atomic_json(evidence/'metadata/collector-diagnostics.json',{
+        'schema':'wildclawbench.collector-client-version-projection/v1',
+        'source_sha256':file_sha256(restored/'collect/evidence/diagnostics.json'),
+        'product_version':diagnostics.get('product_version')})
+    if observed_client:
+        for stage in ('before','after'):
+            shutil.copyfile(restored/f'metadata/client-identity-{stage}.json', evidence/f'metadata/client-identity-{stage}.json')
     prompt_lock = restored / "metadata/prompt.json"
     if prompt_lock.is_file():
         shutil.copyfile(prompt_lock, evidence / "metadata/prompt.json")

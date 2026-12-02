@@ -5,14 +5,20 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.cli_scoring import score
+from src.cli_scoring import score, describe
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--input-root', type=Path, required=True)
-    parser.add_argument('--output-root', type=Path, required=True)
-    parser.add_argument('--config', type=Path, required=True)
+    parser.add_argument('--describe', action='store_true')
+    parser.add_argument('--input-root', type=Path)
+    parser.add_argument('--output-root', type=Path)
+    parser.add_argument('--config', type=Path)
     parser.add_argument('--agentcube-config', type=Path)
     args = parser.parse_args()
+    if args.describe:
+        print(json.dumps(describe(),ensure_ascii=False))
+        sys.exit(0)
+    if not all([args.input_root,args.output_root,args.config]):
+        parser.error('--input-root, --output-root and --config are required for scoring')
     result = score(args.input_root, args.output_root, json.loads(args.config.read_text()), args.agentcube_config)
     print(json.dumps(result, ensure_ascii=False))

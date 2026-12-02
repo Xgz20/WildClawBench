@@ -506,6 +506,7 @@ process.stdout.write(JSON.stringify({{
         self.assertTrue((package / "rule-runtime-dependencies.json").is_file())
         self.assertTrue((package / "html_runtime.py").is_file())
         self.assertTrue((package / "html_observer.mjs").is_file())
+        self.assertTrue((package / 'inventory_calls.py').is_file())
         runtime_script = root / "scripts/score_general_e2e.py"
         self.assertTrue(runtime_script.is_file())
         self.assertTrue((root / "scripts/rule_worker.py").is_file())
@@ -522,6 +523,7 @@ from wildclawbench_grading_core.source_repairs import profile_entry
 payload = core.inspect_rule_dependencies('import yaml\\nimport playwright.sync_api\\nfrom PIL import Image')
 result = {'version': core.CORE_VERSION, 'external': payload['external'], 'marker_api': callable(core.prepare_xlsx_marker_intervention) and callable(core.verify_xlsx_marker_intervention), 'numeric_api': callable(core.prepare_xlsx_numeric_intervention) and callable(core.verify_xlsx_numeric_intervention), 'html_api': all(callable(getattr(core,n)) for n in ['create_html_lock','validate_html_lock','html_lock_digest','observe_html','verify_html_observation'])}
 result['bom_profile'] = profile_entry('641db66b4245b9cbd97b959dacada889b48ce86e33312bc12a6db023bce85792')['profile']
+result['inventory_profile'] = profile_entry('89360e708e84d5043a0d8dc7e453a99d6fad73bbb3a5578d628fb49b85646e53')['profile']
 print(json.dumps(result))
 """
         completed = subprocess.run(
@@ -534,7 +536,8 @@ print(json.dumps(result))
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         payload = json.loads(completed.stdout)
-        self.assertEqual(payload["version"], "0.16.1")
+        self.assertEqual(payload["version"], "0.16.2")
+        self.assertEqual(payload['inventory_profile'],'inventory-bounded-string-and-type-calls/v1')
         self.assertEqual(payload["bom_profile"], "expense-policy-json-utf8-bom/v1")
         self.assertTrue(payload["marker_api"])
         self.assertTrue(payload["numeric_api"])

@@ -86,6 +86,19 @@ echo true
         self.assertEqual(data['rounds'][0]['total_score'], 0)
         self.assertEqual(data['presentation']['tables']['用例对比']['rows'][0], ['task1', 50, 50, 0])
 
+    def test_reused_execution_resources_are_not_double_counted_or_selected_by_high_value(self):
+        first=copy.deepcopy(self.sources[0])
+        for row in first['rows']:row['resources']={'total_tokens':10}
+        second=copy.deepcopy(first);second.update(id='second-score-group',label='second')
+        spec={**self.spec,'units':[first,second]}
+        data=reports.build(reports.prepare(spec))
+        self.assertEqual(data['overall']['resources']['total_tokens']['total'],20)
+        second['rows'][1]['resources']['total_tokens']=20
+        data=reports.build(reports.prepare(spec))
+        self.assertIsNone(data['overall']['resources']['total_tokens']['total'])
+        self.assertEqual(data['overall']['resources']['total_tokens']['known_subtotal'],10)
+        self.assertTrue(data['comparison']['resource_conflicts'])
+
     def freeze_link(self, target='data.txt'):
         link=self.exec_root/'original-link';link.symlink_to(target)
         provenance=json.loads(self.provenance.read_text())
@@ -167,7 +180,9 @@ echo true
             for row,score in zip(unit['rows'],scores,strict=True):
                 row.update(unit_id=identifier,total_score=score,score_status='valid' if score is not None else 'unscored')
             units.append(unit)
-        snapshot['units']=units;snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
+        snapshot['units']=units
+        snapshot['comparison']=reports.comparison_validity.assess(units)
+        snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
         before=copy.deepcopy(snapshot)
         data=reports.build(snapshot)
         ids=['a-tie','z-tie','low','zero','missing'];labels=['同分A','同分Z','低分','零分','未评分']

@@ -214,6 +214,8 @@ def execute(request_path: Path, result_path: Path) -> int:
                     "ok": False,
                     "result": None,
                     "error": {
+                        **({'code':'RULE_EVALUATOR_UNSUPPORTED'}
+                           if str(exc).startswith('RULE_EVALUATOR_UNSUPPORTED:') else {}),
                         "type": type(exc).__name__,
                         "message": str(exc) or type(exc).__name__,
                         "traceback": traceback.format_exc(limit=20),

@@ -13,7 +13,7 @@ from pathlib import Path
 import tempfile
 import uuid
 
-from .e2e.common import digest, file_sha256, read_json, atomic_json
+from .e2e.common import E2EError, digest, file_sha256, read_json, atomic_json
 from .e2e import general_reports as general
 from .e2e.round_reports import aggregate_case
 from .e2e.store import controller_lock
@@ -21,6 +21,7 @@ from .utils.task_parser import parse_task_md
 from .utils.eval_provenance import _path_tree_sha256
 from .e2e.artifacts import inventory
 from . import report_layouts, report_observations, report_web
+from . import comparison_validity
 
 SPEC = 'wildclawbench.unified-report-spec/v1'
 SNAPSHOT = 'wildclawbench.unified-report-snapshot/v1'
@@ -42,6 +43,8 @@ def describe():
             'presentation_sha256':file_sha256(Path(report_layouts.__file__)),
             'observation_adapter_sha256':file_sha256(Path(report_observations.__file__)),
             'web_adapter_sha256':file_sha256(Path(report_web.__file__)),
+            'comparison_schema':comparison_validity.SCHEMA,
+            'comparison_adapter_sha256':file_sha256(Path(comparison_validity.__file__)),
             'web_reference_sha256':file_sha256(Path(report_web.reader().__file__)),
             'native_timing_sha256':file_sha256(Path(__file__).parent/'utils/task_timing.py'),
             'canonical_views_sha256':file_sha256(Path(core.report_views.__file__)),
@@ -157,6 +160,88 @@ def materials(source, item, task):
     return result, original_task
 
 
+def _conditions(source,item,receipt,files):
+    roots=source['roots'];lineage=item.get('lineage') or {}
+    profile=dict(receipt.get('config') or lineage.get('scoring_profile') or source.get('scorer') or {})
+    if not profile.get('reader_revision'):profile['reader_revision']=lineage.get('score_reader_revision')
+    if receipt.get('scoring',{}).get('rule_image_id'):profile['rule_image_id']=receipt['scoring']['rule_image_id']
+    result={'client_version':source.get('harness',{}).get('version'),'client_version_status':'recorded',
+            'declared_client_version':lineage.get('declared_client_version'),
+            'prompt_adaptation':lineage.get('prompt_adaptation'),'actual_prompt_bound':False}
+    if item.get('execution_record'):
+        record=document(item['execution_record'],roots)
+        result['client_version']=record.get('harness',{}).get('version')
+        if item.get('collector_identity_file'):
+            diagnostics=document(item['collector_identity_file'],roots)
+            result['collector_client_version']=diagnostics.get('product_version')
+            files.append(item['collector_identity_file'])
+        result['candidate_sha256']=record.get('candidate',{}).get('frozen_sha256')
+        evidence_refs=[item['execution_record'],*[r for r in item.get('execution_files',[])
+            if Path(r['path']).name.endswith(('.jsonl','trace-index.json','final-response.md'))]]
+        for ref in evidence_refs:checked(ref,roots)
+        if len(evidence_refs)>1:result['evidence_sha256']=digest(sorted(r['sha256'] for r in evidence_refs))
+        if item.get('client_identity_files'):
+            refs=item['client_identity_files']
+            if len(refs)!=2:raise ValueError('REPORT_CLIENT_IDENTITY_INCOMPLETE')
+            a,b=[document(ref,roots) for ref in refs];files.extend(refs)
+            keys=('executable_path','product_version','executable_sha256')
+            if (a.get('profile')!='wildclawbench.observed-windows-client/v1' or b.get('profile')!=a.get('profile')
+                    or any(not a.get(k) or a.get(k)!=b.get(k) for k in keys)):
+                raise ValueError('REPORT_CLIENT_IDENTITY_DRIFT')
+            result['client_version_conflict']=any(v and v!=b['product_version'] for v in
+                (result['client_version'],result.get('collector_client_version')))
+            result['client_version_observation_scope']='installed_binary_and_process_path'
+            result.update(client_version=b['product_version'],client_version_status='observed'
+                          if b.get('running_path_verified') else 'recorded')
+        if item.get('prompt_adaptation_file'):
+            result['prompt_adaptation']=document(item['prompt_adaptation_file'],roots)
+            files.append(item['prompt_adaptation_file'])
+        if item.get('effective_prompt_file') and item.get('prompt_binding_file'):
+            prompt=item['effective_prompt_file'];checked(prompt,roots)
+            proof=document(item['prompt_binding_file'],roots)
+            if (prompt['sha256']!=record.get('prompt',{}).get('sha256')
+                    or proof.get('native_binding',{}).get('prompt_sha256')!=prompt['sha256']
+                    or proof.get('identity',{}).get('attempt_id')!=record.get('identity',{}).get('attempt_id')):
+                raise ValueError('REPORT_EXECUTION_PROMPT_UNBOUND')
+            files.extend([prompt,item['prompt_binding_file']]);result['actual_prompt_bound']=True
+    if item.get('input_manifest'):
+        path=checked(item['input_manifest'],roots);manifest=document(item['input_manifest'],roots)
+        if manifest.get('schema')=='wildclawbench.cli-scoring-input/v1':
+            from .cli_scoring import input_inventory
+            try:
+                observed=[r for r in input_inventory(path.parent) if r['path']!='manifest.json']
+            except (ValueError,OSError,E2EError) as error:
+                raise ValueError('REPORT_CLI_SCORING_PAYLOAD_DRIFT') from error
+            if observed!=manifest.get('files'):raise ValueError('REPORT_CLI_SCORING_PAYLOAD_DRIFT')
+            workspace=[r for r in manifest['files'] if r['path'].startswith('workspace/')]
+            result['candidate_sha256']=digest(workspace)
+            result['evidence_sha256']=digest(manifest['files'])
+            result['scoring_input_status']='verified'
+            transcript=path.parent/'transcript.jsonl'
+            if transcript.is_dir():result['normalized_transcript_status']='legacy_directory'
+            else:
+                from .cli_scoring_inputs import read_scoring_transcript
+                try:
+                    read_scoring_transcript(transcript)
+                    result['normalized_transcript_status']='readable'
+                except ValueError:result['normalized_transcript_status']='invalid'
+        elif manifest.get('schema') is None and not manifest.get('execution_prompt'):
+            # Early report adapters accepted task-only manifests. Keep their
+            # original source checks, but never certify a candidate from them.
+            result['scoring_input_status']='legacy_metadata_only'
+        else:raise ValueError('REPORT_CLI_SCORING_INPUT_SCHEMA_UNSUPPORTED')
+        if not profile.get('rule_image_id'):profile['rule_image_id']=manifest.get('image')
+        if manifest.get('execution_prompt'):
+            from .cli_scoring_inputs import read_scoring_transcript
+            from .execution_evidence import verify_frozen_prompt
+            proof=verify_frozen_prompt(path.parent,document(item['task_file'],roots),read_scoring_transcript(path.parent/'transcript.jsonl'))
+            if proof!=manifest['execution_prompt']:raise ValueError('REPORT_EXECUTION_PROMPT_UNBOUND')
+            result['actual_prompt_bound']=True;result['prompt_adaptation']=proof.get('adaptation')
+            result['tested_reasoning_effort_requested']=proof.get('tested_reasoning_effort_requested')
+    result['scoring_runtime']=comparison_validity.runtime_identity(profile)
+    return result
+
+
 def _row(source, item, core):
     roots = source['roots']
     task_path = checked(item['task_file'], roots)
@@ -174,6 +259,7 @@ def _row(source, item, core):
     for ref in files:
         checked(ref, roots)
     state, score, judge = item['score_status'], None, None
+    receipt={}
     checkpoint_values = {'values':{},'sources':[]}
     web_metrics={}
     if state == 'valid':
@@ -305,6 +391,7 @@ def _row(source, item, core):
             'rubric': definition['llm_judge_rubric'], 'automated_checks': definition['automated_checks']},
         'run_index': item['run_index'], 'execution_version': item.get('execution_version', 1),
         'score_version': item.get('score_version'),
+        'conditions':_conditions(source,item,receipt,files),
         'lineage': {**item.get('lineage', {}), 'source_kind': source['kind'], 'source_id': source['id'],
             'source_batch_id': source['id'].split('-s')[0], 'source_unit_id': source['id'],
             'score_operation_id': source['id'], 'contract_sha256': digest(definition), 'materials': material_hashes, 'files': files}}
@@ -357,6 +444,7 @@ def prepare(spec):
     if scenes=={'web'}:
         profiles={row.get('web_metrics',{}).get('profile') for unit in units for row in unit['rows'] if row['score_status']=='valid'}
         if len(profiles)!=1 or not profiles.issubset({report_web.DETAILED,report_web.ARTIFACTS}):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
+    result['comparison']=comparison_validity.assess(result['units'])
     result['snapshot_sha256'] = digest(result)
     return result
 
@@ -394,6 +482,8 @@ def validate_snapshot(snapshot):
                 raise ValueError('REPORT_SCORE_STATE_INVALID')
     if value['dataset']['digest'] != digest(definitions):
         raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
+    if value.get('comparison') is not None and value['comparison']!=comparison_validity.assess(value['units']):
+        raise ValueError('REPORT_COMPARISON_CONDITIONS_DRIFT')
     return value
 
 
@@ -480,11 +570,24 @@ def build(snapshot):
         'lineage': {'snapshot_sha256': snapshot['snapshot_sha256'], 'reader': frozen['reader']},
         'semantics': {'aggregation': 'case-valid-rounds/v1', 'cross_units': '比较对象分别计算成绩，不跨模型/Harness/裁判协议混算全局平均分。',
             'dataset_identity': '所选冻结题面、Rubric 及执行/私有评分素材的内容指纹；原数据集发行身份分别保留在来源快照。'}}
-    data['overall'].update(resources=core.resource_summary(tasks),judge_groups=core.judge_groups(tasks))
+    data['comparison']=comparison_validity.assess(frozen['units'])
+    data['comparison']['rank_sensitivity']=comparison_validity.rank_sensitivity(frozen['units'])
+    labels={unit['unit_id']:unit['label'] for unit in units}
+    condition_view=_table(['比较对象','条件项目','记录值','核验与限制'],
+        comparison_validity.condition_rows(data['comparison'],labels),
+        notes=[w['message'] for w in data['comparison']['warnings']]+[data['comparison']['ranking_semantics']])
+    unique_resource_rows,resource_conflicts=comparison_validity.execution_resource_rows(rounds)
+    data['overall'].update(resources=core.resource_summary(unique_resource_rows),judge_groups=core.judge_groups(tasks))
+    data['semantics']['global_resources']='按原执行去重复用的评分组；冲突指标保持未知，各单元原资源记录保留。'
+    data['comparison']['resource_conflicts']=resource_conflicts
     if frozen.get('scene')=='web':
         data['presentation']=report_web.build(data)
         for unit in units:
             unit['source_label']=unit['label'];unit['label']=data['presentation']['unit_labels'][unit['unit_id']]
+        condition_view['rows']=comparison_validity.condition_rows(data['comparison'],data['presentation']['unit_labels'])
+        condition_view['render_blocks']=report_layouts.blocks(condition_view)
+        data['presentation']['tables']['比较条件']=condition_view
+        data['presentation']['sheet_order'].append('比较条件')
         return data
     presentation=report_layouts.general(data,core)
     display=presentation['unit_labels']
@@ -494,7 +597,9 @@ def build(snapshot):
     for index,unit in enumerate(units):
         for row in views['资源覆盖']['rows'][index*len(core.RESOURCE_FIELDS):(index+1)*len(core.RESOURCE_FIELDS)]:row[0]=display[unit['unit_id']]
         unit['source_label']=unit['label'];unit['label']=display[unit['unit_id']]
-    for name in ('用例对比','分轮明细','评分配置','资源覆盖','来源索引'):
+    views['比较条件']=condition_view
+    condition_view['rows']=comparison_validity.condition_rows(data['comparison'],display)
+    for name in ('用例对比','分轮明细','评分配置','资源覆盖','来源索引','比较条件'):
         presentation['tables'][name]=views[name]
         presentation['tables'][name]['render_blocks']=report_layouts.blocks(views[name])
         presentation['sheet_order'].append(name)

@@ -614,6 +614,14 @@ def _exec_container_grade(
     if source_repair is not None:
         logger.info("[%s] Exact-source grader repair: %s", task_id,
                     json.dumps(source_repair, ensure_ascii=False, sort_keys=True))
+        correction_path = Path(output_dir) / 'rule-source-correction.json'
+        correction_path.parent.mkdir(parents=True, exist_ok=True)
+        if correction_path.exists():
+            if correction_path.is_symlink() or json.loads(correction_path.read_text()) != source_repair:
+                return None, 'RULE_SOURCE_CORRECTION_DRIFT'
+        else:
+            with correction_path.open('x', encoding='utf-8') as stream:
+                json.dump(source_repair, stream, ensure_ascii=False, indent=2)
     loader_src = Path(__file__).with_name("transcript_loader.py")
     if not loader_src.exists():
         return None, f"transcript loader module not found: {loader_src}"

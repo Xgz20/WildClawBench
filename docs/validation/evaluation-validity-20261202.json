@@ -1,0 +1,261 @@
+{
+  "schema": "evaluation-validity-implementation-verification/v1",
+  "status": "PASS",
+  "created_at": "2026-12-02T13:05:06.231699+08:00",
+  "branch": "feat/evaluation-validity-20261202",
+  "framework_base": "2a903554a9a3f825e8c75102b453d714dca2e05b",
+  "platform_base": "f9fb3c72a4bfc4b911ea536ac61282ee94ea5aca",
+  "checks": {
+    "framework_tests": 569,
+    "framework_subtests": 275,
+    "backend_tests": 132,
+    "backend_skipped": 0,
+    "frontend_tests": 30,
+    "frontend_build": "PASS",
+    "targeted_eslint": "PASS"
+  },
+  "log_sha256": {
+    "framework": "3ad682ba867cee48f9480f881bf290f9b7a796ef1ac95324113a1c6dd9d9abf1",
+    "platform": "7d16583c86ada6ab37e2412cde77b0943ae5dd1527a29664384dcf42de40818d",
+    "frontend": "3978d0a33740fda1d9c6bdbe0bf0acf065bdfc898511735b67e76ac4cd9746bb",
+    "frontend_build": "969697ae234e6cf4b96a6aeb7407f9ea4e1d296e75060199d9e00410ac2e550e",
+    "frontend_lint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "native_offline_regression": {
+    "status": "PASS",
+    "python": "3.11.18",
+    "machine": "aarch64",
+    "old_score": 0.2,
+    "fixed_score": 1.0,
+    "profile": "inventory-bounded-string-and-type-calls/v1",
+    "original_source_sha256": "89360e708e84d5043a0d8dc7e453a99d6fad73bbb3a5578d628fb49b85646e53",
+    "effective_source_sha256": "e6f433ef4bc53563de905850e01af02691229a8dae7029582b306b26cf7e1b15",
+    "image_id": "sha256:726d304906fa5eb468e5531e366548d1903286352f5adb54ef508ac01fbd80c6",
+    "image_architecture": "arm64",
+    "native_daemon_architecture": "aarch64",
+    "network_mode": "none",
+    "root_readonly": true,
+    "model_credentials_passed": false
+  },
+  "emulation_guard": {
+    "status": "PASS",
+    "architecture_mismatch_rejected": true,
+    "emulated_run_count": 0,
+    "model_calls": 0
+  },
+  "temporary_test_databases_removed": true,
+  "temporary_schema_count": 5,
+  "versions": {
+    "grading_core": "0.16.2",
+    "score_skill": "0.29.12",
+    "environment_context": "wildclawbench.environment-context/v2"
+  },
+  "historical_scores_modified": false,
+  "old_images_modified": false,
+  "formal_execution_or_semantic_judging": false,
+  "merged": false,
+  "pushed": false,
+  "deployed": false,
+  "limits": [
+    "No live Windows sandbox acceptance in this change",
+    "No target-native AMD64 scorer acceptance in this change",
+    "Golden references and human blind review are not performed by the offline audit tool",
+    "Observed client version identifies the installed binary and process path, not server model weights or independently loaded memory code"
+  ],
+  "repository": "framework",
+  "changed_files": {
+    "files": [
+      {
+        "path": "docs/guides/evaluation-validity.md",
+        "bytes": 6559,
+        "sha256": "ecf72e4dfd255e76b1079f3d453d8ad60a8180a98222123c97aaf3d226e9ad03"
+      },
+      {
+        "path": "eval/audit_scoring_calibration.py",
+        "bytes": 1731,
+        "sha256": "f0cc54bb5d4e0342e751f754a5afd5ac6633e4a8f6f28653c22e60cd7a7f75ab"
+      },
+      {
+        "path": "eval/run_batch.py",
+        "bytes": 81962,
+        "sha256": "f23aba6dbc80143b1c6c2457906286d2640fe35b060ec9957278e1c8e5f6826d"
+      },
+      {
+        "path": "eval/run_cli_score.py",
+        "bytes": 1024,
+        "sha256": "0112ee4235e6b4782ed13508e032b9104a59bd9e1effb2e3a7ce7bfbe3591862"
+      },
+      {
+        "path": "eval_general_e2e/adapters/components.py",
+        "bytes": 14881,
+        "sha256": "5716dee5ef5eb671dacc8b4d7d8d3833658ec5cd28c24dcf29ae7ea036b97f42"
+      },
+      {
+        "path": "eval_general_e2e/stages.py",
+        "bytes": 5331,
+        "sha256": "31d1e19a84f9a05ca0bde2fa9ec1f32f1e760a9ed57bd4e0aff8ef26736f58b0"
+      },
+      {
+        "path": "src/cli_scoring.py",
+        "bytes": 21063,
+        "sha256": "871ce1f27647fb1f81f418ab6abf0fa1766bf617918416ba99e77646dfd3cce6"
+      },
+      {
+        "path": "src/comparison_validity.py",
+        "bytes": 12411,
+        "sha256": "2baad4734b22e676cee4c6786c98fcd70592708fd0755e0055d1beacdacabe24"
+      },
+      {
+        "path": "src/e2e/backend.py",
+        "bytes": 55177,
+        "sha256": "4f66228e1533daa229af883e66882b91a7173c7bc9a2f65ae504b004f4de96c9"
+      },
+      {
+        "path": "src/e2e/client_identity.py",
+        "bytes": 3794,
+        "sha256": "aad531fc8dba901d889cf0ffca7812b1d7e47e8a1a16c14216420a752e3205dc"
+      },
+      {
+        "path": "src/e2e/engine.py",
+        "bytes": 31616,
+        "sha256": "5dfca4e63dabbdcd4cca4a345e7d7c2d0104c299b8f943b2a114149ac5f0c054"
+      },
+      {
+        "path": "src/e2e/handoff.py",
+        "bytes": 34462,
+        "sha256": "e8a35860d52d3cfd0a3781fb4382367c181c391ef9bd2fda067717dce2c97846"
+      },
+      {
+        "path": "src/e2e/preparation.py",
+        "bytes": 28661,
+        "sha256": "87a91c2351426e2d2dba777a28280c72620117fceb57276d2049b1d536658735"
+      },
+      {
+        "path": "src/e2e/protocol.py",
+        "bytes": 31514,
+        "sha256": "3ac9e5e247c26ebcda53ab585d98590f5a3999c34d7e24d31e07e9f20d9ac999"
+      },
+      {
+        "path": "src/execution_evidence.py",
+        "bytes": 3820,
+        "sha256": "3bc0345ba403ee5f39b32b413ec5f9d32942903f2595d1660e3a95d9d06cb113"
+      },
+      {
+        "path": "src/scoring_calibration.py",
+        "bytes": 5359,
+        "sha256": "28d5681084fdefb84bada29c6a78bf03a2dc6e177530474706b4813504e4635a"
+      },
+      {
+        "path": "src/unified_reports.py",
+        "bytes": 45738,
+        "sha256": "39b70f3524c7a98366fec86d297e70aa340f362d04101f22e0c5d5b8cac25ef0"
+      },
+      {
+        "path": "src/utils/grading.py",
+        "bytes": 77551,
+        "sha256": "7286dd5bffeb9f83e8d0735990e58625ff27d9b9a458929531c0621edb189b83"
+      },
+      {
+        "path": "src/wildclawbench_grading_core/__init__.py",
+        "bytes": 2374,
+        "sha256": "900141e1ca38190bb2f25b194cb8b767be99f339f7b71a09b0bdf1b0d083a752"
+      },
+      {
+        "path": "src/wildclawbench_grading_core/inventory_calls.py",
+        "bytes": 3878,
+        "sha256": "fd251e110723effee0ec9cef6a6f8f077ca50a7c4b6ffebc31bd6cfe56e96aff"
+      },
+      {
+        "path": "src/wildclawbench_grading_core/source_repairs.py",
+        "bytes": 50449,
+        "sha256": "354575d40cfa5c3b8b77e3c6fa7aaa5f2c08973f0e976fe801bdd720e85ab2ff"
+      },
+      {
+        "path": "src/wildclawbench_workspace/__init__.py",
+        "bytes": 4183,
+        "sha256": "182e0a322089b815eae903487ed30cf6dfd1f7beea82384e6bd33bbd9df337bd"
+      },
+      {
+        "path": "tests/e2e/test_client_identity.py",
+        "bytes": 3221,
+        "sha256": "e80fa1bc0cf6c50f9212af110c67d07e8b27fe89cde7a5ceb700d4450af0dd78"
+      },
+      {
+        "path": "tests/general_e2e/test_e2e_build.py",
+        "bytes": 39018,
+        "sha256": "9d29db3ca732933939f7d27e2ac3b8eedd6da7669ba9c50355ac7c75ebde677f"
+      },
+      {
+        "path": "tests/general_e2e/test_grading_core.py",
+        "bytes": 15493,
+        "sha256": "2c76af36153c07bf3f43c2b3265389cb9321a7f319ec103cd0d5fd3785ddd7b7"
+      },
+      {
+        "path": "tests/general_e2e/test_rule_capability_failure.py",
+        "bytes": 1311,
+        "sha256": "780193d48bf5111f02589976c0f9be7f9a56bbdd0dec534d26f4f4739c609206"
+      },
+      {
+        "path": "tests/inventory_container_smoke.py",
+        "bytes": 5012,
+        "sha256": "2c924aa5d4048b04db06b9e573a41e44f7d827d27cc4b4463c293c3de4bcc151"
+      },
+      {
+        "path": "tests/test_cli_scoring.py",
+        "bytes": 8236,
+        "sha256": "f032200b210a5c0e106758ca1a5d56a399f386334286a4b095f72bec4dd17968"
+      },
+      {
+        "path": "tests/test_comparison_validity.py",
+        "bytes": 6617,
+        "sha256": "39209e37561a54cf6de98608318d6691361dc0f58bfd3a287fae8e6009042689"
+      },
+      {
+        "path": "tests/test_execution_prompt_evidence.py",
+        "bytes": 3667,
+        "sha256": "72002062e5f5815e5cd9669216c56372ff6b70c2c54eb108c04285a686450c87"
+      },
+      {
+        "path": "tests/test_inventory_rule_repair.py",
+        "bytes": 4864,
+        "sha256": "dd792e3870ababbbe6e3a26e4878df66c2fe491258475fcec5c185e7a20acd5c"
+      },
+      {
+        "path": "tests/test_unified_reports.py",
+        "bytes": 18747,
+        "sha256": "4e03ea282a3e0f9497e03c72202204e575f1ebd11c1225b81bf0e381fd032c05"
+      },
+      {
+        "path": "tests/test_workspace_paths.py",
+        "bytes": 11485,
+        "sha256": "200b29143d95999886641e32d50a6a12eed4d1cfb541f4de2e72da6dbf6ad0c9"
+      },
+      {
+        "path": "tools/report/e2e-shared/components.json",
+        "bytes": 7663,
+        "sha256": "6f2c3174dc4bfa64088d136f6f9f7f37051028dccdd2315d312477d8eb095da4"
+      },
+      {
+        "path": "tools/report/skills/general-e2e/score-general-e2e/SKILL.md",
+        "bytes": 75977,
+        "sha256": "63d8d824347cc195ab12dccf206731404cf3a674b94552aa12c4b56d8aa4d836"
+      },
+      {
+        "path": "tools/report/skills/general-e2e/score-general-e2e/scripts/rule_worker.py",
+        "bytes": 12070,
+        "sha256": "60d713709954d89880c363aeb2bd63aad0dc1d9f7f0c2153cd445f4188809290"
+      },
+      {
+        "path": "tools/report/skills/general-e2e/score-general-e2e/scripts/score_general_e2e.py",
+        "bytes": 437095,
+        "sha256": "23088f13c302482d2231a5f8728be01e0072ba584499b7aadb8859e4df0e03ec"
+      },
+      {
+        "path": "tools/report/skills/general-e2e/score-general-e2e/skill-metadata.json",
+        "bytes": 336,
+        "sha256": "3b5be3bd3bdb56c0700fed08fb86fbfe2e632b70c205fa3eb481602f4b1d5cdd"
+      }
+    ],
+    "implementation_sha256": "64ced8ebf4029bbdf891e8bba79a0ddfba136caf03ce8f1f0154d1cceec1f6d0"
+  }
+}

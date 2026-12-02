@@ -3008,7 +3008,9 @@ class _WorkerExecutor:
         if not result.get("ok"):
             error = result.get("error")
             detail = error.get("message") if isinstance(error, dict) else repr(error)
-            raise ScoringRuntimeError("RULE_WORKER_FAILED", str(detail))
+            code = ('RULE_EVALUATOR_UNSUPPORTED' if isinstance(error,dict)
+                    and error.get('code')=='RULE_EVALUATOR_UNSUPPORTED' else 'RULE_WORKER_FAILED')
+            raise ScoringRuntimeError(code, str(detail))
         raw = result.get("result")
         if not isinstance(raw, dict):
             raise ScoringRuntimeError("RULE_WORKER_RESULT_INVALID", "result")

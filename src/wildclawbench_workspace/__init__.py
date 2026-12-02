@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 PROFILE = "wildclawbench.workspace-paths/v1"
+PROMPT_PROFILE = "wildclawbench.environment-context/v2"
 LOGICAL_ROOT = "/tmp_workspace"
 WINDOWS_ROOT = r"C:\ProgramData\WGUI\workspace\project"
 WINDOWS_ALIAS = r"C:\tmp_workspace"
@@ -54,13 +55,30 @@ def relative_workspace_path(value, *, roots=()):
 def environment_note(platform: str, *, workspace: str | None = None):
     """Execution-only context; task semantics and public assets stay unchanged."""
     if platform == "windows":
-        return ("[执行环境]\n操作系统：Windows；默认终端：PowerShell。当前工作区：" + (workspace or WINDOWS_ROOT)
-                + "。逻辑路径 /tmp_workspace 对应此工作区，也可使用当前目录下的相对路径。\n"
-                "Prompt 中的 python3、bash 或 POSIX 命令是示例，请先确认本机解释器，使用 Python 3 / PowerShell 的等价命令；"
-                "不要假设存在 bash 或 python3 命令。文件内容与业务要求仍按题目执行。\n"
-                "产物中的文件引用优先采用工作区相对路径；题目要求绝对路径时可使用 /tmp_workspace 逻辑路径或本机实际工作区路径。\n\n")
-    if platform == "linux":
-        return ("[执行环境]\n操作系统：Linux；工作区：" + (workspace or LOGICAL_ROOT)
-                + "。Python 3 命令：python3。题目中的 /tmp_workspace 表示此工作区；产物中的文件引用优先采用工作区相对路径，"
-                "题目明确要求绝对路径时遵循题目。\n\n")
-    raise ValueError("UNSUPPORTED_WORKSPACE_PLATFORM: " + platform)
+        system, shell, root = 'Windows', 'PowerShell', workspace or WINDOWS_ROOT
+    elif platform == "linux":
+        system, shell, root = 'Linux', '容器配置的默认终端', workspace or LOGICAL_ROOT
+    else:
+        raise ValueError("UNSUPPORTED_WORKSPACE_PLATFORM: " + platform)
+    return (f"[执行环境]\n操作系统：{system}；默认终端：{shell}。本题工作区：{root}。\n"
+            "题目中的工作区根目录 /tmp_workspace 映射至上述目录。此映射仅用于文件定位，不改动要求原样保留的路径字符串。\n"
+            "业务要求、交付物名称、输出结构、明确指定的命令/解释器及操作限制均按原题执行。\n\n")
+
+
+def render_execution_prompt(prompt: str, platform: str, *, workspace: str | None = None):
+    """Prepend symmetric environment facts and preserve task bytes verbatim.
+
+    In particular, paths in code, quotes, security payloads and expected JSON
+    are not rewritten. Filesystem aliases are established by the executor.
+    """
+    import hashlib
+    if not isinstance(prompt, str):
+        raise ValueError('EXECUTION_PROMPT_TEXT_REQUIRED')
+    note = environment_note(platform, workspace=workspace)
+    rendered = note + prompt
+    sha = lambda value: hashlib.sha256(value.encode('utf-8')).hexdigest()
+    return rendered, {'profile': PROMPT_PROFILE, 'platform': platform,
+                      'workspace': workspace or (WINDOWS_ROOT if platform == 'windows' else LOGICAL_ROOT),
+                      'logical_root': LOGICAL_ROOT, 'body_rewritten': False,
+                      'base_prompt_sha256': sha(prompt), 'context_sha256': sha(note),
+                      'effective_prompt_sha256': sha(rendered), 'body_char_offset': len(note)}

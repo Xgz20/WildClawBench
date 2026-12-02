@@ -68,7 +68,9 @@ class WorkspacePathsTests(unittest.TestCase):
     def test_environment_note_preserves_task_command_examples(self):
         self.assertIn('Linux', environment_note('linux'))
         self.assertIn('PowerShell', environment_note('windows'))
-        self.assertIn('python3', environment_note('windows'))
+        self.assertIn('明确指定的命令/解释器', environment_note('windows'))
+        self.assertNotIn('命令是示例', environment_note('windows'))
+        self.assertNotIn('优先采用工作区相对路径', environment_note('windows'))
 
     def test_frozen_h040_parser_normalizes_native_paths_and_restores_hook(self):
         source = REPO / 'workspace/general/challenge/04_File_Operations/04_File_Operations_task_006_visual_file_mapping/gt/check_visual_mapping.py'

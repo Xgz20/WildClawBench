@@ -88,6 +88,8 @@ def describe(repo: Path) -> dict:
             "preflight",
             "runtime-preflight",
             "relative-workspace-symlinks-v1",
+            "environment-context-v2",
+            "observed-windows-client-v1",
             "workbuddy-permission",
             "environment-status",
             "windows-astudio-runtime-bootstrap",
@@ -570,6 +572,9 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "error": error,
                 **({"preprocessing": row["preprocess_receipt"]} if row.get("preprocess_receipt") else {}),
                 **({"prompt_plugins": row["prompt_plugin_witness"]} if row.get("prompt_plugin_witness") else {}),
+                **({'client_identity':{key:row['client_identity'].get(key) for key in
+                    ('profile','product_version','executable_sha256','running_path_verified','observed_at')}}
+                   if row.get('client_identity') else {}),
                 **({"prompt": {key: value for key, value in row["prompt"].items()
                                if key in {"changed", "plugin_mentions", "base_prompt_sha256", "effective_prompt_sha256"}}}
                    if row.get("prompt") else {}),

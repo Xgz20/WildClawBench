@@ -5,6 +5,18 @@ import json
 from pathlib import Path
 from functools import lru_cache
 
+
+def _inventory_profile():
+    # Standalone Skills load this module by filename, without a package context.
+    import importlib.util
+    path = Path(__file__).with_name('inventory_calls.py')
+    spec = importlib.util.spec_from_file_location('_inventory_call_repair', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    entry = module.entry()
+    # Pin the effective source hash below; source drift must fail closed.
+    return module.SOURCE_SHA256, entry
+
 _PROFILES = {'b80e8169171e514cc4902613e1cda020fb99076c6fe412d7c45b907f1dc29afe': {'task_id': '01_Information_Search_Organization_task_001_acl2024_long_context_qa',
                                                                       'profile': 'invalid-candidate-pdf-structure/v1',
                                                                       'reason': '仅将需要结构修复且未通过原等价签名的候选PDF归为交付未通过；原接受版本、完整未知版本复核及4分预算保持。',
@@ -507,3 +519,7 @@ _PROFILES['641db66b4245b9cbd97b959dacada889b48ce86e33312bc12a6db023bce85792'] = 
     ],
     'current_source_sha256': 'ff528beef73aa9bc7ef4cadba196cae09318bd34358d8a234dd56e617acef6c0',
 }
+
+_inventory_digest, _inventory_entry = _inventory_profile()
+_inventory_entry['current_source_sha256'] = 'e6f433ef4bc53563de905850e01af02691229a8dae7029582b306b26cf7e1b15'
+_PROFILES[_inventory_digest] = _inventory_entry

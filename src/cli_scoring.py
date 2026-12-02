@@ -15,6 +15,11 @@ from .e2e.artifacts import inventory
 from .e2e.common import atomic_json, digest, read_json, file_sha256
 
 
+def describe():
+    return {'schema':'wildclawbench.cli-scoring-runner/v2',
+            'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1']}
+
+
 def workspace_inventory(root):
     """Keep bounded relative links as entries rather than following targets."""
     return inventory(Path(root), allow_symlinks=True)
@@ -51,13 +56,16 @@ def freeze_input(container, output, task, transcript):
     else:
         (root / 'transcript.jsonl').write_text('', encoding='utf-8')
     from .cli_scoring_inputs import read_scoring_transcript
-    read_scoring_transcript(root / 'transcript.jsonl')
+    rows = read_scoring_transcript(root / 'transcript.jsonl')
+    from .execution_evidence import freeze_prompt
+    prompt_proof = freeze_prompt(output, root, task, rows)
     image = json.loads(docker('inspect', container))[0]['Image']
     atomic_json(root / 'task.json', task)
     files = input_inventory(root)
     atomic_json(root / 'manifest.json', {
         'schema': 'wildclawbench.cli-scoring-input/v1', 'image': image,
         'files': files,
+        **({'execution_prompt': prompt_proof} if prompt_proof else {}),
     })
 
 
@@ -259,6 +267,12 @@ def _score(input_root, output, config, agentcube_config=None):
     if observed != manifest['files']:
         raise RuntimeError('CLI_SCORING_INPUT_DRIFT')
     task = read_json(source / 'task.json')
+    if (source / 'execution-prompt.json').exists() or (source / 'execution-prompt.md').exists():
+        from .cli_scoring_inputs import read_scoring_transcript
+        from .execution_evidence import verify_frozen_prompt
+        proof = verify_frozen_prompt(source, task, read_scoring_transcript(source / 'transcript.jsonl'))
+        if proof != manifest.get('execution_prompt'):
+            raise ValueError('CLI_SCORING_EXECUTION_PROMPT_DRIFT')
     if task.get('managed_scoring') or config.get('judge_instructions'):
         from .managed_cases.scoring import score as managed_score
         return managed_score(source,output,config,agentcube_config)
@@ -278,8 +292,9 @@ def _score(input_root, output, config, agentcube_config=None):
     grade_owner = output/'control/grade-container.json'
     atomic_json(grade_owner, {'name':name,'label':'org.astron.eval.cli-grade','token':grade_token,'docker_context':actual_context.strip() if isinstance(actual_context,str) else 'default',
         'docker_daemon_id':actual_daemon.strip() if isinstance(actual_daemon,str) else None,'released':False})
+    rule_image = config.get('rule_image_id') or manifest['image']
     docker('create', '--name', name, '--label', 'org.astron.eval.cli-grade='+grade_token, '--mount', f'type=bind,src={channel},dst=/scoring-channel',
-           '--entrypoint', 'sleep', manifest['image'], 'infinity')
+           '--entrypoint', 'sleep', rule_image, 'infinity')
     cancelled = threading.Event()
     def watch_cancel():
         while not cancelled.wait(.2):
@@ -341,9 +356,16 @@ def _score(input_root, output, config, agentcube_config=None):
             result = future.result()
         scoring = {'transport': config['transport'], 'harness': config.get('harness'),
                    'rule_execution': 'docker',
+                   'rule_image_id': rule_image,
                    'method': ('rules' if not handled else 'agent') if config['transport'] != 'api' else 'api'}
+        if isinstance(result,dict) and 'RULE_EVALUATOR_UNSUPPORTED:' in str(result.get('error') or ''):
+            raise ValueError('RULE_EVALUATOR_UNSUPPORTED: '+str(result['error']))
         if config['transport'] != 'api':
             scoring['judge_call_count'] = len(handled)
+        correction = output/'rule-source-correction.json'
+        if correction.is_file():
+            scoring['rule_source_correction']={'path':correction.name,'sha256':file_sha256(correction),
+                'profile':read_json(correction)['correction_id']}
         atomic_json(output / 'result.json', {'schema': 'wildclawbench.cli-score/v1',
                     'scores': result, 'scoring': scoring, 'config': config, 'source_manifest_sha256': digest(manifest)})
         return result

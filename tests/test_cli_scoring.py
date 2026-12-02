@@ -21,15 +21,19 @@ class CliScoringTests(unittest.TestCase):
             atomic_json(source / 'task.json', {'task_id': 'rule-only', 'automated_checks': 'fixture', 'grading_type': 'automated'})
             (source / 'transcript.jsonl').write_text('{"role":"assistant","content":"done"}\n')
             atomic_json(source / 'manifest.json', {'schema': 'wildclawbench.cli-scoring-input/v1', 'image': 'frozen', 'files': inventory(source)})
-            with patch.dict('os.environ', {}), patch('src.cli_scoring.docker'), patch('src.cli_scoring.desktop_judge') as judge, \
+            with patch.dict('os.environ', {}), patch('src.cli_scoring.docker') as docker, patch('src.cli_scoring.desktop_judge') as judge, \
                     patch('src.utils.grading.run_grading', return_value={'overall_score': 1.0}):
-                result = score(source, root / 'result', {'transport': 'agentcube-desktop', 'harness': 'astudio', 'model': 'deepseek', 'timeout_seconds': 60})
+                result = score(source, root / 'result', {'transport': 'agentcube-desktop', 'harness': 'astudio', 'model': 'deepseek', 'timeout_seconds': 60,
+                    'rule_image_id':'sha256:'+('a'*64)})
             judge.assert_not_called()
             self.assertEqual(result['overall_score'], 1)
             data = json.loads((root / 'result/result.json').read_text())
             self.assertEqual(data['scoring']['method'], 'rules')
             self.assertEqual(data['scoring']['rule_execution'], 'docker')
             self.assertEqual(data['scoring']['judge_call_count'], 0)
+            created=next(call.args for call in docker.call_args_list if call.args[0]=='create')
+            self.assertEqual(created[-2],'sha256:'+('a'*64))
+            self.assertEqual(data['scoring']['rule_image_id'],'sha256:'+('a'*64))
 
     def test_desktop_judge_passes_the_real_native_driver_preflight_contract(self):
         from src.e2e.backend import AStudioSandboxDriver
