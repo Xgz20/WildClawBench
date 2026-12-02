@@ -231,7 +231,7 @@ def normalize_presentation(data):
              'notes': ['空值不补零，资源来自原执行，评分模型用量独立记录。所有维度保留有效/涉及样本数。'],
              'exceptions_table': {'title': '评测异常与未评分', 'headers': ['运行ID', '执行状态', '评分状态', '无效原因', '证据完整性', '裁判协议', '评分attempt', '分母处理'], 'rows': exceptions},
              'dimension_table': {'title': '维度有效样本覆盖', 'headers': ['模型@Harness', '对比表', '维度', '有效样本数', '涉及样本数'], 'rows': p['dimension_coverage']},
-             'identity_table': {'title': '单元身份与裁判协议', 'headers': ['Unit', '模型@Harness', '配置模型', 'Harness 身份', '裁判分组'], 'rows': p['unit_metadata']},
+             'identity_table': {'title': '单元身份与裁判协议', 'headers': ['Unit', '模型@Harness', '配置模型', 'Harness 身份', '裁判分组', '模型回读覆盖'], 'rows': p['unit_metadata']},
              'lineage_table': {'title': '输入谱系（完整 SHA）', 'headers': ['评分操作', '原执行批次', '原单元', '原run', '评分回执SHA', '执行manifestSHA'],
                  'rows': [[source['id'], source.get('batch_id'), source['unit_id'], source['run_index'], source['result_sha256'], source.get('batch_manifest_sha256')] for source in data['lineage']['selected_sources']]}}
     p['tables']['资源覆盖与异常'] = audit

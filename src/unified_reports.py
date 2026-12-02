@@ -506,7 +506,7 @@ def build(snapshot):
     prepared.sort(key=lambda item: (item[2]['mean_score'] is None, -(item[2]['mean_score'] or 0), item[0]['id']))
     for source, cases, stats in prepared:
         model = source['model']
-        model_label = model.get('actual_id') or str(model.get('requested_id') or '未知模型') + '（配置值，未回读）'
+        model_label = model.get('requested_id') or model.get('display_name') or '未知模型'
         label = source['label']
         protocols = sorted({(row.get('judge') or {}).get('protocol') or '未记录' for row in source['rows'] if row['score_status'] == 'valid'})
         actual_templates=sorted({str((row.get('judge') or {}).get('template_revision_id')) for row in source['rows'] if (row.get('judge') or {}).get('template_revision_id') is not None})
@@ -585,6 +585,9 @@ def build(snapshot):
         for unit in units:
             unit['source_label']=unit['label'];unit['label']=data['presentation']['unit_labels'][unit['unit_id']]
         condition_view['rows']=comparison_validity.condition_rows(data['comparison'],data['presentation']['unit_labels'])
+        condition_view['additional_views'] = [dict(
+            _table(['来源ID', '模型@Harness', '配置模型', 'Harness 身份', '裁判分组', '模型回读覆盖'],
+                   data['presentation']['unit_metadata']), title='单元身份与裁判协议')]
         condition_view['render_blocks']=report_layouts.blocks(condition_view)
         data['presentation']['tables']['比较条件']=condition_view
         data['presentation']['sheet_order'].append('比较条件')
@@ -599,6 +602,9 @@ def build(snapshot):
         unit['source_label']=unit['label'];unit['label']=display[unit['unit_id']]
     views['比较条件']=condition_view
     condition_view['rows']=comparison_validity.condition_rows(data['comparison'],display)
+    condition_view['additional_views'] = [dict(
+        _table(['来源ID', '模型@Harness', '配置模型', 'Harness 身份', '裁判分组', '模型回读覆盖'],
+               presentation['unit_metadata']), title='单元身份与裁判协议')]
     for name in ('用例对比','分轮明细','评分配置','资源覆盖','来源索引','比较条件'):
         presentation['tables'][name]=views[name]
         presentation['tables'][name]['render_blocks']=report_layouts.blocks(views[name])

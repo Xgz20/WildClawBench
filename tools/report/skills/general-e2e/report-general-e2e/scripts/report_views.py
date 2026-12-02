@@ -50,6 +50,11 @@ HARNESSES = {"workbuddy": "WorkBuddy", "astronstudio": "AstronStudio", "qwenwork
 MODALITIES = {"pure-text": "纯文本", "multimodal": "多模态"}
 
 
+def configured_model_name(model, references):
+    model_id = model.get("requested_id") or model.get("display_name")
+    return references["models"].get(model_id, model_id) if model_id else "未知模型"
+
+
 def reference_payload(root):
     # YAML is needed only in the source checkout/build environment. Distributed
     # Skills consume a deterministic JSON snapshot with canonical-source hashes.
@@ -491,6 +496,7 @@ def task_timing_comparison(data, labels):
                   "模型耗时采用关联SID去重后的 maas_cube.perf 累计值(ms÷1000)，包含重试、失败/取消及压缩请求；占比=总模型耗时÷总任务耗时，累计口径在并行请求或服务端尾部处理时可能超过100%。",
                   "模型均值及P50/P90先按每题累计模型耗时计算；仅当前比较范围内请求与ES日志全覆盖时展示完整统计，部分已知小计保留在覆盖审计。其他Harness无法确定时显示“-”。"])
     view["metric_field"] = metric
+    view["unit_ids"] = [unit["unit_id"] for unit, _, _, _ in prepared]
     view["percentile_method"] = "linear-interpolation-(n-1)*p"
     view["title"] = "任务耗时对比（总任务耗时升序，缺失值置末）"
     view["model_metric_profile"] = model_timing.PROFILE
@@ -628,35 +634,59 @@ def build_views(data, references):
     for unit_id, entry in overrides.get("unit_model_labels", {}).items():
         if unit_id not in known_units or not isinstance(entry, dict) or not isinstance(entry.get("label"), str) or not entry["label"].strip() or not entry.get("reason"):
             raise ValueError("REPORT_DISPLAY_OVERRIDE_SCOPE_INVALID")
+    platform_report = data.get("schema_version") in {
+        "wildclawbench.platform-general-report/v1", "wildclawbench.platform-general-report/v2",
+        "wildclawbench.unified-report/v2",
+    }
+    client_conditions = {row["unit_id"]: row for row in (data.get("comparison") or {}).get("units", [])}
     applied_overrides = {}
     for unit in units:
         rows = [row for row in data["tasks"] if row["unit_id"] == unit["unit_id"]]
-        models, known, dispatched_count, undispatched_count = verified_model_scope(rows)
-        model_id = next(iter(models)) if known else None
-        model = references["models"].get(model_id, model_id) if known else ("混合模型" if len(models - {None}) > 1 else "未知模型")
-        if known and undispatched_count:
-            model += f"（{dispatched_count}题已核验，{undispatched_count}题未派发）"
+        model_rows = [round_row for row in rows for round_row in (row.get("rounds") or [row])]
+        verified = [row["model"]["actual_id"] for row in model_rows
+                    if row["model"].get("verification_status") == "verified" and row["model"].get("actual_id")]
+        readback = f"{len(verified)}/{len(model_rows)} 轮"
+        if verified:
+            readback += " · " + " / ".join(sorted(set(verified)))
+        if platform_report:
+            model = configured_model_name(unit["model"], references)
+        else:
+            models, known, dispatched_count, undispatched_count = verified_model_scope(rows)
+            model_id = next(iter(models)) if known else None
+            model = references["models"].get(model_id, model_id) if known else ("混合模型" if len(models - {None}) > 1 else "未知模型")
+            if known and undispatched_count:
+                model += f"（{dispatched_count}题已核验，{undispatched_count}题未派发）"
         requested_label = overrides.get("unit_model_labels", {}).get(unit["unit_id"])
-        if requested_label:
+        if requested_label and not platform_report:
             model = requested_label["label"]
             applied_overrides[unit["unit_id"]] = dict(requested_label)
-        if unit.get("execution_options",{}).get("max_mode") is not None:
+        if not platform_report and unit.get("execution_options",{}).get("max_mode") is not None:
             model += " · Max开启" if unit["execution_options"]["max_mode"] else " · Max关闭"
         harness_id = unit["harness"]["id"]
         harness = references["harnesses"].get(harness_id, HARNESSES.get(harness_id, harness_id))
         version = unit["harness"].get("version")
+        if platform_report:
+            conditions = client_conditions.get(unit["unit_id"], {})
+            versions = conditions.get("client_versions") or [
+                row["harness"].get("version") for row in model_rows
+            ]
+            known_versions = {value for value in versions if value}
+            if len(known_versions) > 1 or conditions.get("client_version_status") == "conflicting_records":
+                version = None
+            elif known_versions:
+                version = next(iter(known_versions))
         if version:
             harness += " " + str(version)
         label = f"{model}@{harness}"
         labels[label] += 1
-        prepared.append((unit, rows, label))
+        prepared.append((unit, rows, label, readback))
     overview, efficiency, tools, dimension_coverage, metadata = [], [], [], [], []
     overview_cells, efficiency_cells, tool_cells = {}, {}, {}
     tool_groups = []
     overview_coverage, efficiency_coverage, resource_display_by_unit = [], [], {}
     labels_by_id, caps = {}, {}
-    for unit, rows, label in prepared:
-        if labels[label] > 1:
+    for unit, rows, label, readback in prepared:
+        if labels[label] > 1 and not platform_report:
             label += f"〔{unit['unit_id']}〕"
         labels_by_id[unit["unit_id"]] = label
         resources, score = unit["resources"], unit["score"]
@@ -709,7 +739,7 @@ def build_views(data, references):
         judges = "; ".join(f"{group['protocol'] or '未评分'} / {group['model'] or '-'} / {group['reasoning_effort'] or '-'}: {group['frozen_task_run_count']}"
                            for group in unit["judge_groups"])
         metadata.append([unit["unit_id"], label, unit["model"].get("requested_id"),
-                         " / ".join(str(unit["harness"].get(key) or "-") for key in ("id", "platform", "version")), judges])
+                         " / ".join(str(unit["harness"].get(key) or "-") for key in ("id", "platform", "version")), judges, readback])
     views = {
         "总览": table(["模型@Harness", "总平均分", "用例数", "正常完成数", "执行错误数", "评测异常数", "完成率", "有效评分数", "未评分数",
                        "总 Token", "总请求数", "工具调用数", "总任务耗时(s)", "流程耗时(s)"], overview,
@@ -738,7 +768,7 @@ def build_views(data, references):
             groups.sort(key=lambda group: (0, category_order[group], group) if group in category_order else (1, 0, group))
         frozen_counts = {g: len({row["task_id"] for row in data["tasks"] if (row.get(key) or "unknown") == g}) for g in groups}
         table_rows = []
-        for unit, rows, _ in prepared:
+        for unit, rows, _, _ in prepared:
             label = labels_by_id[unit["unit_id"]]
             cells = []
             for group in groups:
@@ -756,7 +786,7 @@ def build_views(data, references):
             views[name]["group_task_counts"] = frozen_counts
             views[name]["notes"].append("表头例数为冻结的唯一用例数，参评单元不重复计数；有效评分样本数另列于覆盖统计。")
     cap_rows = []
-    for unit, rows, _ in prepared:
+    for unit, rows, _, _ in prepared:
         label = labels_by_id[unit["unit_id"]]
         values = caps[unit["unit_id"]]
         cap_rows.append([label, unit["score"]["mean_score"]*100 if unit["score"]["mean_score"] is not None else None,
@@ -770,7 +800,7 @@ def build_views(data, references):
     caps5 = {}
     if has5 and has7:
         rows5 = []
-        for unit, rows, _ in prepared:
+        for unit, rows, _, _ in prepared:
             values = capability_scores(rows, mapping5, CAPABILITIES5)
             caps5[unit["unit_id"]] = values
             label = labels_by_id[unit["unit_id"]]
