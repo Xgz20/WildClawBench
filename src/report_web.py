@@ -89,6 +89,9 @@ def build(data):
     from .e2e.general_reports import report_module
     canonical,_=report_module();reference=report_layouts.general(data,canonical)
     labels=reference['unit_labels']
+    model_references = canonical.report_views.load_references()
+    model_names = {unit['unit_id']: canonical.report_views.configured_model_name(unit['model'], model_references)
+                   for unit in data['units']}
     units=[]
     for unit in data['units']:
         cases=[row for row in data['tasks'] if row['unit_id']==unit['unit_id']]
@@ -132,7 +135,7 @@ def build(data):
         value=lambda field:unit['resources'][field]['total']
         completed=sum(row['execution_status']=='completed' for row in cases)
         score=unit['score']['mean_score'];costs=[row.get('execution_cost_usd') for row in item['rounds']]
-        summary.append([unit['model'].get('display_name') or unit['model'].get('actual_id') or unit['model'].get('requested_id'),
+        summary.append([model_names[unit['unit_id']],
             unit['harness']['id'],unit['model'].get('reasoning_effort'),score*100 if score is not None else None,score*100 if score is not None else None,
             sum(row['score_status']=='valid' and row['total_score']==1 for row in cases)/n*100 if n and unit['score']['valid_score_count'] else None,
             *([item['aesthetic']] if detailed else []),n,completed,
@@ -237,9 +240,10 @@ def build(data):
     timing_keys=['模型@Harness','总任务耗时(s)','平均任务耗时(s)',median,'任务耗时P90(s)']
     timing=project(original_timing,[original_timing['headers'].index(header) for header in timing_keys],
         ['模型@Harness','任务耗时(s)','平均任务耗时(s)','任务耗时P50(s)','任务耗时P90(s)'])
-    resources={labels[unit['unit_id']]:unit['resources'] for unit in data['units']}
-    for row in timing['rows']:
-        if resources[row[0]]['agent_duration_seconds']['total'] is None:row[3]=row[4]=None
+    resources={unit['unit_id']:unit['resources'] for unit in data['units']}
+    for unit_id, row in zip(original_timing['unit_ids'], timing['rows'], strict=True):
+        if resources[unit_id]['agent_duration_seconds']['total'] is None:
+            row[3] = row[4] = None
     timing['notes']=['任务耗时来自原生主任务；平均值以冻结用例数为分母。P50/P90仅在逐题原生计时完整时展示，缺失不使用流程耗时代替。']
     coverage=table(['模型@Harness','指标','完整总量','已知小计','完整覆盖','部分记录数','推导记录数','来源状态'],
         [[labels[unit['unit_id']],value['label'],value['total'],value['known_subtotal'],
@@ -259,7 +263,7 @@ def build(data):
     for row in data['rounds']:
         field=lambda key:row['resource'][key]['value']
         aesthetic=row.get('web_metrics',{}).get('aesthetic',{})
-        detail_rows.append([row['task_id'],row['task_name'],row.get('difficulty'),row['model'].get('display_name') or row['model'].get('requested_id'),
+        detail_rows.append([row['task_id'],row['task_name'],row.get('difficulty'),model_names[row['unit_id']],
             row['harness']['id'],row['model'].get('reasoning_effort'),labels[row['unit_id']],row['execution_status'],row['score_status'],
             row['total_score']*100 if row['total_score'] is not None else None,
             *([aesthetic.get('score') if aesthetic.get('status')=='completed' else None] if detailed else []),
@@ -285,5 +289,5 @@ def build(data):
             for key in core.AESTHETIC_SECONDARY_LABELS} if detailed else {}} for item in units}}
     for view in tables.values():view.setdefault('render_blocks',report_layouts.blocks(view))
     return {'schema_version':report_layouts.SCHEMA,'scenario':'web','metric_profile':profile,
-        'sheet_order':list(tables),'tables':tables,'unit_labels':labels,
+        'sheet_order':list(tables),'tables':tables,'unit_labels':labels,'unit_metadata':reference['unit_metadata'],
         'chapter_order':list(tables),'chapter_titles':{'站点评测指标':'一、站点评测指标','效率对比':'二、效率与资源','难度对比':'三、难度等级','用例对比明细':'附录、用例对比明细'}}

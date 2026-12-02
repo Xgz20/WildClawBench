@@ -382,6 +382,7 @@ class GeneralReportViewsTests(unittest.TestCase):
         good = {"actual_id": "spark-x2.6", "verification_status": "verified"}
         for row in self.data["tasks"]:
             row["model"].update(good)
+            row["harness"]["version"] = "3.6.3.159"
         row = self.data["tasks"][0]
         completed = copy.deepcopy(row)
         timed_out = copy.deepcopy(row)
@@ -394,15 +395,18 @@ class GeneralReportViewsTests(unittest.TestCase):
         views = VIEWS.build_views(self.data, self.references)
         expected_model = self.references["models"].get(good["actual_id"], good["actual_id"])
         harness = self.references["harnesses"].get("astronstudio", "AstronStudio")
-        self.assertEqual(views["unit_labels"][unit["unit_id"]], f"{expected_model}@{harness}")
+        self.assertEqual(views["unit_labels"][unit["unit_id"]], f"{expected_model}@{harness} 3.6.3.159")
         self.assertEqual(views["unit_metadata"][0][-1],
                          f'{len(self.data["tasks"])}/{len(self.data["tasks"]) + 1} 轮 · spark-x2.6')
         self.assertEqual(self.data, before)
 
         timed_out["model"].update(actual_id="other-model", verification_status="verified")
         views = VIEWS.build_views(self.data, self.references)
-        self.assertEqual(views["unit_labels"][unit["unit_id"]], f"{expected_model}@{harness}")
+        self.assertEqual(views["unit_labels"][unit["unit_id"]], f"{expected_model}@{harness} 3.6.3.159")
         self.assertIn("other-model / spark-x2.6", views["unit_metadata"][0][-1])
+        timed_out["harness"]["version"] = "3.6.2.100"
+        views = VIEWS.build_views(self.data, self.references)
+        self.assertEqual(views["unit_labels"][unit["unit_id"]], f"{expected_model}@{harness}")
 
     def test_client_versions_distinguish_units_without_a_round_suffix(self):
         other = copy.deepcopy(self.data["units"][0]);other["unit_id"] = "second-version"

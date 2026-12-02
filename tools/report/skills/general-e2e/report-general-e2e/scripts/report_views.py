@@ -50,6 +50,11 @@ HARNESSES = {"workbuddy": "WorkBuddy", "astronstudio": "AstronStudio", "qwenwork
 MODALITIES = {"pure-text": "纯文本", "multimodal": "多模态"}
 
 
+def configured_model_name(model, references):
+    model_id = model.get("requested_id") or model.get("display_name")
+    return references["models"].get(model_id, model_id) if model_id else "未知模型"
+
+
 def reference_payload(root):
     # YAML is needed only in the source checkout/build environment. Distributed
     # Skills consume a deterministic JSON snapshot with canonical-source hashes.
@@ -491,6 +496,7 @@ def task_timing_comparison(data, labels):
                   "模型耗时采用关联SID去重后的 maas_cube.perf 累计值(ms÷1000)，包含重试、失败/取消及压缩请求；占比=总模型耗时÷总任务耗时，累计口径在并行请求或服务端尾部处理时可能超过100%。",
                   "模型均值及P50/P90先按每题累计模型耗时计算；仅当前比较范围内请求与ES日志全覆盖时展示完整统计，部分已知小计保留在覆盖审计。其他Harness无法确定时显示“-”。"])
     view["metric_field"] = metric
+    view["unit_ids"] = [unit["unit_id"] for unit, _, _, _ in prepared]
     view["percentile_method"] = "linear-interpolation-(n-1)*p"
     view["title"] = "任务耗时对比（总任务耗时升序，缺失值置末）"
     view["model_metric_profile"] = model_timing.PROFILE
@@ -630,7 +636,9 @@ def build_views(data, references):
             raise ValueError("REPORT_DISPLAY_OVERRIDE_SCOPE_INVALID")
     platform_report = data.get("schema_version") in {
         "wildclawbench.platform-general-report/v1", "wildclawbench.platform-general-report/v2",
+        "wildclawbench.unified-report/v2",
     }
+    client_conditions = {row["unit_id"]: row for row in (data.get("comparison") or {}).get("units", [])}
     applied_overrides = {}
     for unit in units:
         rows = [row for row in data["tasks"] if row["unit_id"] == unit["unit_id"]]
@@ -641,8 +649,7 @@ def build_views(data, references):
         if verified:
             readback += " · " + " / ".join(sorted(set(verified)))
         if platform_report:
-            model_id = unit["model"].get("requested_id")
-            model = references["models"].get(model_id, model_id) if model_id else "未知模型"
+            model = configured_model_name(unit["model"], references)
         else:
             models, known, dispatched_count, undispatched_count = verified_model_scope(rows)
             model_id = next(iter(models)) if known else None
@@ -658,7 +665,17 @@ def build_views(data, references):
         harness_id = unit["harness"]["id"]
         harness = references["harnesses"].get(harness_id, HARNESSES.get(harness_id, harness_id))
         version = unit["harness"].get("version")
-        if version and not platform_report:
+        if platform_report:
+            conditions = client_conditions.get(unit["unit_id"], {})
+            versions = conditions.get("client_versions") or [
+                row["harness"].get("version") for row in model_rows
+            ]
+            known_versions = {value for value in versions if value}
+            if len(known_versions) > 1 or conditions.get("client_version_status") == "conflicting_records":
+                version = None
+            elif known_versions:
+                version = next(iter(known_versions))
+        if version:
             harness += " " + str(version)
         label = f"{model}@{harness}"
         labels[label] += 1

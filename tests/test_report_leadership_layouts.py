@@ -27,6 +27,7 @@ class GeneralLayoutTests(unittest.TestCase):
                     for key in mapping:
                         if key.endswith('_earned'):row['checkpoints']['values'][key[:-7]+'_max']=1
                 snapshot['units']=[unit];snapshot['task_ids']=[task]
+                snapshot['comparison']=reports.comparison_validity.assess(snapshot['units'])
                 definitions={task:digest({'definition':unit['rows'][0]['task_definition']['source_task_sha256'],
                     'contract':unit['rows'][0]['task_definition']['contract_sha256'],'materials':unit['rows'][0]['task_definition']['materials']})}
                 snapshot['dataset']['digest']=digest(definitions);snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
@@ -106,7 +107,7 @@ echo true
 
     def test_web_has_all_four_sheets_functional_aesthetic_and_grouped_headers(self):
         snapshot=reports.prepare(self.spec);before=copy.deepcopy(snapshot);data=reports.build(snapshot);p=data['presentation']
-        self.assertEqual(p['scenario'],'web');self.assertEqual(p['sheet_order'],['站点评测指标','效率对比','难度对比','用例对比明细'])
+        self.assertEqual(p['scenario'],'web');self.assertEqual(p['sheet_order'],['站点评测指标','效率对比','难度对比','用例对比明细','比较条件'])
         for actual,expected in zip([unit['score']['mean_score'] for unit in data['units']],[.7,.3],strict=True):self.assertAlmostEqual(actual,expected)
         blocks={b['title']:b['view'] for b in p['tables']['站点评测指标']['render_blocks']}
         self.assertEqual(blocks['结果与效率指标']['rows'][0][3:7],[70,70,0,75])
@@ -132,6 +133,24 @@ echo true
         data=reports.build(reports.prepare(self.make_spec(report_web.ARTIFACTS)));view=data['presentation']['tables']['站点评测指标']
         self.assertNotIn('美观度总分',view['headers'])
         self.assertFalse(any('维度汇总' in str(block['title']) for block in view['render_blocks']))
+
+    def test_web_same_display_name_keeps_each_units_timing(self):
+        model = {'requested_id': 'spark-x2.6', 'display_name': 'Spark-X2.6-1f109c1f',
+                 'verification_status': 'unavailable'}
+        for unit in self.spec['units']:
+            unit.update(model=copy.deepcopy(model), harness={'id': 'claudecode', 'version': '2.1.330'})
+        snapshot = reports.prepare(self.spec)
+        for row in snapshot['units'][1]['rows']:
+            row['resource']['agent_duration_seconds'] = reports.general.report_module()[0].metric_observation(
+                None, 'agent_duration_seconds')
+        snapshot['snapshot_sha256'] = digest({k: v for k, v in snapshot.items() if k != 'snapshot_sha256'})
+        data = reports.build(snapshot)
+        p = data['presentation']
+        label = 'spark-x2.6@Claude Code 2.1.330'
+        self.assertEqual(p['unit_labels'], {'alpha': label, 'beta': label})
+        timing = p['tables']['效率对比']['render_blocks'][1]['view']['rows']
+        self.assertEqual(timing[0], [label, 100, 50, 50, 58])
+        self.assertEqual(timing[1], [label, None, None, None, None])
 
     def test_binding_material_and_profile_mismatch_fail_without_regrading(self):
         broken=copy.deepcopy(self.spec);broken['units'][0]['rows'][0]['execution_attempt_id']='other'

@@ -33,11 +33,7 @@ def general(data, core):
     # This is the published General renderer, including its independent 5/7
     # capability mappings, paired resource populations and partial-value marks.
     references=core.report_views.load_references()
-    view_data={**data, 'resource_round_view':True,
-        'display_overrides':{'unit_model_labels':{unit['unit_id']:{
-            'label':unit['model'].get('actual_id') or str(unit['model'].get('display_name') or
-                unit['model'].get('requested_id') or '未知模型')+'（配置值，未回读）',
-            'reason':'比较对象取冻结请求/原生回读标识；回读状态独立保留'} for unit in data['units']}}}
+    view_data={**data, 'resource_round_view':True}
     presentation=core.report_views.build_views(view_data,references)
     # Keep source scoring groups distinguishable even when model/client match.
     for name,view in presentation['tables'].items():

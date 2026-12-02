@@ -86,6 +86,21 @@ echo true
         self.assertEqual(data['rounds'][0]['total_score'], 0)
         self.assertEqual(data['presentation']['tables']['用例对比']['rows'][0], ['task1', 50, 50, 0])
 
+    def test_unit_names_use_frozen_configured_model_and_harness_only(self):
+        model = {'requested_id': 'spark-x2.6', 'display_name': 'Spark-X2.6-1f109c1f',
+                 'actual_id': None, 'verification_status': 'unavailable'}
+        self.sources[0].update(model=model, harness={'id': 'claudecode', 'version': '2.1.330'})
+        self.sources[1]['model'].update(actual_id='different-readback', verification_status='verified')
+        snapshot = reports.prepare(self.spec)
+        data = reports.build(snapshot)
+        labels = data['presentation']['unit_labels']
+        self.assertEqual(labels['cli'], 'spark-x2.6@Claude Code 2.1.330')
+        self.assertEqual(labels['e2e'], 'model@e2e')
+        self.assertEqual(data['units'][0]['model'], model)
+        self.assertIn('2.1.330', data['presentation']['unit_metadata'][0][3])
+        self.assertIn('different-readback', data['presentation']['unit_metadata'][1][-1])
+        self.assertIn('spark-x2.6@Claude Code 2.1.330', reports.report_layouts.markdown(data))
+
     def test_reused_execution_resources_are_not_double_counted_or_selected_by_high_value(self):
         first=copy.deepcopy(self.sources[0])
         for row in first['rows']:row['resources']={'total_tokens':10}
@@ -177,6 +192,7 @@ echo true
         for identifier,label,scores in [('zero','零分',[0,0]),('missing','未评分',[None,None]),
                                         ('low','低分',[.2,.2]),('z-tie','同分Z',[.9,.9]),('a-tie','同分A',[.9,.9])]:
             unit=copy.deepcopy(base);unit.update(id=identifier,label=label)
+            unit['model']['requested_id']=identifier
             for row,score in zip(unit['rows'],scores,strict=True):
                 row.update(unit_id=identifier,total_score=score,score_status='valid' if score is not None else 'unscored')
             units.append(unit)
