@@ -10,11 +10,34 @@ from unittest.mock import patch
 
 from src.e2e.common import E2EError, file_sha256, digest
 from src.e2e.headless import normalize_config, inspect_container, owned, _private_environment, _check_files, _result_row, _install_score_skill
-from src.e2e.headless import _admit_immutable_inputs, score_one
+from src.e2e.headless import _admit_immutable_inputs, _finish_verification, score_one
 from src.e2e.artifacts import remove_temporary_tree, inventory
 
 
 class HeadlessContractTests(unittest.TestCase):
+    @patch('src.e2e.headless.docker')
+    @patch('src.e2e.headless.owned', return_value=None)
+    def test_verification_replay_protects_the_inputs_checked_on_resume(self, _owned, docker):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            for folder in ('context', 'skills'):
+                (work / folder).mkdir()
+            score = work / 'score.json'
+            score.write_text('{}')
+            result = work / 'result.json'
+            result.write_text(json.dumps({'score_path': score.name, 'score_sha256': file_sha256(score)}))
+            state = {'worker_result_sha256': file_sha256(result), 'immutable': {}, 'image_id': 'sha256:image'}
+            docker.return_value = subprocess.CompletedProcess([], 0, '{"status":"PASS"}', '')
+
+            _finish_verification({}, state, work, work / 'worker.py', 'name', 'job', 'test-credential')
+
+            args = docker.call_args.args
+            for folder in ('context', 'skills'):
+                mount = f'type=bind,src={work / folder},dst=/job/{folder},readonly'
+                self.assertEqual(args[args.index(mount) - 1], '--mount')
+            self.assertEqual(args[args.index('PYTHONDONTWRITEBYTECODE=1') - 1], '--env')
+            self.assertTrue(state['verified'])
+
     def config(self, **extra):
         return normalize_config({'harness': 'codex', 'model': 'requested-model', 'base_url': 'https://gateway.test/v1',
                                  'image': 'shared-cli:test', **extra})

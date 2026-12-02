@@ -193,9 +193,13 @@ def _finish_verification(config, state, work, worker, name, job_id, api_key):
             docker(config, 'stop', '--time', '15', previous['Id'])
         docker(config, 'rm', previous['Id'])
     _check_files(work, state['immutable'])
-    # Independent keyless replay after the model container has exited.
+    # Give replay the same read-only input mounts as the judge. Imports in
+    # replay used to write bytecode into the frozen Skills and break resume.
     replay = docker(config, 'run', '--rm', '--name', name + '-verify', '--label', LABEL + '=' + job_id, '--network=none', '--cap-drop=ALL',
+                    '--env', 'PYTHONDONTWRITEBYTECODE=1',
                     '--mount', 'type=bind,src=' + str(work) + ',dst=/job',
+                    '--mount', 'type=bind,src=' + str(work / 'context') + ',dst=/job/context,readonly',
+                    '--mount', 'type=bind,src=' + str(work / 'skills') + ',dst=/job/skills,readonly',
                     '--mount', 'type=bind,src=' + str(worker) + ',dst=/worker.py,readonly',
                     state['image_id'], 'python', '/worker.py', '--verify-only', timeout=180)
     verification = json.loads(replay.stdout)
