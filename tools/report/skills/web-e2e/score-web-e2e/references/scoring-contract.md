@@ -5,6 +5,7 @@
 `task_contract.json` v3 显式声明 `metric_profile`；旧 v2 契约缺失该字段时按 `web-e2e-detailed-v1` 兼容。
 
 - `web-e2e-detailed-v1`：`score_input.criteria[].score` 为 0–1，生成一级/二级维度和独立美观度。
+- `web-3d-modeling-v1`：按冻结 Rubric 使用 `criteria[].score` 的 0、0.5、1；保留四个一级维度及二级维度。核心项零分时最终总分最高 59；`metrics.core_zero_cap` 记录加权原分、零分核心项与上限。不填写独立 `aesthetic`。
 - `artifactsbench-web-v1`：`score_input.criteria[].raw_score` 必须是 0–10 整数；脚本输出时确定性增加 `score=raw_score/10`。不接受小数原始分，也不初始化 `aesthetic`。
 
 ArtifactsBench 输入示例：

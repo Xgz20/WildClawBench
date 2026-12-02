@@ -61,6 +61,7 @@ const GROUP_COLORS = {
   other: "#6B7280",
 };
 const ARTIFACTSBENCH_PROFILE = "artifactsbench-web-v1";
+const WEB_3D_PROFILE = "web-3d-modeling-v1";
 
 function collectionNote(collection) {
   if (!collection?.metrics) return "legacy（未记录采集来源状态）";
@@ -322,7 +323,8 @@ function buildWebsiteSheet(workbook, data) {
   data = { ...data, units: scoreOrder(data.units) };
   const sheet = workbook.worksheets.add("站点评测指标");
   sheet.showGridLines = false;
-  const summaryHeaders = [
+  const threeD = data.metric_profile === WEB_3D_PROFILE;
+  const summaryHeaders = threeD ? data.overview_columns.map(([label]) => label) : [
     "模型", "Harness", "推理强度", "总平均分", "得分率", "满分率", "美观度总分",
     "用例数", "正常完成数", "执行错误数", "超时数", "评测异常数", "完成率",
     "总请求数", "工具调用数", "总tokens", "总成本(USD)", "任务耗时(s)", "流程耗时(s)",
@@ -339,7 +341,14 @@ function buildWebsiteSheet(workbook, data) {
     sheet.getRange(`A2:${columnName(widestTable)}2`).format = {wrapText: true, rowHeight: 34, font: {size: 10, color: COLORS.text}, verticalAlignment: 'center'};
   }
   styleSection(sheet, 3, summaryHeaders.length, "结果与效率指标");
-  const summaryRows = data.units.map(unit => [
+  const overviewResources = {
+    total_tokens: "total_tokens", total_requests: "request_count",
+    tool_call_count: "call_count", total_agent_duration_seconds: "agent_duration_seconds",
+  };
+  const summaryRows = threeD
+    ? data.units.map(unit => data.overview_columns.map(([, key]) => key in overviewResources
+      ? metricDisplay(unit, overviewResources[key], unit[key]).value : unit[key]))
+    : data.units.map(unit => [
     unit.model, unit.harness, unit.reasoning_effort, unit.total_average_score, unit.score_rate,
     unit.strict_full_score_rate, unit.aesthetic_score,
     unit.case_count, unit.completed_count, unit.execution_error_count,
@@ -347,10 +356,21 @@ function buildWebsiteSheet(workbook, data) {
     unit.total_requests, unit.tool_call_count, metricDisplay(unit, 'total_tokens', unit.total_tokens).value,
     unit.total_cost_usd, unit.total_agent_duration_seconds, unit.total_duration_seconds,
   ]);
-  let lastRow = writeTable(sheet, 4, summaryHeaders, summaryRows, { scoreStartColumn: 4, scoreEndColumn: 7 });
+  let lastRow = writeTable(sheet, 4, summaryHeaders, summaryRows, { scoreStartColumn: 4, scoreEndColumn: threeD ? 4 : 7 });
   const summaryStart = 5;
   const summaryEnd = 4 + summaryRows.length;
-  if (summaryRows.length) {
+  if (threeD && summaryRows.length) {
+    data.overview_columns.forEach(([, key], index) => {
+      if (index < 3) return;
+      const column = columnName(index + 1);
+      const decimal = ["total_average_score", "completion_rate", "strict_full_score_rate", "total_agent_duration_seconds"].includes(key);
+      sheet.getRange(`${column}${summaryStart}:${column}${summaryEnd}`).format.numberFormat = decimal ? "0.00" : "#,##0";
+      if (key in overviewResources) {
+        data.units.forEach((unit, row) => markPartial(sheet, row + summaryStart, index + 1,
+          metricDisplay(unit, overviewResources[key], unit[key])));
+      }
+    });
+  } else if (summaryRows.length) {
     sheet.getRange(`D${summaryStart}:G${summaryEnd}`).format.numberFormat = "0.00";
     sheet.getRange(`H${summaryStart}:L${summaryEnd}`).format.numberFormat = "#,##0";
     sheet.getRange(`M${summaryStart}:M${summaryEnd}`).format.numberFormat = "0.00";
@@ -364,7 +384,8 @@ function buildWebsiteSheet(workbook, data) {
   subtotalNote(sheet, lastRow + 2, summaryHeaders.length);
   lastRow += 2;
   let sectionRow = lastRow + 2;
-  const primaryHeaders = ["模型@Harness", "总平均分", ...primaryEntries.map(([, label]) => label)];
+  const primaryHeaders = ["模型@Harness", "总平均分", ...primaryEntries.map(([key, label]) =>
+    threeD ? `${label}（${data.primary_weights[key]}%）` : label)];
   styleSection(sheet, sectionRow, primaryHeaders.length, "站点评测一级维度汇总");
   const primaryRows = data.units.map(unit => [
     unit.unit, unit.total_average_score,
@@ -392,6 +413,19 @@ function buildWebsiteSheet(workbook, data) {
     secondaryGroups,
     { scoreStartColumn: 2 },
   );
+
+  if (threeD) {
+    sectionRow = lastRow + 2;
+    const coverageHeaders = ["模型@Harness", "用例数", ...secondaryEntries.map(([, label]) => label)];
+    styleSection(sheet, sectionRow, coverageHeaders.length, "3D 二级维度适用用例数");
+    writeGroupedTable(sheet, sectionRow + 1, coverageHeaders, data.units.map(unit => [
+      unit.unit, unit.case_count, ...secondaryEntries.map(([key]) => unit.applicable_secondary[key]),
+    ]), secondaryGroups);
+    applyWidths(sheet, { A: 32, B: 19, C: 19, D: 19, E: 18, F: 18, G: 18, H: 18, I: 18, J: 18, K: 18, L: 18, M: 18, N: 18, O: 18, P: 22 });
+    sheet.freezePanes.freezeRows(4);
+    sheet.freezePanes.freezeColumns(2);
+    return sheet;
+  }
 
   sectionRow = lastRow + 2;
   const aestheticPrimaryHeaders = ["模型@Harness", "美观度总分", ...aestheticPrimaryEntries.map(([, label]) => label)];
@@ -473,7 +507,10 @@ function buildEfficiencySheet(workbook, data) {
 function buildDifficultySheet(workbook, data) {
   const sheet = workbook.worksheets.add("难度对比");
   sheet.showGridLines = false;
-  const headers = ["模型@Harness", "总平均分", ...data.difficulty_values.map(difficulty => `${difficulty}平均分`)];
+  const headers = ["模型@Harness", "总平均分", ...data.difficulty_values.map(difficulty =>
+    data.metric_profile === WEB_3D_PROFILE
+      ? `${difficulty}平均分（${data.difficulty_rows[0].difficulties[difficulty].count}例）`
+      : `${difficulty}平均分`)];
   styleTitle(sheet, 1, headers.length, "Web 站点难度对比");
   const rows = scoreOrder(data.difficulty_rows).map(row => [
     row.unit, row.total_average_score,
@@ -493,14 +530,15 @@ function buildDetailSheet(workbook, data) {
   const primaryEntries = Object.entries(data.labels.primary);
   const secondaryEntries = Object.entries(data.labels.secondary);
   const detailed = data.metric_profile !== ARTIFACTSBENCH_PROFILE;
+  const threeD = data.metric_profile === WEB_3D_PROFILE;
   const baseHeaders = [
     "用例ID", "用例名称", "难度", "模型", "Harness", "推理强度", "模型@Harness", "执行状态", "评测状态",
     "总分",
   ];
   const resourceHeaders = ["任务耗时(s)", "流程耗时(s)", "总tokens", "请求数", "成本(USD)", "工具调用数", "格式准确率", "输入tokens", "输出tokens", "缓存读取Token", "缓存写入Token", "采集说明"];
-  const headers = detailed
-    ? [...baseHeaders, "美观度总分", ...resourceHeaders, ...primaryEntries.map(([, label]) => label), ...secondaryEntries.map(([, label]) => label)]
-    : [...baseHeaders, ...resourceHeaders];
+  const detailExtras = threeD ? ["加权原分", "封顶核心项"] : detailed ? ["美观度总分"] : [];
+  const headers = [...baseHeaders, ...detailExtras, ...resourceHeaders,
+    ...primaryEntries.map(([, label]) => label), ...secondaryEntries.map(([, label]) => label)];
   styleTitle(sheet, 1, headers.length, "Web 站点用例对比明细");
   const rows = data.detail_rows.map(row => {
     const base = [
@@ -518,15 +556,16 @@ function buildDetailSheet(workbook, data) {
       row.resource_metrics?.cache_read_input_tokens, row.resource_metrics?.cache_creation_input_tokens,
       collectionNote(row.resource_collection),
     ];
-    return detailed
-      ? [...base, row.aesthetic_score, ...resources, ...primaryEntries.map(([key]) => row.primary_dimensions[key]), ...secondaryEntries.map(([key]) => row.secondary_dimensions[key])]
-      : [...base, ...resources];
+    const extras = threeD ? [row.core_zero_cap?.weighted_score, row.core_zero_cap?.zero_keys?.join("、")]
+      : detailed ? [row.aesthetic_score] : [];
+    return [...base, ...extras, ...resources,
+      ...primaryEntries.map(([key]) => row.primary_dimensions[key]), ...secondaryEntries.map(([key]) => row.secondary_dimensions[key])];
   });
   writeTable(sheet, 3, headers, rows);
   if (rows.length) {
     const end = 3 + rows.length;
     sheet.getRange(`J4:${detailed ? "K" : "J"}${end}`).format.numberFormat = "0.00";
-    const offset = detailed ? 1 : 0;
+    const offset = detailExtras.length;
     sheet.getRange(`${columnName(11 + offset)}4:${columnName(12 + offset)}${end}`).format.numberFormat = "0.000";
     sheet.getRange(`${columnName(13 + offset)}4:${columnName(14 + offset)}${end}`).format.numberFormat = "#,##0";
     sheet.getRange(`${columnName(15 + offset)}4:${columnName(15 + offset)}${end}`).format.numberFormat = "$0.000000";
@@ -534,16 +573,16 @@ function buildDetailSheet(workbook, data) {
     sheet.getRange(`${columnName(17 + offset)}4:${columnName(17 + offset)}${end}`).format.numberFormat = "0.00";
     sheet.getRange(`${columnName(18 + offset)}4:${columnName(21 + offset)}${end}`).format.numberFormat = "#,##0";
     addScoreScale(sheet, `J4:J${end}`);
-    if (detailed && headers.length >= 24) {
-      addScoreScale(sheet, `X4:${columnName(headers.length)}${end}`);
+    if (detailed && headers.length > 22 + offset) {
+      addScoreScale(sheet, `${columnName(23 + offset)}4:${columnName(headers.length)}${end}`);
     }
   }
   applyWidths(sheet, { A: 70, B: 30, C: 10, D: 18, E: 18, F: 14, G: 30, H: 16, I: 16, J: 12, K: 14, L: 12, M: 14, N: 12, O: 14, P: 14, Q: 14, R: 14, S: 14 });
-  for (let column = detailed ? 20 : 19; column <= headers.length; column += 1) {
+  for (let column = 19 + detailExtras.length; column <= headers.length; column += 1) {
     const name = columnName(column);
     sheet.getRange(`${name}:${name}`).format.columnWidth = 13;
   }
-  const noteColumn = columnName(detailed ? 23 : 22);
+  const noteColumn = columnName(22 + detailExtras.length);
   sheet.getRange(`${noteColumn}:${noteColumn}`).format.columnWidth = 44;
   if (rows.length) {
     sheet.getRange(`${noteColumn}4:${noteColumn}${3 + rows.length}`).format.wrapText = true;
@@ -602,7 +641,7 @@ async function main() {
       : `A1:${columnName(Math.max(19, 2 + Object.keys(data.labels.secondary).length, 2 + Object.keys(data.labels.aesthetic_secondary ?? {}).length))}${18 + 5 * data.units.length}`],
     ["效率对比", `A1:I${16 + 2 * data.units.length}`],
     ["难度对比", `A1:${columnName(2 + data.difficulty_values.length)}${3 + data.difficulty_rows.length}`],
-    ["用例对比明细", `A1:${columnName((data.metric_profile === ARTIFACTSBENCH_PROFILE ? 22 : 23) + Object.keys(data.labels.primary).length + Object.keys(data.labels.secondary).length)}${3 + data.detail_rows.length}`],
+    ["用例对比明细", `A1:${columnName((data.metric_profile === ARTIFACTSBENCH_PROFILE ? 22 : data.metric_profile === WEB_3D_PROFILE ? 24 : 23) + Object.keys(data.labels.primary).length + Object.keys(data.labels.secondary).length)}${3 + data.detail_rows.length}`],
   ];
   const tableChecks = [];
   for (const [sheetId, range] of keyRanges) {

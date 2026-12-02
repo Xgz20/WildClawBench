@@ -12,6 +12,7 @@ import {
 const SCHEMA_VERSION = "wildclawbench.web-e2e-task-score/v1";
 const DETAILED_PROFILE = "web-e2e-detailed-v1";
 const ARTIFACTSBENCH_PROFILE = "artifactsbench-web-v1";
+const WEB_3D_PROFILE = "web-3d-modeling-v1";
 const EXECUTION_STATUSES = new Set(["completed", "execution_error", "timeout", "pending", "not_recorded"]);
 const EVALUATION_STATUSES = new Set(["completed", "evaluation_error"]);
 const AESTHETIC_EVALUATION_STATUSES = new Set(["completed", "evaluation_error"]);
@@ -84,7 +85,7 @@ function number(value, label, minimum, maximum) {
 
 function metricProfile(contract) {
   const profile = String(contract.metric_profile ?? DETAILED_PROFILE);
-  if (![DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE].includes(profile)) {
+  if (![DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE, WEB_3D_PROFILE].includes(profile)) {
     throw new Error(`不支持的 metric_profile: ${profile}`);
   }
   return profile;
@@ -468,7 +469,27 @@ export function finalize(manifest, contract, execution, scoreInput, candidateMod
   const totalWeight = criteria.reduce((sum, item) => sum + Number(item.weight), 0);
   if (criteria.length === 0 || Math.abs(totalWeight - 1) > 0.001) throw new Error("task contract criterion 权重无效");
   const rawScore = criteria.reduce((sum, item) => sum + Number(item.weight) * calculationByKey.get(item.key).score, 0);
-  const totalScore = forcedZero ? 0 : round(rawScore / totalWeight * 100);
+  const weightedScore = round(rawScore / totalWeight * 100);
+  let totalScore = forcedZero ? 0 : weightedScore;
+  let coreResult;
+  if (profile === WEB_3D_PROFILE) {
+    if (contract.scoring?.aggregate !== "weighted_mean_with_core_cap") throw new Error("缺少 3D 评分汇总契约");
+    const cap = contract.scoring.core_zero_cap;
+    const keys = cap?.keys;
+    if (!Array.isArray(keys) || keys.length < 1 || keys.length > 2 || new Set(keys).size !== keys.length ||
+        keys.some(key => !criteria.some(item => item.key === key && item.primary === "intent")) ||
+        cap.max_score !== 59) {
+      throw new Error("3D 核心项封顶契约无效");
+    }
+    for (const { normalizedScore } of byKey.values()) {
+      if (normalizedScore !== null && ![0, 0.5, 1].includes(normalizedScore)) {
+        throw new Error("3D 验收点只接受 0、0.5 或 1 分");
+      }
+    }
+    const missing = successfulEvaluation ? keys.filter(key => byKey.get(key).normalizedScore === 0) : [];
+    if (missing.length) totalScore = Math.min(totalScore, cap.max_score);
+    coreResult = { weighted_score: forcedZero ? null : weightedScore, zero_keys: missing, max_score: cap.max_score };
+  }
 
   const primary = weightedDimensions(criteria, calculationByKey, "primary");
   const secondary = weightedDimensions(criteria, calculationByKey, "secondary");
@@ -516,10 +537,11 @@ export function finalize(manifest, contract, execution, scoreInput, candidateMod
     },
     metrics: {
       total_score: totalScore,
+      ...(coreResult ? { core_zero_cap: coreResult } : {}),
       score_rate: totalScore,
       strict_full_score: totalScore === 100 && !forcedZero,
-      primary_dimensions: profile === DETAILED_PROFILE ? (forcedZero ? zeroed(primary) : primary) : {},
-      secondary_dimensions: profile === DETAILED_PROFILE ? (forcedZero ? zeroed(secondary) : secondary) : {},
+      primary_dimensions: profile !== ARTIFACTSBENCH_PROFILE ? (forcedZero ? zeroed(primary) : primary) : {},
+      secondary_dimensions: profile !== ARTIFACTSBENCH_PROFILE ? (forcedZero ? zeroed(secondary) : secondary) : {},
       aesthetic: aesthetic.metrics,
     },
     artifacts: effective.artifacts ?? {},

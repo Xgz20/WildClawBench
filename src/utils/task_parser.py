@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 
 import yaml
 
+from src import wildclawbench_web3d as web3d
+
 load_dotenv()
 # Resolve task-relative paths from repository root, not src/.
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -310,11 +312,16 @@ def parse_task_md(task_file: Path, *, repo_root: Path | None = None, raw: str | 
             raise ValueError(
                 f"Website task rubric criteria require primary and secondary: {task_file}"
             )
+        allowed_primary = METRIC_PROFILE_PRIMARY_DIMENSIONS[metric_profile]
+        if metadata.get("sub_category") == web3d.SUB_CATEGORY:
+            web3d.scoring_policy(rubric_criteria)
+            allowed_primary = web3d.PRIMARY_LABELS
+            metric_profile = web3d.METRIC_PROFILE
         invalid_primary = sorted({
             criterion["primary"]
             for criterion in rubric_criteria
             if criterion["primary"]
-            not in METRIC_PROFILE_PRIMARY_DIMENSIONS[metric_profile]
+            not in allowed_primary
         })
         if invalid_primary:
             raise ValueError(

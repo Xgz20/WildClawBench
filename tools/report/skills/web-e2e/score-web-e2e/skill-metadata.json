@@ -1,10 +1,11 @@
 {
   "schema_version": "wildclawbench.web-e2e-score-skill/v1",
   "name": "score-web-e2e",
-  "version": "4.5.6",
+  "version": "4.6.0",
   "supported_metric_profiles": [
     "web-e2e-detailed-v1",
-    "artifactsbench-web-v1"
+    "artifactsbench-web-v1",
+    "web-3d-modeling-v1"
   ],
   "task_score_schema": "wildclawbench.web-e2e-task-score/v1"
 }

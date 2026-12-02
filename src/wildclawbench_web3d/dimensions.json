@@ -1,0 +1,38 @@
+{
+  "intent": {
+    "name": "题意与核心体验",
+    "points": 40,
+    "secondary": {
+      "subject_and_content_presentation": "场景主体与内容呈现",
+      "environment_and_state_switching": "环境氛围与状态切换",
+      "particles_and_optical_effects": "粒子特效与光学表现",
+      "mechanism_morph_and_character": "机械形变与角色互动",
+      "physics_and_rule_resolution": "物理仿真与规则判定"
+    }
+  },
+  "visual": {
+    "name": "视觉表现",
+    "points": 25,
+    "secondary": {
+      "modeling_and_material_craft": "造型与材质质感",
+      "lighting_palette_and_atmosphere": "光影配色与氛围",
+      "composition_and_clarity": "构图与画面清晰度"
+    }
+  },
+  "space": {
+    "name": "空间结构",
+    "points": 20,
+    "secondary": {
+      "proportion_joints_and_grounding": "比例连接与接地",
+      "occlusion_depth_and_stability": "遮挡层次与渲染稳定"
+    }
+  },
+  "usability": {
+    "name": "运行与操作",
+    "points": 15,
+    "secondary": {
+      "control_access_and_readability": "入口可达与界面可读",
+      "offline_runtime_and_smoothness": "离线运行与交互流畅"
+    }
+  }
+}

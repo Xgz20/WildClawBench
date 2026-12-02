@@ -10,6 +10,7 @@ const AESTHETIC_RUBRIC_PATH = fileURLToPath(
 );
 const DETAILED_PROFILE = "web-e2e-detailed-v1";
 const ARTIFACTSBENCH_PROFILE = "artifactsbench-web-v1";
+const WEB_3D_PROFILE = "web-3d-modeling-v1";
 
 function parseArgs(argv) {
   const result = {};
@@ -36,7 +37,7 @@ const AESTHETIC_RUBRIC = loadJson(AESTHETIC_RUBRIC_PATH);
 
 function metricProfile(contract) {
   const profile = String(contract.metric_profile ?? DETAILED_PROFILE);
-  if (![DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE].includes(profile)) {
+  if (![DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE, WEB_3D_PROFILE].includes(profile)) {
     throw new Error(`不支持的 metric_profile: ${profile}`);
   }
   return profile;

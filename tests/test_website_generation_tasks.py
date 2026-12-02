@@ -6,13 +6,22 @@ from pathlib import Path
 
 import yaml
 
+from src import wildclawbench_web3d as web3d
 from src.utils.task_parser import parse_task_md
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CATEGORY = "07_Website_Generation"
 TASKS_DIR = REPO_ROOT / "tasks" / "web" / "custom" / CATEGORY
-WORKSPACE_DIR = REPO_ROOT / "workspace" / "web" / "custom" / CATEGORY
+TASKS_3D_DIR = REPO_ROOT / "tasks" / "web" / "3d-modeling" / CATEGORY
+
+
+def web_task_paths():
+    return sorted([*TASKS_DIR.glob("*.md"), *TASKS_3D_DIR.glob("*.md")])
+
+
+def relative_workspace(path, task_id):
+    return f"workspace/web/{path.parent.parent.name}/{CATEGORY}/{task_id}"
 
 EXPECTED_TASKS = {
     "task_001_daymark_product_website": {
@@ -307,34 +316,51 @@ def load_sections(path: Path) -> dict[str, str]:
 
 class WebsiteGenerationTaskContractTest(unittest.TestCase):
     def test_web_task_frontmatter_matches_the_website_metadata_contract(self) -> None:
-        task_files = sorted(TASKS_DIR.glob("*.md"))
-        self.assertEqual(len(task_files), len(EXPECTED_TASKS))
+        task_files = web_task_paths()
+        self.assertEqual(len(list(TASKS_DIR.glob("*.md"))), len(EXPECTED_TASKS))
+        self.assertEqual(len(list(TASKS_3D_DIR.glob("*.md"))), 100)
+        new_numbers = set()
 
         for path in task_files:
             metadata = load_frontmatter(path)
             task_id = str(metadata["id"])
             short_id = task_id.removeprefix(f"{CATEGORY}_")
-            expected = EXPECTED_TASKS[short_id]
+            number = int(short_id.split("_")[1])
+            if short_id in EXPECTED_TASKS:
+                expected = EXPECTED_TASKS[short_id]
+                self.assertEqual(metadata["task_type"], expected["task_type"])
+                difficulty = expected["difficulty"]
+                sub_category = EXPECTED_SUB_CATEGORIES[short_id]
+            else:
+                new_numbers.add(number)
+                self.assertRegex(metadata["task_type"], r"^[^／]+／[^／]+$")
+                difficulty = "L3"
+                sub_category = web3d.SUB_CATEGORY
 
             with self.subTest(task_id=task_id):
-                self.assertEqual(set(metadata), EXPECTED_FRONTMATTER_KEYS)
+                expected_keys = set(EXPECTED_FRONTMATTER_KEYS)
+                if path.parent == TASKS_3D_DIR:
+                    expected_keys.add("metric_profile")
+                    self.assertEqual(metadata["metric_profile"], web3d.METRIC_PROFILE)
+                self.assertEqual(set(metadata), expected_keys)
                 self.assertEqual(metadata["category"], CATEGORY)
                 self.assertEqual(
-                    metadata["sub_category"], EXPECTED_SUB_CATEGORIES[short_id]
+                    metadata["sub_category"], sub_category
                 )
-                self.assertEqual(metadata["task_type"], expected["task_type"])
-                self.assertEqual(metadata["difficulty"], expected["difficulty"])
+                self.assertEqual(metadata["difficulty"], difficulty)
                 self.assertEqual(metadata["grading_type"], "llm_judge")
                 self.assertEqual(metadata["tags"], ["custom", "web-site-gen"])
                 self.assertNotIn("sub_scene", metadata)
                 self.assertNotIn("application_type", metadata)
                 self.assertNotIn("acceptance_tests", metadata)
 
+        self.assertEqual(new_numbers, set(range(41, 141)))
+
     def test_web_task_workspace_paths_resolve_to_extension_workspaces(self) -> None:
-        for path in sorted(TASKS_DIR.glob("*.md")):
+        for path in web_task_paths():
             task = parse_task_md(path)
             short_id = task["task_id"].removeprefix(f"{CATEGORY}_")
-            expected_workspace = (WORKSPACE_DIR / task["task_id"]).resolve()
+            expected_workspace = (REPO_ROOT / relative_workspace(path, task["task_id"])).resolve()
 
             with self.subTest(task_id=task["task_id"]):
                 self.assertEqual(Path(task["workspace_path"]), expected_workspace)
@@ -347,7 +373,7 @@ class WebsiteGenerationTaskContractTest(unittest.TestCase):
             "端口冲突",
             "其他可用端口",
         )
-        for path in sorted(TASKS_DIR.glob("*.md")):
+        for path in web_task_paths():
             task = parse_task_md(path)
 
             with self.subTest(task_id=task["task_id"]):
@@ -355,7 +381,7 @@ class WebsiteGenerationTaskContractTest(unittest.TestCase):
                     self.assertIn(fragment, task["prompt"])
 
     def test_web_tasks_leave_unused_execution_sections_empty(self) -> None:
-        for path in sorted(TASKS_DIR.glob("*.md")):
+        for path in web_task_paths():
             task = parse_task_md(path)
             sections = load_sections(path)
 
@@ -368,14 +394,14 @@ class WebsiteGenerationTaskContractTest(unittest.TestCase):
                     self.assertEqual(sections.get(section), "")
 
     def test_web_task_workspace_section_contains_only_the_workspace_path(self) -> None:
-        for path in sorted(TASKS_DIR.glob("*.md")):
+        for path in web_task_paths():
             task = parse_task_md(path)
             short_id = task["task_id"].removeprefix(f"{CATEGORY}_")
 
             with self.subTest(task_id=task["task_id"]):
                 self.assertEqual(
                     load_sections(path).get("Workspace Path"),
-                    f"workspace/web/custom/{CATEGORY}/{task['task_id']}",
+                    relative_workspace(path, task["task_id"]),
                 )
 
     def test_web_task_rubrics_expose_stable_metric_dimensions(self) -> None:
@@ -385,23 +411,27 @@ class WebsiteGenerationTaskContractTest(unittest.TestCase):
             "visual_layout",
         }
 
-        for path in sorted(TASKS_DIR.glob("*.md")):
+        for path in web_task_paths():
             task = parse_task_md(path)
             short_id = task["task_id"].removeprefix(f"{CATEGORY}_")
             criteria = task["rubric_criteria"]
 
             with self.subTest(task_id=task["task_id"]):
-                self.assertEqual(task["metric_profile"], "web-site-gen")
-                self.assertEqual(
-                    len(criteria), EXPECTED_TASKS[short_id]["criterion_count"]
-                )
+                if short_id in EXPECTED_TASKS:
+                    self.assertEqual(task["metric_profile"], "web-site-gen")
+                    self.assertEqual(len(criteria), EXPECTED_TASKS[short_id]["criterion_count"])
+                    dimensions = allowed_primary
+                else:
+                    self.assertEqual(task["metric_profile"], web3d.METRIC_PROFILE)
+                    web3d.scoring_policy(criteria)
+                    dimensions = web3d.PRIMARY_LABELS
                 keys = [criterion["key"] for criterion in criteria]
                 self.assertEqual(len(keys), len(set(keys)))
                 self.assertTrue(
                     all(re.fullmatch(r"[a-z][a-z0-9_]*", key) for key in keys)
                 )
                 self.assertTrue(
-                    all(criterion["primary"] in allowed_primary for criterion in criteria)
+                    all(criterion["primary"] in dimensions for criterion in criteria)
                 )
                 self.assertTrue(all(criterion["secondary"] for criterion in criteria))
                 self.assertTrue(all(criterion["weight"] > 0 for criterion in criteria))

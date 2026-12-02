@@ -14,6 +14,7 @@ description: 汇总多个独立 Web E2E 评分回传包，校验批次、Profile
 全部回传包和报告配置还必须具有相同 `metric_profile`，一个批次不能混合：
 
 - `web-e2e-detailed-v1`：输出现有功能一级/二级维度和美观度指标。
+- `web-3d-modeling-v1`：总览、难度等级、四个一级维度、二级维度及适用题数。显示核心项封顶明细；总任务耗时使用被测 Harness 的原生主任务耗时。评测异常与未评分单列。
 - `artifactsbench-web-v1`：只输出总分、执行概况和难度等级；不展示功能维度、美观度总分或美观度维度。原始 Criterion 分只保留在单题评分产物中供审计。
 
 模型、Harness 友好名称和推理强度映射只从显式报告配置读取，不进入 execution/scoring ZIP。准备工作空间 Skill 默认在批次根生成 `<batch_id>__report-config.yaml`；WildClawBench 工程内的 `tools/report/config/web-e2e/<batch_id>.yaml` 仅是省略 `--config` 时的兼容默认位置。回传保留 `harness_id`；原始 `model_id` 可留空，由本批次唯一的 Harness 映射补全。配置格式与完整性门禁见 [references/report-config.md](references/report-config.md)。

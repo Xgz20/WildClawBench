@@ -133,6 +133,34 @@ def report_config():
 
 
 class ReportWebE2ETest(unittest.TestCase):
+    def test_3d_reports_show_taxonomy_and_native_timing_with_incomplete_scoring(self) -> None:
+        data = submission("model", "codex", [59, 100])
+        data["tasks"].extend([task("task-3", 0, "L3"), task("task-4", 0, "L3")])
+        data["task_ids"].extend(["task-3", "task-4"])
+        data["metric_profile"] = "web-3d-modeling-v1"
+        for index, record in enumerate(data["tasks"]):
+            record["identity"]["difficulty"] = "L3"
+            record["execution"].update(agent_duration_seconds=(index + 1) * 2, duration_seconds=100)
+            record["metrics"]["primary_dimensions"] = {"intent": 80, "space": 100, "visual": 100, "usability": 100}
+            record["metrics"]["secondary_dimensions"] = {"modeling_and_material_craft": 100}
+        data["tasks"][0]["metrics"]["core_zero_cap"] = {"weighted_score": 84, "zero_keys": ["core"], "max_score": 59}
+        data["tasks"][2]["evaluation"]["status"] = "evaluation_error"
+        data["tasks"][3]["execution"]["status"] = "timeout"
+        report = report_module.build_report_data([data])
+        self.assertEqual(list(report["labels"]["primary"].values()), [
+            "题意与核心体验", "视觉表现", "空间结构", "运行与操作",
+        ])
+        self.assertEqual(len(report["labels"]["secondary"]), 12)
+        summary = report["units"][0]
+        self.assertEqual(summary["total_average_score"], 79.5)
+        self.assertEqual(summary["total_agent_duration_seconds"], 20)
+        self.assertEqual(summary["total_duration_seconds"], 400)
+        self.assertEqual((summary["valid_score_count"], summary["evaluation_error_count"], summary["unscored_count"]), (2, 1, 1))
+        markdown = report_module.render_markdown(report)
+        self.assertIn("总任务耗时(s)", markdown)
+        self.assertIn("封顶核心项", markdown)
+        self.assertNotIn("美观度", markdown)
+
     def test_native_task_timing_statistics_are_independent_of_flow_timing(self):
         item = submission("test", "test", [70, 90])
         for entry, native, flow in zip(item["tasks"], [2, 8], [100, 200]):

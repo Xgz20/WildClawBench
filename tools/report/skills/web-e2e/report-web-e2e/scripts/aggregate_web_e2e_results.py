@@ -22,7 +22,8 @@ SUBMISSION_SCHEMA = "wildclawbench.web-e2e-submission/v1"
 REPORT_CONFIG_SCHEMA = "wildclawbench.web-e2e-report-config/v1"
 DETAILED_PROFILE = "web-e2e-detailed-v1"
 ARTIFACTSBENCH_PROFILE = "artifactsbench-web-v1"
-SUPPORTED_METRIC_PROFILES = {DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE}
+WEB_3D_PROFILE = "web-3d-modeling-v1"
+SUPPORTED_METRIC_PROFILES = {DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE, WEB_3D_PROFILE}
 PRIMARY_LABELS = {
     "content_structure": "内容与结构",
     "interaction_function": "交互与功能",
@@ -78,6 +79,22 @@ SECONDARY_PRIMARY = {
     "component_style": "visual_layout",
     "responsive_layout": "visual_layout",
 }
+def web_3d_contract():
+    from runpy import run_path
+    skill = Path(__file__).resolve().parents[1]
+    bundled = skill / "vendor/e2e-shared/web-3d/__init__.py"
+    if bundled.is_file():
+        return run_path(str(bundled))
+    return run_path(str(skill.parents[4] / "src/wildclawbench_web3d/__init__.py"))
+
+
+def dimension_labels_for(profile):
+    if profile == WEB_3D_PROFILE:
+        taxonomy = web_3d_contract()
+        return taxonomy["PRIMARY_LABELS"], taxonomy["SECONDARY_LABELS"], taxonomy["SECONDARY_PRIMARY"]
+    return PRIMARY_LABELS, SECONDARY_LABELS, SECONDARY_PRIMARY
+
+
 AESTHETIC_PRIMARY_LABELS = {
     "render_integrity": "渲染与完整性(15%)",
     "layout_hierarchy": "页面布局与信息层级(25%)",
@@ -410,6 +427,12 @@ def format_accuracy(tasks: list[dict]) -> float | None:
     return round(statistics.fmean(accuracy for accuracy, _ in rows), 2)
 
 
+def valid_3d_score(task):
+    return ((task.get("execution") or {}).get("status") in {"completed", "not_recorded"}
+            and (task.get("evaluation") or {}).get("status") == "completed"
+            and numeric((task.get("metrics") or {}).get("total_score")) is not None)
+
+
 def unit_summary(
     submission: dict,
     primary_keys: list[str],
@@ -430,6 +453,13 @@ def unit_summary(
         execution_status in scorable_execution_statuses and evaluation_status == "evaluation_error"
         for execution_status, evaluation_status in zip(execution_statuses, evaluation_statuses)
     )
+    three_d = metric_profile == WEB_3D_PROFILE
+    scored_tasks = [task for task in tasks if valid_3d_score(task)] if three_d else tasks
+    if three_d:
+        scores = [task["metrics"]["total_score"] for task in scored_tasks]
+        completed = sum(status == "completed" for status in execution_statuses)
+        execution_errors += timeouts
+    mean_score = average(scores)
     aesthetic_values = (
         [numeric(completed_aesthetic(task).get("score")) for task in tasks]
         if metric_profile == DETAILED_PROFILE
@@ -451,10 +481,15 @@ def unit_summary(
         "unit": f"{unit['model_display_name']}@{unit['harness_display_name']}",
         "reasoning_effort": unit.get("reasoning_effort") or None,
         "sort_order": unit.get("sort_order"),
-        "total_average_score": average(scores) or 0.0,
-        "score_rate": average(scores) or 0.0,
+        "total_average_score": mean_score if three_d else mean_score or 0.0,
+        "score_rate": mean_score if three_d else mean_score or 0.0,
         "case_count": len(tasks),
         "completed_count": completed,
+        **({"valid_score_count": len(scored_tasks), "unscored_count": len(tasks) - len(scored_tasks) - evaluation_errors,
+            "applicable_secondary": {key: sum(any(c.get("secondary") == key
+                for c in (task.get("evaluation") or {}).get("criteria", [])) or
+                key in (task.get("metrics") or {}).get("secondary_dimensions", {}) for task in tasks) for key in secondary_keys}}
+            if three_d else {}),
         "execution_error_count": execution_errors,
         "timeout_count": timeouts,
         "execution_not_recorded_count": execution_not_recorded,
@@ -485,8 +520,8 @@ def unit_summary(
         "total_agent_duration_seconds": resources["agent_duration_seconds"]["total"],
         "resource_metrics": resources,
         "format_accuracy": format_accuracy(tasks),
-        "primary_dimensions": {key: dimension_average(tasks, key, "primary_dimensions") for key in primary_keys},
-        "secondary_dimensions": {key: dimension_average(tasks, key, "secondary_dimensions") for key in secondary_keys},
+        "primary_dimensions": {key: dimension_average(scored_tasks, key, "primary_dimensions") for key in primary_keys},
+        "secondary_dimensions": {key: dimension_average(scored_tasks, key, "secondary_dimensions") for key in secondary_keys},
         "aesthetic_primary_dimensions": (
             {key: aesthetic_primary_average(tasks, key) for key in AESTHETIC_PRIMARY_LABELS}
             if metric_profile == DETAILED_PROFILE else {}
@@ -526,22 +561,25 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
     if len(units) != len(set(units)):
         raise ValueError("存在重复 model@harness 回传包")
 
-    primary_keys = list(PRIMARY_LABELS) if metric_profile == DETAILED_PROFILE else []
-    if metric_profile == DETAILED_PROFILE:
+    primary_labels, secondary_labels, secondary_primary = dimension_labels_for(metric_profile)
+    primary_keys = list(primary_labels) if metric_profile != ARTIFACTSBENCH_PROFILE else []
+    if metric_profile == WEB_3D_PROFILE:
+        secondary_keys = list(secondary_labels)
+    elif metric_profile == DETAILED_PROFILE:
         primary_keys.extend(sorted({
             key for item in submissions for task in item.get("tasks", [])
             for key in (task.get("metrics", {}).get("primary_dimensions") or {})
-            if key not in PRIMARY_LABELS
+            if key not in primary_labels
         }))
         secondary_keys = [
-            key for key in SECONDARY_LABELS
+            key for key in secondary_labels
             if any(key in (task.get("metrics", {}).get("secondary_dimensions") or {})
                    for item in submissions for task in item.get("tasks", []))
         ]
         secondary_keys.extend(sorted({
             key for item in submissions for task in item.get("tasks", [])
             for key in (task.get("metrics", {}).get("secondary_dimensions") or {})
-            if key not in SECONDARY_LABELS
+            if key not in secondary_labels
         }))
     else:
         secondary_keys = []
@@ -554,7 +592,7 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
         for item in submissions
     ]
     if config is None:
-        summaries.sort(key=lambda item: (-item["total_average_score"], item["unit"]))
+        summaries.sort(key=lambda item: (item["total_average_score"] is None, -(item["total_average_score"] or 0), item["unit"]))
     else:
         summaries.sort(key=lambda item: (item["sort_order"], item["unit"]))
 
@@ -573,8 +611,10 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
                 numeric(task.get("metrics", {}).get("total_score")) or 0.0
                 for task in tasks
                 if str(task.get("identity", {}).get("difficulty") or "unknown") == difficulty
+                and (metric_profile != WEB_3D_PROFILE or valid_3d_score(task))
             ]
-            row["difficulties"][difficulty] = {"score": average(selected), "count": len(selected)}
+            scope = sum(str(task.get("identity", {}).get("difficulty") or "unknown") == difficulty for task in tasks)
+            row["difficulties"][difficulty] = {"score": average(selected), "count": scope}
         difficulty_rows.append(row)
         for task in tasks:
             identity = task.get("identity") or {}
@@ -588,7 +628,10 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
                 "unit": summary["unit"],
                 "execution_status": task.get("execution", {}).get("status"),
                 "evaluation_status": task.get("evaluation", {}).get("status"),
-                "total_score": numeric(task.get("metrics", {}).get("total_score")) or 0.0,
+                "total_score": ((numeric(task.get("metrics", {}).get("total_score")) or 0.0)
+                                if metric_profile != WEB_3D_PROFILE or valid_3d_score(task) else None),
+                **({"core_zero_cap": task.get("metrics", {}).get("core_zero_cap") or {}}
+                   if metric_profile == WEB_3D_PROFILE else {}),
                 "aesthetic_score": (
                     numeric(completed_aesthetic(task).get("score"))
                     if metric_profile == DETAILED_PROFILE else None
@@ -616,14 +659,17 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
         "metric_profile": metric_profile,
         "task_ids": list(next(iter(task_sets))),
         "labels": {
-            "primary": {key: PRIMARY_LABELS.get(key, key) for key in primary_keys},
-            "secondary": {key: SECONDARY_LABELS.get(key, key) for key in secondary_keys},
-            "secondary_primary": {key: SECONDARY_PRIMARY.get(key, "other") for key in secondary_keys},
+            "primary": {key: primary_labels.get(key, key) for key in primary_keys},
+            "secondary": {key: secondary_labels.get(key, key) for key in secondary_keys},
+            "secondary_primary": {key: secondary_primary.get(key, "other") for key in secondary_keys},
             "aesthetic_primary": AESTHETIC_PRIMARY_LABELS if metric_profile == DETAILED_PROFILE else {},
             "aesthetic_secondary": AESTHETIC_SECONDARY_LABELS if metric_profile == DETAILED_PROFILE else {},
             "aesthetic_secondary_primary": AESTHETIC_SECONDARY_PRIMARY if metric_profile == DETAILED_PROFILE else {},
         },
         "difficulty_values": difficulty_values,
+        **({"overview_columns": web_3d_contract()["OVERVIEW_COLUMNS"],
+            "primary_weights": {key: info["points"] for key, info in web_3d_contract()["DIMENSIONS"].items()}}
+           if metric_profile == WEB_3D_PROFILE else {}),
         "units": summaries,
         "difficulty_rows": difficulty_rows,
         "detail_rows": detail_rows,
@@ -732,7 +778,40 @@ def render_artifactsbench_markdown(data: dict) -> str:
     return "\n".join(lines)
 
 
+def render_web_3d_markdown(data):
+    units = data["units"]
+    lines = ["# Web 3D 网页端到端评测报告", "",
+             f"> 批次：{data['batch_id']} · {len(data['task_ids'])} 个用例", "",
+             "## 总览", "",
+             "总平均分仅统计有效评分；完成率与满分率以全部用例为分母。执行错误包含执行超时。",
+             "总任务耗时取自被测 Harness 的原生主任务轨迹。", ""]
+    columns = data["overview_columns"]
+    lines.extend(markdown_table([label for label, _ in columns], [[item[key] for _, key in columns] for item in units]))
+    lines.extend(resource_coverage_markdown(units))
+    levels = data["difficulty_values"]
+    lines.extend(["", "## 难度等级", ""])
+    lines.extend(markdown_table(["模型@Harness", "总平均分", *[f"{key}（{data['difficulty_rows'][0]['difficulties'][key]['count']}例）" for key in levels]],
+        [[row["unit"], row["total_average_score"], *[row["difficulties"][key]["score"] for key in levels]] for row in data["difficulty_rows"]]))
+    primary = data["labels"]["primary"]
+    secondary = data["labels"]["secondary"]
+    lines.extend(["", "## 一级维度", ""])
+    lines.extend(markdown_table(["模型@Harness", *[f"{name}（{data['primary_weights'][key]}%）" for key, name in primary.items()]],
+        [[unit["unit"], *[unit["primary_dimensions"][key] for key in primary]] for unit in units]))
+    lines.extend(["", "## 二级维度", "", "每个维度仅汇总适用用例的有效评分。", ""])
+    lines.extend(markdown_table(["模型@Harness", "一级维度", "二级维度", "平均分", "适用题数"],
+        [[unit["unit"], primary[data["labels"]["secondary_primary"][key]], label, unit["secondary_dimensions"][key],
+          unit["applicable_secondary"][key]] for unit in units for key, label in secondary.items()]))
+    lines.extend(["", "## 核心项封顶明细", ""])
+    lines.extend(markdown_table(["模型@Harness", "用例ID", "加权原分", "最终分", "封顶核心项"],
+        [[row["unit"], row["task_id"], row["core_zero_cap"].get("weighted_score"), row["total_score"],
+          "、".join(row["core_zero_cap"].get("zero_keys") or []) or None]
+         for row in data["detail_rows"] if row["core_zero_cap"].get("zero_keys")]))
+    return "\n".join(lines) + "\n"
+
+
 def render_markdown(data: dict) -> str:
+    if data.get("metric_profile") == WEB_3D_PROFILE:
+        return render_web_3d_markdown(data)
     if data.get("metric_profile") == ARTIFACTSBENCH_PROFILE:
         return render_artifactsbench_markdown(data)
     units = data["units"]

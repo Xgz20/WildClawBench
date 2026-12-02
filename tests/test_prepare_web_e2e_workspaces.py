@@ -159,6 +159,20 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
         self.assertGreater(len(task["criteria"]), 0)
         self.assertAlmostEqual(sum(item["weight"] for item in task["criteria"]), 1.0, places=3)
 
+    def test_freezes_source_core_keys_and_weights_for_desktop_3d(self) -> None:
+        task = prepare_module.parse_task(REPO_ROOT, "07_Website_Generation_task_041_rainy_corner_store")
+        contract = prepare_module.task_contract("batch", "revision", "codex", "Codex", task)
+        self.assertEqual(contract["scoring"]["core_zero_cap"], {
+            "keys": ["diorama_subject_and_orbit", "weather_and_light_controls"], "max_score": 59,
+        })
+        self.assertEqual({item["primary"] for item in contract["criteria"]}, {"intent", "visual", "space", "usability"})
+        self.assertEqual(contract["criteria"][0]["weight"], 0.16)
+        self.assertEqual(contract["metric_profile"], "web-3d-modeling-v1")
+        self.assertEqual(contract["aesthetic_metric"]["status"], "not_applicable")
+        self.assertEqual(contract["report_dimensions"], ["overall", "difficulty", "primary", "secondary"])
+        self.assertTrue(all("screenshot" in row["evidence_policy"]["required_types"]
+                            for row in contract["criteria"] if row["primary"] in {"visual", "space"}))
+
     def test_parses_artifactsbench_profile_without_seed_workspace(self) -> None:
         task = prepare_module.parse_task(REPO_ROOT, self.ARTIFACTSBENCH_TASK_ID)
         self.assertEqual(task["metric_profile"], prepare_module.ARTIFACTSBENCH_PROFILE)

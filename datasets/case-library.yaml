@@ -38,10 +38,15 @@ datasets:
     capability_map: tools/report/data/checkpoint_capability_map7.yaml
     modes: [cli]
   web-custom:
-    name: 自建 Web
+    name: 自建 Web · 常规网页
     scene: web
     task_root: tasks/web/custom
     modes: [cli, e2e]
+  web-3d-modeling:
+    name: 自建 Web · 3D 网页
+    scene: web
+    task_root: tasks/web/3d-modeling
+    modes: [e2e]
   web-artifactsbench:
     name: ArtifactsBench
     scene: web

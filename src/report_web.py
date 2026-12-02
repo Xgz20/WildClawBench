@@ -6,10 +6,12 @@ import hashlib
 import math
 
 from .e2e.common import load_script
-from . import report_layouts
+from . import report_layouts, wildclawbench_web3d as web3d
 
 DETAILED='web-e2e-detailed-v1'
 ARTIFACTS='artifactsbench-web-v1'
+WEB_3D=web3d.METRIC_PROFILE
+PROFILES={DETAILED, ARTIFACTS, WEB_3D}
 
 
 @lru_cache(maxsize=1)
@@ -38,7 +40,7 @@ def mean(values):
 def measurement(receipt,kind):
     if receipt.get('schema_version')=='wildclawbench.web-e2e-task-score/v1':
         profile=receipt.get('metric_profile')
-        if profile not in {DETAILED,ARTIFACTS}:raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
+        if profile not in PROFILES:raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
         if receipt.get('evaluation',{}).get('status')!='completed':raise ValueError('REPORT_WEB_SCORE_INVALID')
         metric=receipt.get('metrics',{});total=metric.get('total_score')
         if not number(total) or not 0<=total<=100:raise ValueError('REPORT_WEB_SCORE_INVALID')
@@ -66,9 +68,18 @@ def measurement(receipt,kind):
             elif aesthetic.get('score') is not None:raise ValueError('REPORT_WEB_SCORE_INVALID')
         if profile==ARTIFACTS and (metric.get('primary_dimensions') or metric.get('secondary_dimensions')):
             raise ValueError('REPORT_WEB_SCORE_INVALID')
+        cap = metric.get('core_zero_cap')
+        if profile == WEB_3D and (
+            not isinstance(cap, dict) or not number(cap.get('weighted_score')) or not 0 <= cap['weighted_score'] <= 100
+            or cap.get('max_score') != 59 or not isinstance(cap.get('zero_keys'), list)
+            or any(not isinstance(key, str) for key in cap['zero_keys'])
+            or total != (min(cap['weighted_score'], 59) if cap['zero_keys'] else cap['weighted_score'])
+        ):
+            raise ValueError('REPORT_WEB_3D_CORE_CAP_INVALID')
         return {'profile':profile,'score':total/100,'raw_score':total,
             'primary':metric.get('primary_dimensions',{}),'secondary':metric.get('secondary_dimensions',{}),
-            'aesthetic':aesthetic,'criteria':receipt.get('evaluation',{}).get('criteria',[])}
+            'aesthetic':aesthetic,'criteria':receipt.get('evaluation',{}).get('criteria',[]),
+            **({'core_zero_cap':cap} if profile == WEB_3D else {})}
     scores=receipt.get('scores',receipt) if kind=='cli' else {}
     dimensions=scores.get('_dimensions',{})
     if dimensions.get('metric_profile')!='web-site-gen':raise ValueError('REPORT_WEB_PROFILE_MISSING')
@@ -81,13 +92,50 @@ def measurement(receipt,kind):
         'evidence_mode':dimensions.get('evidence_mode')}
 
 
+def overview_3d(units, table):
+    headers=[label for label,_ in web3d.OVERVIEW_COLUMNS]
+    rows=[];annotations={}
+    resource_fields={'total_tokens':'total_tokens','total_requests':'request_count',
+                     'tool_call_count':'call_count','total_agent_duration_seconds':'agent_duration_seconds'}
+    columns={key:index for index,(_,key) in enumerate(web3d.OVERVIEW_COLUMNS)}
+    for index,item in enumerate(units):
+        unit=item['unit']; cases=item['cases']; count=len(cases); score=unit['score']
+        completed=sum(row['execution_status']=='completed' for row in cases)
+        valid=score['valid_score_count']
+        values={'model':unit['model'].get('display_name') or unit['model'].get('actual_id') or unit['model'].get('requested_id'),
+                'harness':unit['harness']['id'],'reasoning_effort':unit['model'].get('reasoning_effort'),
+                'total_average_score':score['mean_score']*100 if score['mean_score'] is not None else None,
+                'case_count':count,'completed_count':completed,
+                'execution_error_count':sum(row['execution_status'] in {'failed','candidate_error','execution_error','timeout'} for row in cases),
+                'evaluation_error_count':score['evaluation_error_count'],'completion_rate':completed/count*100 if count else None,
+                'strict_full_score_rate':sum(row['score_status']=='valid' and row['total_score']==1 for row in cases)/count*100 if count else None,
+                'valid_score_count':valid,'unscored_count':score['unscored_count']}
+        if valid<count:
+            for key in ('total_average_score','strict_full_score_rate'):
+                annotations[f'{index}:{columns[key]}']={'status':'partial','coverage':{'known':valid,'total':count}}
+        for key,field in resource_fields.items():
+            resource=unit['resources'][field]
+            values[key]=resource['total']
+            if resource['total'] is None and resource['known_subtotal'] is not None:
+                values[key]=resource['known_subtotal']
+                annotations[f'{index}:{columns[key]}']={'status':'partial','coverage':resource['coverage']}
+        rows.append([values[key] for _,key in web3d.OVERVIEW_COLUMNS])
+    view=table(headers,rows,{str(columns[key]):'0.00' for key in ('total_average_score','completion_rate','strict_full_score_rate','total_agent_duration_seconds')},
+        ['总平均分按每题有效轮次均分等权汇总；满分率与完成率以冻结用例数为分母。执行错误包含执行超时。',
+         '总任务耗时使用被测 Harness 原生轨迹中的主任务耗时。黄色或 * 表示已知小计。'])
+    return {**view,'cell_annotations':annotations,'score_columns':[columns['total_average_score'],columns['strict_full_score_rate']]}
+
+
 def build(data):
-    core=reader();profiles={row.get('web_metrics',{}).get('profile') for row in data['rounds'] if row['score_status']=='valid'}
-    if len(profiles)!=1 or not profiles.issubset({DETAILED,ARTIFACTS}):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
+    core=reader();profiles={row.get('web_metrics',{}).get('profile') for row in data['rounds'] if row.get('web_metrics',{}).get('profile')}
+    if len(profiles)!=1 or not profiles.issubset(PROFILES):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
     profile=next(iter(profiles));detailed=profile==DETAILED
+    three_d=profile==WEB_3D
     table=lambda headers,rows,formats=None,notes=None:{'headers':headers,'rows':rows,'formats':formats or {},'notes':notes or []}
     from .e2e.general_reports import report_module
     canonical,_=report_module();reference=report_layouts.general(data,canonical)
+    primary_labels,all_secondary,secondary_parents = (web3d.PRIMARY_LABELS,web3d.SECONDARY_LABELS,web3d.SECONDARY_PRIMARY) if three_d else (
+        core.PRIMARY_LABELS,core.SECONDARY_LABELS,core.SECONDARY_PRIMARY)
     labels=reference['unit_labels']
     units=[]
     for unit in data['units']:
@@ -117,47 +165,53 @@ def build(data):
                 values.append(mean(scores))
             return mean(values)
         units.append({'unit':unit,'cases':cases,'rounds':observations,'label':labels[unit['unit_id']],
-            'primary':{key:metrics('primary',key) for key in core.PRIMARY_LABELS},
+            'primary':{key:metrics('primary',key) for key in primary_labels},
             'aesthetic':metrics('aesthetic'),'aesthetic_primary':{key:metrics('aesthetic_primary',key) for key in core.AESTHETIC_PRIMARY_LABELS},
             'aesthetic_secondary':{key:metrics('aesthetic_secondary',key) for key in core.AESTHETIC_SECONDARY_LABELS},'metric':metrics})
     declared={criterion.get('secondary') for row in data['rounds'] for criterion in row.get('web_metrics',{}).get('criteria',[])}
-    secondary=list(dict.fromkeys([key for key in core.SECONDARY_LABELS if key in declared or any(key in r.get('web_metrics',{}).get('secondary',{}) for r in data['rounds'])]+
-        sorted({key for r in data['rounds'] for key in r.get('web_metrics',{}).get('secondary',{}) if key not in core.SECONDARY_LABELS})))
-    secondary_labels={key:core.SECONDARY_LABELS.get(key,key) for key in secondary}
-    summary_headers=['模型','Harness','推理强度','总平均分','得分率','满分率']+(['美观度总分'] if detailed else [])+[
-        '用例数','正常完成数','执行错误数','超时数','评测异常数','完成率','总请求数','工具调用数','总tokens','总成本(USD)','任务耗时(s)','流程耗时(s)']
-    summary=[]
-    for item in units:
-        unit=item['unit'];cases=item['cases'];n=len(cases)
-        value=lambda field:unit['resources'][field]['total']
-        completed=sum(row['execution_status']=='completed' for row in cases)
-        score=unit['score']['mean_score'];costs=[row.get('execution_cost_usd') for row in item['rounds']]
-        summary.append([unit['model'].get('display_name') or unit['model'].get('actual_id') or unit['model'].get('requested_id'),
-            unit['harness']['id'],unit['model'].get('reasoning_effort'),score*100 if score is not None else None,score*100 if score is not None else None,
-            sum(row['score_status']=='valid' and row['total_score']==1 for row in cases)/n*100 if n and unit['score']['valid_score_count'] else None,
-            *([item['aesthetic']] if detailed else []),n,completed,
-            sum(row['execution_status'] in {'failed','candidate_error','execution_error'} for row in cases),
-            sum(row['execution_status']=='timeout' for row in cases),sum(row['score_status']=='evaluation_error' for row in cases),
-            completed/n*100 if n else None,value('request_count'),value('call_count'),value('total_tokens'),
-            sum(costs) if costs and all(number(cost) and cost>=0 for cost in costs) else None,value('agent_duration_seconds'),value('duration_seconds')])
-    first=table(summary_headers,summary,{str(i):'0.00' for i in ([3,4,5,6,12,16,17,18] if detailed else [3,4,5,11,15,16,17])},
-        ['沿用原有效评分，不将未评分或评测异常伪造为能力零分。',
-         '美观度单独统计，不参与功能总分。' if detailed else 'ArtifactsBench 轻量 Profile 仅提供原总分与难度，不扩展维度成绩。'])
-    first['score_columns']=[3,4,5]+([6] if detailed else [])
-    first['cell_annotations']={}
-    for index,item in enumerate(units):
-        valid=item['unit']['score']['valid_score_count'];count=len(item['cases'])
-        if valid<count:
-            for col in [3,4,5]:first['cell_annotations'][f'{index}:{col}']={'status':'partial','coverage':{'known':valid,'total':count}}
-        for field,col in [('request_count',13 if detailed else 12),('call_count',14 if detailed else 13),
-                          ('total_tokens',15 if detailed else 14),('agent_duration_seconds',17 if detailed else 16),('duration_seconds',18 if detailed else 17)]:
-            resource=item['unit']['resources'][field]
-            if resource['total'] is None and resource['known_subtotal'] is not None:
-                first['rows'][index][col]=resource['known_subtotal']
-                first['cell_annotations'][f'{index}:{col}']={'status':'partial','coverage':resource['coverage']}
-    first['notes'].append('部分有效评分的得分率仅覆盖有效用例；满分率以冻结用例数为分母，缺失评分时为已知下限。黄色及 * 表示部分统计，完整覆盖见覆盖表。')
+    secondary=list(dict.fromkeys([key for key in all_secondary if key in declared or any(key in r.get('web_metrics',{}).get('secondary',{}) for r in data['rounds'])]+
+        sorted({key for r in data['rounds'] for key in r.get('web_metrics',{}).get('secondary',{}) if key not in all_secondary})))
+    if three_d:
+        secondary=list(all_secondary)
+    secondary_labels={key:all_secondary.get(key,key) for key in secondary}
+    if three_d:
+        first = overview_3d(units,table)
+    else:
+        summary_headers=['模型','Harness','推理强度','总平均分','得分率','满分率']+(['美观度总分'] if detailed else [])+[
+            '用例数','正常完成数','执行错误数','超时数','评测异常数','完成率','总请求数','工具调用数','总tokens','总成本(USD)','任务耗时(s)','流程耗时(s)']
+        summary=[]
+        for item in units:
+            unit=item['unit'];cases=item['cases'];n=len(cases)
+            value=lambda field:unit['resources'][field]['total']
+            completed=sum(row['execution_status']=='completed' for row in cases)
+            score=unit['score']['mean_score'];costs=[row.get('execution_cost_usd') for row in item['rounds']]
+            summary.append([unit['model'].get('display_name') or unit['model'].get('actual_id') or unit['model'].get('requested_id'),
+                unit['harness']['id'],unit['model'].get('reasoning_effort'),score*100 if score is not None else None,score*100 if score is not None else None,
+                sum(row['score_status']=='valid' and row['total_score']==1 for row in cases)/n*100 if n and unit['score']['valid_score_count'] else None,
+                *([item['aesthetic']] if detailed else []),n,completed,
+                sum(row['execution_status'] in {'failed','candidate_error','execution_error'} for row in cases),
+                sum(row['execution_status']=='timeout' for row in cases),sum(row['score_status']=='evaluation_error' for row in cases),
+                completed/n*100 if n else None,value('request_count'),value('call_count'),value('total_tokens'),
+                sum(costs) if costs and all(number(cost) and cost>=0 for cost in costs) else None,value('agent_duration_seconds'),value('duration_seconds')])
+        first=table(summary_headers,summary,{str(i):'0.00' for i in ([3,4,5,6,12,16,17,18] if detailed else [3,4,5,11,15,16,17])},
+            ['沿用原有效评分，不将未评分或评测异常伪造为能力零分。',
+             '美观度单独统计，不参与功能总分。' if detailed else 'ArtifactsBench 轻量 Profile 仅提供原总分与难度，不扩展维度成绩。'])
+        first['score_columns']=[3,4,5]+([6] if detailed else [])
+        first['cell_annotations']={}
+        for index,item in enumerate(units):
+            valid=item['unit']['score']['valid_score_count'];count=len(item['cases'])
+            if valid<count:
+                for col in [3,4,5]:first['cell_annotations'][f'{index}:{col}']={'status':'partial','coverage':{'known':valid,'total':count}}
+            for field,col in [('request_count',13 if detailed else 12),('call_count',14 if detailed else 13),
+                              ('total_tokens',15 if detailed else 14),('agent_duration_seconds',17 if detailed else 16),('duration_seconds',18 if detailed else 17)]:
+                resource=item['unit']['resources'][field]
+                if resource['total'] is None and resource['known_subtotal'] is not None:
+                    first['rows'][index][col]=resource['known_subtotal']
+                    first['cell_annotations'][f'{index}:{col}']={'status':'partial','coverage':resource['coverage']}
+        first['notes'].append('部分有效评分的得分率仅覆盖有效用例；满分率以冻结用例数为分母，缺失评分时为已知下限。黄色及 * 表示部分统计，完整覆盖见覆盖表。')
     main_blocks=[{'title':'结果与效率指标','view':first}]
     colors={'content_structure':'#2F75B5','interaction_function':'#548235','visual_layout':'#8064A2',
+        'intent':'#2F75B5','visual':'#8064A2','space':'#008C95','usability':'#548235',
         'render_integrity':'#2F75B5','layout_hierarchy':'#548235','color_typography':'#C55A11',
         'component_state':'#8064A2','responsive':'#008C95','tone_fit':'#A64D79'}
     def dimension(title,keys,names,value,parents=None,parent_names=None):
@@ -173,14 +227,32 @@ def build(data):
                 else:grouped.append({'key':parent,'title':(parent_names or {}).get(parent,parent),'start':col,'end':col,'color':colors.get(parent,'#334155')})
             view['header_groups']=grouped
         main_blocks.append({'title':title,'view':view})
-    if detailed:
-        dimension('站点评测一级维度汇总',list(core.PRIMARY_LABELS),core.PRIMARY_LABELS,lambda item,key:item['primary'][key])
-        dimension('站点评测二级维度汇总',secondary,secondary_labels,lambda item,key:item['metric']('secondary',key),core.SECONDARY_PRIMARY,core.PRIMARY_LABELS)
-        dimension('美观度一级维度汇总',list(core.AESTHETIC_PRIMARY_LABELS),core.AESTHETIC_PRIMARY_LABELS,lambda item,key:item['aesthetic_primary'][key])
-        dimension('美观度二级维度汇总',list(core.AESTHETIC_SECONDARY_LABELS),core.AESTHETIC_SECONDARY_LABELS,lambda item,key:item['aesthetic_secondary'][key],core.AESTHETIC_SECONDARY_PRIMARY,core.AESTHETIC_PRIMARY_LABELS)
+    if detailed or three_d:
+        primary_headers = ({key:f"{label}（{web3d.DIMENSIONS[key]['points']}%）" for key,label in primary_labels.items()}
+                           if three_d else primary_labels)
+        dimension('站点评测一级维度汇总',list(primary_labels),primary_headers,lambda item,key:item['primary'][key])
+        dimension('站点评测二级维度汇总',secondary,secondary_labels,lambda item,key:item['metric']('secondary',key),secondary_parents,primary_labels)
+        if detailed:
+            dimension('美观度一级维度汇总',list(core.AESTHETIC_PRIMARY_LABELS),core.AESTHETIC_PRIMARY_LABELS,lambda item,key:item['aesthetic_primary'][key])
+            dimension('美观度二级维度汇总',list(core.AESTHETIC_SECONDARY_LABELS),core.AESTHETIC_SECONDARY_LABELS,lambda item,key:item['aesthetic_secondary'][key],core.AESTHETIC_SECONDARY_PRIMARY,core.AESTHETIC_PRIMARY_LABELS)
+        if three_d:
+            applicable_counts={}
+            for item in units:
+                applicable=defaultdict(set)
+                for row in item['rounds']:
+                    metrics=row.get('web_metrics',{})
+                    for key in set(metrics.get('applicable_secondary',[])) | set(metrics.get('secondary',{})):
+                        applicable[key].add(row['task_id'])
+                applicable_counts[item['unit']['unit_id']]={key:len(applicable[key]) for key in secondary}
+            counts=table(['模型@Harness',*[secondary_labels[key] for key in secondary]],
+                [[item['label'],*[applicable_counts[item['unit']['unit_id']][key] for key in secondary]] for item in units],
+                notes=['分母为适用该二级维度的冻结用例，维度缺失不计为零分。'])
+            counts['header_groups']=[{**group,'start':group['start']-1,'end':group['end']-1}
+                for group in main_blocks[-1]['view']['header_groups']]
+            main_blocks.append({'title':'3D 二级维度适用用例数','view':counts})
         cross=[];spans={}
-        for parent,label in core.PRIMARY_LABELS.items():
-            keys=[key for key in secondary if core.SECONDARY_PRIMARY.get(key)==parent]
+        for parent,label in primary_labels.items():
+            keys=[key for key in secondary if secondary_parents.get(key)==parent]
             keys.sort(key=lambda key:(mean([item['metric']('secondary',key) for item in units]) is None,
                 -(mean([item['metric']('secondary',key) for item in units]) or 0),key))
             start=len(cross)
@@ -200,7 +272,7 @@ def build(data):
          *([sum(any(r['score_status']=='valid' and r.get('web_metrics',{}).get('aesthetic',{}).get('status')=='completed'
                  for r in case.get('rounds',[case])) for case in item['cases'])] if detailed else [])] for item in units],
         notes=['无像素或美观度回执的来源保持未知，不根据功能总分推算美观度；逐指标缺失不补零。'] if detailed else ['缺失指标保持未知，不补零。'])
-    main_blocks.append({'title':'有效评分与美观度覆盖','view':cover})
+    main_blocks.append({'title':'有效评分与美观度覆盖' if detailed else '有效评分覆盖','view':cover})
     main={**first,'notes':[],'render_blocks':main_blocks}
     difficulties=sorted({row.get('difficulty') or 'unknown' for row in data['tasks']})
     difficulty=table(['模型@Harness','总平均分',*[f'{key}平均分({len({r["task_id"] for r in data["tasks"] if (r.get("difficulty") or "unknown")==key})}例)' for key in difficulties]],
@@ -251,18 +323,21 @@ def build(data):
         {'title':'资源数据覆盖','view':coverage}]}
     base_headers=['用例ID','用例名称','难度','模型','Harness','推理强度','模型@Harness','执行状态','评测状态','总分']
     resource_headers=['任务耗时(s)','流程耗时(s)','总tokens','请求数','成本(USD)','工具调用数','格式准确率','输入tokens','输出tokens','缓存读取Token','缓存写入Token','采集说明']
-    primary=list(core.PRIMARY_LABELS) if detailed else []
-    detail_headers=[*base_headers,*(['美观度总分'] if detailed else []),*resource_headers,
-        *[core.PRIMARY_LABELS[key] for key in primary],*[secondary_labels[key] for key in secondary],
+    primary=list(primary_labels) if detailed or three_d else []
+    detail_headers=[*base_headers,*(['美观度总分'] if detailed else []),
+        *(['加权原分','封顶核心项'] if three_d else []),*resource_headers,
+        *[primary_labels[key] for key in primary],*[secondary_labels[key] for key in secondary],
         '用例轮次','执行版本','评分版本']
     detail_rows=[]
     for row in data['rounds']:
         field=lambda key:row['resource'][key]['value']
         aesthetic=row.get('web_metrics',{}).get('aesthetic',{})
+        cap=row.get('web_metrics',{}).get('core_zero_cap',{})
         detail_rows.append([row['task_id'],row['task_name'],row.get('difficulty'),row['model'].get('display_name') or row['model'].get('requested_id'),
             row['harness']['id'],row['model'].get('reasoning_effort'),labels[row['unit_id']],row['execution_status'],row['score_status'],
             row['total_score']*100 if row['total_score'] is not None else None,
             *([aesthetic.get('score') if aesthetic.get('status')=='completed' else None] if detailed else []),
+            *([cap.get('weighted_score'),', '.join(cap.get('zero_keys',[])) or None] if three_d else []),
             field('agent_duration_seconds'),field('duration_seconds'),field('total_tokens'),field('request_count'),row.get('execution_cost_usd'),
             field('call_count'),row.get('execution_format_accuracy'),field('input_tokens'),field('output_tokens'),
             field('cache_read_input_tokens'),field('cache_creation_input_tokens'),row.get('web_metrics',{}).get('evidence_mode') or row['resource_collection_status'],
@@ -280,6 +355,7 @@ def build(data):
             'average_score':item['aesthetic_secondary'][key],'aggregation':'case-valid-rounds/v1'}
     data['web_summary']={'metric_profile':profile,'units':{item['unit']['unit_id']:{
         'primary_dimensions':item['primary'],'secondary_dimensions':{key:item['metric']('secondary',key) for key in secondary},
+        **({'applicable_secondary':applicable_counts[item['unit']['unit_id']]} if three_d else {}),
         'aesthetic_score':item['aesthetic'],'aesthetic_primary_dimensions':item['aesthetic_primary'],
         'aesthetic_secondary_dimensions':{key:checklist(item,key)
             for key in core.AESTHETIC_SECONDARY_LABELS} if detailed else {}} for item in units}}
