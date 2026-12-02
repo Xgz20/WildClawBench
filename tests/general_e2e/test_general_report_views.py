@@ -374,8 +374,11 @@ class GeneralReportViewsTests(unittest.TestCase):
         self.assertNotEqual(rows[0][0], rows[1][0])
         self.assertTrue(all(row[0].startswith("未知模型@") for row in rows))
 
-    def test_model_label_shows_verified_coverage_when_a_round_has_no_readback(self):
+    def test_platform_model_label_uses_configured_model_and_reports_readback_separately(self):
         unit = self.data["units"][0]
+        self.data["schema_version"] = "wildclawbench.platform-general-report/v2"
+        unit["model"]["requested_id"] = "spark-x2.6"
+        unit["harness"].update(id="astronstudio", version="3.6.3.159")
         good = {"actual_id": "spark-x2.6", "verification_status": "verified"}
         for row in self.data["tasks"]:
             row["model"].update(good)
@@ -390,14 +393,16 @@ class GeneralReportViewsTests(unittest.TestCase):
 
         views = VIEWS.build_views(self.data, self.references)
         expected_model = self.references["models"].get(good["actual_id"], good["actual_id"])
-        self.assertTrue(views["unit_labels"][unit["unit_id"]].startswith(
-            f'{expected_model}（{len(self.data["tasks"])}/{len(self.data["tasks"]) + 1}轮已核验）@'
-        ))
+        harness = self.references["harnesses"].get("astronstudio", "AstronStudio")
+        self.assertEqual(views["unit_labels"][unit["unit_id"]], f"{expected_model}@{harness}")
+        self.assertEqual(views["unit_metadata"][0][-1],
+                         f'{len(self.data["tasks"])}/{len(self.data["tasks"]) + 1} 轮 · spark-x2.6')
         self.assertEqual(self.data, before)
 
         timed_out["model"].update(actual_id="other-model", verification_status="verified")
         views = VIEWS.build_views(self.data, self.references)
-        self.assertTrue(views["unit_labels"][unit["unit_id"]].startswith("混合模型@"))
+        self.assertEqual(views["unit_labels"][unit["unit_id"]], f"{expected_model}@{harness}")
+        self.assertIn("other-model / spark-x2.6", views["unit_metadata"][0][-1])
 
     def test_client_versions_distinguish_units_without_a_round_suffix(self):
         other = copy.deepcopy(self.data["units"][0]);other["unit_id"] = "second-version"

@@ -57,16 +57,6 @@ def aggregate_case(rounds, unit_id):
     return row
 
 
-def _labels(value, replacements):
-    if isinstance(value, str):
-        return replacements.get(value, value)
-    if isinstance(value, list):
-        return [_labels(item, replacements) for item in value]
-    if isinstance(value, dict):
-        return {key: _labels(item, replacements) for key, item in value.items()}
-    return value
-
-
 def group_round_report(core, data):
     """Keep round observations separate from equal-weight case scores and physical resources."""
     from .common import digest
@@ -114,23 +104,17 @@ def group_round_report(core, data):
     views = core.report_views.build_views(data, refs)
     raw_data = {**data, 'tasks': raw_rows, 'resource_round_view': True}
     raw_views = core.report_views.build_views(raw_data, refs)
-    names = {value: views['unit_labels'][key] for key, value in raw_views['unit_labels'].items()}
     # Scoring dimensions use case means; timing, token and tool statistics use original rounds.
     for name in ['效率对比', '工具调用对比']:
-        views['tables'][name] = _labels(raw_views['tables'][name], names)
-    overall, raw_overall = views['tables']['总览'], _labels(raw_views['tables']['总览'], names)
+        views['tables'][name] = raw_views['tables'][name]
+    overall, raw_overall = views['tables']['总览'], raw_views['tables']['总览']
     for index, row in enumerate(overall['rows']):
         row[9:] = raw_overall['rows'][index][9:]
     overall['cell_annotations'] = raw_overall.get('cell_annotations', {})
     overall['coverage_table'] = raw_overall.get('coverage_table')
     for view in views['tables'].values():
         view.setdefault('notes', []).append('多轮评分先按用例汇总；资源与耗时使用原执行轮次，缺失不补零。')
-    replacements = {}
-    for unit in grouped_units:
-        profile = unit['scorer']; old = views['unit_labels'][unit['unit_id']]
-        agent = {'codex': 'Codex CLI', 'deepseek-harness': 'DSH CLI'}.get(profile.get('harness'), profile.get('harness') or '未记录')
-        replacements[old] = old.split('〔')[0] + ' · ' + agent + '/' + str(profile.get('model') or '未记录') + ' · ' + str(profile.get('reasoning_effort') or '未记录') + ' · 评分#' + str(unit['source']['score_operation_id'])
-    data['presentation'] = _labels(views, replacements)
+    data['presentation'] = views
     if data.get('legal_business'):
         for unit in data['legal_business']['units']:
             unit['label'] = data['presentation']['unit_labels'][unit['unit_id']]
