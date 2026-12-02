@@ -121,12 +121,15 @@ class DesktopScoringTests(unittest.TestCase):
         self.assertIn('禁止编写 CDP', prompt)
         self.assertIn('understand_image', prompt)
         self.assertIn('image_understanding', prompt)
+        self.assertIn('--viewport', prompt)
+        self.assertIn('desktop_web_preflight.py', prompt)
         chatgpt = scoring._prompt('web', 'case', None, None, 'attempt', {**CONFIG, 'harness': 'chatgpt-desktop'})
         self.assertIn('tab.getScreenshot', chatgpt)
         self.assertIn('screenshot_receiver', chatgpt)
         self.assertNotIn('astron_browser_save_screenshot', chatgpt)
         self.assertNotIn('understand_image', chatgpt)
         self.assertNotIn('image_understanding', chatgpt)
+        self.assertNotIn('desktop_web_preflight.py', chatgpt)
 
     def test_chatgpt_subscription_uses_the_guest_account_without_gateway_credentials(self):
         base = {**CONFIG, "harness": "chatgpt-desktop", "model": "gpt-6.2-sol",
@@ -496,7 +499,15 @@ class DesktopScoringTests(unittest.TestCase):
             shutil.copyfile(repo / "src/e2e" / helper.name, helper)
             (tooling / "score-web-e2e").symlink_to(repo / ".agents/skills/score-web-e2e", target_is_directory=True)
             command = ["node", helper, filename, file_sha256(capture)]
-            first = subprocess.run(command[:-1], cwd=workspace, capture_output=True, check=True, timeout=30)
+            mismatch = subprocess.run([*command, "--viewport", "375x611"], cwd=workspace, capture_output=True, timeout=30)
+            self.assertEqual(mismatch.returncode, 1)
+            self.assertEqual(json.loads(mismatch.stdout), {
+                "error": "DESKTOP_SCORING_NATIVE_SCREENSHOT_VIEWPORT_MISMATCH",
+                "expected_viewport": "375x611", "viewport": {"width": 1, "height": 1},
+            })
+            self.assertFalse((workspace / "private-scoring/evidence" / filename).exists())
+            self.assertFalse((workspace / "private-scoring/screenshot-receiver-state.json").exists())
+            first = subprocess.run([*command, "--viewport", "1x1"], cwd=workspace, capture_output=True, check=True, timeout=30)
             receipt = json.loads(first.stdout)
             output = Path(receipt["path"])
             self.assertEqual(output.read_bytes(), capture.read_bytes())

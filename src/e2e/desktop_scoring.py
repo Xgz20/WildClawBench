@@ -159,11 +159,14 @@ def _prompt(scene, task_id, record, archive, attempt, config):
             "截图前先按实际可用接口选择：优先使用 astron_browser_tab + astron_browser_inspect(action=screenshot,path=...)；"
             "如客户端提供 astron_browser_save_screenshot，则使用该接口及其返回的 filename、sha256。"
             "先完成一张原生截图→接收回执→独立读图的闭环，再继续逐项评分。"
+            "每次调用 desktop_web_screenshot.mjs 时按指引传 --viewport，尺寸不符就重新确认当前标签页、复现页面状态并用新文件名取证。"
             "astron_browser_screenshot 返回图片占位文本时，不得把它当作已读图；"
             "禁止编写 CDP、Playwright、窗口截图或从轨迹提取图片的替代脚本。"
             "若上述落盘接口不可用，立即按 Skill 写入 evaluation_error，说明原生截图接口缺失，不生成能力分数。"
             "以 AStudio 工具清单中的原生接口执行，遇到工具和证据链故障填写 evaluation_error。"
-            "完成后保存 private-scoring/score_input.json，运行 finalize_score，停止受管服务并清理运行时副本。\n"
+            "保存 private-scoring/score_input.json 后，先运行指引中的 desktop_web_preflight.py。"
+            "站点和标签页保持打开，按逐图诊断补证并重新检查，检查通过后再 finalize_score、停止受管服务并清理运行时副本。"
+            "确实无法补证则用 evaluation_error 记录失败截图及错误码。\n"
         )
     return header + (
         f"按 Skill 指令继续控制器准备的独立通用评分尝试。单元目录为 unit，执行回执为 {record}，评分包为 {archive}。"
@@ -220,8 +223,20 @@ def _prepare(batch, item, work, attempt, config):
         target = workspace / archive
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(inside(context, archive), target)
-    (definition / "execution/PROMPT.md").write_text(
-        _prompt(scene, item["task_id"], record, archive, attempt, config), encoding="utf-8")
+    prompt = _prompt(scene, item["task_id"], record, archive, attempt, config)
+    (definition / "execution/PROMPT.md").write_text(prompt, encoding="utf-8")
+    if scene == "web" and config["harness"] == "astudio":
+        preflight = tooling / "astudio-web"
+        support = preflight / "src/e2e"
+        support.mkdir(parents=True)
+        for name in ("common.py", "desktop_web_evidence.py", "trace.py"):
+            shutil.copyfile(Path(__file__).with_name(name), support / name)
+        workspace_module = support.parent / "wildclawbench_workspace"
+        workspace_module.mkdir()
+        shutil.copyfile(Path(__file__).resolve().parents[1] / "wildclawbench_workspace/__init__.py",
+                        workspace_module / "__init__.py")
+        shutil.copyfile(Path(__file__).with_name("desktop_web_preflight.py"), preflight / "desktop_web_preflight.py")
+        (preflight / "prompt.txt").write_text(prompt, encoding="utf-8")
     task = {"input_root": "input", "task_id": item["task_id"], "skill_lock": lock,
             "definition_inventory": inventory(definition, allow_symlinks=True)}
     atomic_json(receipt, task)

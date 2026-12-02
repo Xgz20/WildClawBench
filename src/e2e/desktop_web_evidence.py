@@ -7,7 +7,8 @@ import re
 import struct
 from urllib.parse import urlsplit
 
-from .backend import GUEST_WORKSPACE
+from src.wildclawbench_workspace import WINDOWS_ROOT as GUEST_WORKSPACE
+
 from .common import E2EError, digest, file_sha256, inside, read_json
 from .trace import windows_equal
 
