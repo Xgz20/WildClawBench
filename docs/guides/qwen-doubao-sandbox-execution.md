@@ -6,10 +6,14 @@
 
 | 客户端 | Harness / wgui product | 当前模板 | 已开放模型选项 | 推理选项 |
 | --- | --- | --- | --- | --- |
-| QwenWork | `qwenwork` | `winarena-pc-20261130-a` | 标准、高级、Qwen3.8-Max | 使用产品档位，独立推理选项不适用 |
+| QwenWork | `qwenwork` | `winarena-pc-20261203-a` | 标准、高级、Qwen3.8-Max | 使用产品档位，独立推理选项不适用 |
 | DoubaoWork | `doubaowork` | `winarena-pc-20261203-a`（仅串行） | 自动、豆包 2.1 Lite、豆包 2.1 Pro | 保持默认、low、medium、high |
 
 模型选项来自模板控制器的原生菜单契约。账号订阅、积分及实际菜单可用性在运行中核验；不会把不可用选项回退为其它模型。
+
+AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的执行默认均为 `agentcube-windows/winarena-pc-20261203-a`。平台的 AStudio 评分默认也是同一模板，通过独立的「评分默认」选项发布。已有批次和评分组继续使用冻结时的模板。该模板登记在 `http://cyxh-agent-prod.maas.private`。评测平台原有独立裁判配置继续使用各自的模板。
+
+该模板的 WorkBuddy 5.12.2 使用「日常办公」编辑器和客户端默认会话设置。AStudio 3.7.1 使用模板登录态。应用新 AStudio 模板时，确认执行和评分连接配置没有保留旧版本的安装覆盖。
 
 默认能力清单位于 `src/e2e/builtin_windows_office.json`，可用于模板能力导入。部署使用外部 `WCB_E2E_CAPABILITIES_FILE` 时，需要将两个 profile 合并到现有清单。模板可以继续通过平台的「镜像与模板 → AgentCube 模板」管理。
 
@@ -19,7 +23,7 @@
 
 QwenWork 已在本地平台完成通用真实工作3题与Web3题执行（各三并发），原生轨迹、Token、任务耗时和执行导出已核验，六个执行沙箱均查询确认回收。通用三题均有有效评分，平台报告已验证资源指标。Web三题的AStudio评分因原生截图取证契约未满足而异常，未计能力分，完整Web评分验收仍未完成。按用户要求不使用ChatGPT沙箱评分，相关复核组已取消并确认回收。详见[逐题验收记录](../validation/qwenwork-integration-20261130.md)。
 
-QwenWork 的新模板能力绑定 `WindowsAgentArena@3154a9119c022c7e0a050e2234df91b59d2229e3`。实机共享 guest 与该修订的驱动摘要相同：`142430d9f7e0eb7c50a837e3d5659f93337005bd9ad606b0546151cc220da8d0`。旧 `qwenwork-winarena-pc-20261125-a` 能力条目继续保留；显式指定旧模板的冻结配置不会被默认模板更新改写。
+QwenWork 的 `20261130-a` 能力绑定 `WindowsAgentArena@3154a9119c022c7e0a050e2234df91b59d2229e3`。`20261203-a` 的实机驱动摘要仍为 `142430d9f7e0eb7c50a837e3d5659f93337005bd9ad606b0546151cc220da8d0`，新模板通过 `高级` 和完全访问读回。两个旧模板能力条目继续保留。
 
 ## DoubaoWork 串行执行（2026-12-03）
 

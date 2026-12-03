@@ -400,8 +400,12 @@ try {
         if self.product=="astudio" and self.unit.get("reasoning_effort") is not None:
             ui["reasoning"] = {"none": "None", "high": "High", "max": "Max"}[self.unit["reasoning_effort"].casefold()]
         if self.product=="workbuddy":
-            proposed={"mode":"代码开发","max_mode":self.unit.get("max_mode",False),"plan_mode":False,"ask_mode":False,
-                      "permission":"full access"}
+            # The 5.12.2 template opens a regular composer without mode pills.
+            regular_composer = self.unit.get("template") == "winarena-pc-20261203-a"
+            proposed = {"mode": "日常办公" if regular_composer else "代码开发",
+                        "max_mode": self.unit.get("max_mode", False), "permission": "full access"}
+            if not regular_composer:
+                proposed.update(plan_mode=False, ask_mode=False)
             ui={key:value for key,value in proposed.items() if key in getattr(self,"ui_fields",set(proposed))}
         product_config = {"model": self.unit["model"], "ui": ui}
         if self.product in {"qwenwork", "doubaowork"}:

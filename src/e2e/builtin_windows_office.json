@@ -2,6 +2,56 @@
   "schema": "wildclawbench.e2e-capabilities/v1",
   "profiles": [
     {
+      "id": "qwenwork-winarena-pc-20261203-a",
+      "harness": "qwenwork",
+      "display_name": "QwenWork",
+      "backend": "agentcube",
+      "template": "winarena-pc-20261203-a",
+      "template_namespace": "agentcube-windows",
+      "enabled": true,
+      "models": [
+        {
+          "id": "标准",
+          "display_name": "标准",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none"
+          ]
+        },
+        {
+          "id": "高级",
+          "display_name": "高级",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none"
+          ]
+        },
+        {
+          "id": "Qwen3.8-Max",
+          "display_name": "Qwen3.8-Max",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none"
+          ]
+        }
+      ],
+      "reasoning_efforts": [
+        "none"
+      ],
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "default_model": "高级",
+      "default_permission": "full access",
+      "controller_revision": "8c95967827643dbf332c63f0164d2de309a04cf9",
+      "model_catalog_source": "windows-agent-arena-native-tier",
+      "driver_sha256": "142430d9f7e0eb7c50a837e3d5659f93337005bd9ad606b0546151cc220da8d0",
+      "allow_unlisted_builtin_models": false,
+      "custom_models_supported": false,
+      "client_version": "1.5.0"
+    },
+    {
       "id": "qwenwork-winarena-pc-20261130-a",
       "harness": "qwenwork",
       "display_name": "QwenWork",

@@ -65,6 +65,14 @@ class BackendTests(unittest.TestCase):
             driver._upload("sid")
             request = json.loads((driver.staging / "metadata/run-request.json").read_text())
             self.assertEqual(request["product_config"]["ui"]["permission"], "full access")
+            self.assertEqual(request["product_config"]["ui"]["mode"], "代码开发")
+            driver.ui_fields.update({"plan_mode", "ask_mode"})
+            driver.unit["template"] = "winarena-pc-20261203-a"
+            driver._upload("sid")
+            request = json.loads((driver.staging / "metadata/run-request.json").read_text())
+            self.assertEqual(request["product_config"]["ui"]["mode"], "日常办公")
+            self.assertNotIn("plan_mode", request["product_config"]["ui"])
+            self.assertNotIn("ask_mode", request["product_config"]["ui"])
             driver.unit["workbuddy_full_access"] = False
             driver.client.upload.reset_mock()
             with self.assertRaisesRegex(E2EError, "GENERAL_E2E_FULL_ACCESS_REQUIRED"):

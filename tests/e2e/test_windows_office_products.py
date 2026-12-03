@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from src.e2e.backend import DRIVERS, GUEST_WORKSPACE, process_cleanup_script
+from src.e2e import DEFAULT_AGENTCUBE_TEMPLATE
 from src.e2e.common import E2EError, atomic_json, read_json
 from src.e2e.product_trace import normalize_product
 from src.e2e.trace import resource_metrics
@@ -288,8 +289,7 @@ def test_seal_and_frozen_scoring_handoff(tmp_path, monkeypatch, product, scene):
         plan["selection"] = {"scenario": "web", "library_dataset": "web-custom",
                              "task_ids": ["07_Website_Generation_task_001_daymark_product_website"]}
     batch = prepare_batch(repo, tmp_path, plan)
-    assert normalize_plan(plan)["units"][0]["template"] == (
-        "winarena-pc-20261130-a" if product == "qwenwork" else "winarena-pc-20261203-a")
+    assert normalize_plan(plan)["units"][0]["template"] == DEFAULT_AGENTCUBE_TEMPLATE
     if product == "doubaowork":
         assert normalize_plan(plan)["execution_concurrency"] == 1
         assert normalize_plan(plan)["units"][0]["max_concurrency"] == 1

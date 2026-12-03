@@ -10,7 +10,6 @@ from .store import BatchStore
 
 
 CAPABILITY = "doubaowork-serial-execution-v1"
-TEMPLATE = "winarena-pc-20261203-a"
 
 
 def serial_root():

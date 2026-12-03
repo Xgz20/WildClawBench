@@ -1,9 +1,9 @@
 {
   "schema": "wildclawbench.controller-builtin-models/v1",
-  "source_revision": "66d2ffa5ac75899b3ee8f80884f40f31eb4346cf",
+  "source_revision": "8c95967827643dbf332c63f0164d2de309a04cf9",
   "source_hashes": {
-    "src/win-arena-container/wgui/guest/products/astudio/default_model_config.json": "c875b2044ed522da6681f636b80b8cc5cc1e388650f79d941f4a5820f03d50ae",
-    "src/win-arena-container/wgui/guest/products/workbuddy/model_config.py": "9dcec5d19d96907e569a0a5bfe39ecefd2ba82ca1f9dc51a2a03ffc0881d7944"
+    "src/win-arena-container/wgui/guest/products/astudio/default_model_config.json": "b7a882731ad6be0138f262debdf1cdd8adb2b20ed99f550496c905f04449d45b",
+    "src/win-arena-container/wgui/guest/products/workbuddy/model_config.py": "a7372ed5e4e48ddae0071612a3eeb3dfe23873916645fed462fac3f028d025c8"
   },
   "products": {
     "astronstudio": {
@@ -237,5 +237,9 @@
       ],
       "max_mode_supported": true
     }
+  },
+  "default_template_client_versions": {
+    "astronstudio": "3.7.1",
+    "workbuddy": "5.12.2"
   }
 }

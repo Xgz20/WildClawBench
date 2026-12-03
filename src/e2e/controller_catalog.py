@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import hashlib
 import subprocess
-from . import DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE
+from . import DEFAULT_AGENTCUBE_NAMESPACE, DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE
 from .common import E2EError
 
 CATALOG = Path(__file__).with_name("builtin_models.json")
@@ -174,7 +174,12 @@ def chatgpt_desktop_profile(controller_root: Path, template: str, revision: str)
 
 
 def default_profiles(template=DEFAULT_AGENTCUBE_TEMPLATE):
-    profiles = profiles_from_catalog(builtin_catalog(), template)
+    catalog = builtin_catalog()
+    profiles = profiles_from_catalog(catalog, template)
+    if template == DEFAULT_AGENTCUBE_TEMPLATE:
+        for profile in profiles:
+            profile["template_namespace"] = DEFAULT_AGENTCUBE_NAMESPACE
+            profile["client_version"] = catalog["default_template_client_versions"][profile["harness"]]
     desktop = json.loads(CHATGPT_PROFILE.read_text(encoding="utf-8"))
     if desktop["template"] != DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
         raise E2EError("CHATGPT_DEFAULT_TEMPLATE_MISMATCH")

@@ -11,7 +11,9 @@ def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connecti
     catalog = builtin_catalog()
     profiles = default_profiles()
     assert {p["harness"] for p in profiles} == {"astronstudio", "workbuddy", "chatgpt-desktop", "qwenwork", "doubaowork"}
-    assert {p["template"] for p in profiles if p["harness"] in {"astronstudio", "workbuddy"}} == {DEFAULT_AGENTCUBE_TEMPLATE}
+    assert {p["harness"] for p in profiles if p["template"] == DEFAULT_AGENTCUBE_TEMPLATE} == {
+        "astronstudio", "workbuddy", "qwenwork", "doubaowork",
+    }
     desktop = next(p for p in profiles if p["harness"] == "chatgpt-desktop")
     assert desktop["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE
     assert desktop["template_namespace"] == "agentcube-windows"
@@ -170,7 +172,7 @@ def test_workbuddy_permission_is_frozen_into_distinct_unit_identity():
         "units": [{"harness": "workbuddy", "model": "GLM-5.3"}],
     })["units"][0]
     assert implicit == on
-    assert off["template"] == on["template"] == "winarena-pc-20261118-a"
+    assert off["template"] == on["template"] == DEFAULT_AGENTCUBE_TEMPLATE
     assert off["workbuddy_full_access"] is False
     assert on["workbuddy_full_access"] is True
     assert off["unit_id"] != on["unit_id"]

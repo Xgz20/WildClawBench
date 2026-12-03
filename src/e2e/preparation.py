@@ -14,7 +14,7 @@ from . import DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE, DEFA
 from .artifacts import inventory, copy_stream_readonly, _protect, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .store import BatchStore, controller_lock
-from . import doubao_serial, preprocessing
+from . import preprocessing
 
 
 PLAN_SCHEMA = "wildclawbench.sandbox-batch-plan/v1"
@@ -331,9 +331,7 @@ def normalize_plan(raw: dict) -> dict:
             raise E2EError("HARNESS_UNIT_UNKNOWN_KEYS")
         default_template = (
             DEFAULT_CHATGPT_DESKTOP_TEMPLATE
-            if raw_unit.get("harness") == "chatgpt-desktop" else
-            "winarena-pc-20261130-a" if raw_unit.get("harness") == "qwenwork" else
-            doubao_serial.TEMPLATE if raw_unit.get("harness") == "doubaowork" else DEFAULT_AGENTCUBE_TEMPLATE
+            if raw_unit.get("harness") == "chatgpt-desktop" else DEFAULT_AGENTCUBE_TEMPLATE
         )
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
                 "model": raw_unit.get("model"), "reasoning_effort": raw_unit.get("reasoning_effort"),
@@ -383,7 +381,8 @@ def normalize_plan(raw: dict) -> dict:
             if type(raw_unit["workbuddy_full_access"]) is not bool:
                 raise E2EError("WORKBUDDY_FULL_ACCESS_MUST_BE_BOOLEAN")
             unit["workbuddy_full_access"] = raw_unit["workbuddy_full_access"]
-        elif unit["harness"] == "workbuddy" and unit["template"] == DEFAULT_AGENTCUBE_TEMPLATE:
+        elif unit["harness"] == "workbuddy" and unit["template"] in {
+                DEFAULT_AGENTCUBE_TEMPLATE, "winarena-pc-20261118-a"}:
             unit["workbuddy_full_access"] = True
         if "template_binding" in raw_unit:
             unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"])
