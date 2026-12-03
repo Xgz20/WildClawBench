@@ -13,6 +13,7 @@ from .common import E2EError, atomic_json, file_sha256, utc_now
 
 ADAPTER = "agentcube-astudio-native"
 DESKTOP_ADAPTER = "agentcube-chatgpt-desktop-native"
+DOUBAO_ADAPTER = "agentcube-doubaowork-native"
 
 _DESKTOP_MIRRORED_ITEMS = {
     "UserMessage", "AgentMessage", "Reasoning", "CommandExecution", "FileChange",
@@ -375,6 +376,35 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
     return binding
 
 
+def account_doubao_trace(index: dict, directory: Path) -> None:
+    """Count event atoms when one native JSONL line emits several events."""
+    from .common import inside
+    (raw,) = index["raw_trace"]
+    source = inside(directory, raw["path"])
+    lines = {number for number, line in enumerate(source.read_text(encoding="utf-8-sig").split("\n"), 1)
+             if line.strip()}
+    transcript = inside(directory, index["transcript"]["path"])
+    prefix = raw["path"] + "#L"
+    emitted_lines = set()
+    event_count = 0
+    for line in transcript.read_text(encoding="utf-8").split("\n"):
+        if not line.strip():
+            continue
+        event_count += 1
+        ref = json.loads(line)["source"]["raw_ref"]
+        match = re.fullmatch(re.escape(prefix) + r"([1-9][0-9]*)", ref)
+        if not match or int(match[1]) not in lines:
+            raise E2EError("DOUBAOWORK_TRACE_INDEX_SOURCE_INVALID")
+        emitted_lines.add(int(match[1]))
+    if event_count != index["transcript"]["event_count"] or not event_count:
+        raise E2EError("DOUBAOWORK_TRACE_INDEX_COUNT_INVALID")
+    filtered = len(lines - emitted_lines)
+    native_count = event_count + filtered
+    index["raw_event_range"].update(event_count=native_count, last_sequence=native_count - 1)
+    index["normalization"].update(native_event_count=native_count, normalized_event_count=event_count,
+                                  filtered_native_event_count=filtered)
+
+
 def write_trace(directory: Path, native_path: Path, binding: dict, *, binding_artifacts: list[dict]) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     raw = directory / "raw" / native_path.name
@@ -396,6 +426,8 @@ def write_trace(directory: Path, native_path: Path, binding: dict, *, binding_ar
              "completeness": {"status": "partial" if binding["missing"] else "complete",
                               "omitted_event_count": 0, "missing": binding["missing"]},
              "calls": binding["calls"], "binding_evidence": binding_artifacts}
+    if index["adapter"]["id"] == DOUBAO_ADAPTER:
+        account_doubao_trace(index, directory)
     atomic_json(directory / "trace-index.json", index)
     return index
 
@@ -411,7 +443,7 @@ def ensure_resource_coverage(document: dict) -> dict:
 
 
 def resource_metrics(identity: dict, binding: dict, sources: list[dict]) -> dict:
-    if binding.get("adapter")=="agentcube-workbuddy-native":
+    if binding.get("adapter") in {"agentcube-workbuddy-native", "agentcube-qwenwork-native", "agentcube-doubaowork-native"}:
         native=binding["native_resources"]
         return ensure_resource_coverage({"schema_id":"urn:wildclawbench:schema:general-e2e:resource-metrics:v1","schema_version":1,"identity":identity,
             "collection":{"collector":binding["adapter"],"version":"0.1.0","status":"partial","collected_at":utc_now(),"sources":sources,"excluded_scope":["controller","judge","unlinked_child_agents"],"known_subtotals":native.get("collection",{}).get("known_subtotals",{}),"warnings":native.get("collection",{}).get("warnings",[])},"metrics":native["metrics"]})

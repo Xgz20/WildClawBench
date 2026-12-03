@@ -1,0 +1,278 @@
+import { createHash } from 'node:crypto';
+import { readFile, lstat } from 'node:fs/promises';
+import { resolve, relative, isAbsolute, win32 } from 'node:path';
+
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const ensure = (condition, code) => { if (!condition) throw Error(`PRODUCT_${code}`); };
+const canonical = text => String(text ?? '').replace(/\r\n/g, '\n').trim();
+const textOf = value => typeof value === 'string' ? value : Array.isArray(value)
+  ? value.filter(x => typeof x?.text === 'string').map(x => x.text).join('\n') : '';
+const pathEqual = (a, b) => typeof a === 'string' && typeof b === 'string'
+  && win32.normalize(a).toLowerCase() === win32.normalize(b).toLowerCase();
+const stamp = value => {
+  const date = new Date(typeof value === 'number' && value < 1e11 ? value * 1000 : value);
+  return value != null && Number.isFinite(date.getTime()) ? date.toISOString() : null;
+};
+const ordered = value => Array.isArray(value) ? value.map(ordered)
+  : value && typeof value === 'object'
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, ordered(value[key])]))
+    : value;
+const same = (a, b) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+const deliveryHint = '\n\n请在对话中直接用文字完整作答，不要生成文档文件。';
+
+function qwenSkillContext(row, nodes) {
+  const r = row.value;
+  if (r.type !== 'user' || r.isMeta !== true || r.humanInput != null
+      || typeof r.message?.content !== 'string') return false;
+  const match = /^Base directory for this skill: ([^\r\n]+)\r?\n/.exec(r.message.content);
+  if (!match) return false;
+  const result = nodes.get(r.parentUuid)?.value;
+  const owner = nodes.get(result?.parentUuid)?.value;
+  if (result?.type !== 'user' || result.isSidechain || owner?.type !== 'assistant'
+      || owner.isSidechain || !Array.isArray(result.message?.content)
+      || !Array.isArray(owner.message?.content)) return false;
+  const skill = win32.basename(match[1].trim());
+  return /^[A-Za-z0-9_-]+$/.test(skill) && result.message.content.some(block =>
+    block.type === 'tool_result' && canonical(textOf(block.content)) === 'Launching skill: ' + skill
+    && owner.message.content.some(call => call.type === 'tool_use' && call.name === 'Skill'
+      && call.id === block.tool_use_id && call.input?.skill === skill));
+}
+
+function qwenTurn(rows, prompt, sid) {
+  ensure(rows.every(({ value }) => !value.sessionId || value.sessionId === sid), 'SESSION_MISMATCH');
+  const nodes = new Map(rows.filter(r => typeof r.value.uuid === 'string').map(r => [r.value.uuid, r]));
+  let leaf = rows.findLast(r => r.value.type === 'active-leaf')?.value.leafUuid;
+  ensure(leaf, 'ACTIVE_LEAF_MISSING');
+  const branch = [], seen = new Set();
+  while (leaf != null) {
+    ensure(!seen.has(leaf) && nodes.has(leaf), 'ACTIVE_BRANCH_INVALID');
+    seen.add(leaf);
+    const row = nodes.get(leaf);
+    if (['user', 'assistant'].includes(row.value.type) && !row.value.isSidechain) branch.push(row);
+    leaf = row.value.parentUuid;
+  }
+  branch.reverse();
+  const users = branch.filter(r => r.value.type === 'user' && !r.value.isMeta
+    && canonical(r.value.humanInput?.text) === canonical(prompt));
+  ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
+  const start = branch.indexOf(users[0]);
+  const turn = branch.slice(start);
+  const skillContexts = new Set(turn.filter(row => qwenSkillContext(row, nodes)).map(row => row.line));
+  ensure(!turn.slice(1).some(r => r.value.type === 'user' && !skillContexts.has(r.line) && !(
+    Array.isArray(r.value.message?.content) && r.value.message.content.length
+    && r.value.message.content.every(b => b.type === 'tool_result'))), 'ADDITIONAL_USER_TURN');
+  // Parallel tool results may be siblings of the active parent chain.
+  // Reattach only direct result children of calls owned by this exact turn.
+  const owners = new Map();
+  for (const row of turn) if (row.value.type === 'assistant'
+      && Array.isArray(row.value.message?.content)) {
+    for (const block of row.value.message.content) if (block.type === 'tool_use') {
+      ensure(!owners.has(block.id), 'TOOL_CALL_INVALID');
+      owners.set(block.id, row.value.uuid);
+    }
+  }
+  const included = new Set(turn.map(row => row.line));
+  const results = rows.filter(row => !included.has(row.line) && row.value.type === 'user'
+    && !row.value.isSidechain && Array.isArray(row.value.message?.content)
+    && row.value.message.content.length && row.value.message.content.every(block =>
+      block.type === 'tool_result' && owners.has(block.tool_use_id)
+      && owners.get(block.tool_use_id) === row.value.parentUuid));
+  return [...turn, ...results].sort((a, b) => a.line - b.line)
+    .map(row => skillContexts.has(row.line) ? {...row, nativeMeta: 'skill_context'} : row);
+}
+
+function qwenUsage(rows, requestIds, sid, product) {
+  if (!requestIds.size || !Array.isArray(rows) || !rows.length) return null;
+  if (rows.some(row => (row.session_id ?? sid) !== sid || (row.sessionId ?? sid) !== sid)) return null;
+  const relevant = rows.filter(r => ['model.request.started', 'model.response.completed',
+    'turn.started', 'turn.finished', 'input.prompt.submitted'].includes(r.type));
+  const turns = new Set(relevant.filter(r => requestIds.has(r.request_id)).map(r => r.turn_id));
+  if (turns.size !== 1 || ![...turns][0]) return null;
+  const turn = relevant.filter(r => r.turn_id === [...turns][0]);
+  const events = new Map();
+  for (const row of turn) {
+    const key = row.type + ':' + (row.type.startsWith('model.') ? row.request_id : '');
+    if (!row.data || (events.has(key) && !same(events.get(key).data, row.data))) return null;
+    events.set(key, row);
+  }
+  const started = events.get('turn.started:')?.data, submitted = events.get('input.prompt.submitted:')?.data;
+  if (started?.is_subagent !== false || started?.is_meta || submitted?.is_subagent || submitted?.is_meta) return null;
+  const requests = [...events.values()].filter(r => r.type === 'model.request.started');
+  const responses = [...events.values()].filter(r => r.type === 'model.response.completed');
+  if (!requests.length || requests.length !== responses.length
+      || [...requestIds].some(id => !requests.some(r => r.request_id === id))
+      || requests.some(r => !responses.some(v => v.request_id === r.request_id))) return null;
+  const keys = ['input_tokens', 'output_tokens', 'cache_read_input_tokens'];
+  const counts = data => keys.map(key => data?.[key]);
+  const valid = data => counts(data).every(n => Number.isSafeInteger(n) && n >= 0)
+    && data.cache_read_input_tokens <= data.input_tokens && data.input_tokens + data.output_tokens > 0;
+  if (responses.some(r => r.data.provider !== 'qoder' || !valid(r.data))) return null;
+  const total = keys.map(key => responses.reduce((n, r) => n + r.data[key], 0));
+  const finished = events.get('turn.finished:')?.data;
+  if (!valid(finished) || !same(total, counts(finished))) return null;
+  if (product.usage && !same(total, [product.usage.prompt_tokens, product.usage.completion_tokens, product.usage.cached_tokens])) return null;
+  return {input_tokens: total[0], output_tokens: total[1], cache_tokens: total[2], request_count: requests.length};
+}
+
+export function analyzeProduct(bytes, input) {
+  const { product, identity, prompt, guest_cwd: cwd, requested_model: model, report,
+    product_report: productReport, diagnostics, ownership } = input;
+  ensure(['qwenwork', 'doubaowork'].includes(product), 'UNSUPPORTED');
+  const adapter = `agentcube-${product}-native`;
+  ensure(report?.schema_version === 2 && report.status === 'completed', 'CONTROLLER_NOT_COMPLETED');
+  ensure(productReport?.product_report === true && productReport.status === 'completed'
+    && productReport.completion_source === `${product}_native_trace`, 'NATIVE_SOURCE_REQUIRED');
+  ensure(pathEqual(productReport.workflow?.workspace, cwd) && productReport.workflow.model === model
+    && productReport.workflow.permission === 'full_access', 'WORKFLOW_MISMATCH');
+  ensure(diagnostics?.product === product && diagnostics.status === 'succeeded'
+    && diagnostics.instruction_sha256 === sha(Buffer.from(prompt))
+    && same(diagnostics.workflow, productReport.workflow), 'DISPATCH_UNVERIFIED');
+  const effort = input.requested_effort === 'none' ? null : input.requested_effort ?? null;
+  if (product === 'doubaowork') ensure(productReport.workflow.runtime_profile === 'wildclawbench.doubaowork-runtime/v1'
+    && productReport.workflow.prompt_transport === 'unchanged', 'RUNTIME_UNVERIFIED');
+  if (product === 'doubaowork') ensure(typeof productReport.workflow.actual_model === 'string'
+    && productReport.workflow.actual_model.replaceAll(' ', '').toLowerCase().startsWith(model.replaceAll(' ', '').toLowerCase()), 'MODEL_READBACK_MISMATCH');
+  if (product === 'doubaowork' && 'prompt_verified_sha256' in productReport.workflow)
+    ensure(productReport.workflow.prompt_verified_sha256 === sha(Buffer.from(prompt)), 'PROMPT_READBACK_UNVERIFIED');
+  if (product === 'doubaowork' && effort) {
+    ensure(productReport.workflow.reasoning === effort && productReport.workflow.reasoning_verified === true
+      && productReport.workflow.actual_reasoning === {low: '低', medium: '中', high: '高'}[effort]
+      && productReport.workflow.actual_model.split(/\s+/).at(-1) === productReport.workflow.actual_reasoning, 'REASONING_UNVERIFIED');
+  }
+  const sid = productReport.session_id;
+  if (product === 'doubaowork' && productReport.workflow.native_navigation) {
+    const navigation = productReport.workflow.native_navigation;
+    ensure(navigation.source === 'native-uia-document-url/v1' && navigation.conversation_id === sid
+      && navigation.uri === `chrome://doubaowork-chat/chat/${sid}`
+      && navigation.prompt_sha256 === sha(Buffer.from(prompt)), 'NAVIGATION_BINDING_MISMATCH');
+  }
+  ensure(typeof sid === 'string' && sid.length > 0 && ownership?.session_id === sid
+    && ownership.changed_count === 1 && ownership.fresh === true, 'FRESH_SESSION_REQUIRED');
+  ensure(ownership.raw_sha256 === sha(bytes), 'RAW_HASH_MISMATCH');
+  const rows = bytes.toString('utf8').replace(/^\uFEFF/, '').split('\n')
+    .map((line, i) => ({line: i + 1, text: line})).filter(r => r.text.trim())
+    .map(r => ({line: r.line, value: JSON.parse(r.text)}));
+  ensure(rows.length && rows.every(r => r.value && typeof r.value === 'object'), 'RAW_INVALID');
+  let scoped = rows, promptKind = 'exact-native-user';
+  if (product === 'qwenwork') scoped = qwenTurn(rows, prompt, sid);
+  else {
+    const users = rows.filter(r => r.value.role === 'user');
+    if (users.length) {
+      ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
+      const actual = canonical(textOf(users[0].value.content));
+      ensure([canonical(prompt), canonical(prompt + deliveryHint)].includes(actual), 'PROMPT_MISMATCH');
+      promptKind = actual === canonical(prompt) ? 'exact-native-user' : 'doubaowork-controller-delivery-hint';
+      scoped = rows.slice(rows.indexOf(users[0]));
+    } else promptKind = 'fresh-session-controller-instruction-hash';
+  }
+  for (const {value} of scoped) if (value.cwd) ensure(pathEqual(value.cwd, cwd), 'WORKSPACE_MISMATCH');
+  const events = [], calls = new Map(), results = new Map();
+  const emit = (row, type, value) => {
+    events.push({schema_id: 'urn:wildclawbench:schema:general-e2e:transcript-event:v1', schema_version: 1,
+      identity, event_id: `native-L${row.line}-${events.length}`, sequence: events.length,
+      occurred_at: stamp(row.value.timestamp), type,
+      source: {adapter, raw_ref: `raw/${input.raw_name}#L${row.line}`, redacted: false}, ...value});
+  };
+  const call = (row, id, name, args) => {
+    ensure(typeof id === 'string' && id && typeof name === 'string' && name && !calls.has(id), 'TOOL_CALL_INVALID');
+    if (typeof args === 'string') { try { args = JSON.parse(args); } catch {} }
+    calls.set(id, {call_id: id, call_sequence: events.length});
+    emit(row, 'tool_call', {tool: {call_id: id, name, arguments: args}});
+  };
+  const result = (row, id, content, error) => {
+    ensure(typeof id === 'string' && id && !results.has(id), 'TOOL_RESULT_INVALID');
+    results.set(id, events.length);
+    emit(row, 'tool_result', {content: textOf(content), tool: {call_id: id, result: content, status: error ? 'error' : 'unknown'}});
+  };
+  let final = null, finalRow = null;
+  for (const row of scoped) {
+    const r = row.value, role = product === 'qwenwork' ? r.type : r.role;
+    const content = product === 'qwenwork' ? r.message?.content : r.content;
+    const text = textOf(content);
+    if (['user', 'assistant'].includes(role) && text) {
+      if (product === 'qwenwork' && row.nativeMeta === 'skill_context')
+        emit(row, 'status', {content: text, native_status: row.nativeMeta});
+      else emit(row, `${role}_message`, {role, content: text});
+    }
+    if (role === 'assistant') {
+      const blocks = product === 'qwenwork' ? (Array.isArray(content) ? content : []) : [];
+      const toolCalls = product === 'qwenwork' ? blocks.filter(b => b.type === 'tool_use') : r.tool_calls ?? [];
+      for (const b of toolCalls) call(row, b.id, b.name ?? b.function?.name, b.input ?? b.function?.arguments);
+      if (toolCalls.length) { final = null; finalRow = null; }
+      else if (text.trim()) { final = text.trim(); finalRow = row; }
+    }
+    if (product === 'qwenwork' && Array.isArray(content)) for (const b of content) {
+      if (b.type === 'tool_result') result(row, b.tool_use_id, b.content, b.is_error);
+      if (b.type === 'thinking' && b.thinking) emit(row, 'status', {content: b.thinking, native_status: 'reasoning'});
+    }
+    if (product === 'doubaowork' && role === 'tool') result(row, r.tool_call_id, content, r.is_error);
+  }
+  ensure(final && finalRow === scoped.at(-1), 'NATIVE_TERMINAL_MISSING');
+  const missing = [];
+  if ([...calls.keys()].some(id => !results.has(id)) || [...results.keys()].some(id => !calls.has(id))) missing.push('native-tool-trajectory-incomplete');
+  if ([...calls].some(([id, c]) => results.has(id) && results.get(id) < c.call_sequence)) missing.push('native-tool-order-invalid');
+  const started = product === 'qwenwork' ? stamp(scoped[0].value.timestamp) : report.accepted_at;
+  const finished = product === 'qwenwork' ? stamp(finalRow.value.timestamp) : report.finished_at;
+  const elapsed = started && finished ? Date.parse(finished) - Date.parse(started) : null;
+  ensure(elapsed === null || elapsed >= 0, 'TIMING_INVALID');
+  const anchors = new Set(scoped.map(r => r.value.requestTokenAnchor?.requestId).filter(Boolean));
+  const usage = product === 'qwenwork' ? qwenUsage(input.usage_rows, anchors, sid, productReport) : null;
+  const metric = (value, basis) => ({value, status: value == null ? 'unavailable' : 'observed', basis});
+  const terminal = productReport.workflow.native_terminal;
+  if (product === 'doubaowork' && terminal) ensure(terminal.source === 'native-uia-completion-footer/v1'
+    && terminal.conversation_id === sid && Number.isSafeInteger(terminal.agent_duration_seconds)
+    && terminal.agent_duration_seconds >= 0, 'NATIVE_TIMING_UNVERIFIED');
+  const agentSeconds = product === 'qwenwork' && elapsed != null ? elapsed / 1000
+    : product === 'doubaowork' && terminal ? terminal.agent_duration_seconds : null;
+  const metrics = {usage: {
+    input_tokens: metric(usage?.input_tokens ?? null, 'bound QwenWork session segments reconciled with turn.finished'),
+    output_tokens: metric(usage?.output_tokens ?? null, 'bound QwenWork session segments reconciled with turn.finished'),
+    total_tokens: metric(usage ? usage.input_tokens + usage.output_tokens : null, 'input plus output'),
+    cache_read_input_tokens: metric(usage?.cache_tokens ?? null, 'bound request cache usage'),
+    cache_creation_input_tokens: metric(null, 'not exposed'), reasoning_output_tokens: metric(null, 'not exposed')},
+    requests: {request_count: metric(usage?.request_count ?? null, 'bound reconciled model request IDs'), request_attempt_count: metric(null, 'not exposed')},
+    tools: {call_count: metric(missing.length ? null : calls.size, 'unique native tool IDs with paired results')},
+    timing: {duration_seconds: metric(product === 'doubaowork' && elapsed != null ? elapsed / 1000 : null, 'controller accepted_at to finished_at on same clock'),
+      agent_duration_seconds: metric(agentSeconds, product === 'doubaowork' && terminal
+        ? 'native completion footer scoped to the acknowledged conversation'
+        : 'native user to terminal timestamps; no synthetic ATIF timestamps')}};
+  if (product === 'doubaowork') for (const field of Object.values(metrics.usage)) field.basis = 'DoubaoWork does not expose token usage';
+  const nativeModels = [...new Set(scoped.map(r => r.value.message?.model ?? r.value.model).filter(Boolean))];
+  return {schema: 'wildclawbench.agentcube-product-native-binding/v1', adapter, identity,
+    session: {session_id: sid, thread_id: null, turn_id: sid, cwd, lifecycle_generation: null},
+    actual_model: model, native_model: nativeModels.length === 1 ? nativeModels[0] : null,
+    model_verification: 'controller-native-menu-readback', reasoning_effort: effort,
+    prompt_sha256: sha(Buffer.from(prompt)), prompt_transport: {kind: promptKind}, raw_sha256: sha(bytes),
+    user_line: scoped[0].line, terminal_line: finalRow.line, native_event_count: rows.length,
+    filtered_native_event_count: rows.length - scoped.length, events, calls: [...calls].map(([id, c]) => ({...c, result_sequence: results.get(id)})),
+    missing, final_response: final, usage, native_started_at: started, native_finished_at: finished,
+    native_duration_ms: agentSeconds == null ? null : agentSeconds * 1000,
+    native_resources: {metrics, collection: {warnings: usage ? [] : [`${product}-token-usage-unavailable`]}},
+    controller_binding: {product, product_report: productReport, diagnostics, ownership, usage_rows: input.usage_rows ?? []}};
+}
+
+export async function verifyAgentCubeProduct({unitRoot, traceRoot, index, stateBytes, record}) {
+  const state = JSON.parse(stateBytes), bound = state.native_binding;
+  ensure(['qwenwork', 'doubaowork'].includes(state.unit?.harness)
+    && bound?.adapter === `agentcube-${state.unit.harness}-native` && index.adapter?.id === bound.adapter, 'ARCHIVE_PROFILE');
+  const safeRead = async (root, ref) => {
+    const path = resolve(root, ref), rel = relative(root, path);
+    ensure(!isAbsolute(rel) && rel !== '..' && !rel.startsWith('../') && !(await lstat(path)).isSymbolicLink(), 'ARCHIVE_PATH');
+    return readFile(path);
+  };
+  ensure(index.raw_trace?.length === 1, 'ARCHIVE_RAW_AMBIGUOUS');
+  const raw = await safeRead(traceRoot, index.raw_trace[0].path);
+  const prompt = (await safeRead(unitRoot, record.prompt?.effective_file ?? relative(unitRoot, resolve(traceRoot, '../execution/PROMPT.md')))).toString('utf8');
+  const replay = analyzeProduct(raw, {identity: record.identity, prompt, guest_cwd: bound.session.cwd,
+    requested_model: state.unit.model, requested_effort: state.unit.reasoning_effort, report: state.report, raw_name: index.raw_trace[0].path.split('/').at(-1), ...bound.controller_binding});
+  ensure(replay.raw_sha256 === bound.raw_sha256 && same(replay.session, bound.session)
+    && replay.prompt_sha256 === bound.prompt_sha256 && replay.final_response === bound.final_response
+    && same(replay.native_resources, bound.native_resources) && !replay.missing.length, 'ARCHIVE_REPLAY_DRIFT');
+  const transcript = (await safeRead(traceRoot, index.transcript.path)).toString('utf8').trim().split('\n').map(JSON.parse);
+  ensure(same(transcript, replay.events), 'ARCHIVE_TRANSCRIPT_DRIFT');
+  ensure((await safeRead(unitRoot, record.evidence.final_response_path)).toString('utf8') === replay.final_response, 'ARCHIVE_FINAL_DRIFT');
+  const cleanup = state.process_cleanup;
+  ensure(cleanup?.success === true && cleanup.phase === 'completed' && cleanup.after?.length === 0
+    && cleanup.quiet_observed_milliseconds >= 5000 && pathEqual(cleanup.workspace, bound.session.cwd), 'ARCHIVE_CLEANUP');
+  return {status: 'PASS', adapter: bound.adapter};
+}

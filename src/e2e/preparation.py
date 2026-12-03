@@ -14,7 +14,7 @@ from . import DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE, DEFA
 from .artifacts import inventory, copy_stream_readonly, _protect, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .store import BatchStore, controller_lock
-from . import preprocessing
+from . import doubao_serial, preprocessing
 
 
 PLAN_SCHEMA = "wildclawbench.sandbox-batch-plan/v1"
@@ -331,7 +331,9 @@ def normalize_plan(raw: dict) -> dict:
             raise E2EError("HARNESS_UNIT_UNKNOWN_KEYS")
         default_template = (
             DEFAULT_CHATGPT_DESKTOP_TEMPLATE
-            if raw_unit.get("harness") == "chatgpt-desktop" else DEFAULT_AGENTCUBE_TEMPLATE
+            if raw_unit.get("harness") == "chatgpt-desktop" else
+            "winarena-pc-20261130-a" if raw_unit.get("harness") == "qwenwork" else
+            doubao_serial.TEMPLATE if raw_unit.get("harness") == "doubaowork" else DEFAULT_AGENTCUBE_TEMPLATE
         )
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
                 "model": raw_unit.get("model"), "reasoning_effort": raw_unit.get("reasoning_effort"),
@@ -340,7 +342,7 @@ def normalize_plan(raw: dict) -> dict:
                 "timeout_override": raw_unit.get("timeout_override", plan["timeout_override"])}
         if not isinstance(unit["model"], str) or not unit["model"].strip():
             raise E2EError("TESTED_MODEL_REQUIRED")
-        if unit["harness"] not in {"astronstudio", "workbuddy", "chatgpt-desktop"} or unit["backend"] != "agentcube":
+        if unit["harness"] not in {"astronstudio", "workbuddy", "chatgpt-desktop", "qwenwork", "doubaowork"} or unit["backend"] != "agentcube":
             raise E2EError("SANDBOX_DRIVER_UNAVAILABLE: " + str(unit["harness"]))
         if type(unit["max_concurrency"]) is not int or unit["max_concurrency"] < 1:
             raise E2EError("UNIT_CONCURRENCY_INVALID")
@@ -357,6 +359,15 @@ def normalize_plan(raw: dict) -> dict:
                 unit["chatgpt_permission"] = permission
             elif unit["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
                 unit["chatgpt_permission"] = "full access"
+        elif unit["harness"] == "doubaowork":
+            unit["max_concurrency"] = 1
+            if unit["reasoning_effort"] not in {None, "none", "low", "medium", "high"}:
+                raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
+            if unit["reasoning_effort"] == "none": unit["reasoning_effort"] = None
+        elif unit["harness"] == "qwenwork":
+            if unit["reasoning_effort"] not in {None, "none"}:
+                raise E2EError("PRODUCT_REASONING_NOT_SUPPORTED: model tier is selected through model")
+            unit["reasoning_effort"] = None
         elif unit["reasoning_effort"] is not None and str(unit["reasoning_effort"]).casefold() not in {"none", "high", "max"}:
             raise E2EError("ASTUDIO_REASONING_UNSUPPORTED")
         if "chatgpt_permission" in raw_unit and unit["harness"] != "chatgpt-desktop":
@@ -392,6 +403,8 @@ def normalize_plan(raw: dict) -> dict:
         units.append(unit)
     if len({unit["unit_id"] for unit in units}) != len(units):
         raise E2EError("UNIT_ID_DUPLICATE")
+    if all(unit["harness"] == "doubaowork" for unit in units):
+        plan["execution_concurrency"] = 1
     plan["units"] = units
     return plan
 
