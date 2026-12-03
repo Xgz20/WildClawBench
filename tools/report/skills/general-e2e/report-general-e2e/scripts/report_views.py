@@ -650,6 +650,8 @@ def build_views(data, references):
             readback += " · " + " / ".join(sorted(set(verified)))
         if platform_report:
             model = configured_model_name(unit["model"], references)
+            if connection := unit.get("custom_model"):
+                model = f"三方 · {connection['display_name']} · {connection['provider_name']}"
         else:
             models, known, dispatched_count, undispatched_count = verified_model_scope(rows)
             model_id = next(iter(models)) if known else None

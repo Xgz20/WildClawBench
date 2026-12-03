@@ -60,10 +60,17 @@ EXPECTED_COMPONENTS: Tuple[SharedComponentSpec, ...] = (
         vendor_root="vendor/e2e-shared/sqlite-snapshot", entrypoints=("index.mjs",),
     ),
     SharedComponentSpec(
-        name="general-resource-supplements", version="1.3.22",
+        name="general-resource-supplements", version="1.3.25",
         source_root="tools/report/e2e-shared/general-resource-supplements",
         vendor_root="vendor/e2e-shared/general-resource-supplements",
-        entrypoints=("astronstudio-final-prefix-divergence.mjs", "astronstudio-runtime-interruption.mjs", "index.mjs", "archive_astronstudio_trace.mjs", "collect_astronstudio_resource_metrics.mjs", "astronstudio-rollout.mjs", "astronstudio-native-provider-log.mjs", "astronstudio-terminal-final-recapture.mjs", "astronstudio-terminal-projection.mjs", "agentcube-native-binding.mjs", "agentcube-native-resource.mjs", "agentcube-workbuddy-binding.mjs"),
+        entrypoints=(
+            "astronstudio-final-prefix-divergence.mjs", "astronstudio-runtime-interruption.mjs",
+            "index.mjs", "archive_astronstudio_trace.mjs", "collect_astronstudio_resource_metrics.mjs",
+            "astronstudio-rollout.mjs", "astronstudio-native-provider-log.mjs",
+            "astronstudio-terminal-final-recapture.mjs", "astronstudio-terminal-projection.mjs",
+            "agentcube-native-binding.mjs", "agentcube-native-resource.mjs",
+            "agentcube-workbuddy-binding.mjs", "agentcube-product-binding.mjs",
+        ),
     ),
     SharedComponentSpec(
         name="qwenwork-native-state", version="1.1.0",
@@ -166,6 +173,13 @@ EXPECTED_COMPONENTS: Tuple[SharedComponentSpec, ...] = (
         vendor_root="vendor/e2e-shared/general-contracts",
         entrypoints=("validator.py", "execution_state.py", "schemas/general-execution-state-v1.schema.json",
                      "collection_validation.py", "schemas/trace-index-v2.schema.json", "utf8_redecode.py", "astronstudio_terminal_projection.py"),
+    ),
+    SharedComponentSpec(
+        name="web-3d",
+        version="1.0.0",
+        source_root="src/wildclawbench_web3d",
+        vendor_root="vendor/e2e-shared/web-3d",
+        entrypoints=("__init__.py", "dimensions.json"),
     ),
 )
 

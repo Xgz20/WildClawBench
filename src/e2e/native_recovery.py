@@ -126,7 +126,7 @@ def recover_native_terminal(root: Path, *, execution_key: str, capsule: Path,
             prompt=execution_prompt(staging, (inside(root, task["input_root"]) / "execution/PROMPT.md").read_bytes(),
                                     row.get("prompt")).decode("utf-8"),
             guest_cwd=GUEST_WORKSPACE, requested_model=(row.get("native_builtin_model") or {}).get("slug", unit["model"]),
-            requested_effort=unit.get("reasoning_effort"), report=report)
+            requested_effort=unit.get("reasoning_effort"), report=report, custom_model=bool(unit.get("custom_model")))
         _require(not binding["missing"], "RECOVERY_NATIVE_TRACE_INCOMPLETE")
         collect = staging / "collect/workspace"
         _require(not collect.exists(), "RECOVERY_COLLECTION_ALREADY_EXISTS")

@@ -20,7 +20,7 @@ from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .trace import normalize_rollout, windows_equal
-from . import preprocessing, windows_preprocess
+from . import custom_models, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
 
@@ -253,7 +253,10 @@ class AStudioSandboxDriver:
             raise ObservationPaused("EXECUTION_OBSERVER_STOPPED")
 
     def preflight(self):
-        if self.unit["model"].casefold().startswith(("custom/","third-party/")) or "://" in self.unit["model"]:
+        if self.unit.get("custom_model"):
+            if self.config.astudio_runtime and self.config.astudio_runtime.get("version") != "3.7.1":
+                raise E2EError("CUSTOM_MODEL_ASTUDIO_RUNTIME_UNSUPPORTED")
+        elif self.unit["model"].casefold().startswith(("custom/","third-party/")) or "://" in self.unit["model"]:
             raise E2EError("CUSTOM_TESTED_MODELS_NOT_SUPPORTED")
         self.failure_retention_seconds = read_json(self.batch / "batch.json")["plan"].get("failure_retention_seconds", 0) if getattr(self, "batch", None) and (self.batch / "batch.json").is_file() else 0
         if self.config.required_expire_ttl(self.unit["timeout_override"], failure_retention_seconds=self.failure_retention_seconds) > self.config.expire_ttl:
@@ -320,6 +323,8 @@ class AStudioSandboxDriver:
                 self.checkpoint()
                 windows_preprocess.bind_running_acode(self, row["session_id"], powershell, required=False)
         result = self.client.await_job(row["session_id"], job, control_timeout=remaining, heartbeat=heartbeat)
+        if name == custom_models.PREPARE_JOB:
+            result = custom_models.public_job_result(result)
         job["result"] = result
         self._phase(self.store.get(self.key)["phase"], jobs=jobs)
         if result["exit_code"] != 0:
@@ -415,6 +420,8 @@ try {
                 product_config["ui"]["reasoning"] = self.unit["reasoning_effort"]
         if self.product == "chatgpt-desktop":
             product_config = self._desktop_product_config()
+        if self.unit.get("custom_model"):
+            custom_models.apply_to_run(self, sid, product_config)
         request = {"schema_version": 2, "product": self.product, "instruction_file": "/run/wgui/instruction.txt",
                    "workspace": {"guest": GUEST_WORKSPACE}, "timeout_sec": self.unit["timeout_override"],
                    "product_config": product_config}
@@ -426,7 +433,7 @@ try {
         self._checked_job("workspace-upload", WGUI + " workspace upload --source /workspace/input --guest " + shlex.quote(GUEST_WORKSPACE))
         from . import windows_workspace
         windows_workspace.install(self, sid, powershell)
-        if self.product == "astudio" and self.unit["model"].casefold() in ASTUDIO_CATALOG_MODELS:
+        if self.product == "astudio" and not self.unit.get("custom_model") and self.unit["model"].casefold() in ASTUDIO_CATALOG_MODELS:
             mapping = read_astudio_native_model(self.client, sid, self.unit["model"])
             previous = self.store.get(self.key).get("native_builtin_model")
             if previous and previous["slug"] != mapping["slug"]:
@@ -554,7 +561,7 @@ try {
 
     def _native_model(self):
         model = self.unit["model"]
-        if self.product == "astudio" and model.casefold() in ASTUDIO_CATALOG_MODELS:
+        if self.product == "astudio" and not self.unit.get("custom_model") and model.casefold() in ASTUDIO_CATALOG_MODELS:
             mapping = self.store.get(self.key).get("native_builtin_model")
             if mapping:
                 return mapping["slug"]
@@ -581,6 +588,7 @@ try {
             try:
                 binding = normalize_rollout(local, identity=identity, prompt=prompt, guest_cwd=GUEST_WORKSPACE,
                                             requested_model=self._native_model(), requested_effort=self.unit.get("reasoning_effort"), report=report,
+                                            custom_model=bool(self.unit.get("custom_model")),
                                             desktop=self.product == "chatgpt-desktop")
                 bound.append((local, binding))
             except E2EError as error:
@@ -602,6 +610,8 @@ try {
         from . import windows_workspace
         self.preflight()
         row = self.store.get(self.key)
+        if self.unit.get("custom_model") and not row.get("dispatch_armed_at"):
+            custom_models.credential(self.unit["custom_model"])
         runtime = self.config.public()
         if row.get("runtime") and row["runtime"] != runtime:
             raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
@@ -618,6 +628,8 @@ try {
             workspace_environment.prepare(self, sid, powershell)
             self._prepare_runtime(sid)
             windows_preprocess.apply_recipe(self, sid, self.preprocess_recipe, WGUI, powershell)
+            if self.unit.get("custom_model"):
+                custom_models.prepare(self, sid, WGUI)
             self._upload(sid)
             windows_preprocess.verify_remote_plugins(self, sid, self.preprocess_recipe, powershell)
             windows_preprocess.verify_prompt_plugins(self, sid, WGUI, powershell)
@@ -813,13 +825,24 @@ print(json.dumps({
     'workbuddy_permission_forwarded': permission_forwarded,
 }))"""
         value=json.loads(self.client.checked(sid,"/opt/wgui-venv/bin/python -c "+shlex.quote(script),timeout=30))
+        if not value.get("workbuddy_permission_forwarded") and self.unit.get("template") == custom_models.TEMPLATE:
+            # This template grants and reads back full access in the native
+            # runner itself. Trust that path only for the reviewed guest pair.
+            expected = {
+                "ui_driver.py": "3f94f73baa15b38d66ddd29c2026ee3e96f417b6deba3b4cd2492b943f116d12",
+                "ui_automation.py": "89f6e3959d3b898ef29309bc7322036781eefd4972e3a0d8fe793a790bfea2b9",
+            }
+            observed = {name: hashlib.sha256(self.client.download(
+                sid, "/shared/wgui/guest/products/workbuddy/" + name)).hexdigest() for name in expected}
+            value.update(workbuddy_full_access_pinned=observed == expected, workbuddy_guest_sha256=observed)
         atomic_json(self.staging/"metadata/controller-capabilities.json",value)
         if 'workbuddy' not in value.get('products',[]):raise E2EError('DEPLOYED_CONTROLLER_WORKBUDDY_UNSUPPORTED')
         self.ui_fields=set(value.get('ui_fields',[]))
         if self.unit.get('max_mode') and 'max_mode' not in self.ui_fields:raise E2EError('DEPLOYED_CONTROLLER_MAX_MODE_UNSUPPORTED')
         if self.unit.get("workbuddy_full_access") is False:
             raise E2EError("GENERAL_E2E_FULL_ACCESS_REQUIRED: sandbox unit requests default permissions")
-        if "permission" not in self.ui_fields or not value.get("workbuddy_permission_forwarded"):
+        explicit = "permission" in self.ui_fields and value.get("workbuddy_permission_forwarded")
+        if not explicit and not value.get("workbuddy_full_access_pinned"):
             raise E2EError("WORKBUDDY_PERMISSION_NOT_SUPPORTED: 正式评测要求控制器显式传递并核验完全访问")
 
     def _bound_native(self,sid,before,report,identity,prompt,stage):

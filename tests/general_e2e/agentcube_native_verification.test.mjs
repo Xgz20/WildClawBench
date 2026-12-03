@@ -78,6 +78,24 @@ async function searchFixture(t, parserFailure = false) {
   return { ...value, call, result };
 }
 
+test('AStudio prepared model alias is bound to the exact custom model ID', async t => {
+  const value = await fixture(t);
+  const provider = Buffer.from('11111111-2222-3333-4444-555555555555').toString('base64');
+  const model = 'org/My-model';
+  const alias = 'custom/' + provider + '/1/' + Buffer.from(model).toString('base64');
+  value.rows[1].payload.model = alias;
+  value.state.unit = {...value.state.unit, model, reasoning_effort: null, custom_model: {api_format: 'openai_response'}};
+  value.state.native_binding.native_model = alias;
+  value.record.model = {requested_id: model, actual_id: model};
+  await value.rewriteRaw();
+  await value.verify();
+  value.record.model.actual_id = model.toLowerCase();
+  await assert.rejects(value.verify(), /MODEL_BINDING_MISMATCH/);
+  value.record.model.actual_id = model;
+  value.state.native_binding.native_model = model;
+  await assert.rejects(value.verify(), /MODEL_BINDING_MISMATCH/);
+});
+
 test('client tool search is counted and its catalog is independently verified', async t => {
   const value = await searchFixture(t);
   assert.equal((await value.verify()).native_tool_calls, 2);

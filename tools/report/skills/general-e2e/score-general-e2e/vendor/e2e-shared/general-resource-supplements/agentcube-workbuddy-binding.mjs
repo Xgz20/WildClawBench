@@ -21,17 +21,19 @@ function bindPrompt(user, prompt, product) {
   let kind = 'workbuddy-user-query';
   let droppedLinefeeds;
   if (observed !== expected) {
-    // WorkBuddy 5.9.3 can collapse consecutive linefeeds in the native text block.
-    // Keep nonempty line boundaries, the single-line task, and every other character exact.
+    // These versions collapse consecutive linefeeds in the native input-text
+    // block. Preserve all other characters and nonempty line boundaries.
     const sections = expected.split(/\n+任务：\n+/);
-    const collapsed = wrapped && product.product_version === '5.9.3'
+    const legacyInlineContext = product.product_version === '5.9.3'
+      && sections.length === 2 && sections[0].startsWith('工作区公开指令（AGENTS.md）：\n')
+      && sections[1] && !/[\r\n]/.test(sections[1]);
+    const collapsed = wrapped && (legacyInlineContext || product.product_version === '5.12.2')
       && Array.isArray(user.content) && user.content.length === 1 && user.content[0].type === 'input_text'
       && nativePrompt.startsWith('<system-reminder data-role="user-context">')
-      && sections.length === 2 && sections[0].startsWith('工作区公开指令（AGENTS.md）：\n')
-      && sections[1] && !/[\r\n]/.test(sections[1])
       && expected.replace(/\n{2,}/g, '\n') === observed;
     ensure(collapsed, 'WORKBUDDY_PROMPT_MISMATCH');
-    kind = 'workbuddy-user-query-inline-context-blank-lines-collapsed';
+    kind = legacyInlineContext ? 'workbuddy-user-query-inline-context-blank-lines-collapsed'
+      : 'workbuddy-user-query-blank-lines-collapsed';
     droppedLinefeeds = expected.length - observed.length;
   }
   return {kind, native_message_sha256: sha(Buffer.from(nativePrompt)),
@@ -101,12 +103,25 @@ export function analyzeWorkBuddy(bytes, input) {
     const r=structuredClone(value),pd=r.providerData;if(!pd?.messageId)return r;
     const raw=pd.rawUsage,usage=pd.usage;
     if(!raw){delete pd.usage;return r;}
-    ensure([raw.prompt_tokens,raw.completion_tokens,raw.total_tokens].every(v=>Number.isSafeInteger(v)&&v>=0)
-      &&raw.total_tokens===raw.prompt_tokens+raw.completion_tokens,'WORKBUDDY_RAW_USAGE_INVALID');
-    if(usage)ensure(usage.inputTokens===raw.prompt_tokens&&usage.outputTokens===raw.completion_tokens&&usage.totalTokens===raw.total_tokens,'WORKBUDDY_RAW_USAGE_MISMATCH');
-    pd.usage={requests:1,inputTokens:raw.prompt_tokens,outputTokens:raw.completion_tokens,totalTokens:raw.total_tokens,
-      ...(raw.prompt_tokens_details?.cached_tokens!=null?{inputTokensDetails:[{cached_tokens:raw.prompt_tokens_details.cached_tokens}]}:{}),
-      ...(raw.completion_tokens_details?.reasoning_tokens!=null?{outputTokensDetails:[{reasoning_tokens:raw.completion_tokens_details.reasoning_tokens}]}:{})};
+    const normalized = product.product_version === '5.12.2' && !('prompt_tokens' in raw) && 'inputTokens' in raw;
+    const inputTokens = normalized ? raw.inputTokens : raw.prompt_tokens;
+    const outputTokens = normalized ? raw.outputTokens : raw.completion_tokens;
+    const totalTokens = normalized ? raw.totalTokens : raw.total_tokens;
+    ensure([inputTokens, outputTokens, totalTokens].every(v => Number.isSafeInteger(v) && v >= 0)
+      && totalTokens === inputTokens + outputTokens, 'WORKBUDDY_RAW_USAGE_INVALID');
+    if (usage) ensure(usage.inputTokens === inputTokens && usage.outputTokens === outputTokens
+      && usage.totalTokens === totalTokens, 'WORKBUDDY_RAW_USAGE_MISMATCH');
+    if (normalized && totalTokens === 0) {
+      // The custom provider adapter writes zero-filled counters when usage
+      // was absent from the streamed response.
+      delete pd.usage;
+      return r;
+    }
+    const cache = (normalized ? raw.inputTokensDetails : raw.prompt_tokens_details)?.cached_tokens;
+    const reasoning = (normalized ? raw.outputTokensDetails : raw.completion_tokens_details)?.reasoning_tokens;
+    pd.usage = {requests: 1, inputTokens, outputTokens, totalTokens,
+      ...(cache != null ? {inputTokensDetails: [{cached_tokens: cache}]} : {}),
+      ...(reasoning != null ? {outputTokensDetails: [{reasoning_tokens: reasoning}]} : {})};
     return r;
   });
   const parsed=createNativeResourceMetricParsers({schemaVersion:'wildclawbench.agentcube-workbuddy-resource/v1',version:'0.1.0',scope:'bound-primary-conversation',excludedScope:['unobserved-http-retries','unlinked-child-agents']}).parseWorkBuddy(metricRows.filter(r=>!(r.type==='message'&&r.role==='user'&&r.providerData?.isCompactInternal===true)));

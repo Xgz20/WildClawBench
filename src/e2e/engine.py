@@ -145,7 +145,7 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
                                     guest_cwd=outcome["binding_cwd"] if "binding_cwd" in outcome else
                                     read_json(original / "metadata/native-binding.json")["session"]["cwd"],
                                     requested_model=unit["model"], requested_effort=unit.get("reasoning_effort"), report=outcome["report"],
-                                    desktop=unit["harness"] == "chatgpt-desktop")
+                                    desktop=unit["harness"] == "chatgpt-desktop", custom_model=bool(unit.get("custom_model")))
     if binding["missing"] or outcome["identity"] != receipt["identity"]:
         raise E2EError("SEALED_RESULT_BINDING_INVALID")
     ready = _ready_document(root, item, manifest, unit, task, outcome, binding, receipt)
@@ -289,7 +289,10 @@ def _failure(root, store, item, driver, error, *, final_phase="FAILED"):
         failure["execution_phase"] = final_phase
     try:
         capture = getattr(type(driver), "capture_failure_scene", None)
-        if final_phase == "FAILED" and capture and load_batch(root)["plan"].get("failure_retention_seconds", 0):
+        # Native products store the prepared credential in their own profile.
+        # Release custom model sandboxes instead of exposing a retained desktop.
+        retention = 0 if driver.unit.get("custom_model") else load_batch(root)["plan"].get("failure_retention_seconds", 0)
+        if final_phase == "FAILED" and capture and retention:
             driver.capture_failure_scene()
         preservation = driver.salvage()
         atomic_json(driver.staging / "metadata/failure.json", failure)
@@ -301,7 +304,7 @@ def _failure(root, store, item, driver, error, *, final_phase="FAILED"):
                                      "task_id": item["task_id"], "attempt_id": item["attempt_id"]})
         screenshot = driver.root / "original/evidence/failure-screen.png"
         if final_phase == "FAILED" and preserve_failure(store, item["key"], driver.config.public(),
-                load_batch(root)["plan"].get("failure_retention_seconds", 0), failure=failure, preservation=preservation,
+                retention, failure=failure, preservation=preservation,
                 screenshot=screenshot.relative_to(root).as_posix() if screenshot.is_file() else None):
             return
         cleanup = None

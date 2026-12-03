@@ -171,13 +171,31 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
   'AGENTCUBE_NATIVE_BINDING_INVALID');
   const decodeModel = value => value.startsWith('builtin/')
     ? Buffer.from(value.slice('builtin/'.length), 'base64').toString('utf8') : value;
-  const expectedModel = state.unit.model.toLowerCase() === 'auto' ? 'astronclaw-auto' : state.unit.model;
-  const actualModels = [...new Set(contexts.map(item => decodeModel(String(item.model || ''))))];
-  const recordModel = record.model.actual_id?.toLowerCase() === 'auto' ? 'astronclaw-auto' : record.model.actual_id;
+  let modelMatches;
+  if (state.unit.custom_model) {
+    const aliases = new Set(contexts.map(item => item.model));
+    const alias = [...aliases][0];
+    const encoded = typeof alias === 'string'
+      && alias.match(/^custom\/([A-Za-z0-9+/_-]{48})\/1\/([A-Za-z0-9+/_-]+={0,2})$/);
+    const provider = encoded && Buffer.from(encoded[1], 'base64').toString('utf8');
+    const model = encoded && Buffer.from(encoded[2], 'base64');
+    const standard = encoded && encoded[2].replace(/-/g, '+').replace(/_/g, '/');
+    const canonical = model && model.toString('base64');
+    modelMatches = state.unit.custom_model.api_format === 'openai_response'
+      && aliases.size === 1 && alias === state.native_binding.native_model
+      && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(provider)
+      && (standard === canonical || standard === canonical.replace(/=+$/, ''))
+      && model.equals(Buffer.from(state.unit.model, 'utf8'))
+      && record.model.actual_id === state.unit.model;
+  } else {
+    const expected = state.unit.model.toLowerCase() === 'auto' ? 'astronclaw-auto' : state.unit.model;
+    const actual = [...new Set(contexts.map(item => decodeModel(String(item.model || ''))))];
+    const recorded = record.model.actual_id?.toLowerCase() === 'auto' ? 'astronclaw-auto' : record.model.actual_id;
+    modelMatches = actual.length === 1 && actual[0].toLowerCase() === expected.toLowerCase()
+      && String(recorded).toLowerCase() === actual[0].toLowerCase();
+  }
   requireValue(record.session.verified === true && record.session.thread_id === null
-    && actualModels.length === 1 && actualModels[0].toLowerCase() === expectedModel.toLowerCase()
-    && String(recordModel).toLowerCase() === actualModels[0].toLowerCase()
-    && record.model.requested_id === state.unit.model, 'AGENTCUBE_MODEL_BINDING_MISMATCH');
+    && modelMatches && record.model.requested_id === state.unit.model, 'AGENTCUBE_MODEL_BINDING_MISMATCH');
   if (state.unit.reasoning_effort != null) {
     requireValue(contexts.every(item => String(item.effort).toLowerCase() === state.unit.reasoning_effort.toLowerCase())
       && String(record.model.reasoning_effort).toLowerCase() === state.unit.reasoning_effort.toLowerCase(),

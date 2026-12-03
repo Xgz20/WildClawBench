@@ -101,7 +101,7 @@ def _source_row(core, source, item, task, original_unit, result, target):
                 'import_receipt_path': target / 'verification-receipt.json', 'submission_path': target / 'submission-view.json'}
     task_meta = next(row for row in unit_manifest['tasks'] if row['task_id'] == item['task_id'])
     row = core.build_task_row(selected, task_meta, submission)
-    _native_resource_projection(core, row, record, target)
+    _native_resource_projection(core, row, record, target, custom_model=bool(unit.get("custom_model")))
     if row_result and not score and row_result.get('status') != 'unscored':
         row.update(score_status='evaluation_error', invalid_reason=row_result.get('error'),
                    evaluation={'status': 'evaluation_error', 'error': row_result.get('error')})
@@ -112,7 +112,7 @@ def _source_row(core, source, item, task, original_unit, result, target):
     return row
 
 
-def _native_resource_projection(core, row, record, target):
+def _native_resource_projection(core, row, record, target, *, custom_model=False):
     """Supplement reporting only; original execution, resource and score bytes stay sealed."""
     unit = target / 'unit'
     original = inside(unit, record['resource_metrics_path']) if record.get('resource_metrics_path') else None
@@ -133,7 +133,8 @@ def _native_resource_projection(core, row, record, target):
     prompt = (unit / 'execution/tasks' / task / 'PROMPT.md').read_text(encoding='utf-8')
     binding = normalize_rollout(raw, identity=record['identity'], prompt=prompt,
         guest_cwd=record['session']['cwd'], requested_model=record['model']['requested_id'],
-        requested_effort=record['model'].get('reasoning_effort'), report=read_json(original.parent / 'metadata/report.json'))
+        requested_effort=None if custom_model else record['model'].get('reasoning_effort'),
+        report=read_json(original.parent / 'metadata/report.json'), custom_model=custom_model)
     for key in ('session_id', 'turn_id', 'cwd'):
         if binding['session'][key] != record['session'][key] or index['session'][key] != record['session'][key]:
             raise E2EError('REPORT_NATIVE_RESOURCE_SESSION')
@@ -354,6 +355,9 @@ def build_report(definition: dict, staging: Path):
             unit = {'unit_id': report_unit_id, 'harness': rows[0]['harness'], 'model': rows[0]['model'], 'execution_mode': 'automatic'}
         unit = {**unit, 'unit_id': report_unit_id, 'task_ids': [row['task_id'] for row in rows]}
         summary = core.unit_summary(rows, unit)
+        if original_unit.get("custom_model"):
+            from .custom_models import report_binding
+            summary["custom_model"] = report_binding(original_unit["custom_model"])
         if original_unit['harness']=='workbuddy': summary['execution_options']={'max_mode':original_unit.get('max_mode',False)}
         summary['scorer'] = {key: result['config'].get(key) for key in ['harness', 'model', 'reasoning_effort', 'concurrency', 'timeout_seconds', 'api_format', 'image_id']}
         summary['scorer']['judge_template']=result['config'].get('judge_instructions')

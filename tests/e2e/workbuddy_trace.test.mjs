@@ -28,3 +28,24 @@ test('replay accepts only the observed WorkBuddy inline context newline projecti
   f.rows[0].content = record(collapsed + '\n第二行');
   assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /WORKBUDDY_PROMPT_MISMATCH/);
 });
+
+test('WorkBuddy 5.12.2 binds multiline tasks and reads custom-provider counters', () => {
+  const f = fixture();
+  f.options.prompt = 'First line\n\nSecond line\nThird line';
+  f.options.product_report.product_version = '5.12.2';
+  const prolog = '<system-reminder data-role="user-context">VM</system-reminder>\n';
+  f.rows[0].content = [{type: 'input_text', text: prolog + '<user_query>First line\nSecond line\nThird line</user_query>'}];
+  for (const row of [f.rows[1], f.rows[3]]) {
+    row.providerData.rawUsage = {inputTokens: 100, outputTokens: 10, totalTokens: 110};
+  }
+  const bound = analyzeWorkBuddy(f.bytes(), f.options);
+  assert.equal(bound.prompt_transport.dropped_linefeeds, 1);
+  assert.equal(bound.native_resources.metrics.usage.total_tokens.value, 220);
+  for (const row of [f.rows[1], f.rows[3]]) {
+    row.providerData.rawUsage = {inputTokens: 0, outputTokens: 0, totalTokens: 0};
+    row.providerData.usage = {requests: 1, inputTokens: 0, outputTokens: 0, totalTokens: 0};
+  }
+  assert.equal(analyzeWorkBuddy(f.bytes(), f.options).native_resources.metrics.usage.total_tokens.value, null);
+  f.rows[0].content[0].text = f.rows[0].content[0].text.replace('Second line', 'Different');
+  assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /WORKBUDDY_PROMPT_MISMATCH/);
+});

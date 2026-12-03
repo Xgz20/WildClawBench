@@ -14,7 +14,7 @@ from . import DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE, DEFA
 from .artifacts import inventory, copy_stream_readonly, _protect, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .store import BatchStore, controller_lock
-from . import preprocessing
+from . import custom_models, preprocessing
 
 
 PLAN_SCHEMA = "wildclawbench.sandbox-batch-plan/v1"
@@ -327,7 +327,7 @@ def normalize_plan(raw: dict) -> dict:
     for raw_unit in plan["units"]:
         if not isinstance(raw_unit, dict):
             raise E2EError("HARNESS_UNIT_OBJECT_REQUIRED")
-        if set(raw_unit) - {"unit_id", "harness", "backend", "model", "reasoning_effort", "template", "max_concurrency", "timeout_override", "max_mode", "workbuddy_full_access", "chatgpt_permission", "preprocessing", "prompt_directives", "template_binding"}:
+        if set(raw_unit) - {"unit_id", "harness", "backend", "model", "reasoning_effort", "template", "max_concurrency", "timeout_override", "max_mode", "workbuddy_full_access", "chatgpt_permission", "preprocessing", "prompt_directives", "template_binding", "custom_model"}:
             raise E2EError("HARNESS_UNIT_UNKNOWN_KEYS")
         default_template = (
             DEFAULT_CHATGPT_DESKTOP_TEMPLATE
@@ -386,6 +386,8 @@ def normalize_plan(raw: dict) -> dict:
             unit["workbuddy_full_access"] = True
         if "template_binding" in raw_unit:
             unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"])
+        if "custom_model" in raw_unit:
+            unit["custom_model"] = custom_models.normalize(raw_unit["custom_model"], unit)
         environment = raw_unit.get("preprocessing")
         if environment is not None and not isinstance(environment, dict):
             raise E2EError("PREPROCESS_BINDING_INVALID")

@@ -81,6 +81,8 @@ def group_round_report(core, data):
             by_case[row['task_id']].append(row)
         unit_cases = [aggregate_case(sorted(values, key=lambda row: row['run_index']), target_id) for values in by_case.values()]
         summary = core.unit_summary(unit_cases, {**units[0], 'unit_id': target_id})
+        if units[0].get("custom_model"):
+            summary["custom_model"] = units[0]["custom_model"]
         summary.update(scorer=units[0]['scorer'], source={**units[0]['source'], 'run_indices': sorted(unit['source']['run_index'] for unit in units),
             'agent_invocation_count': sum(unit['source']['agent_invocation_count'] for unit in units)})
         summary['round_score'] = core.score_summary(round_rows)

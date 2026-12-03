@@ -93,6 +93,19 @@
           "model": {
             "type": "string"
           },
+          "custom_model": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["registry_id", "provider_id", "provider_name", "display_name", "api_format", "base_url"],
+            "properties": {
+              "registry_id": {"type": "integer", "minimum": 1},
+              "provider_id": {"type": "integer", "minimum": 1},
+              "provider_name": {"type": "string"},
+              "display_name": {"type": "string"},
+              "api_format": {"enum": ["openai_chat", "openai_response"]},
+              "base_url": {"type": "string"}
+            }
+          },
           "template": {
             "type": "string"
           },

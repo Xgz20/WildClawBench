@@ -6,6 +6,7 @@ import hashlib
 import json
 import ntpath
 import re
+import uuid
 from pathlib import Path
 
 from .common import E2EError, atomic_json, file_sha256, utc_now
@@ -63,6 +64,24 @@ def model_identity(value: str) -> str:
         except (ValueError, UnicodeError) as error:
             raise E2EError("NATIVE_MODEL_ENCODING_INVALID") from error
     return value
+
+
+def custom_model_identity(value: str) -> str:
+    match = re.fullmatch(r"custom/([A-Za-z0-9+/_-]{48})/1/([A-Za-z0-9+/_-]+={0,2})", value)
+    try:
+        if match:
+            encoded_provider, encoded_model = match.groups()
+            provider = base64.b64decode(encoded_provider, altchars=b"-_", validate=True).decode("ascii")
+            if str(uuid.UUID(provider)) == provider:
+                padded = encoded_model + "=" * (-len(encoded_model) % 4)
+                decoded = base64.b64decode(padded, altchars=b"-_", validate=True)
+                canonical = base64.b64encode(decoded).decode("ascii")
+                standard = encoded_model.replace("-", "+").replace("_", "/")
+                if standard in {canonical, canonical.rstrip("=")}:
+                    return decoded.decode("utf-8")
+    except (ValueError, UnicodeError):
+        pass
+    raise E2EError("NATIVE_CUSTOM_MODEL_ENCODING_INVALID")
 
 
 def _text(content) -> str:
@@ -141,7 +160,7 @@ def _desktop_prompt(payload: dict, *, session_id: str, turn_id: str, expected: s
 
 def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str,
                       requested_model: str, requested_effort: str | None, report: dict,
-                      desktop: bool = False) -> dict:
+                      desktop: bool = False, custom_model: bool = False) -> dict:
     raw = path.read_bytes()
     rows = []
     # JSONL records are separated by physical LF. Unicode NEL/LS/PS are
@@ -194,10 +213,21 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
     else:
         actual_prompt = user_payload.get("message")
         prompt_binding = _prompt_binding(actual_prompt, prompt)
-    models = {model_identity(str(context.get("model") or "")) for context in contexts}
-    expected_model = "astronclaw-auto" if requested_model.casefold() == "auto" else requested_model
-    if len(models) != 1 or next(iter(models)).casefold() != expected_model.casefold():
-        raise E2EError("TESTED_MODEL_MISMATCH")
+    if custom_model:
+        native_models = {str(context.get("model") or "") for context in contexts}
+        if len(native_models) != 1:
+            raise E2EError("TESTED_MODEL_MISMATCH")
+        native_model = next(iter(native_models))
+        actual_model = custom_model_identity(native_model)
+        if actual_model != requested_model:
+            raise E2EError("TESTED_MODEL_MISMATCH")
+    else:
+        models = {model_identity(str(context.get("model") or "")) for context in contexts}
+        expected_model = "astronclaw-auto" if requested_model.casefold() == "auto" else requested_model
+        if len(models) != 1 or next(iter(models)).casefold() != expected_model.casefold():
+            raise E2EError("TESTED_MODEL_MISMATCH")
+        native_model = next(iter(models))
+        actual_model = "auto" if native_model == "astronclaw-auto" else native_model
     efforts = {str(context.get("effort") or "").casefold() for context in contexts}
     if requested_effort is not None and efforts != {requested_effort.casefold()}:
         raise E2EError("TESTED_REASONING_MISMATCH")
@@ -351,8 +381,8 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
             **({"adapter": DESKTOP_ADAPTER, "desktop_full_access": full_access} if desktop else {}),
             "session": {"thread_id": header["id"] if desktop else None, "turn_id": turn_id, "session_id": header["id"],
                         "cwd": contexts[0]["cwd"], "lifecycle_generation": None},
-            "actual_model": "auto" if next(iter(models)) == "astronclaw-auto" else next(iter(models)),
-            "native_model": next(iter(models)),
+            "actual_model": actual_model,
+            "native_model": native_model,
             "reasoning_effort": next(iter(efforts)) if len(efforts) == 1 else None,
             "prompt_transport": prompt_binding,
             "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "raw_sha256": hashlib.sha256(raw).hexdigest(),

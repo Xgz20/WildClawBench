@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import doubao_serial, preprocessing
+from . import custom_models, doubao_serial, preprocessing
 
 from collections import Counter
 from datetime import datetime
@@ -101,6 +101,7 @@ def describe(repo: Path) -> dict:
             "managed-preprocess-validation-template-v1",
             "execution",
             doubao_serial.CAPABILITY,
+            custom_models.CAPABILITY,
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
             "case-attention-isolation-v1",
@@ -331,13 +332,16 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
         profile = matches[0]
         if unit["harness"] == "chatgpt-desktop" and unit.get("chatgpt_permission", "ask for approval") != profile.get("default_permission", "ask for approval"):
             issues.append({"code": "CHATGPT_DESKTOP_PERMISSION_NOT_PUBLISHED", "unit_id": unit["unit_id"]})
-        if unit["model"].casefold().startswith(("custom/","third-party/")) or "://" in unit["model"]:
+        if unit.get("custom_model"):
+            if not custom_models.supported(profile):
+                issues.append({"code": "CUSTOM_MODEL_TEMPLATE_UNSUPPORTED", "unit_id": unit["unit_id"]})
+        elif unit["model"].casefold().startswith(("custom/","third-party/")) or "://" in unit["model"]:
             issues.append({"code":"CUSTOM_TESTED_MODELS_NOT_SUPPORTED","unit_id":unit["unit_id"]})
         elif unit["model"] not in {model["id"] for model in profile["models"]}:
             if profile.get("allow_unlisted_builtin_models"):
                 warnings.append({"code":"BUILTIN_MODEL_REQUIRES_NATIVE_MENU_READBACK","unit_id":unit["unit_id"]})
             else: issues.append({"code": "MODEL_NOT_PUBLISHED", "unit_id": unit["unit_id"]})
-        selected_model=next((model for model in profile["models"] if model["id"]==unit["model"]),{})
+        selected_model={} if unit.get("custom_model") else next((model for model in profile["models"] if model["id"]==unit["model"]),{})
         allowed_efforts=selected_model.get("reasoning_efforts") or profile["reasoning_efforts"]
         if unit.get("max_mode") and not profile.get("max_mode_supported",False):
             issues.append({"code":"WORKBUDDY_MAX_MODE_NOT_PUBLISHED","unit_id":unit["unit_id"]})
@@ -593,6 +597,8 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                    if row.get("prompt") else {}),
                 "harness": units[row["unit_id"]]["harness"],
                 "requested_model": units[row["unit_id"]]["model"],
+                **({"custom_model": custom_models.report_binding(units[row["unit_id"]]["custom_model"])}
+                   if units[row["unit_id"]].get("custom_model") else {}),
                 "actual_model": ready.get("actual_model")
                 or binding.get("actual_model"),
                 "reasoning_effort": units[row["unit_id"]].get("reasoning_effort"),
