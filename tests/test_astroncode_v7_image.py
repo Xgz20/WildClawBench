@@ -90,7 +90,6 @@ class AstronCodeV7ImageTest(unittest.TestCase):
                 self.assertNotIn(fragment, SEARCH_AGENT_CONFIG.read_text(encoding="utf-8"))
 
     def test_manifest_registers_v07_without_changing_default(self) -> None:
-        self.assertEqual("v0.6", self.manifest["default"])
         entry = self.manifest["versions"]["v0.7"]
         self.assertEqual("wildclawbench-astroncode-ubuntu:v0.7", entry["image"])
         self.assertEqual("v7", entry["context"])

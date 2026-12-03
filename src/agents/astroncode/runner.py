@@ -269,7 +269,7 @@ class AstronCodeAgent(BaseAgent):
         resolved_image = (
             image
             or os.environ.get("DOCKER_IMAGE_ASTRONCODE")
-            or "wildclawbench-astroncode-ubuntu:v0.6"
+            or "wildclawbench-astroncode-ubuntu:v0.8"
         )
         self.image: str = resolved_image
         self.cli_command = resolve_astroncode_cli_command(cli_command)
@@ -1179,7 +1179,7 @@ class AstronCodeAgent(BaseAgent):
             raise RuntimeError(
                 f"AstronCode provider {provider} requires {key_hints[provider]}."
             )
-        search_agent_config, search_agent_server_names = (
+        search_agent_config, search_agent_server_names, legacy_search_agent = (
             self._read_search_agent_config_fragment(task_id)
         )
         maas_max_tokens = None
@@ -1203,6 +1203,7 @@ class AstronCodeAgent(BaseAgent):
             provider_api_key=provider_api_key,
             redact_secrets=False,
             request_base_url=request_base_url,
+            legacy_search_agent=legacy_search_agent,
         )
         debug_config_toml = self._render_codex_config(
             model=model,
@@ -1211,6 +1212,7 @@ class AstronCodeAgent(BaseAgent):
             provider_api_key=provider_api_key,
             redact_secrets=True,
             request_base_url=request_base_url,
+            legacy_search_agent=legacy_search_agent,
         )
         if search_agent_config:
             config_toml += "\n" + search_agent_config
@@ -1259,9 +1261,10 @@ class AstronCodeAgent(BaseAgent):
 
     def _read_search_agent_config_fragment(
         self, task_id: str
-    ) -> tuple[str, tuple[str, ...]]:
+    ) -> tuple[str, tuple[str, ...], bool]:
         path = shlex.quote(ASTRONCODE_SEARCH_AGENT_CONFIG_PATH)
         read_command = (
+            'if [ "${WCB_ASTRONCODE_LEGACY_SEARCH_AGENT:-1}" = 0 ]; then exit 46; fi; '
             f"path={path}; "
             'if [ -L "$path" ]; then exit 45; fi; '
             'if [ ! -e "$path" ]; then exit 44; fi; '
@@ -1273,8 +1276,10 @@ class AstronCodeAgent(BaseAgent):
             capture_output=True,
             text=True,
         )
+        if result.returncode == 46:
+            return "", (), False
         if result.returncode == 44:
-            return "", ()
+            return "", (), True
         if result.returncode != 0:
             raise RuntimeError(
                 "AstronCode SearchAgent config read failed "
@@ -1309,7 +1314,7 @@ class AstronCodeAgent(BaseAgent):
                 f"(path={ASTRONCODE_SEARCH_AGENT_CONFIG_PATH}, "
                 "stage=validate-mcp-server-tables)"
             )
-        return fragment.rstrip("\r\n") + "\n", tuple(mcp_servers)
+        return fragment.rstrip("\r\n") + "\n", tuple(mcp_servers), True
 
     def _render_codex_config(
         self,
@@ -1319,6 +1324,7 @@ class AstronCodeAgent(BaseAgent):
         provider_api_key: str,
         redact_secrets: bool,
         request_base_url: str | None = None,
+        legacy_search_agent: bool = True,
     ) -> str:
         """Render the AstronCode config for the selected model.
 
@@ -1352,18 +1358,19 @@ class AstronCodeAgent(BaseAgent):
             f'sandbox_mode = "danger-full-access"\n'
         )
         search_agent_config = ""
-        if bootstrap_token:
+        if legacy_search_agent and bootstrap_token:
             search_agent_config += (
                 "\n"
                 "[astron_hub]\n"
                 "bootstrap_personal_access_token = "
                 f"{toml_basic_string(bootstrap_token)}\n"
             )
-        search_agent_config += (
-            "\n"
-            '[plugins."web-search@astron-plugin-hub"]\n'
-            "enabled = true\n"
-        )
+        if legacy_search_agent:
+            search_agent_config += (
+                "\n"
+                '[plugins."web-search@astron-plugin-hub"]\n'
+                "enabled = true\n"
+            )
         if provider == "openrouter":
             return common_config + (
                 '\n'

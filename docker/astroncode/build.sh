@@ -64,6 +64,7 @@ if [[ "${WCB_LEGACY_BUILD_WRAPPER:-}" == "1" ]]; then
     v5) LEGACY_VARIANT_VERSION="v0.5" ;;
     v6) LEGACY_VARIANT_VERSION="v0.6" ;;
     v7) LEGACY_VARIANT_VERSION="v0.7" ;;
+    v8) LEGACY_VARIANT_VERSION="v0.8" ;;
     *)
       echo "Unsupported legacy AstronCode build mapping: variant=${ASTRONCODE_DOCKER_VARIANT} tag=${IMAGE_TAG:-<default>}" >&2
       exit 2

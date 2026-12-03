@@ -1171,12 +1171,33 @@ class AstronCodeConfigTests(unittest.TestCase):
                 self.assertIn(accepted_name, message)
             self.assertNotIn(unrelated_secret, message)
 
-    def test_default_image_is_v0_6(self) -> None:
+    def test_default_image_is_v0_8(self) -> None:
         with patch.dict(os.environ, {"DOCKER_IMAGE_ASTRONCODE": ""}, clear=False):
             self.assertEqual(
                 self.make_agent().image,
-                "wildclawbench-astroncode-ubuntu:v0.6",
+                "wildclawbench-astroncode-ubuntu:v0.8",
             )
+
+    @patch("src.agents.astroncode.runner.subprocess.run")
+    def test_v8_image_skips_legacy_search_config_and_bootstrap_token(self, run_mock):
+        run_mock.side_effect = [
+            subprocess.CompletedProcess([], 46, "", ""),
+            subprocess.CompletedProcess([], 0, "", ""),
+        ]
+        with (
+            patch.dict(os.environ, {"ASTRON_API_KEY": "synthetic-spark-key"}),
+            tempfile.TemporaryDirectory() as temp,
+        ):
+            agent = self.make_agent()
+            agent._write_codex_config("task-v8", "xsparkx2flash", None, None, Path(temp))
+            config = tomllib.loads(run_mock.call_args.kwargs["input"])
+            debug = tomllib.loads((Path(temp) / "config.toml").read_text())
+        for value in (config, debug):
+            self.assertEqual(value["model"], "xsparkx2flash")
+            self.assertEqual(value["model_provider"], "astron-spark")
+            self.assertNotIn("plugins", value)
+            self.assertNotIn("astron_hub", value)
+            self.assertNotIn("mcp_servers", value)
 
 
 if __name__ == "__main__":

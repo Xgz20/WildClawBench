@@ -6,8 +6,9 @@
 
 | 日期 | 完整镜像 tag | Docker variant | AstronCode 版本 | 主要变更 | 当前定位 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-09-03 | `wildclawbench-astroncode-ubuntu:v0.7` | `v7` | `0.0.42` | 适配连接器版 SearchAgent，内置离线 Web Fetch MCP | 新版 SearchAgent 候选版本 |
-| 2026-09-02 | `wildclawbench-astroncode-ubuntu:v0.6` | `v6` | `0.0.42` | 升级生产 CLI 和模型目录，继承 SearchAgent 与 PPT 渲染能力 | 当前默认版本 |
+| 2026-12-03 | `wildclawbench-astroncode-ubuntu:v0.8` | `v8` | `1.0.7-rc.25` | 切换到 ACode 生产 RC 包，移除旧 SearchAgent 和配套 Web Fetch 启动配置，保留 PPT 渲染 | 默认构建版本 |
+| 2026-09-03 | `wildclawbench-astroncode-ubuntu:v0.7` | `v7` | `0.0.42` | 适配连接器版 SearchAgent，内置离线 Web Fetch MCP | 历史候选版本 |
+| 2026-09-02 | `wildclawbench-astroncode-ubuntu:v0.6` | `v6` | `0.0.42` | 升级生产 CLI 和模型目录，继承 SearchAgent 与 PPT 渲染能力 | 历史版本 |
 | 2026-08-25 | `wildclawbench-astroncode-ubuntu:v0.5-dev` | `v5-dev` | `0.0.35` 开发包 | 在 v0.5 能力底座上替换为 `@iflytek/astron-code-dev` 和 `astron-code-dev` | 开发调试包评测 |
 | 2026-08-24 | `wildclawbench-astroncode-ubuntu:v0.5` | `v5` | `0.0.34` | 升级 CLI 和模型目录，继承 SearchAgent 与 PPT 渲染能力 | 历史兼容版本 |
 | 2026-08-13 | `wildclawbench-astroncode-ubuntu:v0.4-ppt` | `v4` | `0.0.13` | 在 v0.4 基础上增加 LibreOffice 和 PPT 渲染门禁 | PPT 评测推荐版本 |
@@ -17,7 +18,19 @@
 | 2026-07-16 | `wildclawbench-astroncode-ubuntu:v0.1-test.8` | `v1` | `0.0.5-test.8` | 烘焙 astron-spark provider、model catalog 和 profile | 旧配置架构 |
 | 2026-07-15 | `wildclawbench-astroncode-ubuntu:v0.0` | 历史默认 Dockerfile | `0.0.5-benchmark-adapt.10` | 首次在 Codex 评测镜像上安装 AstronCode CLI | 初始版本 |
 
-> `v0.4` 和 `v0.4-ppt` 的镜像 tag 不能互换使用。早于 2026-08-13 构建的 `v0.4` 镜像不包含 LibreOffice，且历史 `v0.4` 不再注册为可构建版本。默认评测仍使用 `v0.6`；`v0.7` 需显式选择，需要复现旧版本环境时也应显式选择对应 tag。
+> `v0.4` 和 `v0.4-ppt` 的镜像 tag 不能互换使用。早于 2026-08-13 构建的 `v0.4` 镜像不包含 LibreOffice，且历史 `v0.4` 不再注册为可构建版本。复现旧版本环境时应显式选择对应 tag。
+
+## v0.8
+
+镜像固定安装 `@iflytek/astron-code-prod@1.0.7-rc.25`，运行入口为 `astron-code`。使用 Linux amd64 的 WildClawBench Codex 底座和 Node.js 22。构建时检查实际 CLI 版本，并保留 LibreOffice 和 PyMuPDF 用于 PPT 评分。
+
+本版省略独立 SearchAgent 安装、离线 Web Fetch 构建上下文及两者的配置片段。框架根据镜像内声明跳过旧 SearchAgent 配置注入，CLI 原生 `web_search` 继续由现有运行配置控制。
+
+```bash
+bash docker/astroncode/build.sh --version v0.8
+docker run --rm --platform linux/amd64 --entrypoint astron-code \
+  wildclawbench-astroncode-ubuntu:v0.8 --version
+```
 
 ## v0.7
 
@@ -302,7 +315,7 @@ docker run --rm --entrypoint bash \
 
 ## 构建与发布约定
 
-当前默认构建 `v0.6`：
+当前默认构建 `v0.8`：
 
 ```bash
 bash docker/astroncode/build.sh
@@ -337,16 +350,16 @@ bash docker/astroncode/build.sh --version v0.2
 bash docker/astroncode/build.sh --version v0.1-test.8
 ```
 
-旧的 `script/build-astroncode-image.sh` 仍保留为兼容入口。它只接受清单中已有的 variant/tag 映射：`v1`、`v2`、`v3`、`v4`、`v5`、`v6`、`v7` 分别对应 `v0.1-test.8`、`v0.2`、`v0.3`、`v0.4-ppt`、`v0.5`、`v0.6`、`v0.7`；variant 与 tag 不匹配时会直接失败。构建 `v0.7` 时仍需额外传入 `--web-fetch-context`。
+旧的 `script/build-astroncode-image.sh` 仍保留为兼容入口。支持 `v8` → `v0.8` 及已有 variant/tag 映射。variant 与 tag 不匹配时会直接失败。构建 `v0.7` 时仍需额外传入 `--web-fetch-context`。
 
 离线包发布前至少执行：
 
 ```bash
-gzip -t Images/wildclawbench-astroncode-ubuntu_v0.6.tar.gz
+gzip -t Images/wildclawbench-astroncode-ubuntu_v0.8.tar.gz
 
 # 建议在没有目标 tag 的独立 Docker 环境中验证
-docker load -i Images/wildclawbench-astroncode-ubuntu_v0.6.tar.gz
-docker image inspect wildclawbench-astroncode-ubuntu:v0.6 >/dev/null
+docker load -i Images/wildclawbench-astroncode-ubuntu_v0.8.tar.gz
+docker image inspect wildclawbench-astroncode-ubuntu:v0.8 >/dev/null
 ```
 
 `gzip -t` 只能验证 gzip 容器完整性，不能证明其中包含可加载的 Docker 镜像；离线包必须再通过 `docker load` 验证。
