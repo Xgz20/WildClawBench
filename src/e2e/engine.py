@@ -12,6 +12,7 @@ import time
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from .artifacts import execution_source, seal_execution, verify_backup, verify_execution
 from .backend import DRIVERS, ObservationPaused
+from . import doubao_serial
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
 from .store import BatchStore, controller_lock, refresh_controller_heartbeat
 from .trace import resource_metrics, write_trace
@@ -409,6 +410,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     held = sum(execution_held(row) for row in rows)
                     active_units = Counter(unit for _, unit in futures.values())
                     held_units = Counter(row["unit_id"] for row in rows if execution_held(row))
+                    waiting_for_serial = False
                     from src import dispatch_control
                     dispatch = dispatch_control.read(root)['desired']
                     for row in rows:
@@ -426,15 +428,28 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         with dispatch_control.gate(root):
                             if dispatch_control.read(root)['desired'] != 'running':
                                 break
-                            seen.add(key)
-                            if row["phase"] == "PENDING":
+                            was_pending = row["phase"] == "PENDING"
+                            if units[unit_id]["harness"] == "doubaowork":
+                                admitted = doubao_serial.admit(root, store, row)
+                                if admitted is None:
+                                    waiting_for_serial = True
+                                    if row.get("dispatch_wait_reason") != "doubaowork_serial":
+                                        store.update(key, row["phase"], dispatch_wait_reason="doubaowork_serial")
+                                    continue
+                                row = admitted
+                            elif was_pending:
                                 row = store.update(key, "RESERVED", resource_held=True)
+                            seen.add(key)
+                            if was_pending:
                                 held += 1
                                 held_units[unit_id] += 1
                             future = pool.submit(_worker, root, store, row, manifest, units[unit_id], tasks[row["task_id"]], config, stop, driver_factory)
                             futures[future] = (key, unit_id)
                             active_units[unit_id] += 1
                     if not futures:
+                        if waiting_for_serial and dispatch_control.read(root)['desired'] == 'running' and not stop.is_set():
+                            stop.wait(2)
+                            continue
                         break
                     done, _ = wait(futures, timeout=1, return_when=FIRST_COMPLETED)
                     for future in done:

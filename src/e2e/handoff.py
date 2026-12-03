@@ -14,7 +14,7 @@ from .common import E2EError, atomic_json, digest, file_sha256, inside, load_scr
 from .compatibility import verify_installed
 from .engine import load_batch, verify_ready
 from .store import BatchStore
-from .trace import ADAPTER, _is_desktop_user, ensure_resource_coverage
+from .trace import ADAPTER, DOUBAO_ADAPTER, _is_desktop_user, account_doubao_trace, ensure_resource_coverage
 from .preprocessing import execution_prompt
 
 
@@ -72,6 +72,34 @@ def _copy(source: Path, target: Path, *, protect=True):
     if protect:
         _protect(target, allow_symlinks=True)
     quarantine_local_metadata(target, expected_files, target.parent / ".local-metadata" / uuid.uuid4().hex, allow_symlinks=True)
+
+
+def _scoring_trace(restored: Path, target: Path) -> dict:
+    """Derive an index for old Doubao seals that counted lines instead of events."""
+    source = restored / "trace"
+    index = read_json(source / "trace-index.json")
+    resources = read_json(restored / "resource-metrics.json")
+    counts = index.get("normalization", {})
+    repair = index.get("adapter", {}).get("id") == DOUBAO_ADAPTER and (
+        counts["normalized_event_count"] + counts["filtered_native_event_count"] != counts["native_event_count"])
+    _copy(source, target, protect=not repair)
+    if repair:
+        # Leave the restored execution and its backup hashes intact. Only the
+        # scoring view gets an index derived from its frozen raw and transcript.
+        account_doubao_trace(index, target)
+        derived = target / "trace-index.json"
+        target.chmod(0o700)
+        atomic_json(derived, index)
+        original_sha = file_sha256(source / "trace-index.json")
+        for reference in resources["collection"]["sources"]:
+            if reference["path"] == "trace/trace-index.json":
+                if reference["sha256"] != original_sha:
+                    raise E2EError("DOUBAOWORK_TRACE_INDEX_PROVENANCE_MISMATCH")
+                reference.update(sha256=file_sha256(derived), size=derived.stat().st_size)
+        resources["collection"]["warnings"].append(
+            "doubaowork-trace-event-accounting/v1 derived from sealed raw and transcript; source_index_sha256=" + original_sha)
+        _protect(target, allow_symlinks=True)
+    return resources
 
 
 def _general_inventory(score_root: Path, candidate: Path):
@@ -153,7 +181,7 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
     _copy(restored / ready["workspace"], public_task / "workspace")
     evidence_relative = f"evidence/tasks/{task['task_id']}/{item['attempt_id']}"
     evidence = unit_root / evidence_relative
-    _copy(restored / "trace", evidence / "trace")
+    resources = _scoring_trace(restored, evidence / "trace")
     _copy(public_task / "workspace", evidence / "candidate/workspace")
     score_root = installed / "score-general-e2e"
     candidate = _general_inventory(score_root, evidence / "candidate/workspace")
@@ -189,7 +217,6 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
         shutil.copyfile(public_task / "base-PROMPT.md", evidence / "execution/base-prompt.md")
     if effective_prompt.is_file():
         shutil.copyfile(effective_prompt, evidence / "execution/effective-prompt.md")
-    resources = read_json(restored / "resource-metrics.json")
     if resources["collection"]["collector"] == ADAPTER and "coverage" not in resources["collection"]:
         ensure_resource_coverage(resources)
         resources["collection"]["warnings"].append(
@@ -326,15 +353,17 @@ def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task:
         shutil.copyfile(public_prompt, execution_task / "base-PROMPT.md")
         (execution_task / "PROMPT.md").write_bytes(payload)
         (execution_task / "effective-PROMPT.md").write_bytes(payload)
-    _copy(restored / "trace", execution_task / "trace")
+    resources = _scoring_trace(restored, execution_task / "trace")
     shutil.copyfile(restored / "final-response.md", execution_task / "final-response.md")
-    shutil.copyfile(restored / "resource-metrics.json", execution_task / "resource-metrics.json")
+    if resources == read_json(restored / "resource-metrics.json"):
+        shutil.copyfile(restored / "resource-metrics.json", execution_task / "resource-metrics.json")
+    else:
+        atomic_json(execution_task / "resource-metrics.json", resources)
     (execution_task / "metadata").mkdir()
     shutil.copyfile(restored / "metadata/report.json", execution_task / "metadata/report.json")
     prompt_lock = restored / "metadata/prompt.json"
     if prompt_lock.is_file():
         shutil.copyfile(prompt_lock, execution_task / "metadata/prompt.json")
-    resources = read_json(restored / "resource-metrics.json")
     record = prepare.execution_record(identity["batch_id"], unit["harness"], harness_name, ready["actual_model"], task["task_id"])
     record["execution"].update(status="completed",
         duration_seconds=resources["metrics"]["timing"]["duration_seconds"]["value"],

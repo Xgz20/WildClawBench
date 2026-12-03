@@ -27,6 +27,12 @@ def test_doubao_device_gate_rejects_cloned_or_missing_registration(observation, 
     with pytest.raises(E2EError, match=code):
         validate(observation)
 
+    if code == "TEMPLATE_DEVICE_CLONED":
+        validate(observation, serial_admitted=True)
+    else:
+        with pytest.raises(E2EError, match=code):
+            validate(observation, serial_admitted=True)
+
 
 @pytest.mark.parametrize("product", ["doubaowork", "qwenwork"])
 def test_failure_before_submission_never_exports_synced_history(product):
@@ -72,7 +78,8 @@ def fixture(path, product, prompt, identity):
         ]
     else:
         # Current Doubao versions omit the user row and all timestamps.
-        rows = [{"role": "assistant", "tool_calls": [{"id": "tool", "function": {"name": "read_file", "arguments": '{"path":"input.txt"}'}}]},
+        rows = [{"role": "assistant", "content": "读取输入",
+                 "tool_calls": [{"id": "tool", "function": {"name": "read_file", "arguments": '{"path":"input.txt"}'}}]},
                 {"role": "tool", "tool_call_id": "tool", "content": "input"},
                 {"role": "assistant", "content": "done"}]
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -271,7 +278,8 @@ def test_doubao_binds_only_controller_session_across_chromium_profiles(tmp_path)
 
 @pytest.mark.parametrize("product", ["qwenwork", "doubaowork"])
 @pytest.mark.parametrize("scene", ["general", "web"])
-def test_seal_and_frozen_scoring_handoff(tmp_path, product, scene):
+def test_seal_and_frozen_scoring_handoff(tmp_path, monkeypatch, product, scene):
+    monkeypatch.setenv("WCB_DOUBAOWORK_SERIAL_ROOT", str(tmp_path / "serial"))
     repo = Path(__file__).resolve().parents[2]
     plan = {"batch_id": product + "-handoff", "selection": {"scenario": "general", "dataset": "general-custom60-v1",
         "task_ids": ["03_Social_Interaction_task_003_colleague_leave_reply"]},
@@ -281,7 +289,10 @@ def test_seal_and_frozen_scoring_handoff(tmp_path, product, scene):
                              "task_ids": ["07_Website_Generation_task_001_daymark_product_website"]}
     batch = prepare_batch(repo, tmp_path, plan)
     assert normalize_plan(plan)["units"][0]["template"] == (
-        "winarena-pc-20261130-a" if product == "qwenwork" else "winarena-pc-20261125-a")
+        "winarena-pc-20261130-a" if product == "qwenwork" else "winarena-pc-20261203-a")
+    if product == "doubaowork":
+        assert normalize_plan(plan)["execution_concurrency"] == 1
+        assert normalize_plan(plan)["units"][0]["max_concurrency"] == 1
     assert ("agentcube", product) in DRIVERS
     provider = Provider()
 
@@ -308,6 +319,10 @@ def test_seal_and_frozen_scoring_handoff(tmp_path, product, scene):
         run_batch(batch, AgentCubeConfig(user_id="test", auth_token="fake"), driver_factory=lambda **kw: Driver(**kw, provider=provider))
         store = BatchStore(batch)
         assert store.rows()[0]["phase"] == "COMPLETED", store.rows()[0].get("error")
+        if product == "doubaowork":
+            row = store.rows()[0]
+            trace = read_json(batch / row["execution_root"] / "original/trace/trace-index.json")
+            assert trace["raw_event_range"]["event_count"] == trace["transcript"]["event_count"] == 4
         claim = store.claim_score("fixture", 1, mode="streaming")
         context = prepare_scoring_context(batch, claim["key"], claim["claim_id"])
         if scene == "general":

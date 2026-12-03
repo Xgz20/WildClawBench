@@ -14,7 +14,7 @@ from . import DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE, DEFA
 from .artifacts import inventory, copy_stream_readonly, _protect, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .store import BatchStore, controller_lock
-from . import preprocessing
+from . import doubao_serial, preprocessing
 
 
 PLAN_SCHEMA = "wildclawbench.sandbox-batch-plan/v1"
@@ -314,7 +314,7 @@ def normalize_plan(raw: dict) -> dict:
             DEFAULT_CHATGPT_DESKTOP_TEMPLATE
             if raw_unit.get("harness") == "chatgpt-desktop" else
             "winarena-pc-20261130-a" if raw_unit.get("harness") == "qwenwork" else
-            "winarena-pc-20261125-a" if raw_unit.get("harness") == "doubaowork" else DEFAULT_AGENTCUBE_TEMPLATE
+            doubao_serial.TEMPLATE if raw_unit.get("harness") == "doubaowork" else DEFAULT_AGENTCUBE_TEMPLATE
         )
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
                 "model": raw_unit.get("model"), "reasoning_effort": raw_unit.get("reasoning_effort"),
@@ -341,6 +341,7 @@ def normalize_plan(raw: dict) -> dict:
             elif unit["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
                 unit["chatgpt_permission"] = "full access"
         elif unit["harness"] == "doubaowork":
+            unit["max_concurrency"] = 1
             if unit["reasoning_effort"] not in {None, "none", "low", "medium", "high"}:
                 raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
             if unit["reasoning_effort"] == "none": unit["reasoning_effort"] = None
@@ -383,6 +384,8 @@ def normalize_plan(raw: dict) -> dict:
         units.append(unit)
     if len({unit["unit_id"] for unit in units}) != len(units):
         raise E2EError("UNIT_ID_DUPLICATE")
+    if all(unit["harness"] == "doubaowork" for unit in units):
+        plan["execution_concurrency"] = 1
     plan["units"] = units
     return plan
 

@@ -1,4 +1,4 @@
-"""Reject the observed cloned native device before dispatching Doubao tasks.
+"""Verify native registration and restrict the cloned device to serial dispatch.
 
 This guard does not rewrite profile/login data. Device registration belongs to
 the native client/template; inventing an identifier would not register a device.
@@ -13,12 +13,12 @@ from .common import E2EError, atomic_json
 CLONED_DEVICE_SHA256 = "5961b0dd3501e3069be8da356ef49c8376f1e085c26ff714eec9189eb914cf20"
 
 
-def validate(observation):
+def validate(observation, *, serial_admitted=False):
     device = observation.get("device_sha256")
     if not observation.get("registered") or device == hashlib.sha256(b"").hexdigest():
         raise E2EError("DOUBAOWORK_DEVICE_REGISTRATION_MISSING: native device registration must succeed before execution")
-    if device == CLONED_DEVICE_SHA256:
-        raise E2EError("DOUBAOWORK_TEMPLATE_DEVICE_CLONED: register an independent native device for each sandbox before execution")
+    if device == CLONED_DEVICE_SHA256 and not serial_admitted:
+        raise E2EError("DOUBAOWORK_TEMPLATE_DEVICE_CLONED: a serial reservation is required")
     if not isinstance(device, str) or len(device) != 64 or any(c not in "0123456789abcdef" for c in device):
         raise E2EError("DOUBAOWORK_DEVICE_OBSERVATION_INVALID")
 
@@ -45,6 +45,10 @@ print(json.dumps({'registered': bool(device) and device != '0',
     if not isinstance(observation, dict):
         raise E2EError("DOUBAOWORK_DEVICE_OBSERVATION_INVALID")
     # Save diagnostic evidence even when the gate rejects this template.
+    from .doubao_serial import owns
+    serial_admitted = (getattr(driver, "store", None) is not None
+                       and owns(driver.batch, driver.store.get(driver.key)))
     atomic_json(driver.staging / "metadata/doubaowork-device.json",
-        {"schema": "wildclawbench.doubaowork-device/v1", "session_id": sid, **observation})
-    validate(observation)
+        {"schema": "wildclawbench.doubaowork-device/v1", "session_id": sid, **observation,
+         "serial_admitted": serial_admitted, "known_cloned_device": observation.get("device_sha256") == CLONED_DEVICE_SHA256})
+    validate(observation, serial_admitted=serial_admitted)

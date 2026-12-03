@@ -102,6 +102,68 @@
       "client_version": "1.5.0"
     },
     {
+      "id": "doubaowork-winarena-pc-20261203-a",
+      "harness": "doubaowork",
+      "display_name": "DoubaoWork",
+      "backend": "agentcube",
+      "template": "winarena-pc-20261203-a",
+      "template_namespace": "agentcube-windows",
+      "enabled": true,
+      "models": [
+        {
+          "id": "自动",
+          "display_name": "自动",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "豆包 2.1 Lite",
+          "display_name": "豆包 2.1 Lite",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "豆包 2.1 Pro",
+          "display_name": "豆包 2.1 Pro",
+          "kind": "builtin",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "reasoning_efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "default_model": "自动",
+      "default_permission": "full access",
+      "controller_revision": "8c95967827643dbf332c63f0164d2de309a04cf9",
+      "model_catalog_source": "windows-agent-arena-native-tier",
+      "driver_sha256": "ee026dc05a6da7dbd6eb9b687f4f4c0af6e55b5045f08667f757dc108462a242",
+      "allow_unlisted_builtin_models": false,
+      "custom_models_supported": false,
+      "client_version": "2.36.15"
+    },
+    {
       "id": "doubaowork-winarena-pc-20261125-a",
       "harness": "doubaowork",
       "display_name": "DoubaoWork",

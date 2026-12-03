@@ -1,4 +1,4 @@
-"""Versioned per-sandbox compatibility for the 20261125 Doubao guest driver.
+"""Versioned per-sandbox compatibility for supported Doubao guest drivers.
 
 The motherplate and external source checkout are untouched. Only the owned VM's
 copy of the shared guest sources is adapted, before any candidate is dispatched.
@@ -12,6 +12,8 @@ from .common import E2EError, atomic_json
 PROFILE = "wildclawbench.doubaowork-runtime/v1"
 DRIVER_SHA = "b51d7a360b9bcd0b5e71f18a06e4b76ec61d3de6e228336be67ba19517987a30"
 UI_SHA = "2a36ceb61053f7e65ed7f46c3a9a03d6b3b9a3e038f01f6c301a7bdc2619e54d"
+DRIVER_20261203_SHA = "ee026dc05a6da7dbd6eb9b687f4f4c0af6e55b5045f08667f757dc108462a242"
+UI_20261203_SHA = "fb006aee28d3e5f6d8cfec8b06e211b38017d76432ad1b52041deba5bcbf1ca1"
 
 # Read the current native submenu label again after selecting; a click or a
 # visible option does not establish the selected strength.
@@ -58,14 +60,24 @@ def _wcb_set_prompt(self, prompt):
     original_write = self._clipboard_write
     previous = self._clipboard_read(win32clipboard)
     self._wcb_prompt_sha256 = None
-    # Electron can read the clipboard after Ctrl+V returns. Defer the old
-    # method's finally/restore until the composer has consumed and exposed it.
+    split = globals().get('split_paste_chunks')
+    chunks = tuple(split(prompt)) if split else (prompt,)
+    cursor = 0
+    # Forward the controller's paste sequence, including ordered chunks of
+    # long prompts. Delay its final clipboard restore until copy-back.
     def hold_until_readback(clipboard, value):
-        if value == prompt:
-            original_write(clipboard, value)
+        nonlocal cursor
+        if cursor == len(chunks):
+            return
+        if value != chunks[cursor]:
+            raise DoubaoWorkAutomationError('DOUBAOWORK_PROMPT_PASTE_SEQUENCE_MISMATCH')
+        original_write(clipboard, value)
+        cursor += 1
     self._clipboard_write = hold_until_readback
     try:
         _wcb_original_set_prompt(self, prompt)
+        if cursor != len(chunks):
+            raise DoubaoWorkAutomationError('DOUBAOWORK_PROMPT_PASTE_SEQUENCE_INCOMPLETE')
         marker = 'wcb-copy-pending-' + uuid.uuid4().hex
         original_write(win32clipboard, marker)
         send_keys('^a', pause=0.05)
@@ -177,7 +189,8 @@ DoubaoWorkUiAutomation.wait_for_answer_stable = _wcb_wait
 def adapt_sources(driver: bytes, ui: bytes, effort: str | None):
     if effort not in {None, "none", "low", "medium", "high"}:
         raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
-    if hashlib.sha256(driver).hexdigest() != DRIVER_SHA or hashlib.sha256(ui).hexdigest() != UI_SHA:
+    fingerprints = hashlib.sha256(driver).hexdigest(), hashlib.sha256(ui).hexdigest()
+    if fingerprints not in {(DRIVER_SHA, UI_SHA), (DRIVER_20261203_SHA, UI_20261203_SHA)}:
         raise E2EError("DOUBAOWORK_RUNTIME_SOURCE_UNSUPPORTED")
     source = driver.decode("utf-8")
     needle = "                automation.select_model(self._model)"

@@ -932,5 +932,11 @@ class DoubaoWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
     native_root = r"C:\Users\Docker\AppData\Local\DoubaoWork\User Data"
     native_pattern = "trajectory.jsonl"
 
+    def execute(self) -> dict:
+        from .doubao_serial import owns
+        if not owns(self.batch, self.store.get(self.key)):
+            raise E2EError("DOUBAOWORK_SERIAL_RESERVATION_REQUIRED")
+        return super().execute()
+
 DRIVERS[("agentcube", "qwenwork")] = QwenWorkSandboxDriver
 DRIVERS[("agentcube", "doubaowork")] = DoubaoWorkSandboxDriver

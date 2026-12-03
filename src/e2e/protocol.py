@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import preprocessing
+from . import doubao_serial, preprocessing
 
 from collections import Counter
 from datetime import datetime
@@ -98,6 +98,7 @@ def describe(repo: Path) -> dict:
             "windows-preprocess-validation",
             "managed-preprocess-validation-template-v1",
             "execution",
+            doubao_serial.CAPABILITY,
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
             "case-attention-isolation-v1",
@@ -559,6 +560,8 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "previous_attempt_id": row.get("previous_attempt_id"),
                 "started_at": start, "finished_at": finish, "duration_seconds": duration,
                 "stage": row["phase"],
+                **({"dispatch_wait_reason": row["dispatch_wait_reason"]}
+                   if row["phase"] == "PENDING" and row.get("dispatch_wait_reason") else {}),
                 "terminal": row["phase"] in TERMINAL_PHASES
                 and (row["phase"] == "NEEDS_ATTENTION" or not row["resource_held"] or retained(row)),
                 "resource_held": row["resource_held"],
