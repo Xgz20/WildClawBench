@@ -5,9 +5,12 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+from requests import ReadTimeout
 
 from src.e2e.client_identity import observe,read_observation,PROFILE
+from src.e2e.agentcube import PlatformError
 from src.e2e.common import E2EError
 
 
@@ -43,8 +46,60 @@ class ClientIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(E2EError,'CLIENT_PROCESS_INSTALLATION_MISMATCH'):
             observe(self.driver,'sandbox',lambda s:s,'before')
         self.response({'profile':PROFILE})
-        with self.assertRaisesRegex(E2EError,'CLIENT_IDENTITY_UNVERIFIED'):
+        with self.assertRaisesRegex(E2EError,'CLIENT_IDENTITY_UNVERIFIED: stage=before attempts=1 reasons=invalid_proof_fields'):
             observe(self.driver,'sandbox',lambda s:s,'before')
+        self.assertEqual(self.driver.client.windows_execute.call_count,2)
+
+    @patch('src.e2e.client_identity.time.sleep')
+    def test_after_probe_recovers_empty_output_and_transport_timeout_in_place(self, sleep):
+        self.response(self.proof)
+        before = observe(self.driver, 'sandbox', lambda s: s, 'before')
+        execute = self.driver.client.windows_execute
+        execute.reset_mock()
+        timeout = PlatformError('transport error with private endpoint', uncertain=True)
+        timeout.__cause__ = ReadTimeout()
+        execute.side_effect = [{'output': ' '}, timeout, execute.return_value]
+
+        after = observe(self.driver, 'sandbox', lambda s: s, 'after')
+
+        self.assertEqual(after, before)
+        self.assertEqual(read_observation(self.root), after)
+        self.assertEqual([call.args[0] for call in execute.call_args_list], ['sandbox'] * 3)
+        self.assertEqual(len({call.args[1] for call in execute.call_args_list}), 1)
+        self.assertEqual([call.kwargs['timeout'] for call in execute.call_args_list], [30, 60, 60])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+
+    @patch('src.e2e.client_identity.time.sleep')
+    def test_exhausted_probe_reports_only_safe_reasons_and_preserves_before(self, _):
+        from src.e2e.engine import _error_record
+
+        self.response(self.proof)
+        before = observe(self.driver, 'sandbox', lambda s: s, 'before')
+        self.driver.client.windows_execute.side_effect = [
+            {}, {'output': 'private value!'}, {'output': base64.b64encode(b'not-json').decode()},
+        ]
+        with self.assertRaises(E2EError) as caught:
+            observe(self.driver, 'sandbox', lambda s: s, 'after')
+
+        record = _error_record(caught.exception)
+        self.assertEqual(record['failure_stage'], 'client_identity')
+        self.assertEqual(record['fault_scope'], 'batch')
+        self.assertEqual(record['message'], 'CLIENT_IDENTITY_UNVERIFIED: stage=after attempts=3 '
+                                           'reasons=missing_or_empty_output,invalid_base64,invalid_json')
+        self.assertEqual(json.loads((self.root/'metadata/client-identity-before.json').read_text()), before)
+        self.assertFalse((self.root/'metadata/client-identity-after.json').exists())
+
+    def test_missing_session_and_authorization_rejection_are_not_retried(self):
+        execute = self.driver.client.windows_execute
+        for message in ('AGENTCUBE_SESSION_NOT_FOUND', 'WINDOWS_EXECUTE_HTTP_403: rejected'):
+            with self.subTest(message=message):
+                execute.reset_mock()
+                error = PlatformError(message)
+                execute.side_effect = error
+                with self.assertRaises(PlatformError) as caught:
+                    observe(self.driver, 'sandbox', lambda s: s, 'after')
+                self.assertIs(caught.exception, error)
+                execute.assert_called_once()
 
     def test_legacy_attempt_has_no_fabricated_observation(self):
         self.driver.task={}
