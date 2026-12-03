@@ -608,8 +608,8 @@ try {
             windows_preprocess.verify_remote_plugins(self, sid, self.preprocess_recipe, powershell)
             windows_preprocess.verify_prompt_plugins(self, sid, WGUI, powershell)
             workspace_environment.prepare(self, sid, powershell)
-            from .client_identity import observe
-            identity = observe(self, sid, powershell, 'before')
+            from .client_identity import observe_advisory
+            identity = observe_advisory(self, sid, powershell, 'before')
             if identity:
                 self._phase('PREPARING', client_identity=identity)
             before = self._inventory_native(sid)
@@ -630,9 +630,10 @@ try {
         self._phase("COLLECTING", report=report, observed_terminal_at=utc_now())
         if result["exit_code"] != 0 or report.get("status") != "completed":
             raise E2EError("CONTROLLER_EXECUTION_INCOMPLETE: " + str(report.get("status")))
-        if (self.staging/'metadata/client-identity-before.json').is_file():
-            from .client_identity import observe
-            self._phase('COLLECTING', client_identity=observe(self,sid,powershell,'after'))
+        from .client_identity import observe_advisory
+        identity = observe_advisory(self, sid, powershell, 'after')
+        if identity:
+            self._phase('COLLECTING', client_identity=identity)
         windows_preprocess.verify_remote_plugins(self, sid, self.preprocess_recipe, powershell)
         windows_preprocess.verify_prompt_plugins(self, sid, WGUI, powershell, after_execution=True)
         self._download_tree(sid, "/logs/artifacts/run", "run")

@@ -1,6 +1,7 @@
 """Observe the installed AStudio binary, independently of template metadata."""
 import base64
 import json
+import logging
 import re
 import time
 
@@ -10,12 +11,14 @@ from .agentcube import PlatformError
 from .common import E2EError, atomic_json, read_json
 
 PROFILE = 'wildclawbench.observed-windows-client/v1'
-PROBE_TIMEOUTS = (30, 60, 60)
+PROBE_TIMEOUTS = (20, 20)
 RETRYABLE_PLATFORM_ERRORS = {
     'AGENTCUBE_SANDBOX_UNREACHABLE', 'AGENTCUBE_SANDBOX_TIMEOUT',
     'WINDOWS_EXECUTE_HTTP_502', 'WINDOWS_EXECUTE_HTTP_503', 'WINDOWS_EXECUTE_HTTP_504',
     'WINDOWS_EXECUTE_INVALID_JSON', 'WINDOWS_EXECUTE_DATA_INVALID',
 }
+CONFLICT_ERRORS = {'CLIENT_IDENTITY_DRIFT', 'CLIENT_PROCESS_INSTALLATION_MISMATCH'}
+LOGGER = logging.getLogger(__name__)
 
 
 def valid(proof):
@@ -103,14 +106,55 @@ $proof=@{profile='wildclawbench.observed-windows-client/v1';harness='astronstudi
     return proof
 
 
+def observe_advisory(driver, sid, powershell, stage):
+    """Capture optional version evidence without changing the execution outcome."""
+    try:
+        if stage == 'after' and not (driver.staging/'metadata/client-identity-before.json').is_file():
+            return None  # There is no baseline to compare against. Keep any prior warning.
+        proof = observe(driver, sid, powershell, stage)
+        return {**proof, 'status': 'matched' if stage == 'after' else 'before_recorded'} if proof else None
+    except (OSError, ValueError) as error:
+        if isinstance(error, PlatformError):
+            # Free-form gateway diagnostics may include internal details.
+            reason = 'WINDOWS_IDENTITY_PROBE_REJECTED'
+            if re.fullmatch(r'[0-9]{3,6}', str(error.platform_code)):
+                reason += f' ({error.platform_code})'
+        elif str(error).split(':', 1)[0] in CONFLICT_ERRORS | {'CLIENT_IDENTITY_UNVERIFIED', 'CLIENT_IDENTITY_BEFORE_MISSING'}:
+            reason = str(error)
+        else:
+            reason = 'CLIENT_IDENTITY_EVIDENCE_IO_OR_FORMAT_ERROR'
+        status = 'conflicting_records' if reason in CONFLICT_ERRORS else 'unavailable'
+        warning = {'status': status, 'stage': stage, 'reason': reason}
+        try:
+            atomic_json(driver.staging/'metadata'/f'client-identity-{stage}-warning.json', warning)
+        except OSError:
+            LOGGER.warning('Could not persist client identity warning for stage %s', stage)
+        return warning
+
+
 def read_observation(restored):
-    before, after = [restored/'metadata'/f'client-identity-{stage}.json' for stage in ('before','after')]
-    if not before.exists() and not after.exists():
-        return None
-    if any(p.is_symlink() or not p.is_file() for p in (before,after)):
-        raise E2EError('CLIENT_IDENTITY_PROOF_INCOMPLETE')
-    a,b=read_json(before),read_json(after)
-    if (not valid(a) or not valid(b)
-            or any(a.get(k)!=b.get(k) for k in ('harness','executable_path','product_version','executable_sha256'))):
-        raise E2EError('CLIENT_IDENTITY_DRIFT')
-    return b
+    """Return comparable proof only for a valid matching pair, with advisory status."""
+    metadata = restored/'metadata'
+    proofs = []
+    warnings = []
+    for stage in ('before', 'after'):
+        path = metadata/f'client-identity-{stage}.json'
+        warning = metadata/f'client-identity-{stage}-warning.json'
+        for file, items in ((path, proofs), (warning, warnings)):
+            try:
+                if file.is_symlink():
+                    items.append({})
+                elif file.exists():
+                    items.append(read_json(file))
+            except (OSError, ValueError):
+                items.append({})
+    if not proofs and not warnings:
+        return None, None
+    if any(w.get('status') == 'conflicting_records' for w in warnings):
+        return None, {'status': 'conflicting_records', 'warnings': warnings}
+    if len(proofs) != 2 or not all(valid(proof) for proof in proofs):
+        return None, {'status': 'unavailable', 'warnings': warnings}
+    before, after = proofs
+    if any(before[key] != after[key] for key in ('executable_path', 'product_version', 'executable_sha256')):
+        return None, {'status': 'conflicting_records', 'warnings': warnings}
+    return after, {'status': 'matched', 'warnings': warnings}

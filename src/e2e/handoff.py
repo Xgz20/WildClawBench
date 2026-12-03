@@ -107,7 +107,7 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
     identity = ready["identity"]
     diagnostics = read_json(restored / "collect/evidence/diagnostics.json")
     from .client_identity import read_observation
-    observed_client = read_observation(restored)
+    observed_client, client_identity_check = read_observation(restored)
     public_unit = {"unit_id": unit["unit_id"], "task_ids": [task["task_id"]],
                    "harness": {"id": unit["harness"], "platform": "windows-x86_64", "version":
                                observed_client['product_version'] if observed_client else diagnostics.get("product_version")},
@@ -208,7 +208,8 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
     atomic_json(evidence/'metadata/collector-diagnostics.json',{
         'schema':'wildclawbench.collector-client-version-projection/v1',
         'source_sha256':file_sha256(restored/'collect/evidence/diagnostics.json'),
-        'product_version':diagnostics.get('product_version')})
+        'product_version':diagnostics.get('product_version'),
+        **({'client_identity_check': client_identity_check} if client_identity_check else {})})
     if observed_client:
         for stage in ('before','after'):
             shutil.copyfile(restored/f'metadata/client-identity-{stage}.json', evidence/f'metadata/client-identity-{stage}.json')

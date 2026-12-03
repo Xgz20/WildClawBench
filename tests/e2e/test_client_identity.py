@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from requests import ReadTimeout
 
-from src.e2e.client_identity import observe,read_observation,PROFILE
+from src.e2e.client_identity import observe, observe_advisory, read_observation, PROFILE
 from src.e2e.agentcube import PlatformError
 from src.e2e.common import E2EError
 
@@ -31,7 +31,7 @@ class ClientIdentityTests(unittest.TestCase):
         before=observe(self.driver,'sandbox',lambda s:s,'before')
         after=observe(self.driver,'sandbox',lambda s:s,'after')
         self.assertTrue(after['running_path_verified'])
-        self.assertEqual(read_observation(self.root),after)
+        self.assertEqual(read_observation(self.root)[0],after)
         self.assertEqual(before['product_version'],'3.7.1.255')
 
     def test_mid_execution_binary_change_is_not_silently_accepted(self):
@@ -51,41 +51,36 @@ class ClientIdentityTests(unittest.TestCase):
         self.assertEqual(self.driver.client.windows_execute.call_count,2)
 
     @patch('src.e2e.client_identity.time.sleep')
-    def test_after_probe_recovers_empty_output_and_transport_timeout_in_place(self, sleep):
+    def test_after_probe_recovers_transport_timeout_in_place(self, sleep):
         self.response(self.proof)
         before = observe(self.driver, 'sandbox', lambda s: s, 'before')
         execute = self.driver.client.windows_execute
         execute.reset_mock()
         timeout = PlatformError('transport error with private endpoint', uncertain=True)
         timeout.__cause__ = ReadTimeout()
-        execute.side_effect = [{'output': ' '}, timeout, execute.return_value]
+        execute.side_effect = [timeout, execute.return_value]
 
         after = observe(self.driver, 'sandbox', lambda s: s, 'after')
 
         self.assertEqual(after, before)
-        self.assertEqual(read_observation(self.root), after)
-        self.assertEqual([call.args[0] for call in execute.call_args_list], ['sandbox'] * 3)
+        self.assertEqual(read_observation(self.root)[0], after)
+        self.assertEqual([call.args[0] for call in execute.call_args_list], ['sandbox'] * 2)
         self.assertEqual(len({call.args[1] for call in execute.call_args_list}), 1)
-        self.assertEqual([call.kwargs['timeout'] for call in execute.call_args_list], [30, 60, 60])
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+        self.assertEqual([call.kwargs['timeout'] for call in execute.call_args_list], [20, 20])
+        sleep.assert_called_once_with(1)
 
     @patch('src.e2e.client_identity.time.sleep')
     def test_exhausted_probe_reports_only_safe_reasons_and_preserves_before(self, _):
-        from src.e2e.engine import _error_record
-
         self.response(self.proof)
         before = observe(self.driver, 'sandbox', lambda s: s, 'before')
         self.driver.client.windows_execute.side_effect = [
-            {}, {'output': 'private value!'}, {'output': base64.b64encode(b'not-json').decode()},
+            {}, {'output': 'private value!'},
         ]
-        with self.assertRaises(E2EError) as caught:
-            observe(self.driver, 'sandbox', lambda s: s, 'after')
-
-        record = _error_record(caught.exception)
-        self.assertEqual(record['failure_stage'], 'client_identity')
-        self.assertEqual(record['fault_scope'], 'batch')
-        self.assertEqual(record['message'], 'CLIENT_IDENTITY_UNVERIFIED: stage=after attempts=3 '
-                                           'reasons=missing_or_empty_output,invalid_base64,invalid_json')
+        warning = observe_advisory(self.driver, 'sandbox', lambda s: s, 'after')
+        self.assertEqual(warning['status'], 'unavailable')
+        self.assertEqual(warning['reason'], 'CLIENT_IDENTITY_UNVERIFIED: stage=after attempts=2 '
+                                           'reasons=missing_or_empty_output,invalid_base64')
+        self.assertEqual(read_observation(self.root), (None, {'status': 'unavailable', 'warnings': [warning]}))
         self.assertEqual(json.loads((self.root/'metadata/client-identity-before.json').read_text()), before)
         self.assertFalse((self.root/'metadata/client-identity-after.json').exists())
 
@@ -105,14 +100,24 @@ class ClientIdentityTests(unittest.TestCase):
         self.driver.task={}
         self.assertIsNone(observe(self.driver,'sandbox',lambda s:s,'before'))
         self.driver.client.windows_execute.assert_not_called()
-        self.assertIsNone(read_observation(self.root))
+        self.assertEqual(read_observation(self.root), (None, None))
 
-    def test_identity_gate_failure_is_an_environment_fault_and_stops_cascading_dispatch(self):
-        from src.e2e.engine import _error_record
-        for code in ['CLIENT_IDENTITY_UNVERIFIED','CLIENT_IDENTITY_DRIFT','CLIENT_PROCESS_INSTALLATION_MISMATCH']:
-            record=_error_record(E2EError(code))
-            self.assertEqual(record['fault_domain'],'evaluation_environment')
-            self.assertEqual(record['fault_scope'],'batch')
+    def test_advisory_conflict_is_not_reported_as_observed(self):
+        self.response(self.proof)
+        observe_advisory(self.driver, 'sandbox', lambda s: s, 'before')
+        self.response({**self.proof, 'executable_sha256': 'b' * 64})
+        warning = observe_advisory(self.driver, 'sandbox', lambda s: s, 'after')
+        self.assertEqual(warning, {'status': 'conflicting_records', 'stage': 'after', 'reason': 'CLIENT_IDENTITY_DRIFT'})
+        self.assertEqual(read_observation(self.root), (None, {'status': 'conflicting_records', 'warnings': [warning]}))
+
+    def test_missing_baseline_keeps_warning_without_another_probe(self):
+        execute = self.driver.client.windows_execute
+        execute.side_effect = PlatformError('WINDOWS_EXECUTE_HTTP_403: private details')
+        warning = observe_advisory(self.driver, 'sandbox', lambda s: s, 'before')
+        self.assertEqual(warning, {'status': 'unavailable', 'stage': 'before', 'reason': 'WINDOWS_IDENTITY_PROBE_REJECTED'})
+        self.assertIsNone(observe_advisory(self.driver, 'sandbox', lambda s: s, 'after'))
+        execute.assert_called_once()
+        self.assertEqual(read_observation(self.root), (None, {'status': 'unavailable', 'warnings': [warning]}))
 
 
 if __name__=='__main__':unittest.main()

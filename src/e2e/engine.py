@@ -26,11 +26,6 @@ def _error_record(error):
     value = {"code": type(error).__name__, "message": str(error)}
     if str(error) == 'EXECUTION_RUNTIME_CONFIGURATION_DRIFT':
         value['fault_scope'] = 'batch'
-    if str(error).split(':',1)[0] in {
-            'CLIENT_IDENTITY_UNVERIFIED','CLIENT_IDENTITY_DRIFT','CLIENT_IDENTITY_BEFORE_MISSING',
-            'CLIENT_IDENTITY_PROOF_INCOMPLETE','CLIENT_PROCESS_INSTALLATION_MISMATCH'}:
-        # This names the failed prerequisite, not who caused the observed drift.
-        value.update(fault_scope='batch',fault_domain='evaluation_environment',failure_stage='client_identity')
     if isinstance(error, PlatformError):
         value["fault_domain"] = "agentcube"
         if error.platform_code:

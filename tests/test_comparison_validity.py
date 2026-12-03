@@ -40,6 +40,28 @@ class ComparisonValidityTests(unittest.TestCase):
         self.assertEqual(result['client_versions'],['0.9','1.0'])
         self.assertEqual(result['client_version_status'],'conflicting_records')
 
+    def test_advisory_client_conflict_survives_report_projection(self):
+        from src.e2e.common import atomic_json, file_sha256
+        from src.unified_reports import _conditions
+
+        source = unit(platform='windows')
+        with tempfile.TemporaryDirectory() as directory:
+            source['roots'] = [directory]
+            record, collector = (Path(directory)/name for name in ('record.json', 'collector.json'))
+            atomic_json(record, {'harness': {'version': '3.6.3'}})
+            for status, expected in [('unavailable', 'recorded'), ('conflicting_records', 'conflicting_records')]:
+                with self.subTest(status=status):
+                    atomic_json(collector, {'product_version': '3.6.3', 'client_identity_check': {'status': status}})
+                    conditions = _conditions(source, {
+                        key: {'path': str(path), 'sha256': file_sha256(path)}
+                        for key, path in [('execution_record', record), ('collector_identity_file', collector)]
+                    }, {}, [])
+                    for row in source['rows']:
+                        row['conditions'] = conditions
+                    result = assess([source])['units'][0]
+                    self.assertEqual(result['client_version_status'], expected)
+                    self.assertTrue(all(row['total_score'] == .8 for row in source['rows']))
+
     def test_repeated_scores_of_one_execution_are_not_counted_as_repeated_execution(self):
         a=unit();a['rows'].append(copy.deepcopy(a['rows'][0]));result=assess([a])['units'][0]
         self.assertEqual(result['unique_executions'],2);self.assertEqual(result['repeated_execution_tasks'],0)

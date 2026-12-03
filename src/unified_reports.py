@@ -174,6 +174,10 @@ def _conditions(source,item,receipt,files):
         if item.get('collector_identity_file'):
             diagnostics=document(item['collector_identity_file'],roots)
             result['collector_client_version']=diagnostics.get('product_version')
+            check = diagnostics.get('client_identity_check')
+            if isinstance(check, dict):
+                result['client_identity_check'] = check
+                result['client_version_conflict'] = check.get('status') == 'conflicting_records'
             files.append(item['collector_identity_file'])
         result['candidate_sha256']=record.get('candidate',{}).get('frozen_sha256')
         evidence_refs=[item['execution_record'],*[r for r in item.get('execution_files',[])
@@ -182,17 +186,25 @@ def _conditions(source,item,receipt,files):
         if len(evidence_refs)>1:result['evidence_sha256']=digest(sorted(r['sha256'] for r in evidence_refs))
         if item.get('client_identity_files'):
             refs=item['client_identity_files']
-            if len(refs)!=2:raise ValueError('REPORT_CLIENT_IDENTITY_INCOMPLETE')
-            a,b=[document(ref,roots) for ref in refs];files.extend(refs)
+            proofs = []
+            for ref in refs:
+                try:
+                    proof = json.loads(content(ref, roots))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    proof = None
+                proofs.append(proof if isinstance(proof, dict) else {})
+            files.extend(refs)
             keys=('executable_path','product_version','executable_sha256')
-            if (a.get('profile')!='wildclawbench.observed-windows-client/v1' or b.get('profile')!=a.get('profile')
-                    or any(not a.get(k) or a.get(k)!=b.get(k) for k in keys)):
-                raise ValueError('REPORT_CLIENT_IDENTITY_DRIFT')
-            result['client_version_conflict']=any(v and v!=b['product_version'] for v in
-                (result['client_version'],result.get('collector_client_version')))
-            result['client_version_observation_scope']='installed_binary_and_process_path'
-            result.update(client_version=b['product_version'],client_version_status='observed'
-                          if b.get('running_path_verified') else 'recorded')
+            if len(proofs) == 2 and all(p.get('profile') == 'wildclawbench.observed-windows-client/v1' for p in proofs):
+                before, after = proofs
+                if any(before.get(k) and after.get(k) and before[k] != after[k] for k in keys):
+                    result['client_version_conflict'] = True
+                elif all(before.get(k) and before[k] == after.get(k) for k in keys) and not result.get('client_version_conflict'):
+                    result['client_version_conflict'] = any(v and v != after['product_version'] for v in
+                        (result['client_version'], result.get('collector_client_version')))
+                    result['client_version_observation_scope'] = 'installed_binary_and_process_path'
+                    result.update(client_version=after['product_version'], client_version_status='observed'
+                                  if after.get('running_path_verified') else 'recorded')
         if item.get('prompt_adaptation_file'):
             result['prompt_adaptation']=document(item['prompt_adaptation_file'],roots)
             files.append(item['prompt_adaptation_file'])

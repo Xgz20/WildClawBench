@@ -1,4 +1,5 @@
 from pathlib import Path
+import base64
 import json
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import zipfile
 
 from src.e2e.agentcube import AgentCubeConfig
 from src.e2e.common import read_json
+from src.e2e.client_identity import observe_advisory, PROFILE
 from src.e2e.engine import run_batch
 from src.e2e.handoff import prepare_scoring_context
 from src.e2e.preparation import prepare_batch
@@ -42,6 +44,18 @@ class GeneralImportTests(unittest.TestCase):
                     evidence = self.staging / "collect/evidence"
                     evidence.mkdir()
                     (evidence / "diagnostics.json").write_text(json.dumps({"product_version": "synthetic"}))
+                    if self.item['task_id'] == task_id:
+                        self.task['prompt_adaptation'] = {'profile': 'v2'}
+                        proof = {'profile': PROFILE, 'harness': 'astronstudio', 'product_version': '3.6.3.159',
+                                 'executable_path': r'C:\Users\fixture\Programs\AStudio\AStudio.exe',
+                                 'executable_sha256': 'a' * 64, 'processes': []}
+                        def read_identity(*_args, **_kwargs):
+                            return {'output': base64.b64encode(json.dumps(proof).encode()).decode()}
+                        self.client.windows_execute = read_identity
+                        observe_advisory(self, 'synthetic', lambda command: command, 'before')
+                        proof['executable_sha256'] = 'b' * 64
+                        advisory = observe_advisory(self, 'synthetic', lambda command: command, 'after')
+                        self.store.update(self.item['key'], 'COLLECTING', client_identity=advisory)
                     return outcome
 
             def factory(**kwargs):
@@ -55,7 +69,8 @@ class GeneralImportTests(unittest.TestCase):
                 return driver
 
             try:
-                run_batch(batch, AgentCubeConfig(user_id="synthetic", auth_token="synthetic"), driver_factory=factory)
+                execution_result = run_batch(batch, AgentCubeConfig(user_id="synthetic", auth_token="synthetic"), driver_factory=factory)
+                self.assertEqual(execution_result['phase_counts'], {'COMPLETED': 2})
                 archive = root / "result.zip"
                 export_package(batch, archive, purpose="scoring",
                                verification_skill=repo / "tools/report/skills/general-e2e/collect-general-e2e")
@@ -75,6 +90,10 @@ class GeneralImportTests(unittest.TestCase):
                 self.assertTrue((context_root / 'unit' / Path(prompt_meta['path']).parent / 'base-PROMPT.md').is_file())
                 receipt = next((context_root / 'unit/evidence').rglob('metadata/prompt.json'))
                 self.assertEqual(read_json(receipt)['prompt_transport']['profile'], 'astudio-environment-card-title/v1')
+                conditions = read_json(receipt.parent / 'collector-diagnostics.json')
+                self.assertEqual(conditions['client_identity_check']['status'], 'conflicting_records')
+                self.assertEqual(execution['harness']['version'], 'synthetic')
+                self.assertFalse((receipt.parent / 'client-identity-before.json').exists())
                 self.assertIsNotNone(context["supplemental_verifier"])
                 self.assertTrue((context_root / context["supplemental_verifier"]["path"]).is_dir())
                 project = next((context_root / "unit").glob("evidence/tasks/*/*/candidate/workspace/project"))
