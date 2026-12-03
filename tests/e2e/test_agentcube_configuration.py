@@ -54,9 +54,11 @@ class AgentCubeConfigurationTests(unittest.TestCase):
                 self.load({"create_timeout_seconds": value})
 
     def test_default_runtime_fingerprint_stays_compatible(self):
-        legacy = {"workload_manager_url": "http://eval-agent-prod.maas.private", "router_url": "http://eval-agent-prod.maas.private", "namespace": "default", "template": "winarena-pc-20261104-a", "app_id": "AstronEval", "user_id": "synthetic", "active_ttl": 10800, "expire_ttl": 14400, "trust_env": False}
+        legacy = {"workload_manager_url": "http://legacy.example", "router_url": "http://legacy.example", "namespace": "default", "template": "winarena-pc-20261104-a", "app_id": "AstronEval", "user_id": "synthetic", "active_ttl": 10800, "expire_ttl": 14400, "trust_env": False}
         self.assertEqual(AgentCubeConfig(**legacy).public(), legacy)
         config = self.load({"create_timeout_seconds": 1800})
+        self.assertEqual(config.workload_manager_url, "http://cyxh-agent-prod.maas.private")
+        self.assertEqual(config.router_url, "http://cyxh-agent-prod.maas.private")
         self.assertEqual(config.public()["create_timeout_seconds"], 1800)
         self.assertEqual(AgentCubeConfig(**config.public()).public(), config.public())
 

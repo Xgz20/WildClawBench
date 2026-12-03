@@ -27,8 +27,8 @@ class PlatformError(E2EError):
 
 @dataclass(frozen=True)
 class AgentCubeConfig:
-    workload_manager_url: str = "http://eval-agent-prod.maas.private"
-    router_url: str = "http://eval-agent-prod.maas.private"
+    workload_manager_url: str = "http://cyxh-agent-prod.maas.private"
+    router_url: str = "http://cyxh-agent-prod.maas.private"
     namespace: str = DEFAULT_AGENTCUBE_NAMESPACE
     template: str = DEFAULT_AGENTCUBE_TEMPLATE
     app_id: str = "AstronEval"
