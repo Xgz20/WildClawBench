@@ -261,7 +261,8 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
             if not call_id or call_id in calls or not isinstance(name, str) or not name:
                 raise E2EError("NATIVE_CALL_ID_INVALID")
             namespace = payload.get("namespace")
-            if desktop and isinstance(namespace, str) and namespace.startswith("mcp__"):
+            # Replay the structured namespace the same way as the independent verifier.
+            if isinstance(namespace, str) and namespace.startswith("mcp__"):
                 if not re.fullmatch(r"mcp__[A-Za-z0-9_]+", namespace):
                     raise E2EError("NATIVE_CALL_NAMESPACE_INVALID")
                 if not name.startswith("mcp__"):

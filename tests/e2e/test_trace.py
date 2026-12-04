@@ -201,6 +201,26 @@ class NativeMcpTests(unittest.TestCase):
         with self.assertRaisesRegex(E2EError, "MCP_INVOCATION_MISMATCH"):
             self.normalize()
 
+    def test_astudio_binds_a_short_artifact_tool_name_using_its_native_namespace(self):
+        call = self.rows[3]["payload"]
+        call.update(name="astron_bind_artifact", namespace="mcp__acode", arguments='{"path":"report.xlsx"}')
+        self.end["invocation"] = {"server": "acode", "tool": "astron_bind_artifact",
+                                  "arguments": {"path": "report.xlsx"}}
+
+        binding = self.normalize()
+        event = next(event for event in binding["events"] if event["type"] == "tool_call")
+        self.assertEqual(event["tool"]["name"], "mcp__acode__astron_bind_artifact")
+        self.assertEqual(binding["missing"], [])
+        self.assertEqual(json.loads(self.path.read_text().splitlines()[3])["payload"]["name"], "astron_bind_artifact")
+
+        call["namespace"] = "mcp__other"
+        with self.assertRaisesRegex(E2EError, "NATIVE_MCP_INVOCATION_MISMATCH"):
+            self.normalize()
+        call["namespace"] = "mcp__acode"
+        self.end["invocation"]["arguments"] = {"path": "other.xlsx"}
+        with self.assertRaisesRegex(E2EError, "NATIVE_MCP_INVOCATION_MISMATCH"):
+            self.normalize()
+
     def test_builtin_resource_templates_require_the_same_name_server_and_arguments(self):
         name = "list_mcp_resource_templates"
         call = self.rows[3]["payload"]
