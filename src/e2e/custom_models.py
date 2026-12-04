@@ -9,8 +9,16 @@ from .common import E2EError, atomic_json, identifier, read_json
 
 
 CAPABILITY = "agentcube-desktop-custom-models-v1"
+REASONING_CAPABILITY = "agentcube-desktop-custom-model-reasoning-v1"
 TEMPLATE = "winarena-pc-20261203-a"
 REVISION = "8c95967827643dbf332c63f0164d2de309a04cf9"
+REASONING_TEMPLATE = "winarena-pc-20261205-reasoning-a"
+REASONING_REVISION = "e50d2d2479a2906dba74b7645b764be8581fcee3"
+REASONING_IMAGE = "sha256:c5383aaffdb39096f121b0fb7dd379da10676cf5114a5e06f5dd06a2ac85726e"
+REASONING_EFFORTS = {
+    "astronstudio": ("low", "medium", "high", "xhigh", "max"),
+    "workbuddy": ("low", "medium", "high"),
+}
 # The AStudio 3.7.1 prepare driver opens a form with no protocol selection.
 # That client sends Responses even when the configured endpoint is Chat-only.
 FORMATS = {"astronstudio": {"openai_response"}, "workbuddy": {"openai_chat"}}
@@ -20,13 +28,40 @@ GUEST_KEY_ENV = "WGUI_MODEL_API_KEY"
 
 
 def supported(profile):
-    return (profile.get("harness") in FORMATS and profile.get("template") == TEMPLATE
-            and profile.get("controller_revision") == REVISION)
+    if profile.get("harness") not in FORMATS:
+        return False
+    if profile.get("template") == TEMPLATE:
+        return profile.get("controller_revision") == REVISION
+    binding = profile.get("template_binding") or {}
+    return (profile.get("template") == REASONING_TEMPLATE
+            and profile.get("controller_revision") == REASONING_REVISION
+            and (binding.get("image_digest") or profile.get("image_digest")) == REASONING_IMAGE
+            and (binding.get("namespace") or profile.get("template_namespace")) == "agentcube-windows")
+
+
+def allowed_efforts(unit):
+    if unit["template"] == REASONING_TEMPLATE:
+        return REASONING_EFFORTS[unit["harness"]]
+    return ("none",) if unit["harness"] == "workbuddy" else ()
+
+
+def reasoning_effort(unit):
+    effort = unit.get("reasoning_effort")
+    if unit["template"] == REASONING_TEMPLATE:
+        if effort is None:
+            effort = "high"
+        elif isinstance(effort, str):
+            effort = effort.casefold()
+        if unit.get("max_mode"):
+            raise E2EError("CUSTOM_MODEL_REASONING_CONFLICTS_WITH_MAX_MODE")
+    if effort is not None and effort not in allowed_efforts(unit):
+        raise E2EError("CUSTOM_MODEL_REASONING_UNSUPPORTED")
+    return effort
 
 
 def normalize(binding, unit):
     harness = unit["harness"]
-    if unit["template"] != TEMPLATE or harness not in FORMATS:
+    if unit["template"] not in (TEMPLATE, REASONING_TEMPLATE) or harness not in FORMATS:
         raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
     expected = {"registry_id", "provider_id", "provider_name", "display_name", "api_format", "base_url"}
     if not isinstance(binding, dict) or set(binding) != expected:
@@ -35,8 +70,6 @@ def normalize(binding, unit):
         raise E2EError("CUSTOM_MODEL_BINDING_INVALID")
     if binding["api_format"] not in FORMATS[harness]:
         raise E2EError("CUSTOM_MODEL_API_FORMAT_UNSUPPORTED")
-    if harness == "astronstudio" and unit.get("reasoning_effort") is not None:
-        raise E2EError("CUSTOM_MODEL_REASONING_UNSUPPORTED")
     for name in ("provider_name", "display_name", "base_url"):
         value = binding[name]
         if (not isinstance(value, str) or not value.strip() or len(value) > 2048
@@ -57,8 +90,14 @@ def normalize(binding, unit):
     except ValueError:
         raise E2EError("CUSTOM_MODEL_ENDPOINT_INVALID") from None
     template_binding = unit.get("template_binding")
-    if template_binding and template_binding["waa_revision"] != REVISION:
-        raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
+    if template_binding:
+        if unit["template"] == REASONING_TEMPLATE:
+            if (template_binding["waa_revision"] != REASONING_REVISION
+                    or template_binding["image_digest"] != REASONING_IMAGE
+                    or template_binding["namespace"] != "agentcube-windows"):
+                raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
+        elif template_binding["waa_revision"] != REVISION:
+            raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
     return dict(binding)
 
 
@@ -97,6 +136,9 @@ def prepare(driver, sid, wgui):
     model = {"id": driver.unit["model"], "base_url": binding["base_url"], "api_key_env": GUEST_KEY_ENV}
     if driver.product == "workbuddy":
         model["options"] = {"supports_tool_call": True, "use_custom_protocol": False}
+    effort = driver.unit.get("reasoning_effort") if driver.unit["template"] == REASONING_TEMPLATE else None
+    if effort is not None:
+        model.setdefault("options", {})["reasoning"] = {"default_effort": effort}
     request = {"schema_version": 2, "product": driver.product, "timeout_sec": 180, "custom_model": model}
     path = driver.staging / "metadata/custom-model-prepare.json"
     atomic_json(path, request)
@@ -135,13 +177,16 @@ def prepare(driver, sid, wgui):
     if received != expected:
         raise E2EError("CUSTOM_MODEL_PREPARE_RECEIPT_MISMATCH")
     atomic_json(driver.staging / "metadata/custom-model-receipt.json",
-                {**expected, "session_id": sid, "api_format": binding["api_format"]})
+                {**expected, "session_id": sid, "api_format": binding["api_format"],
+                 **({"reasoning_effort": effort} if effort is not None else {})})
 
 
 def apply_to_run(driver, sid, config):
     receipt = read_json(driver.staging / "metadata/custom-model-receipt.json")
     if (receipt.get("session_id") != sid or receipt.get("model_id") != driver.unit["model"]
             or receipt.get("product") != driver.product or receipt.get("status") != "prepared"):
+        raise E2EError("CUSTOM_MODEL_PREPARE_RECEIPT_MISMATCH")
+    if driver.unit["template"] == REASONING_TEMPLATE and receipt.get("reasoning_effort") != driver.unit["reasoning_effort"]:
         raise E2EError("CUSTOM_MODEL_PREPARE_RECEIPT_MISMATCH")
     config["model"] = receipt["selection_name"]
     if driver.product == "astudio":

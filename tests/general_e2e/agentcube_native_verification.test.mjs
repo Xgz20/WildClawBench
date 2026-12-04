@@ -103,6 +103,22 @@ test('client tool search is counted and its catalog is independently verified', 
   await assert.rejects(value.verify(), /TOOL_RESULT_MISMATCH/);
 });
 
+test('AStudio custom configuration revision and explicit effort are replayed', async t => {
+  const value = await fixture(t);
+  const provider = Buffer.from('11111111-2222-3333-4444-555555555555').toString('base64');
+  const model = 'org/My-model';
+  const alias = 'custom/' + provider + '/2/' + Buffer.from(model).toString('base64');
+  value.rows[1].payload.model = alias;
+  value.rows[1].payload.effort = 'low';
+  value.state.unit = {...value.state.unit, model, reasoning_effort: 'low', custom_model: {api_format: 'openai_response'}};
+  value.state.native_binding.native_model = alias;
+  value.record.model = {requested_id: model, actual_id: model, reasoning_effort: 'low'};
+  await value.rewriteRaw();
+  await value.verify();
+  value.state.unit.reasoning_effort = 'high';
+  await assert.rejects(value.verify(), /REASONING_BINDING_MISMATCH/);
+});
+
 test('missing tool search transcript events still fail coverage', async t => {
   const value = await searchFixture(t);
   value.transcript.splice(2);

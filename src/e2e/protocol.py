@@ -102,6 +102,7 @@ def describe(repo: Path) -> dict:
             "execution",
             doubao_serial.CAPABILITY,
             custom_models.CAPABILITY,
+            custom_models.REASONING_CAPABILITY,
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
             "case-attention-isolation-v1",
@@ -341,8 +342,11 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
             if profile.get("allow_unlisted_builtin_models"):
                 warnings.append({"code":"BUILTIN_MODEL_REQUIRES_NATIVE_MENU_READBACK","unit_id":unit["unit_id"]})
             else: issues.append({"code": "MODEL_NOT_PUBLISHED", "unit_id": unit["unit_id"]})
-        selected_model={} if unit.get("custom_model") else next((model for model in profile["models"] if model["id"]==unit["model"]),{})
-        allowed_efforts=selected_model.get("reasoning_efforts") or profile["reasoning_efforts"]
+        if unit.get("custom_model"):
+            allowed_efforts = custom_models.allowed_efforts(unit)
+        else:
+            selected_model = next((model for model in profile["models"] if model["id"] == unit["model"]), {})
+            allowed_efforts = selected_model.get("reasoning_efforts") or profile["reasoning_efforts"]
         if unit.get("max_mode") and not profile.get("max_mode_supported",False):
             issues.append({"code":"WORKBUDDY_MAX_MODE_NOT_PUBLISHED","unit_id":unit["unit_id"]})
         if (

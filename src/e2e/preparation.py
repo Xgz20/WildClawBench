@@ -366,12 +366,14 @@ def normalize_plan(raw: dict) -> dict:
             if unit["reasoning_effort"] not in {None, "none"}:
                 raise E2EError("PRODUCT_REASONING_NOT_SUPPORTED: model tier is selected through model")
             unit["reasoning_effort"] = None
-        elif unit["reasoning_effort"] is not None and str(unit["reasoning_effort"]).casefold() not in {"none", "high", "max"}:
+        elif ("custom_model" not in raw_unit and unit["reasoning_effort"] is not None
+              and str(unit["reasoning_effort"]).casefold() not in {"none", "high", "max"}):
             raise E2EError("ASTUDIO_REASONING_UNSUPPORTED")
         if "chatgpt_permission" in raw_unit and unit["harness"] != "chatgpt-desktop":
             raise E2EError("CHATGPT_DESKTOP_PERMISSION_REQUIRES_CHATGPT")
         if unit["harness"] == "workbuddy":
-            if unit["reasoning_effort"] not in {None,"none"}: raise E2EError("WORKBUDDY_USES_MAX_MODE_NOT_REASONING")
+            if "custom_model" not in raw_unit and unit["reasoning_effort"] not in {None,"none"}:
+                raise E2EError("WORKBUDDY_USES_MAX_MODE_NOT_REASONING")
             if type(raw_unit.get("max_mode",False)) is not bool: raise E2EError("WORKBUDDY_MAX_MODE_INVALID")
             unit["max_mode"] = raw_unit.get("max_mode",False)
         elif "max_mode" in raw_unit: raise E2EError("MAX_MODE_REQUIRES_WORKBUDDY")
@@ -388,6 +390,7 @@ def normalize_plan(raw: dict) -> dict:
             unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"])
         if "custom_model" in raw_unit:
             unit["custom_model"] = custom_models.normalize(raw_unit["custom_model"], unit)
+            unit["reasoning_effort"] = custom_models.reasoning_effort(unit)
         environment = raw_unit.get("preprocessing")
         if environment is not None and not isinstance(environment, dict):
             raise E2EError("PREPROCESS_BINDING_INVALID")

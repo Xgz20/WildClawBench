@@ -174,14 +174,23 @@ def chatgpt_desktop_profile(controller_root: Path, template: str, revision: str)
 
 
 def default_profiles(template=DEFAULT_AGENTCUBE_TEMPLATE):
+    from . import custom_models
     catalog = builtin_catalog()
     profiles = profiles_from_catalog(catalog, template)
     if template == DEFAULT_AGENTCUBE_TEMPLATE:
-        from .custom_models import supported
         for profile in profiles:
             profile["template_namespace"] = DEFAULT_AGENTCUBE_NAMESPACE
             profile["client_version"] = catalog["default_template_client_versions"][profile["harness"]]
-            profile["custom_models_supported"] = supported(profile)
+            profile["custom_models_supported"] = custom_models.supported(profile)
+        for profile in profiles_from_catalog(catalog, custom_models.REASONING_TEMPLATE):
+            profile.update(
+                template_namespace=DEFAULT_AGENTCUBE_NAMESPACE,
+                controller_revision=custom_models.REASONING_REVISION,
+                image_digest=custom_models.REASONING_IMAGE,
+                client_version=catalog["default_template_client_versions"][profile["harness"]],
+                custom_models_supported=True,
+            )
+            profiles.append(profile)
     desktop = json.loads(CHATGPT_PROFILE.read_text(encoding="utf-8"))
     if desktop["template"] != DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
         raise E2EError("CHATGPT_DEFAULT_TEMPLATE_MISMATCH")

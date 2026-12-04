@@ -101,7 +101,8 @@ def _source_row(core, source, item, task, original_unit, result, target):
                 'import_receipt_path': target / 'verification-receipt.json', 'submission_path': target / 'submission-view.json'}
     task_meta = next(row for row in unit_manifest['tasks'] if row['task_id'] == item['task_id'])
     row = core.build_task_row(selected, task_meta, submission)
-    _native_resource_projection(core, row, record, target, custom_model=bool(unit.get("custom_model")))
+    _native_resource_projection(core, row, record, target, custom_model=bool(original_unit.get("custom_model")),
+                                custom_effort=original_unit.get("reasoning_effort"))
     if row_result and not score and row_result.get('status') != 'unscored':
         row.update(score_status='evaluation_error', invalid_reason=row_result.get('error'),
                    evaluation={'status': 'evaluation_error', 'error': row_result.get('error')})
@@ -112,7 +113,7 @@ def _source_row(core, source, item, task, original_unit, result, target):
     return row
 
 
-def _native_resource_projection(core, row, record, target, *, custom_model=False):
+def _native_resource_projection(core, row, record, target, *, custom_model=False, custom_effort=None):
     """Supplement reporting only; original execution, resource and score bytes stay sealed."""
     unit = target / 'unit'
     original = inside(unit, record['resource_metrics_path']) if record.get('resource_metrics_path') else None
@@ -133,7 +134,7 @@ def _native_resource_projection(core, row, record, target, *, custom_model=False
     prompt = (unit / 'execution/tasks' / task / 'PROMPT.md').read_text(encoding='utf-8')
     binding = normalize_rollout(raw, identity=record['identity'], prompt=prompt,
         guest_cwd=record['session']['cwd'], requested_model=record['model']['requested_id'],
-        requested_effort=None if custom_model else record['model'].get('reasoning_effort'),
+        requested_effort=custom_effort if custom_model else record['model'].get('reasoning_effort'),
         report=read_json(original.parent / 'metadata/report.json'), custom_model=custom_model)
     for key in ('session_id', 'turn_id', 'cwd'):
         if binding['session'][key] != record['session'][key] or index['session'][key] != record['session'][key]:

@@ -175,8 +175,10 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
   if (state.unit.custom_model) {
     const aliases = new Set(contexts.map(item => item.model));
     const alias = [...aliases][0];
-    const encoded = typeof alias === 'string'
-      && alias.match(/^custom\/([A-Za-z0-9+/_-]{48})\/1\/([A-Za-z0-9+/_-]+={0,2})$/);
+    const pattern = state.unit.reasoning_effort == null
+      ? /^custom\/([A-Za-z0-9+/_-]{48})\/1\/([A-Za-z0-9+/_-]+={0,2})$/
+      : /^custom\/([A-Za-z0-9+/_-]{48})\/[1-9][0-9]*\/([A-Za-z0-9+/_-]+={0,2})$/;
+    const encoded = typeof alias === 'string' && alias.match(pattern);
     const provider = encoded && Buffer.from(encoded[1], 'base64').toString('utf8');
     const model = encoded && Buffer.from(encoded[2], 'base64');
     const standard = encoded && encoded[2].replace(/-/g, '+').replace(/_/g, '/');

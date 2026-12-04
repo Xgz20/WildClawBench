@@ -402,11 +402,11 @@ try {
         prompt, _ = self._prompt_input(freeze=True)
         self.client.upload(sid, "/run/wgui/instruction.txt", prompt)
         ui = {"permission": "full access"}
-        if self.product=="astudio" and self.unit.get("reasoning_effort") is not None:
+        if self.product == "astudio" and not self.unit.get("custom_model") and self.unit.get("reasoning_effort") is not None:
             ui["reasoning"] = {"none": "None", "high": "High", "max": "Max"}[self.unit["reasoning_effort"].casefold()]
         if self.product=="workbuddy":
             # The 5.12.2 template opens a regular composer without mode pills.
-            regular_composer = self.unit.get("template") == "winarena-pc-20261203-a"
+            regular_composer = self.unit.get("template") in (custom_models.TEMPLATE, custom_models.REASONING_TEMPLATE)
             proposed = {"mode": "日常办公" if regular_composer else "代码开发",
                         "max_mode": self.unit.get("max_mode", False), "permission": "full access"}
             if not regular_composer:
@@ -825,13 +825,20 @@ print(json.dumps({
     'workbuddy_permission_forwarded': permission_forwarded,
 }))"""
         value=json.loads(self.client.checked(sid,"/opt/wgui-venv/bin/python -c "+shlex.quote(script),timeout=30))
-        if not value.get("workbuddy_permission_forwarded") and self.unit.get("template") == custom_models.TEMPLATE:
-            # This template grants and reads back full access in the native
-            # runner itself. Trust that path only for the reviewed guest pair.
-            expected = {
+        reviewed_permission_drivers = {
+            custom_models.TEMPLATE: {
                 "ui_driver.py": "3f94f73baa15b38d66ddd29c2026ee3e96f417b6deba3b4cd2492b943f116d12",
                 "ui_automation.py": "89f6e3959d3b898ef29309bc7322036781eefd4972e3a0d8fe793a790bfea2b9",
-            }
+            },
+            custom_models.REASONING_TEMPLATE: {
+                "ui_driver.py": "83cd506ade5b70de391a8c95ba26efa2f26199d3330114a461188257ac64140e",
+                "ui_automation.py": "4ca2d49f3fe7abbdbb70ab9463ef114b5fd2c31c7d6c2e8928d26add9be62f15",
+            },
+        }
+        expected = reviewed_permission_drivers.get(self.unit.get("template"))
+        if not value.get("workbuddy_permission_forwarded") and expected:
+            # This template grants and reads back full access in the native
+            # runner itself. Trust that path only for the reviewed guest pair.
             observed = {name: hashlib.sha256(self.client.download(
                 sid, "/shared/wgui/guest/products/workbuddy/" + name)).hexdigest() for name in expected}
             value.update(workbuddy_full_access_pinned=observed == expected, workbuddy_guest_sha256=observed)

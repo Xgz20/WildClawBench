@@ -66,8 +66,9 @@ def model_identity(value: str) -> str:
     return value
 
 
-def custom_model_identity(value: str) -> str:
-    match = re.fullmatch(r"custom/([A-Za-z0-9+/_-]{48})/1/([A-Za-z0-9+/_-]+={0,2})", value)
+def custom_model_identity(value: str, *, allow_config_revision: bool = False) -> str:
+    revision = r"[1-9][0-9]*" if allow_config_revision else "1"
+    match = re.fullmatch(rf"custom/([A-Za-z0-9+/_-]{{48}})/{revision}/([A-Za-z0-9+/_-]+={{0,2}})", value)
     try:
         if match:
             encoded_provider, encoded_model = match.groups()
@@ -218,7 +219,7 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
         if len(native_models) != 1:
             raise E2EError("TESTED_MODEL_MISMATCH")
         native_model = next(iter(native_models))
-        actual_model = custom_model_identity(native_model)
+        actual_model = custom_model_identity(native_model, allow_config_revision=requested_effort is not None)
         if actual_model != requested_model:
             raise E2EError("TESTED_MODEL_MISMATCH")
     else:

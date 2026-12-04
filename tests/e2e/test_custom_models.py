@@ -41,19 +41,31 @@ def test_astudio_custom_model_alias_preserves_the_exact_api_id():
     model = "org/My-model-v2"
     encoded = base64.b64encode(model.encode()).decode().rstrip("=")
     assert custom_model_identity(f"custom/{provider}/1/{encoded}") == model
+    assert custom_model_identity(f"custom/{provider}/2/{encoded}", allow_config_revision=True) == model
     for invalid in (model, f"builtin/{encoded}", f"custom/{provider}/1/{encoded}==="):
         with pytest.raises(E2EError, match="NATIVE_CUSTOM_MODEL_ENCODING_INVALID"):
             custom_model_identity(invalid)
+    with pytest.raises(E2EError, match="NATIVE_CUSTOM_MODEL_ENCODING_INVALID"):
+        custom_model_identity(f"custom/{provider}/2/{encoded}")
 
 
 @pytest.mark.parametrize("harness,api_format,pin", [
     ("astronstudio", "openai_response", {"prepared_model_id": "org/model"}),
     ("workbuddy", "openai_chat", {}),
 ])
-def test_prepare_uses_private_credential_and_binds_run_to_its_session(tmp_path, monkeypatch, harness, api_format, pin):
+@pytest.mark.parametrize("template,requested,expected", [
+    (custom.TEMPLATE, None, None),
+    (custom.REASONING_TEMPLATE, None, "high"),
+    (custom.REASONING_TEMPLATE, "low", "low"),
+])
+def test_prepare_uses_private_credential_and_binds_run_to_its_session(
+        tmp_path, monkeypatch, harness, api_format, pin, template, requested, expected):
     key = "synthetic-prepare-key"
     monkeypatch.setenv(custom.KEYS_ENV, json.dumps({"4": key}))
-    unit = normalize_plan(plan(harness, api_format))["units"][0]
+    raw = plan(harness, api_format)
+    raw["units"][0].update(template=template, reasoning_effort=requested)
+    unit = normalize_plan(raw)["units"][0]
+    assert unit["reasoning_effort"] == expected
     product = "astudio" if harness == "astronstudio" else harness
     (tmp_path / "metadata").mkdir()
     (tmp_path / "metadata/health.json").write_text(json.dumps({"capabilities": ["prepare"]}))
@@ -64,6 +76,10 @@ def test_prepare_uses_private_credential_and_binds_run_to_its_session(tmp_path, 
         store=Mock(), key="key", _job=Mock(return_value={"exit_code":0}))
     driver.store.get.return_value = {"attempt_id":"exec-fixture"}
     custom.prepare(driver, "owned", "wgui")
+    prepared = json.loads((tmp_path / "metadata/custom-model-prepare.json").read_text())
+    assert prepared["custom_model"].get("options", {}).get("reasoning") == (
+        {"default_effort": expected} if expected else None
+    )
     private = client.upload_private.call_args.args
     assert private[0] == "owned" and private[2] == key.encode()
     assert key not in repr(driver._job.call_args.args)
