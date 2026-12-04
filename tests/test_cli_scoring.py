@@ -84,6 +84,7 @@ class CliScoringTests(unittest.TestCase):
                 (self.staging / 'native.jsonl').write_text('fixture native trace')
                 returned = self.staging / 'returned'
                 shutil.copytree(self.batch / 'candidate', returned / 'candidate', symlinks=True)
+                shutil.copytree(self.batch / 'input/execution/workspace/evidence', returned / 'evidence')
                 (returned / 'candidate/answer.txt').chmod(0o444)
                 return {'binding': {'events': [], 'final_response': '{"scores":{"C1":1}}'},
                         'native_path': 'native.jsonl', 'workspace': 'returned'}
@@ -94,16 +95,20 @@ class CliScoringTests(unittest.TestCase):
             (work / 'candidate/answer.txt').write_text('original')
             (work / 'candidate/nested').mkdir()
             (work / 'candidate/nested/answer-link').symlink_to('../answer.txt')
+            evidence = work / 'full-evidence'
+            evidence.mkdir()
+            atomic_json(evidence / 'index.json', {'transcript': {'status': 'complete'}})
             atomic_json(work / 'judge-request.json', {'messages': []})
             (work / 'PROMPT.md').write_text('Original scoring instructions')
             with patch('src.e2e.backend.AStudioSandboxDriver', ProbeDriver), \
                     patch.object(AgentCubeConfig, 'load', return_value=AgentCubeConfig(user_id='fixture')):
                 response = desktop_judge(work, {'harness': 'astudio', 'model': 'spark-x2.6', 'template': 'fixture',
-                    'timeout_seconds': 60, 'reasoning_effort': 'high'}, None)
+                    'timeout_seconds': 60, 'reasoning_effort': 'high'}, None, full_evidence=evidence)
             self.assertEqual(json.loads(response)['scores']['C1'], 1)
             self.assertTrue((work / 'judge-native.jsonl').is_file())
             self.assertTrue((work / 'input/execution/workspace/candidate/nested/answer-link').is_symlink())
             self.assertTrue(json.loads((work / 'candidate-integrity.json').read_text())['valid'])
+            self.assertTrue(json.loads((work / 'evidence-integrity.json').read_text())['valid'])
 
     def test_desktop_candidate_integrity_still_rejects_content_and_file_set_changes(self):
         import shutil

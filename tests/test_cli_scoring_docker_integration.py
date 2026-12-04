@@ -85,6 +85,10 @@ class CliScoringDockerTests(unittest.TestCase):
                 (candidate / 'project/test_pipeline.py').write_text(
                     'import unittest\nfrom pipeline import answer\nclass Probe(unittest.TestCase):\n def test_answer(self): self.assertEqual(answer,1)\n')
             original = workspace_inventory(candidate)
+            evidence = root / 'full-evidence'
+            evidence.mkdir()
+            atomic_json(evidence / 'index.json', {'transcript': {'status': 'complete'}})
+            (evidence / 'page.txt').write_text('证据原件', encoding='utf-8')
             atomic_json(root / 'judge-request.json', {'messages': []})
             (root / 'PROMPT.md').write_text('offline verification only')
             real_docker = headless.docker
@@ -101,6 +105,13 @@ def verify_only(config, prompt, attempt):
         assert error.errno == errno.EROFS, error
     else:
         raise AssertionError('original mount is writable')
+    assert (attempt/'evidence/page.txt').read_text(encoding='utf-8') == '证据原件'
+    try:
+        (attempt/'evidence/page.txt').write_text('must fail')
+    except OSError as error:
+        assert error.errno == errno.EROFS, error
+    else:
+        raise AssertionError('evidence mount is writable')
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='0')
     subprocess.run([sys.executable, '-m', 'unittest', '-v'], cwd=attempt/'candidate/project', env=env, check=True)
     caches = [str(p.relative_to(attempt)) for p in (attempt/'candidate').rglob('*.pyc')]
@@ -122,7 +133,7 @@ w.agent_identity = lambda config: None
                     patch.object(headless, 'docker', side_effect=offline):
                 context = subprocess.check_output(['docker', 'context', 'show'], text=True).strip()
                 result = docker_judge(root, {'harness': 'codex', 'image_id': 'python:3.11-bookworm',
-                    'docker_context': context, 'timeout_seconds': 60})
+                    'docker_context': context, 'timeout_seconds': 60}, full_evidence=evidence)
             self.assertEqual(json.loads(result)['scores']['C1'], 1)
             self.assertEqual(workspace_inventory(candidate), original)
             self.assertTrue(json.loads((root / 'candidate-integrity.json').read_text())['valid'])

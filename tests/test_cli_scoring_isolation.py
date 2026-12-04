@@ -119,6 +119,9 @@ class CliJudgeIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); config = self.prepare(root)
             expected = workspace_inventory(root / 'candidate'); calls = []; secrets = []
+            evidence = root / 'full-evidence'
+            evidence.mkdir()
+            atomic_json(evidence / 'index.json', {'transcript': {'status': 'complete'}})
 
             def docker(config, *args, **kwargs):
                 calls.append(args)
@@ -126,6 +129,7 @@ class CliJudgeIsolationTests(unittest.TestCase):
                     return
                 secrets.append(Path(args[args.index('--env-file') + 1]))
                 self.assertIn(f'type=bind,src={root / "candidate"},dst=/job/candidate,readonly', args)
+                self.assertIn(f'type=bind,src={evidence},dst=/job/runtime/evidence,readonly', args)
                 self.assertIn('PYTHONDONTWRITEBYTECODE=1', args)
                 self.assertIn('Path("/job/runtime")', args[-1])
                 runtime = root / 'runtime/candidate'
@@ -136,7 +140,7 @@ class CliJudgeIsolationTests(unittest.TestCase):
                 atomic_json(root / 'runtime/judge-response.json', {'scores': {'C1': 1}})
 
             with patch.dict(os.environ, {'E2E_SCORER_API_KEY': 'synthetic'}), patch('src.e2e.headless.docker', side_effect=docker):
-                response = docker_judge(root, config)
+                response = docker_judge(root, config, full_evidence=evidence)
             self.assertEqual(json.loads(response)['scores']['C1'], 1)
             self.assertEqual(workspace_inventory(root / 'candidate'), expected)
             self.assertTrue(json.loads((root / 'candidate-integrity.json').read_text())['valid'])

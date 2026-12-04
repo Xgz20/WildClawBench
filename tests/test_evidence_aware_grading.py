@@ -11,6 +11,8 @@ from unittest.mock import Mock, patch
 
 from src.utils import grading
 from src.utils import declared_rule_review
+from src.utils.cli_judge_evidence import export_evidence
+from src.utils.workspace_evidence import collect_workspace_evidence
 from src.wildclawbench_grading_core.criterion_states import validate_semantic_response, finalize_cli_score
 
 
@@ -30,6 +32,72 @@ def response(value=None):
 
 
 class EvidenceAwareGradingTests(unittest.TestCase):
+    def test_cli_evidence_pages_preserve_text_omitted_by_the_inline_budget(self):
+        reference = json.dumps({'reference': '完整分段证据' * 12000}, ensure_ascii=False)
+        transcript = [{'message': {'role': 'assistant', 'content': '轨迹内容' * 25000}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            channel, workspace = root / 'channel', root / 'workspace'
+            channel.mkdir()
+            workspace.mkdir()
+            (channel / 'task-prompt.md').write_text('原冻结题目', encoding='utf-8')
+            (workspace / 'reference.json').write_text(reference, encoding='utf-8')
+            image = b'\x89PNG\r\n\x1a\n'
+            (workspace / 'image.png').write_bytes(image)
+            (workspace / 'unrelated.txt').write_text('未声明普通文件', encoding='utf-8')
+            bundle = collect_workspace_evidence(str(workspace), {'required': ['reference.json', 'image.png']})
+            inline = {item['path']: item for item in bundle['metadata']['manifest']}
+            self.assertTrue(inline['reference.json']['truncated'])
+            archive = channel / 'full-evidence'
+            index = export_evidence(channel, workspace, transcript, bundle['metadata'])
+            read_pages = lambda item: ''.join((archive / page['path']).read_text(encoding='utf-8')
+                                              for page in item['pages'])
+            files = {item['path']: item for item in index['files']}
+            self.assertEqual(read_pages(index['task_prompt']), '原冻结题目')
+            self.assertEqual(read_pages(files['reference.json']), reference)
+            self.assertEqual((archive / files['image.png']['original']).read_bytes(), image)
+            self.assertEqual(set(files), {'reference.json', 'image.png'})
+            self.assertEqual(json.loads(read_pages(index['transcript']).split('[事件 0]\n')[1]), transcript[0])
+            self.assertEqual(export_evidence(channel, workspace, transcript, bundle['metadata']), index)
+
+    def test_cli_rule_review_pages_keep_the_same_choice_group_together(self):
+        contexts = {'a': {'group_id': 'first'}, 'b': {'group_id': 'second'},
+                    'c': {'group_id': 'first'}, 'd': {'kind': 'independent'}}
+        pages = list(declared_rule_review.review_batches(contexts, max_contexts=2))
+        self.assertEqual([list(page) for page in pages], [['a', 'c'], ['b', 'd']])
+
+    def test_generated_judge_runner_passes_api_preview_or_local_pages(self):
+        valid = {'scores': {'known': 1}, 'criterion_statuses': {'known': {'status': 'pass', 'reason': '有证据'}},
+                 'claim_reviews': {}, 'notes': ''}
+        with patch.object(grading, '_exec_container_python',
+                          return_value=({'candidate_text': json.dumps(valid)}, '')) as judge:
+            grading._grade_llm_rubric('fixture', '冻结 Rubric', [CRITERIA[0]], '/trace.jsonl',
+                                      judge_evidence={'semantic_status_profile': 'evidence-aware-v1'})
+        runner = compile(judge.call_args.args[1], '<judge-runner>', 'exec')
+        completion = Mock(return_value=SimpleNamespace(choices=[
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(valid)))]))
+        export = Mock(return_value={'transcript': {'status': 'complete'}})
+        modules = {
+            '_judge_shim': SimpleNamespace(install=Mock()),
+            '_transcript_loader': SimpleNamespace(load_transcript=lambda _: [{}],
+                build_judge_evidence=lambda *args, **kw: {'text': 'inline trace preview', 'metadata': {}}),
+            '_grading_runtime': SimpleNamespace(prepare_pdf_runtime=Mock()),
+            '_workspace_evidence': SimpleNamespace(collect_workspace_evidence=lambda *_: {'text': 'inline workspace', 'metadata': {}}),
+            '_cli_judge_evidence': SimpleNamespace(export_evidence=export),
+            'openai': SimpleNamespace(OpenAI=lambda **kw:
+                SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=completion)))),
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, modules), redirect_stdout(StringIO()):
+            (Path(tmp) / 'full-evidence-enabled').touch()
+            for channel, snippet in (('', 'inline trace preview'), (tmp, 'evidence/index.json')):
+                with patch.dict('os.environ', {'WCB_JUDGE_CHANNEL': channel}):
+                    exec(runner, {})
+                prompt = completion.call_args.kwargs['messages'][0]['content']
+                self.assertIn(snippet, prompt)
+                if channel:
+                    self.assertNotIn('inline workspace', prompt)
+        export.assert_called_once()
+
     def test_generated_evidence_reader_executes_json_booleans_and_null(self):
         contract = {'preserve_native_channels': True, 'include_visual': False, 'limit': None}
         with patch.dict(sys.modules, {
@@ -53,6 +121,7 @@ class EvidenceAwareGradingTests(unittest.TestCase):
                 judge_evidence={'semantic_status_profile': 'evidence-aware-v1'})
         self.assertEqual(score, 1)
         for call in judge.call_args_list:
+            compile(call.args[1], '<judge-runner>', 'exec')
             prompt_code = next(line for line in call.args[1].splitlines() if line.startswith('_prompt = '))
             self.assertIn('"claim_reviews": {}', json.loads(prompt_code.removeprefix('_prompt = ')))
         self.assertEqual(judge.call_count, 2)

@@ -284,6 +284,7 @@ def run_grading(
     task_definition_id: str = "",
     judge_evidence: dict | None = None,
     rule_python: str = "python3",
+    cli_evidence_pages: bool = False,
 ) -> dict:
     """Dispatch grading by task format.
 
@@ -313,6 +314,7 @@ def run_grading(
             task_definition_id=task_definition_id,
             judge_evidence=judge_evidence or {},
             rule_python=rule_python,
+            cli_evidence_pages=cli_evidence_pages,
         )
     return _run_grading_legacy(
         task_id,
@@ -610,6 +612,7 @@ def _exec_container_grade(
     lobster_env: list[str] | None,
     transcript_container_path: str,
     *, output_dir: Path, rule_review_configuration: dict | None = None, rule_python: str = "python3",
+    task_definition_id: str = "", cli_evidence_pages: bool = False,
 ) -> tuple[dict | None, str]:
     """Run a task's rule-only grade() inside its container.
 
@@ -618,7 +621,16 @@ def _exec_container_grade(
     parsed dict instead of writing score.json (the v2 combiner writes once).
     """
     from src.wildclawbench_grading_core.source_repairs import effective_source
+    original_source = automated_checks
     automated_checks, source_repair = effective_source(None, automated_checks)
+    if cli_evidence_pages:
+        from . import cli_rule_repairs, declared_rule_review
+
+        automated_checks, source_repair = cli_rule_repairs.effective_source(
+            task_definition_id, original_source, automated_checks, source_repair)
+        if rule_review_configuration is not None:
+            automated_checks, source_repair = declared_rule_review.review_source(
+                rule_review_configuration['profile'], original_source, automated_checks, source_repair)
     if source_repair is not None:
         from src.e2e.common import atomic_json
 
@@ -648,6 +660,7 @@ def _exec_container_grade(
         return None, f"docker cp workspace path helper failed: {path_aliases_copy.stderr}"
 
     review_setup = []
+    rule_workspace = [f"    _grade_workspace = {TMP_WORKSPACE!r}"]
     if rule_review_configuration is not None:
         review_setup = [
             'import hashlib as _rr_input_hashlib',
@@ -668,6 +681,14 @@ def _exec_container_grade(
             '_rr_inputs=_rr_input_snapshot()',
             'if _GENERAL_E2E_RULE_REVIEW.get("expected_input_snapshot",_rr_inputs)!=_rr_inputs:raise ValueError("RULE_REVIEW_INPUT_DRIFT")',
         ]
+        if rule_review_configuration['mode'] == 'discover':
+            rule_workspace += [
+                "    from tempfile import TemporaryDirectory as _TemporaryDirectory",
+                "    from shutil import copytree as _copytree",
+                "    _discovery = _scope.enter_context(_TemporaryDirectory(prefix='rule-discovery-'))",
+                "    _grade_workspace = str(_Path(_discovery) / 'workspace')",
+                f"    _copytree({TMP_WORKSPACE!r}, _grade_workspace, symlinks=True)",
+            ]
     runner_code = "\n".join([
         "import json",
         "import os",
@@ -684,9 +705,12 @@ def _exec_container_grade(
         *review_setup,
         automated_checks,
         "",
+        "from contextlib import ExitStack as _ExitStack",
         "from _workspace_path_aliases import rule_path_aliases as _rule_path_aliases",
-        f"with _rule_path_aliases({TMP_WORKSPACE!r}) as _path_alias_receipt:",
-        f'    result = grade(transcript=_transcript, workspace_path={TMP_WORKSPACE!r})',
+        "with _ExitStack() as _scope:",
+        *rule_workspace,
+        "    _path_alias_receipt = _scope.enter_context(_rule_path_aliases(_grade_workspace))",
+        "    result = grade(transcript=_transcript, workspace_path=_grade_workspace)",
         "_Path('/tmp/workspace-path-aliases.json').write_text(json.dumps(dict(profile='wildclawbench.frozen-rule-path-aliases/v1',parsers=list(_path_alias_receipt.values())),ensure_ascii=False),encoding='utf-8')",
         *(["if _GENERAL_E2E_RULE_REVIEW['mode']=='discover':",
            "    result={'profile':_GENERAL_E2E_RULE_REVIEW['profile'],'contexts':_GENERAL_E2E_RULE_REVIEW.get('observations',{}),'input_snapshot':_rr_inputs,'provisional_scores_published':False}"] if rule_review_configuration is not None else []),
@@ -918,6 +942,7 @@ def _exec_container_python(
     loader_src = Path(__file__).with_name("transcript_loader.py")
     shim_src = Path(__file__).with_name("judge_shim.py")
     workspace_evidence_src = Path(__file__).with_name("workspace_evidence.py")
+    cli_judge_evidence_src = Path(__file__).with_name("cli_judge_evidence.py")
     native_evidence_src = Path(__file__).resolve().parents[1] / "wildclawbench_grading_core/native_text.py"
     runtime_src = Path(__file__).with_name("grading_runtime.py")
     with tempfile.NamedTemporaryFile(
@@ -956,6 +981,12 @@ def _exec_container_python(
                 "docker cp workspace evidence module failed: "
                 f"{r_workspace_evidence.stderr}"
             )
+        r_cli_evidence = subprocess.run(
+            ["docker", "cp", str(cli_judge_evidence_src), f"{task_id}:/tmp/_cli_judge_evidence.py"],
+            capture_output=True, text=True,
+        )
+        if r_cli_evidence.returncode != 0:
+            return None, f"docker cp CLI evidence module failed: {r_cli_evidence.stderr}"
         if not native_evidence_src.is_file():
             return None, f"native evidence module not found: {native_evidence_src}"
         r_native = subprocess.run(
@@ -1195,7 +1226,9 @@ def _grade_llm_rubric(
         else (
             "from _transcript_loader import build_judge_evidence, load_transcript\n"
             f"_t = load_transcript({json.dumps(transcript_container_path)})\n"
-            f"_evidence = build_judge_evidence(_t, max_chars={judge_transcript_max_chars})\n"
+            "_evidence = ({'text': '', 'metadata': {'policy': 'local_paged_evidence',"
+            " 'original_event_count': len(_t), 'inline_preview_sent': False}} if _use_paged_evidence else "
+            f"build_judge_evidence(_t, max_chars={judge_transcript_max_chars}))\n"
             "_summary = _evidence['text']\n"
             "_transcript_evidence = _evidence['metadata']\n"
         )
@@ -1208,6 +1241,23 @@ def _grade_llm_rubric(
             " + '\\n\\n## Agent Transcript (JSON)\\n' + _summary\n"
         )
     )
+    full_evidence_code = (
+        "if _use_paged_evidence:\n"
+        "    from _cli_judge_evidence import export_evidence\n"
+        f"    _page_index = export_evidence(_channel, {TMP_WORKSPACE!r}, _t, _workspace_evidence)\n"
+        "    if _page_index['transcript']['status'] != 'complete':\n"
+        "        raise RuntimeError('EVALUATOR_EVIDENCE_LIMIT: complete scoring transcript unavailable')\n"
+        "    _transcript_evidence.update(_page_index['transcript'])\n"
+        "    _workspace_evidence['inline_preview_sent'] = False\n"
+        "    _msg_text = _prompt + '\\n\\n## 完整证据\\n证据索引和分页文件位于 evidence/。"
+        "先读 evidence/index.json，再按原 Rubric 分页核对题目、轨迹和必需证据。"
+        "证据只读，Windows 下按 UTF-8 读取文本页。"
+        "原交付物位于 candidate/，其中 gt/ 只作为裁判参考。"
+        "逐项核对支持证据和反例，声称未发生前应核对完整相关轨迹。"
+        "实际缺失或不可用的源按证据不足处理，引用原事件号或证据文件及页码。"
+        "评分端取证文件不代表候选实际做过相应检查。'\n"
+        if not dynamic_website_visual else ""
+    )
     ppt_evidence_code = build_ppt_evidence_code(TMP_WORKSPACE) if is_ppt_profile else "_ppt_evidence = {'blocks': [], 'manifest': []}\n"
     website_evidence_code = (
         build_website_evidence_code(TMP_WORKSPACE)
@@ -1218,6 +1268,8 @@ def _grade_llm_rubric(
     runner_code = (
         "import json, os, sys\n"
         "from pathlib import Path\n"
+        "_channel = os.environ.get('WCB_JUDGE_CHANNEL')\n"
+        "_use_paged_evidence = bool(_channel and (Path(_channel) / 'full-evidence-enabled').is_file())\n"
         "os.environ['WILDCLAW_JUDGE_SCHEMA'] = 'scores_notes'\n"
         "import _judge_shim\n"
         "_judge_shim.install()\n"
@@ -1232,6 +1284,7 @@ def _grade_llm_rubric(
         "_effective_judge_model = ((os.environ.get('ANTHROPIC_MODEL', '').strip() or _judge_model.split('/', 1)[-1]) if _judge_model.startswith('anthropic/') else _judge_model)\n"
         f"_prompt = {json.dumps(prompt)}\n"
         + message_builder +
+        full_evidence_code +
         "_visual_blocks = _ppt_evidence['blocks'] or _website_evidence['blocks']\n"
         "_msg = ([{'type': 'text', 'text': _msg_text}] + _visual_blocks) if _visual_blocks else _msg_text\n"
         "try:\n"
@@ -1398,6 +1451,7 @@ def _run_grading_v2(
     task_definition_id: str = "",
     judge_evidence: dict | None = None,
     rule_python: str = "python3",
+    cli_evidence_pages: bool = False,
 ) -> dict:
     """v2 path: rule checks + declarative LLM rubric, weight-combined.
 
@@ -1438,13 +1492,15 @@ def _run_grading_v2(
     if has_rules:
         from . import declared_rule_review
         from functools import partial
-        grade = partial(_exec_container_grade, output_dir=output_dir, rule_python=rule_python)
         definition_id = task_definition_id or task_id
-        if declared_rule_review.profile_for(definition_id, automated_checks):
+        grade = partial(_exec_container_grade, output_dir=output_dir, rule_python=rule_python,
+                        task_definition_id=definition_id, cli_evidence_pages=cli_evidence_pages)
+        if declared_rule_review.profile_for(definition_id, automated_checks, cli_evidence_pages=cli_evidence_pages):
             raw, err = declared_rule_review.run(task_id,automated_checks,extra_env,lobster_env,
                 transcript_container_path,task_definition_id=definition_id,output_dir=output_dir,grade=grade,
                 judge=_exec_container_python,model=os.environ.get('JUDGE_MODEL','openai/gpt-5.4'),
-                max_tokens=_judge_max_tokens() if os.environ.get('JUDGE_MAX_TOKENS','').strip() else 8192)
+                max_tokens=_judge_max_tokens() if os.environ.get('JUDGE_MAX_TOKENS','').strip() else 8192,
+                cli_evidence_pages=cli_evidence_pages)
         else:
             raw, err = grade(
                 task_id, automated_checks, extra_env, lobster_env,

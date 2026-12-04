@@ -18,7 +18,7 @@ from .e2e.common import atomic_json, digest, read_json, file_sha256
 def describe():
     return {'schema':'wildclawbench.cli-scoring-runner/v2',
             'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
-                            'frozen-error-regrade-v1']}
+                            'frozen-error-regrade-v1','paged-cli-judge-evidence-v1']}
 
 
 def workspace_inventory(root):
@@ -117,7 +117,7 @@ def judge_prompt(request, *, runtime_copy=False):
     )
 
 
-def docker_judge(work, config):
+def docker_judge(work, config, *, full_evidence=None):
     import ipaddress
     from urllib.parse import urlsplit
     from .e2e.headless import docker as run_docker
@@ -150,6 +150,8 @@ def docker_judge(work, config):
     if (work / 'media-evidence').is_dir():
         copy_workspace(work / 'media-evidence', runtime / 'media-evidence')
         fixed_mounts.extend(['--mount', f'type=bind,src={work / "media-evidence"},dst=/job/runtime/media-evidence,readonly'])
+    if full_evidence is not None:
+        fixed_mounts.extend(['--mount', f'type=bind,src={full_evidence},dst=/job/runtime/evidence,readonly'])
     if (work / 'scoring-context.json').is_file():
         # Managed checks execute separately without model credentials. Their judge
         # only reads the frozen candidate and precomputed evidence.
@@ -235,13 +237,15 @@ def verify_desktop_candidate(original, returned, receipt):
         raise RuntimeError('CLI_JUDGE_CANDIDATE_DRIFT')
 
 
-def desktop_judge(work, config, agentcube_config):
+def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
     from .e2e.agentcube import AgentCubeConfig
     from .e2e.backend import AStudioSandboxDriver
     from .e2e.desktop_scoring import ChatGPTScoringDriver, JobState, Stop
     task_root = work / 'input/execution'
     task_root.mkdir(parents=True)
     copy_workspace(work / 'candidate', task_root / 'workspace/candidate')
+    if full_evidence is not None:
+        copy_workspace(full_evidence, task_root / 'workspace/evidence')
     shutil.copyfile(work / 'judge-request.json', task_root / 'workspace/judge-request.json')
     if (work/'scoring-context.json').is_file():shutil.copyfile(work/'scoring-context.json',task_root/'workspace/scoring-context.json')
     if (work/'media-evidence').is_dir():shutil.copytree(work/'media-evidence',task_root/'workspace/media-evidence')
@@ -270,6 +274,8 @@ def desktop_judge(work, config, agentcube_config):
         atomic_json(work / 'scorer-trace.json', response['binding']['events'])
         returned = driver.staging / response['workspace'] / 'candidate'
         verify_desktop_candidate(work / 'candidate', returned, work / 'candidate-integrity.json')
+        if full_evidence is not None:
+            verify_desktop_candidate(full_evidence, returned.parent / 'evidence', work / 'evidence-integrity.json')
         if (work/'media-evidence').is_dir():verify_desktop_candidate(work/'media-evidence',driver.staging/response['workspace']/'media-evidence',work/'media-integrity.json')
         result_file=driver.staging/response['workspace']/'judge-response.json'
         if result_file.is_file():
@@ -317,6 +323,14 @@ def _score(input_root, output, config, agentcube_config=None):
         raise ValueError('Web 场景暂仅支持 AgentCube 桌面评分')
     channel = output / 'channel'
     channel.mkdir()
+    cli_evidence_pages = config['transport'] in {'docker-cli', 'agentcube-desktop'}
+    if cli_evidence_pages:
+        (channel / 'full-evidence-enabled').touch()
+        effective_prompt = source / 'execution-prompt.md'
+        if effective_prompt.is_file():
+            shutil.copyfile(effective_prompt, channel / 'task-prompt.md')
+        elif isinstance(task.get('prompt'), str) and task['prompt'].strip():
+            (channel / 'task-prompt.md').write_text(task['prompt'], encoding='utf-8')
     name = 'cli-grade-' + uuid.uuid4().hex
     grade_token = uuid.uuid4().hex
     actual_context = docker('context','show')
@@ -364,7 +378,7 @@ def _score(input_root, output, config, agentcube_config=None):
                       llm_judge_rubric=task.get('llm_judge_rubric', ''), rubric_criteria=task.get('rubric_criteria', []),
                       grading_weights=task.get('grading_weights', {}), metric_profile=task.get('metric_profile', ''),
                       task_definition_id=task.get('task_id', ''), judge_evidence=task.get('judge_evidence', {}),
-                      rule_python=rule_python)
+                      rule_python=rule_python, cli_evidence_pages=cli_evidence_pages)
         handled = set()
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(run_grading, **kwargs)
@@ -385,8 +399,11 @@ def _score(input_root, output, config, agentcube_config=None):
                     (work / 'PROMPT.md').write_text(judge_prompt(request, runtime_copy=config['transport'] == 'docker-cli'), encoding='utf-8')
                     try:
                         if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
-                        text = (docker_judge(work, config) if config['transport'] == 'docker-cli'
-                                else desktop_judge(work, config, agentcube_config))
+                        archive = channel / 'full-evidence'
+                        full_evidence = archive if (archive / 'index.json').is_file() else None
+                        text = (docker_judge(work, config, full_evidence=full_evidence)
+                                if config['transport'] == 'docker-cli'
+                                else desktop_judge(work, config, agentcube_config, full_evidence=full_evidence))
                         parse_json_candidate(text)
                         result = {'text': text, 'model': config['model']}
                     except Exception as exc:
@@ -404,6 +421,11 @@ def _score(input_root, output, config, agentcube_config=None):
             scoring['judge_call_count'] = len(handled)
         if transcript.parent == output:
             scoring['transcript_replay'] = 'rule-transcript-replay.json'
+        evidence_index = channel / 'full-evidence/index.json'
+        if evidence_index.is_file():
+            scoring['full_evidence_index'] = {
+                'path': str(evidence_index.relative_to(output)), 'sha256': file_sha256(evidence_index),
+            }
         correction = output/'rule-source-correction.json'
         if correction.is_file():
             scoring['rule_source_correction']={'path':correction.name,'sha256':file_sha256(correction),
