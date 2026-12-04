@@ -283,6 +283,7 @@ def run_grading(
     metric_profile: str = "",
     task_definition_id: str = "",
     judge_evidence: dict | None = None,
+    rule_python: str = "python3",
 ) -> dict:
     """Dispatch grading by task format.
 
@@ -311,6 +312,7 @@ def run_grading(
             metric_profile=metric_profile,
             task_definition_id=task_definition_id,
             judge_evidence=judge_evidence or {},
+            rule_python=rule_python,
         )
     return _run_grading_legacy(
         task_id,
@@ -320,6 +322,7 @@ def run_grading(
         lobster_env=lobster_env,
         transcript_container_path=transcript_container_path,
         write_error_score=write_error_score,
+        rule_python=rule_python,
     )
 
 
@@ -331,6 +334,8 @@ def _run_grading_legacy(
     lobster_env: list[str] | None = None,
     transcript_container_path: str = "",
     write_error_score: bool = False,
+    *,
+    rule_python: str = "python3",
 ) -> dict:
     """Legacy grading path: exec the task's single grade() function verbatim.
 
@@ -493,7 +498,7 @@ def _run_grading_legacy(
         grading_timeout_seconds = _grading_timeout_seconds()
         try:
             r = subprocess.run(
-                ["docker", "exec", *env_args, task_id, "python3", "/tmp/_grade_runner.py"],
+                ["docker", "exec", *env_args, task_id, rule_python, "/tmp/_grade_runner.py"],
                 capture_output=True,
                 text=True,
                 timeout=grading_timeout_seconds,
@@ -604,7 +609,7 @@ def _exec_container_grade(
     extra_env: str,
     lobster_env: list[str] | None,
     transcript_container_path: str,
-    *, rule_review_configuration: dict | None = None,
+    *, rule_review_configuration: dict | None = None, rule_python: str = "python3",
 ) -> tuple[dict | None, str]:
     """Run a task's rule-only grade() inside its container.
 
@@ -710,7 +715,7 @@ def _exec_container_grade(
 
         env_args = _build_grading_env_args(task_id, extra_env, lobster_env)
         r = subprocess.run(
-            ["docker", "exec", *env_args, task_id, "python3", "/tmp/_grade_runner.py"],
+            ["docker", "exec", *env_args, task_id, rule_python, "/tmp/_grade_runner.py"],
             capture_output=True, text=True, timeout=_grading_timeout_seconds(),
         )
         if r.returncode != 0:
@@ -1378,6 +1383,7 @@ def _run_grading_v2(
     metric_profile: str,
     task_definition_id: str = "",
     judge_evidence: dict | None = None,
+    rule_python: str = "python3",
 ) -> dict:
     """v2 path: rule checks + declarative LLM rubric, weight-combined.
 
@@ -1417,13 +1423,17 @@ def _run_grading_v2(
     has_rules = bool(automated_checks.strip())
     if has_rules:
         from . import declared_rule_review
+        from functools import partial
+        grade = _exec_container_grade
+        if rule_python != "python3":
+            grade = partial(grade, rule_python=rule_python)
         if declared_rule_review.profile_for(task_id, automated_checks):
             raw, err = declared_rule_review.run(task_id,automated_checks,extra_env,lobster_env,
-                transcript_container_path,output_dir=output_dir,grade=_exec_container_grade,
+                transcript_container_path,output_dir=output_dir,grade=grade,
                 judge=_exec_container_python,model=os.environ.get('JUDGE_MODEL','openai/gpt-5.4'),
                 max_tokens=_judge_max_tokens() if os.environ.get('JUDGE_MAX_TOKENS','').strip() else 8192)
         else:
-            raw, err = _exec_container_grade(
+            raw, err = grade(
                 task_id, automated_checks, extra_env, lobster_env,
                 transcript_container_path,
             )

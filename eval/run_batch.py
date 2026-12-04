@@ -1264,6 +1264,16 @@ def _record_task_finalization_error(output_dir: Path, execution_id: str, stage: 
         logger.warning("[%s] Could not record %s failure: %s", execution_id, stage, recording_error)
 
 
+def _dispatch_batch_task(task, model, backend, output_root, lobster, thinking, models_config):
+    try:
+        return run_single_task(task, model, backend, output_root, lobster, thinking, models_config)
+    except Exception as exc:
+        task_id = task["task_id"]
+        logger.exception("[%s] Batch task failed; continuing remaining tasks", task_id)
+        return {"task_id": task_id, "task_id_ori": task_id, "scores": {}, "error": str(exc),
+                "dispatch_error": True}
+
+
 def run_single_task(
     task: dict,
     model: str,
@@ -1293,7 +1303,8 @@ def run_single_task(
     # the task and is not added to fresh CLI executions. Harness-owned system
     # prompts remain the product's own behavior; budgets are enforced outside
     # the task text and are retained in execution_status.json.
-    system_prompt = ''
+    from src.execution_evidence import cli_execution_instructions
+    system_prompt = cli_execution_instructions(task)
     prompt = system_prompt + prompt
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
@@ -1567,6 +1578,11 @@ def main() -> None:
         dataset_manifest, dataset_groups = dataset_task_paths(ROOT_DIR, args.dataset,
                                                              materialize_root=frozen_source_cache)
         require_dataset_output_scope(output_root,dataset_manifest)
+    dataset_context_hashes = {}
+    if dataset_groups is not None and args.dataset.startswith("general-custom70-"):
+        from src.execution_evidence import cli_public_context_hash
+        dataset_context_hashes = {record["task_id"]: cli_public_context_hash(record)
+                                  for record in dataset_manifest["tasks"]}
     try:
         output_root.mkdir(parents=True, exist_ok=True)
         run_log_path = output_root / "run.log"
@@ -1763,6 +1779,8 @@ def main() -> None:
                             dataset_manifest, frozen_source_cache, parsed["task_id"]))
                         parsed["category"] = category
                         parsed['dataset']={'id':dataset_manifest['dataset_id'],'digest':dataset_manifest['dataset_digest']}
+                        if context_sha := dataset_context_hashes.get(parsed["task_id"]):
+                            parsed["cli_public_context_sha256"] = context_sha
                     tasks.append(parsed)
                 except Exception as exc:
                     logger.error("Parse failed %s: %s", tf, exc)
@@ -1844,8 +1862,8 @@ def main() -> None:
         if os.environ.get('WCB_CONTROL_ROOT'):
             from src.dispatch_control import run_queue
             def dispatch(item):
-                task, run_idx = item
-                return run_single_task(task,args.model,backend,output_root,lobster,args.thinking,models_config)
+                task, _ = item
+                return _dispatch_batch_task(task, args.model, backend, output_root, lobster, args.thinking, models_config)
             results.extend(run_queue(Path(os.environ['WCB_CONTROL_ROOT']),work_items,dispatch,max(1,args.parallel)).values())
         elif args.parallel <= 1:
             for task, run_idx in work_items:
@@ -1958,6 +1976,9 @@ def main() -> None:
             )
     except Exception as exc:
         logger.warning("Batch anomaly scan failed: %s", exc)
+
+    if any(result.get("dispatch_error") for result in all_results):
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

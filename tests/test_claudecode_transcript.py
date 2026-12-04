@@ -150,12 +150,16 @@ class ClaudeCodeTranscriptTests(unittest.TestCase):
             {
                 "type": "result",
                 "subtype": "success",
+                "is_error": False,
+                "result": "Done.",
                 "num_turns": 2,
                 "usage": {"input_tokens": 20, "output_tokens": 5},
             },
         ]
 
         converted = self.convert(rows)
+        self.assertTrue(converted[-1]["message"]["end_turn"])
+        self.assertEqual(converted[-1]["message"]["channel"], "final")
 
         self.assertEqual(
             [row["message"]["role"] for row in converted],

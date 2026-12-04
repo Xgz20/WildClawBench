@@ -10,6 +10,7 @@ from .bundle import compile_dataset, load_manifest_lock
 from .catalog import load_registered_dataset
 from eval_general_e2e.shared.dataset_bundle.verify import _validate_manifest, sha256_file
 from src.utils.task_parser import parse_task_md
+from src.execution_evidence import cli_public_context_hash
 from .source_history import archived_source_revision, dataset_task_path
 from .layout import relocated_task
 from .workspaces import materialize_verified_workspaces
@@ -64,6 +65,9 @@ def discover_frozen_tasks(
         task["category"] = record["category"]
         if frozen_root is not None:
             task["workspace_path"] = str(frozen_root / record["task_id"])
+        if identity["release_id"].startswith("general-custom70-"):
+            if context_sha := cli_public_context_hash(record):
+                task["cli_public_context_sha256"] = context_sha
         task["dataset_selection"] = dict(identity)
         tasks.append(task)
     return FrozenTaskSelection(identity, tuple(tasks))

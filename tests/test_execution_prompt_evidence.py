@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from src.execution_evidence import freeze_prompt, verify_frozen_prompt, verify_prompt_bytes
+from src.execution_evidence import cli_execution_instructions, freeze_prompt, verify_frozen_prompt, verify_prompt_bytes
 from src.wildclawbench_workspace import render_execution_prompt, PROMPT_PROFILE
 
 
@@ -58,6 +58,31 @@ class ExecutionPromptEvidenceTests(unittest.TestCase):
             altered=copy.deepcopy(metadata);altered['adaptation'][key]=value
             with self.subTest(key=key),self.assertRaisesRegex(ValueError,'ADAPTATION_INVALID'):
                 verify_prompt_bytes(payload,altered,task,rows)
+
+    def test_frozen_public_context_is_sent_verbatim_and_hash_checked(self):
+        task, _, metadata, _ = self.fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            context = '公开日期口径\r\n'.encode()
+            (root / 'exec').mkdir()
+            public = root / 'exec/AGENTS.md'
+            public.write_bytes(context)
+            task |= {'workspace_path': str(root), 'cli_public_context_sha256': hashlib.sha256(context).hexdigest()}
+            prefix = cli_execution_instructions(task)
+            rendered, _ = render_execution_prompt(task['prompt'], 'linux')
+            payload = (prefix + rendered).encode()
+            metadata['execution_instructions_sha256'] = hashlib.sha256(prefix.encode()).hexdigest()
+            metadata['effective_prompt_sha256'] = hashlib.sha256(payload).hexdigest()
+            self.assertIn(context, payload)
+            rows = [{'role': 'user', 'content': payload.decode()}]
+            self.assertTrue(verify_prompt_bytes(payload, metadata, task, rows)['actual_user_prompt_verified'])
+            altered = {**task, 'cli_public_context_sha256': '0' * 64}
+            with self.assertRaisesRegex(ValueError, 'PUBLIC_CONTEXT_DRIFT'):
+                verify_prompt_bytes(payload, metadata, altered, rows)
+            public.unlink()
+            public.symlink_to('../private')
+            with self.assertRaisesRegex(ValueError, 'NOT_REGULAR_FILE'):
+                cli_execution_instructions(task)
 
 
 if __name__ == '__main__':unittest.main()

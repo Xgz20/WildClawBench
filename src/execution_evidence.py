@@ -6,6 +6,33 @@ from pathlib import Path
 from .utils.transcript_loader import _event_role
 
 PROFILE = 'wildclawbench.execution-prompt-evidence/v1'
+PUBLIC_AGENTS_HEADER = '工作区公开指令（AGENTS.md）：\n\n'
+PUBLIC_AGENTS_FOOTER = '\n\n'
+PUBLIC_AGENTS_LIMIT = 512 * 1024
+
+
+def cli_public_context_hash(record):
+    for entry in record['materials']['execution']['entries']:
+        if entry['path'] == 'AGENTS.md':
+            if entry['kind'] != 'file':
+                raise ValueError('CLI_PUBLIC_CONTEXT_NOT_REGULAR_FILE')
+            return entry['sha256']
+    return None
+
+
+def cli_execution_instructions(task):
+    expected = task.get('cli_public_context_sha256')
+    if expected is None:
+        return ''
+    root = Path(task['workspace_path']) / 'exec'
+    path = root / 'AGENTS.md'
+    if root.is_symlink() or path.is_symlink() or not path.is_file():
+        raise ValueError('CLI_PUBLIC_CONTEXT_NOT_REGULAR_FILE')
+    with path.open('rb') as handle:
+        raw = handle.read(PUBLIC_AGENTS_LIMIT + 1)
+    if len(raw) > PUBLIC_AGENTS_LIMIT or hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError('CLI_PUBLIC_CONTEXT_SOURCE_DRIFT')
+    return PUBLIC_AGENTS_HEADER + raw.decode('utf-8') + PUBLIC_AGENTS_FOOTER
 
 
 def _texts(event):
@@ -27,6 +54,7 @@ def verify_prompt_bytes(payload, metadata, task, rows):
         raise ValueError('CLI_SCORING_EXECUTION_PROMPT_DRIFT')
     prompt = payload.decode('utf-8')
     adaptation = metadata.get('adaptation') or {}
+    instructions = ''
     if adaptation:
         from .wildclawbench_workspace import PROMPT_PROFILE
         offset = adaptation.get('body_char_offset')
@@ -41,6 +69,10 @@ def verify_prompt_bytes(payload, metadata, task, rows):
                 or sha(context_and_task[:offset].encode()) != adaptation.get('context_sha256')
                 or sha(instructions.encode()) != metadata.get('execution_instructions_sha256')):
             raise ValueError('CLI_SCORING_PROMPT_ADAPTATION_INVALID')
+    if expected_context := task.get('cli_public_context_sha256'):
+        if (not instructions.startswith(PUBLIC_AGENTS_HEADER) or not instructions.endswith(PUBLIC_AGENTS_FOOTER)
+                or sha(instructions[len(PUBLIC_AGENTS_HEADER):-len(PUBLIC_AGENTS_FOOTER)].encode()) != expected_context):
+            raise ValueError('CLI_SCORING_PUBLIC_CONTEXT_DRIFT')
     if not any(prompt in text for row in rows if _event_role(row) == 'user' for text in _texts(row)):
         raise ValueError('CLI_SCORING_EXECUTION_PROMPT_UNBOUND')
     return {'profile': PROFILE, 'base_prompt_sha256': metadata['base_prompt_sha256'],

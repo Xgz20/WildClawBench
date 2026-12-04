@@ -43,7 +43,7 @@ def _read_rows(chat_path: Path) -> list[Any]:
         return [parsed]
 
     rows: list[Any] = []
-    for line in raw.splitlines():
+    for line in raw.split("\n"):
         line = line.strip()
         if not line:
             continue
@@ -513,13 +513,29 @@ def _normalize_claude_event_rows(rows: list[Any]) -> list[dict[str, Any]]:
     return normalized
 
 
-def convert_claudecode_chat_to_openclaw_jsonl(chat_path: Path, output_path: Path) -> int:
-    rows = _read_rows(chat_path)
-    if not rows:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text("", encoding="utf-8")
-        return 0
+def _bind_native_final(rows, normalized):
+    """Preserve the official stream-json result as a verifiable final message."""
+    terminal = [(index, row) for index, row in enumerate(rows)
+                if isinstance(row, dict) and row.get("type") == "result"]
+    if len(terminal) != 1:
+        return
+    index, result = terminal[0]
+    answer = result.get("result")
+    if (result.get("subtype") != "success" or result.get("is_error") is not False
+            or not isinstance(answer, str) or not answer.strip()
+            or any(_normalize_claude_message_item(row) is not None for row in rows[index + 1:])):
+        return
+    last = normalized[-1]["message"] if normalized else {}
+    content = last.get("content")
+    if (last.get("role") != "assistant" or not isinstance(content, list)
+            or any(block.get("type") != "text" for block in content if isinstance(block, dict))
+            or "\n".join(block.get("text", "") for block in content if isinstance(block, dict)).strip() != answer.strip()):
+        normalized.append(_normalize_role_content_message({"role": "assistant", "content": answer}))
+        last = normalized[-1]["message"]
+    last.update(channel="final", end_turn=True)
 
+
+def _normalize_rows(rows):
     openclaw_rows = [row for row in rows if _is_openclaw_message(row)]
     if openclaw_rows:
         normalized = openclaw_rows
@@ -554,8 +570,25 @@ def convert_claudecode_chat_to_openclaw_jsonl(chat_path: Path, output_path: Path
                     role_messages.append(normalized_row)
             normalized = role_messages
 
-    normalized = _merge_message_fragments(normalized)
+    return _merge_message_fragments(normalized)
 
+
+def replay_frozen_final(chat_path, frozen_rows):
+    native = _read_rows(chat_path)
+    normalized = _normalize_rows(native)
+    if not normalized or normalized != frozen_rows:
+        return None
+    _bind_native_final(native, normalized)
+    # For historical evidence, only label an answer already present in its frozen transcript.
+    if len(normalized) != len(frozen_rows) or normalized[-1]["message"].get("end_turn") is not True:
+        return None
+    return normalized
+
+
+def convert_claudecode_chat_to_openclaw_jsonl(chat_path: Path, output_path: Path) -> int:
+    rows = _read_rows(chat_path)
+    normalized = _normalize_rows(rows)
+    _bind_native_final(rows, normalized)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     payload = ""
     if normalized:

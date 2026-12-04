@@ -69,6 +69,36 @@ def freeze_input(container, output, task, transcript):
     })
 
 
+def scoring_transcript(source, output, rows):
+    original = source / 'transcript.jsonl'
+    status = source.parent / 'execution_status.json'
+    native = source.parent / 'claude_code_log/chat.json'
+    if (status.is_symlink() or not status.is_file() or native.parent.is_symlink()
+            or native.is_symlink() or not native.is_file()):
+        return original
+    try:
+        execution = read_json(status)
+    except (OSError, ValueError):
+        return original
+    if (not isinstance(execution, dict) or execution.get('harness') != 'claudecode' or execution.get('status') != 'finished'
+            or execution.get('exit_code') != 0):
+        return original
+    from .agents.claudecode.transcript import replay_frozen_final
+    native_sha = file_sha256(native)
+    qualified = replay_frozen_final(native, rows)
+    if qualified is None or file_sha256(native) != native_sha:
+        return original
+    transcript = output / 'rule-transcript.jsonl'
+    transcript.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified), encoding='utf-8')
+    atomic_json(output / 'rule-transcript-replay.json', {
+        'schema': 'wildclawbench.cli-claudecode-final-replay/v1',
+        'frozen_transcript_sha256': file_sha256(original),
+        'native_sha256': native_sha,
+        'derived_transcript_sha256': file_sha256(transcript),
+    })
+    return transcript
+
+
 def judge_prompt(request, *, runtime_copy=False):
     workspace = (
         '当前目录中的 candidate/ 是原执行工作区的运行副本，原路径 /tmp_workspace 对应 candidate/。'
@@ -279,8 +309,9 @@ def _score(input_root, output, config, agentcube_config=None):
     from .cli_scoring_inputs import read_scoring_transcript
     # A missing directory/file is an evaluator evidence fault, never a valid
     # zero for an apparently empty candidate response.
-    read_scoring_transcript(source / 'transcript.jsonl')
-    transcript_sha = file_sha256(source / 'transcript.jsonl')
+    rows = read_scoring_transcript(source / 'transcript.jsonl')
+    transcript = scoring_transcript(source, output, rows)
+    transcript_sha = file_sha256(transcript)
     if task.get('metric_profile') == 'web-site-gen' and config['transport'] != 'agentcube-desktop':
         raise ValueError('Web 场景暂仅支持 AgentCube 桌面评分')
     channel = output / 'channel'
@@ -305,9 +336,16 @@ def _score(input_root, output, config, agentcube_config=None):
     try:
         if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
         docker('start', name)
+        rule_python = 'python3'
+        if config.get('rule_image_id'):
+            managed_python = '/opt/scoring-runtime/bin/python'
+            rule_python = docker('exec', name, '/bin/sh', '-c',
+                f'if [ -x {managed_python} ]; then printf %s {managed_python}; else printf %s python3; fi').strip()
+            if rule_python not in {managed_python, 'python3'}:
+                raise RuntimeError('CLI_SCORING_RULE_RUNTIME_UNAVAILABLE')
         docker('exec', name, 'mkdir', '-p', '/tmp_workspace')
         docker('cp', str(source / 'workspace') + '/.', name + ':/tmp_workspace')
-        docker('cp', source / 'transcript.jsonl', name + ':/tmp/cli-transcript.jsonl')
+        docker('cp', transcript, name + ':/tmp/cli-transcript.jsonl')
         docker('exec', name, 'python', '-c',
                "from pathlib import Path;import hashlib;p=Path('/tmp/cli-transcript.jsonl');"
                "assert p.is_file() and not p.is_symlink(),'CLI_SCORING_TRANSCRIPT_NOT_FILE';"
@@ -324,7 +362,8 @@ def _score(input_root, output, config, agentcube_config=None):
                       transcript_container_path='/tmp/cli-transcript.jsonl',
                       llm_judge_rubric=task.get('llm_judge_rubric', ''), rubric_criteria=task.get('rubric_criteria', []),
                       grading_weights=task.get('grading_weights', {}), metric_profile=task.get('metric_profile', ''),
-                      task_definition_id=task.get('task_id', ''), judge_evidence=task.get('judge_evidence', {}))
+                      task_definition_id=task.get('task_id', ''), judge_evidence=task.get('judge_evidence', {}),
+                      rule_python=rule_python)
         handled = set()
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(run_grading, **kwargs)
@@ -362,6 +401,8 @@ def _score(input_root, output, config, agentcube_config=None):
             raise ValueError('RULE_EVALUATOR_UNSUPPORTED: '+str(result['error']))
         if config['transport'] != 'api':
             scoring['judge_call_count'] = len(handled)
+        if transcript.parent == output:
+            scoring['transcript_replay'] = 'rule-transcript-replay.json'
         correction = output/'rule-source-correction.json'
         if correction.is_file():
             scoring['rule_source_correction']={'path':correction.name,'sha256':file_sha256(correction),

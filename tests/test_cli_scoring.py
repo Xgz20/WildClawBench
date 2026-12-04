@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from src.utils import judge_shim
-from src.cli_scoring import score, desktop_judge, verify_desktop_candidate
+from src.cli_scoring import score, desktop_judge, scoring_transcript, verify_desktop_candidate
 from src.e2e.artifacts import inventory
 from src.e2e.common import atomic_json
 
@@ -22,10 +22,12 @@ class CliScoringTests(unittest.TestCase):
             (source / 'transcript.jsonl').write_text('{"role":"assistant","content":"done"}\n')
             atomic_json(source / 'manifest.json', {'schema': 'wildclawbench.cli-scoring-input/v1', 'image': 'frozen', 'files': inventory(source)})
             with patch.dict('os.environ', {}), patch('src.cli_scoring.docker') as docker, patch('src.cli_scoring.desktop_judge') as judge, \
-                    patch('src.utils.grading.run_grading', return_value={'overall_score': 1.0}):
+                    patch('src.utils.grading.run_grading', return_value={'overall_score': 1.0}) as grade:
+                docker.return_value = '/opt/scoring-runtime/bin/python'
                 result = score(source, root / 'result', {'transport': 'agentcube-desktop', 'harness': 'astudio', 'model': 'deepseek', 'timeout_seconds': 60,
                     'rule_image_id':'sha256:'+('a'*64)})
             judge.assert_not_called()
+            self.assertEqual(grade.call_args.kwargs['rule_python'], '/opt/scoring-runtime/bin/python')
             self.assertEqual(result['overall_score'], 1)
             data = json.loads((root / 'result/result.json').read_text())
             self.assertEqual(data['scoring']['method'], 'rules')
@@ -34,6 +36,33 @@ class CliScoringTests(unittest.TestCase):
             created=next(call.args for call in docker.call_args_list if call.args[0]=='create')
             self.assertEqual(created[-2],'sha256:'+('a'*64))
             self.assertEqual(data['scoring']['rule_image_id'],'sha256:'+('a'*64))
+
+    def test_legacy_claude_final_replay_only_marks_existing_frozen_answer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            source = run / 'scoring-input'
+            source.mkdir()
+            output = run / 'score'
+            output.mkdir()
+            archive = run / 'claude_code_log'
+            archive.mkdir()
+            atomic_json(run / 'execution_status.json', {'harness': 'claudecode', 'status': 'finished', 'exit_code': 0})
+            rows = [{'type': 'message', 'message': {'role': role, 'content': [{'type': 'text', 'text': value}]}}
+                    for role, value in [('user', 'task'), ('assistant', 'verified answer')]]
+            original = source / 'transcript.jsonl'
+            original.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+            saved = original.read_bytes()
+            raw = archive / 'chat.json'
+            for answer in ('different answer', 'verified answer'):
+                native = rows + [{'type': 'result', 'subtype': 'success', 'is_error': False, 'result': answer}]
+                raw.write_text(''.join(json.dumps(row) + '\n' for row in native))
+                transcript = scoring_transcript(source, output, rows)
+                if answer == 'different answer':
+                    self.assertEqual(transcript, original)
+                else:
+                    self.assertEqual(transcript.parent, output)
+                    self.assertTrue(json.loads(transcript.read_text().splitlines()[-1])['message']['end_turn'])
+            self.assertEqual(original.read_bytes(), saved)
 
     def test_desktop_judge_passes_the_real_native_driver_preflight_contract(self):
         from src.e2e.backend import AStudioSandboxDriver
