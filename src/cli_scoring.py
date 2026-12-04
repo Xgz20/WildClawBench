@@ -17,7 +17,8 @@ from .e2e.common import atomic_json, digest, read_json, file_sha256
 
 def describe():
     return {'schema':'wildclawbench.cli-scoring-runner/v2',
-            'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1']}
+            'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
+                            'frozen-error-regrade-v1']}
 
 
 def workspace_inventory(root):

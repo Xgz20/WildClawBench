@@ -609,7 +609,7 @@ def _exec_container_grade(
     extra_env: str,
     lobster_env: list[str] | None,
     transcript_container_path: str,
-    *, rule_review_configuration: dict | None = None, rule_python: str = "python3",
+    *, output_dir: Path, rule_review_configuration: dict | None = None, rule_python: str = "python3",
 ) -> tuple[dict | None, str]:
     """Run a task's rule-only grade() inside its container.
 
@@ -620,16 +620,21 @@ def _exec_container_grade(
     from src.wildclawbench_grading_core.source_repairs import effective_source
     automated_checks, source_repair = effective_source(None, automated_checks)
     if source_repair is not None:
+        from src.e2e.common import atomic_json
+
         logger.info("[%s] Exact-source grader repair: %s", task_id,
                     json.dumps(source_repair, ensure_ascii=False, sort_keys=True))
-        correction_path = Path(output_dir) / 'rule-source-correction.json'
-        correction_path.parent.mkdir(parents=True, exist_ok=True)
-        if correction_path.exists():
-            if correction_path.is_symlink() or json.loads(correction_path.read_text()) != source_repair:
+        correction_path = output_dir / 'rule-source-correction.json'
+        try:
+            atomic_json(correction_path, source_repair, create=True)
+        except FileExistsError:
+            try:
+                matches = (not correction_path.is_symlink()
+                           and json.loads(correction_path.read_text(encoding='utf-8')) == source_repair)
+            except (OSError, ValueError):
+                matches = False
+            if not matches:
                 return None, 'RULE_SOURCE_CORRECTION_DRIFT'
-        else:
-            with correction_path.open('x', encoding='utf-8') as stream:
-                json.dump(source_repair, stream, ensure_ascii=False, indent=2)
     loader_src = Path(__file__).with_name("transcript_loader.py")
     if not loader_src.exists():
         return None, f"transcript loader module not found: {loader_src}"
@@ -889,14 +894,16 @@ def _legacy_workspace_reader_code(
     workspace_path: str, judge_evidence: dict | None = None,
 ) -> str:
     """Build prioritized, auditable workspace evidence for non-website tasks."""
+    contract_json = json.dumps(judge_evidence or {})
     return (
+        "import json\n"
         "from _grading_runtime import prepare_pdf_runtime\n"
-        "prepare_pdf_runtime(%s)\n"
+        f"prepare_pdf_runtime({workspace_path!r})\n"
         "from _workspace_evidence import collect_workspace_evidence\n"
-        "_workspace_bundle = collect_workspace_evidence(%s, %s)\n"
+        f"_workspace_bundle = collect_workspace_evidence({workspace_path!r}, json.loads({contract_json!r}))\n"
         "_ws_text = _workspace_bundle['text']\n"
         "_workspace_evidence = _workspace_bundle['metadata']\n"
-    ) % (json.dumps(workspace_path), json.dumps(workspace_path), json.dumps(judge_evidence or {}))
+    )
 
 
 def _exec_container_python(
@@ -1138,6 +1145,8 @@ def _grade_llm_rubric(
         evidence_mode=evidence_mode,
     )
     evidence_aware = (judge_evidence or {}).get("semantic_status_profile") == EVIDENCE_STATUS_PROFILE
+    claim_review_keys = (judge_evidence or {}).get("claim_review_keys", [])
+    claim_review_shape = ""
     if evidence_aware:
         prompt += (
             "\n\n本题使用evidence-aware-v1，以下结构化状态约定优先于旧数字输出示例。"
@@ -1148,14 +1157,18 @@ def _grade_llm_rubric(
             "不能把裁判拿不到全文等同于候选错误；准确摘要或相关段落足以支持的主张可判。"
             "已证实未交付可判fail/0。未知不得补零、自动给满分或删项归一。"
         )
-        keys = (judge_evidence or {}).get("claim_review_keys", [])
-        if keys:
-            prompt += ("\nclaim_reviews必须包含这些检查点：" + json.dumps(keys) +
-                "；每项列出全部实质研究主张的两原固定单元台账，记录"
+        if claim_review_keys:
+            claim_review_shape = ("claim_reviews 必须是 JSON 对象，键恰好为 "
+                + json.dumps(claim_review_keys, ensure_ascii=False) + "，每个键的值为数组。")
+            prompt += ("\n" + claim_review_shape +
+                " 每项列出全部实质研究主张的两原固定单元台账，记录"
                 "{unit:1或2,claim_id,claim,status,evidence_refs:[来源ID及原文位置]}。"
                 "状态只能supported/contradicted/evaluator_reference_unavailable。"
                 "每个单元有已证实反例则失败；否则仍有缺证则未知；否则通过。"
                 "同一根因只归一个最直接单元；两个单元均确定时取均值，其他情况null。")
+        else:
+            claim_review_shape = '本题未声明主张复核键，必须返回 "claim_reviews": {}。数组和其他键均无效。'
+            prompt += "\n" + claim_review_shape
     judge_model = os.environ.get("JUDGE_MODEL", "openai/gpt-5.4")
     judge_max_tokens = _judge_max_tokens()
     if evidence_aware and not os.environ.get("JUDGE_MAX_TOKENS", "").strip():
@@ -1264,6 +1277,7 @@ def _grade_llm_rubric(
                 + error_detail
                 + " Return ONLY one valid JSON object "
                 + ("with keys scores, criterion_statuses, claim_reviews and notes. " if evidence_aware else "with keys scores and notes. ")
+                + (claim_review_shape + " " if evidence_aware else "")
                 + "Do not use Markdown, prose, or tool-call text."
             )
             attempt_code = runner_code.replace(
@@ -1296,7 +1310,7 @@ def _grade_llm_rubric(
             if evidence_aware:
                 try:
                     semantic_result = validate_semantic_response(parsed, rubric_criteria,
-                        claim_review_keys=(judge_evidence or {}).get("claim_review_keys", []))
+                        claim_review_keys=claim_review_keys)
                     validated_scores = semantic_result[1]
                 except ValueError as exc:
                     validation_error = str(exc)
@@ -1424,12 +1438,11 @@ def _run_grading_v2(
     if has_rules:
         from . import declared_rule_review
         from functools import partial
-        grade = _exec_container_grade
-        if rule_python != "python3":
-            grade = partial(grade, rule_python=rule_python)
-        if declared_rule_review.profile_for(task_id, automated_checks):
+        grade = partial(_exec_container_grade, output_dir=output_dir, rule_python=rule_python)
+        definition_id = task_definition_id or task_id
+        if declared_rule_review.profile_for(definition_id, automated_checks):
             raw, err = declared_rule_review.run(task_id,automated_checks,extra_env,lobster_env,
-                transcript_container_path,output_dir=output_dir,grade=grade,
+                transcript_container_path,task_definition_id=definition_id,output_dir=output_dir,grade=grade,
                 judge=_exec_container_python,model=os.environ.get('JUDGE_MODEL','openai/gpt-5.4'),
                 max_tokens=_judge_max_tokens() if os.environ.get('JUDGE_MAX_TOKENS','').strip() else 8192)
         else:

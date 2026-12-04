@@ -516,14 +516,25 @@ def _normalize_claude_event_rows(rows: list[Any]) -> list[dict[str, Any]]:
 def _bind_native_final(rows, normalized):
     """Preserve the official stream-json result as a verifiable final message."""
     terminal = [(index, row) for index, row in enumerate(rows)
-                if isinstance(row, dict) and row.get("type") == "result"]
-    if len(terminal) != 1:
+                if isinstance(row, dict) and row.get("type") == "result" and not row.get("parent_tool_use_id")]
+    if not terminal:
         return
-    index, result = terminal[0]
+    index, result = terminal[-1]
+    session_id = result.get("session_id")
+    if len(terminal) > 1 and (
+        not isinstance(session_id, str) or not session_id
+        or any(row.get("session_id") != session_id for _, row in terminal)
+    ):
+        return
     answer = result.get("result")
     if (result.get("subtype") != "success" or result.get("is_error") is not False
             or not isinstance(answer, str) or not answer.strip()
-            or any(_normalize_claude_message_item(row) is not None for row in rows[index + 1:])):
+            or any(
+                _normalize_claude_message_item(row) is not None
+                or row.get("type") == "stream_event"
+                or (row.get("type") == "system" and row.get("subtype") == "init")
+                for row in rows[index + 1:] if isinstance(row, dict)
+            )):
         return
     last = normalized[-1]["message"] if normalized else {}
     content = last.get("content")

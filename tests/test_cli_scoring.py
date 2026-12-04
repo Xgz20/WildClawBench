@@ -53,11 +53,19 @@ class CliScoringTests(unittest.TestCase):
             original.write_text(''.join(json.dumps(row) + '\n' for row in rows))
             saved = original.read_bytes()
             raw = archive / 'chat.json'
-            for answer in ('different answer', 'verified answer'):
-                native = rows + [{'type': 'result', 'subtype': 'success', 'is_error': False, 'result': answer}]
+            first_result = {'type': 'result', 'subtype': 'success', 'is_error': False,
+                            'result': 'earlier answer', 'session_id': 'native-session'}
+            for answer, session, error, should_replay in [
+                ('different answer', 'native-session', False, False),
+                ('verified answer', 'other-session', False, False),
+                ('verified answer', 'native-session', True, False),
+                ('verified answer', 'native-session', False, True),
+            ]:
+                native = rows[:1] + [first_result] + rows[1:] + [
+                    {**first_result, 'result': answer, 'session_id': session, 'is_error': error}]
                 raw.write_text(''.join(json.dumps(row) + '\n' for row in native))
                 transcript = scoring_transcript(source, output, rows)
-                if answer == 'different answer':
+                if not should_replay:
                     self.assertEqual(transcript, original)
                 else:
                     self.assertEqual(transcript.parent, output)

@@ -58,15 +58,15 @@ def reviewer_code(request,model,max_tokens):
         "'response':{'finish_reason':getattr(choice,'finish_reason',None),'model':getattr(response,'model',None),"
         "'raw':response.model_dump() if callable(getattr(response,'model_dump',None)) else None}},ensure_ascii=False,default=str))\n")
 
-def run(task_id,source,extra_env,lobster_env,transcript_path,*,output_dir,grade,judge,model,max_tokens):
-    profile=profile_for(task_id,source)
+def run(container_id,source,extra_env,lobster_env,transcript_path,*,task_definition_id,output_dir,grade,judge,model,max_tokens):
+    profile=profile_for(task_definition_id,source)
     if profile is None:raise ValueError('DECLARED_RULE_REVIEW_REQUIRED')
     folder=Path(output_dir)/'rule-review';folder.mkdir(parents=True,exist_ok=True)
     # Every actual invocation receives a new audit directory, preserving failed attempts.
     import uuid
     folder=folder/uuid.uuid4().hex;folder.mkdir()
     save=lambda name,value:(folder/name).write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    discovered,err=grade(task_id,source,extra_env,lobster_env,transcript_path,
+    discovered,err=grade(container_id,source,extra_env,lobster_env,transcript_path,
         rule_review_configuration={'profile':profile,'mode':'discover','decisions':{}})
     save('discovery.json',{'result':discovered,'error':err,'provisional_scores_published':False})
     if err:return None,err
@@ -75,14 +75,14 @@ def run(task_id,source,extra_env,lobster_env,transcript_path,*,output_dir,grade,
         or (discovered or {}).get('provisional_scores_published') is not False
         or any(digest(context)!=key for key,context in contexts.items())):
         return None,'RULE_REVIEW_DISCOVERY_INVALID'
-    request={'profile':profile,'task_id':task_id,'source_sha256':hashlib.sha256(source.encode()).hexdigest(),
+    request={'profile':profile,'task_id':task_definition_id,'source_sha256':hashlib.sha256(source.encode()).hexdigest(),
         'contexts':contexts,'input_snapshot':discovered.get('input_snapshot'),'provisional_scores_published':False}
     save('request.json',request)
     if not contexts:decisions={}
     else:
         try:code=reviewer_code(request,model,max_tokens)
         except ValueError as exc:return None,str(exc)
-        envelope,err=judge(task_id,code,transcript_path,audit_dir=folder/'judge')
+        envelope,err=judge(container_id,code,transcript_path,audit_dir=folder/'judge')
         save('judge-envelope.json',{'envelope':envelope,'error':err})
         if err:return None,err
         try:
@@ -92,7 +92,7 @@ def run(task_id,source,extra_env,lobster_env,transcript_path,*,output_dir,grade,
             save('response.json',response)
             decisions=validate_decisions(request,response)
         except (KeyError,ValueError,TypeError) as exc:return None,str(exc)
-    result,err=grade(task_id,source,extra_env,lobster_env,transcript_path,
+    result,err=grade(container_id,source,extra_env,lobster_env,transcript_path,
         rule_review_configuration={'profile':profile,'mode':'apply','decisions':decisions,
             'expected_input_snapshot':request['input_snapshot']})
     save('apply-result.json',{'result':result,'error':err,'decision_count':len(decisions)})

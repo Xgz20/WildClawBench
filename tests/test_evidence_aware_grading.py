@@ -3,11 +3,14 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from src.utils import grading
+from src.utils import declared_rule_review
 from src.wildclawbench_grading_core.criterion_states import validate_semantic_response, finalize_cli_score
 
 
@@ -27,6 +30,62 @@ def response(value=None):
 
 
 class EvidenceAwareGradingTests(unittest.TestCase):
+    def test_generated_evidence_reader_executes_json_booleans_and_null(self):
+        contract = {'preserve_native_channels': True, 'include_visual': False, 'limit': None}
+        with patch.dict(sys.modules, {
+            '_grading_runtime': SimpleNamespace(prepare_pdf_runtime=Mock()),
+            '_workspace_evidence': SimpleNamespace(
+                collect_workspace_evidence=lambda path, options: {'text': path, 'metadata': options}),
+        }):
+            namespace = {}
+            exec(grading._legacy_workspace_reader_code('/tmp/任务 workspace', contract), namespace)
+        self.assertEqual(namespace['_ws_text'], '/tmp/任务 workspace')
+        self.assertEqual(namespace['_workspace_evidence'], contract)
+
+    def test_cli_judge_retries_invalid_scope_with_the_exact_empty_object_contract(self):
+        criteria = [CRITERIA[0]]
+        valid = {'scores': {'known': 1}, 'criterion_statuses': {'known': {'status': 'pass', 'reason': '有证据'}},
+                 'claim_reviews': {}, 'notes': ''}
+        malformed = {**valid, 'claim_reviews': []}
+        replies = [({'candidate_text': json.dumps(item)}, '') for item in (malformed, valid)]
+        with patch.object(grading, '_exec_container_python', side_effect=replies) as judge, patch.object(grading, '_judge_retries', return_value=1):
+            score, _, _ = grading._grade_llm_rubric('fixture', '', criteria, '/trace.jsonl',
+                judge_evidence={'semantic_status_profile': 'evidence-aware-v1'})
+        self.assertEqual(score, 1)
+        for call in judge.call_args_list:
+            prompt_code = next(line for line in call.args[1].splitlines() if line.startswith('_prompt = '))
+            self.assertIn('"claim_reviews": {}', json.loads(prompt_code.removeprefix('_prompt = ')))
+        self.assertEqual(judge.call_count, 2)
+
+    def test_exact_source_correction_persists_in_the_scoring_output(self):
+        correction = {'correction_id': 'fixture-correction'}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            with patch('src.wildclawbench_grading_core.source_repairs.effective_source',
+                       return_value=('def grade(**kwargs): return {}', correction)), patch.object(
+                       grading.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout='{}', stderr='')):
+                for _ in range(2):
+                    self.assertEqual(grading._exec_container_grade('cli-grade-x', 'original', '', None,
+                        '/trace.jsonl', output_dir=output), ({}, ''))
+            self.assertEqual(json.loads((output / 'rule-source-correction.json').read_text()), correction)
+
+    def test_declared_rule_review_uses_definition_id_and_executes_against_container(self):
+        source = f'RULE_REVIEW_PROFILE = {declared_rule_review.PROFILE!r}'
+        discovery = {'profile': declared_rule_review.PROFILE, 'contexts': {}, 'input_snapshot': {},
+                     'provisional_scores_published': False}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(grading, '_exec_container_grade',
+                side_effect=[(discovery, ''), ({'overall_score': 1}, '')]) as grade, patch.object(
+                grading, '_grade_llm_rubric', return_value=(1, {'known': 1}, '')):
+            output = Path(tmp)
+            grading.run_grading('cli-grade-x', source, output, task_definition_id=declared_rule_review.TASK,
+                rubric_criteria=[CRITERIA[0]], metric_profile='',
+                grading_weights={'automated': 1, 'llm_judge': 0})
+            request = next((output / 'rule-review').glob('*/request.json'))
+            self.assertEqual(json.loads(request.read_text())['task_id'], declared_rule_review.TASK)
+        self.assertEqual([call.args[0] for call in grade.call_args_list], ['cli-grade-x', 'cli-grade-x'])
+        self.assertEqual([call.kwargs['rule_review_configuration']['mode'] for call in grade.call_args_list],
+                         ['discover', 'apply'])
+
     def test_reference_unavailable_is_null_not_zero_or_renormalized(self):
         _, scores, _ = validate_semantic_response(response(), CRITERIA, claim_review_keys=['scholar_claim_binding'])
         result=finalize_cli_score(1.,{'link':1.},scores,{'automated':.02,'llm_judge':.98})
