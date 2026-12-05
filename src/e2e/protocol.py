@@ -105,6 +105,7 @@ def describe(repo: Path) -> dict:
             custom_models.REASONING_CAPABILITY,
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
+            custom_models.WORKBUDDY_REPAIR_CAPABILITY,
             "case-attention-isolation-v1",
             "execution-attention-reconcile-v1",
             "execution-recovery-upgrade-v1",
@@ -580,6 +581,8 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "executor_revision": row.get("executor_revision") or manifest.get("source_revision"),
                 **({"collector_revision": row["collector_revision"], "recovery_id": row["recovery_id"]}
                    if row.get("recovery_id") else {}),
+                **({"sandbox_template_override": row["sandbox_template_override"]}
+                   if row.get("sandbox_template_override") else {}),
                 "previous_attempt_id": row.get("previous_attempt_id"),
                 "started_at": start, "finished_at": finish, "duration_seconds": duration,
                 "stage": row["phase"],

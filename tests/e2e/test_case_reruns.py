@@ -7,7 +7,9 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from src.e2e.common import E2EError, atomic_json, file_sha256
+from src.e2e.common import E2EError, atomic_json, digest, file_sha256
+from src.e2e.custom_models import REASONING_TEMPLATE, WORKBUDDY_REPAIR_BINDING
+from src.e2e.backend import WorkBuddySandboxDriver
 from src.e2e.engine import run_batch
 from src.e2e.packages import export_package
 from src.e2e.protocol import execution_history, snapshot
@@ -123,6 +125,38 @@ class CaseRerunTests(unittest.TestCase):
         run_batch(self.root, self.fixture.config, driver_factory=self.fixture.factory,
                   rerun_selection={**request, 'execution_keys': list(reversed(keys))})
         self.assertEqual(len(self.fixture.provider.calls), calls + 3)
+
+    def test_workbuddy_repair_template_is_bound_only_to_selected_abnormal_attempt(self):
+        key = "unit/run-0002/t0"
+        success = "unit/run-0001/t0"
+        original_success = self.store.get(success)
+        manifest = self.manifest
+        manifest["units"][0].update(harness="workbuddy", backend="agentcube", template=REASONING_TEMPLATE)
+        atomic_json(self.root / "batch.json", manifest)
+        with self.store.transaction() as db:
+            db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(manifest),))
+        failed = self.store.update(key, "FAILED", resource_held=False)
+        with self.assertRaisesRegex(E2EError, "WORKBUDDY_REPAIR_REQUIRES_EXPLICIT_FAILED_ATTEMPTS"):
+            self.store.rerun_selected(
+                [key, success], "mixed", workbuddy_repair_template=True,
+                expected_attempts={key: failed["attempt_id"], success: original_success["attempt_id"]},
+            )
+        self.assertEqual(self.store.get(key), failed)
+        request = dict(expected_attempts={key: failed["attempt_id"]}, workbuddy_repair_template=True)
+        receipt = self.store.rerun_selected([key], "only-failed", **request)
+        self.assertEqual(self.store.rerun_selected([key], "only-failed", **request)["attempts"], receipt["attempts"])
+        repaired = self.store.get(key)
+        self.assertEqual(repaired["sandbox_template_override"], WORKBUDDY_REPAIR_BINDING)
+        self.assertEqual(self.store.get(success), original_success)
+        self.assertEqual(self.store.versions(key)[0]["attempt_id"], failed["attempt_id"])
+        self.assertEqual(json.loads((self.root / "batch.json").read_text())["units"][0]["template"], REASONING_TEMPLATE)
+        driver = WorkBuddySandboxDriver(
+            batch_root=self.root, store=self.store, item=repaired, task=manifest["tasks"][0],
+            unit=manifest["units"][0], config=self.fixture.config, stop_event=None,
+            client_factory=lambda config: None,
+        )
+        self.assertEqual(driver.config.template, WORKBUDDY_REPAIR_BINDING["template"])
+        self.assertEqual(driver.config.namespace, WORKBUDDY_REPAIR_BINDING["namespace"])
 
     def test_selected_rerun_rejects_invalid_or_stale_selection_without_partial_reset(self):
         before = self.store.rows()

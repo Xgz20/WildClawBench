@@ -15,6 +15,14 @@ REVISION = "8c95967827643dbf332c63f0164d2de309a04cf9"
 REASONING_TEMPLATE = "winarena-pc-20261205-reasoning-a"
 REASONING_REVISION = "e50d2d2479a2906dba74b7645b764be8581fcee3"
 REASONING_IMAGE = "sha256:c5383aaffdb39096f121b0fb7dd379da10676cf5114a5e06f5dd06a2ac85726e"
+WORKBUDDY_REPAIR_CAPABILITY = "workbuddy-repair-template-rerun-v1"
+WORKBUDDY_REPAIR_TEMPLATE = "winarena-pc-20261205-202100-workbuddy-fix-a04e71be-v1"
+WORKBUDDY_REPAIR_REVISION = "a04e71be6dc5d202b35b21b004a4cd8adba97851"
+WORKBUDDY_REPAIR_IMAGE = "sha256:d307e94707e023ab749725f10654a99848207cb5b5d47c611b89145d7dce1c6e"
+WORKBUDDY_REPAIR_BINDING = {
+    "template": WORKBUDDY_REPAIR_TEMPLATE, "namespace": "agentcube-windows",
+    "waa_revision": WORKBUDDY_REPAIR_REVISION, "image_digest": WORKBUDDY_REPAIR_IMAGE,
+}
 REASONING_EFFORTS = {
     "astronstudio": ("low", "medium", "high", "xhigh", "max"),
     "workbuddy": ("low", "medium", "high"),
@@ -25,6 +33,24 @@ FORMATS = {"astronstudio": {"openai_response"}, "workbuddy": {"openai_chat"}}
 KEYS_ENV = "WCB_E2E_CUSTOM_MODEL_KEYS"
 PREPARE_JOB = "custom-model-prepare"
 GUEST_KEY_ENV = "WGUI_MODEL_API_KEY"
+
+
+def uses_reasoning_template(unit):
+    return unit["template"] == REASONING_TEMPLATE or (
+        unit["harness"] == "workbuddy" and unit["template"] == WORKBUDDY_REPAIR_TEMPLATE
+    )
+
+
+def workbuddy_repair_unit(unit, item):
+    override = item.get("sandbox_template_override")
+    if override is None:
+        return unit
+    if (override != WORKBUDDY_REPAIR_BINDING or unit["backend"] != "agentcube"
+            or unit["harness"] != "workbuddy" or unit["template"] != REASONING_TEMPLATE):
+        raise E2EError("WORKBUDDY_REPAIR_TEMPLATE_INCOMPATIBLE")
+    return {**unit, "template": override["template"], "template_binding": {
+        key: override[key] for key in ("namespace", "waa_revision", "image_digest")
+    }}
 
 
 def supported(profile):
@@ -40,14 +66,14 @@ def supported(profile):
 
 
 def allowed_efforts(unit):
-    if unit["template"] == REASONING_TEMPLATE:
+    if uses_reasoning_template(unit):
         return REASONING_EFFORTS[unit["harness"]]
     return ("none",) if unit["harness"] == "workbuddy" else ()
 
 
 def reasoning_effort(unit):
     effort = unit.get("reasoning_effort")
-    if unit["template"] == REASONING_TEMPLATE:
+    if uses_reasoning_template(unit):
         if effort is None:
             effort = "high"
         elif isinstance(effort, str):
@@ -61,7 +87,7 @@ def reasoning_effort(unit):
 
 def normalize(binding, unit):
     harness = unit["harness"]
-    if unit["template"] not in (TEMPLATE, REASONING_TEMPLATE) or harness not in FORMATS:
+    if harness not in FORMATS or not (unit["template"] == TEMPLATE or uses_reasoning_template(unit)):
         raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
     expected = {"registry_id", "provider_id", "provider_name", "display_name", "api_format", "base_url"}
     if not isinstance(binding, dict) or set(binding) != expected:
@@ -91,9 +117,10 @@ def normalize(binding, unit):
         raise E2EError("CUSTOM_MODEL_ENDPOINT_INVALID") from None
     template_binding = unit.get("template_binding")
     if template_binding:
-        if unit["template"] == REASONING_TEMPLATE:
-            if (template_binding["waa_revision"] != REASONING_REVISION
-                    or template_binding["image_digest"] != REASONING_IMAGE
+        if uses_reasoning_template(unit):
+            repaired = unit["template"] == WORKBUDDY_REPAIR_TEMPLATE
+            if (template_binding["waa_revision"] != (WORKBUDDY_REPAIR_REVISION if repaired else REASONING_REVISION)
+                    or template_binding["image_digest"] != (WORKBUDDY_REPAIR_IMAGE if repaired else REASONING_IMAGE)
                     or template_binding["namespace"] != "agentcube-windows"):
                 raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
         elif template_binding["waa_revision"] != REVISION:
@@ -136,7 +163,7 @@ def prepare(driver, sid, wgui):
     model = {"id": driver.unit["model"], "base_url": binding["base_url"], "api_key_env": GUEST_KEY_ENV}
     if driver.product == "workbuddy":
         model["options"] = {"supports_tool_call": True, "use_custom_protocol": False}
-    effort = driver.unit.get("reasoning_effort") if driver.unit["template"] == REASONING_TEMPLATE else None
+    effort = driver.unit.get("reasoning_effort") if uses_reasoning_template(driver.unit) else None
     if effort is not None:
         model.setdefault("options", {})["reasoning"] = {"default_effort": effort}
     request = {"schema_version": 2, "product": driver.product, "timeout_sec": 180, "custom_model": model}
@@ -186,7 +213,7 @@ def apply_to_run(driver, sid, config):
     if (receipt.get("session_id") != sid or receipt.get("model_id") != driver.unit["model"]
             or receipt.get("product") != driver.product or receipt.get("status") != "prepared"):
         raise E2EError("CUSTOM_MODEL_PREPARE_RECEIPT_MISMATCH")
-    if driver.unit["template"] == REASONING_TEMPLATE and receipt.get("reasoning_effort") != driver.unit["reasoning_effort"]:
+    if uses_reasoning_template(driver.unit) and receipt.get("reasoning_effort") != driver.unit["reasoning_effort"]:
         raise E2EError("CUSTOM_MODEL_PREPARE_RECEIPT_MISMATCH")
     config["model"] = receipt["selection_name"]
     if driver.product == "astudio" or (driver.product == "workbuddy"

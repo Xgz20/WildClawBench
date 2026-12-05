@@ -236,6 +236,7 @@ class AStudioSandboxDriver:
     def __init__(self, *, batch_root: Path, store, item: dict, task: dict, unit: dict,
                  config: AgentCubeConfig, stop_event, client_factory=AgentCubeClient):
         self.batch = batch_root
+        unit = custom_models.workbuddy_repair_unit(unit, item)
         self.store, self.key, self.task, self.unit = store, item["key"], task, unit
         self.config = replace(
             config,
@@ -410,7 +411,7 @@ try {
             ui["reasoning"] = {"none": "None", "high": "High", "max": "Max"}[self.unit["reasoning_effort"].casefold()]
         if self.product=="workbuddy":
             # The 5.12.2 template opens a regular composer without mode pills.
-            regular_composer = self.unit.get("template") in (custom_models.TEMPLATE, custom_models.REASONING_TEMPLATE)
+            regular_composer = self.unit["template"] == custom_models.TEMPLATE or custom_models.uses_reasoning_template(self.unit)
             proposed = {"mode": "日常办公" if regular_composer else "代码开发",
                         "max_mode": self.unit.get("max_mode", False), "permission": "full access"}
             if not regular_composer:
@@ -840,6 +841,10 @@ print(json.dumps({
             custom_models.TEMPLATE: {
                 "ui_driver.py": "3f94f73baa15b38d66ddd29c2026ee3e96f417b6deba3b4cd2492b943f116d12",
                 "ui_automation.py": "89f6e3959d3b898ef29309bc7322036781eefd4972e3a0d8fe793a790bfea2b9",
+            },
+            custom_models.WORKBUDDY_REPAIR_TEMPLATE: {
+                "ui_driver.py": "51d3a8c04a3cb0a4814ce10e8566717d0a64d7d1ac91c184c22c1883e76185d0",
+                "ui_automation.py": "81b663ea7c85f39be4624eb79f3ce066b679c6ad1c2793f518ab61eb2b1bcbd8",
             },
             custom_models.REASONING_TEMPLATE: {
                 "ui_driver.py": "83cd506ade5b70de391a8c95ba26efa2f26199d3330114a461188257ac64140e",

@@ -236,16 +236,23 @@ class BatchStore:
         return self._rerun(request_id, request)
 
     def rerun_selected(self, execution_keys: list[str], request_id: str, *,
-                       expected_attempts=None, executor_revision=None) -> dict:
+                       expected_attempts=None, executor_revision=None, workbuddy_repair_template=False) -> dict:
         """Replace an explicit multi-case/round selection in one transaction."""
         if (not isinstance(execution_keys, list) or not execution_keys
                 or any(not isinstance(key, str) or not key for key in execution_keys)
                 or len(set(execution_keys)) != len(execution_keys)):
             raise E2EError("RERUN_EXECUTION_SELECTION_INVALID")
-        return self._rerun(request_id, {"execution_keys": sorted(execution_keys),
-            "expected_attempts": expected_attempts or {}, "executor_revision": executor_revision})
+        request = {"execution_keys": sorted(execution_keys), "expected_attempts": expected_attempts or {},
+                   "executor_revision": executor_revision}
+        repair_units = None
+        if workbuddy_repair_template:
+            from .custom_models import WORKBUDDY_REPAIR_BINDING
+            from .engine import load_batch
+            request["sandbox_template_override"] = WORKBUDDY_REPAIR_BINDING
+            repair_units = {unit["unit_id"]: unit for unit in load_batch(self.root)["units"]}
+        return self._rerun(request_id, request, repair_units=repair_units)
 
-    def _rerun(self, request_id: str, request: dict) -> dict:
+    def _rerun(self, request_id: str, request: dict, *, repair_units=None) -> dict:
         if not isinstance(request_id, str) or not request_id or len(request_id) > 96:
             raise E2EError("RERUN_REQUEST_ID_INVALID")
         expected = request["expected_attempts"]
@@ -287,12 +294,19 @@ class BatchStore:
             active_scores = db.execute("SELECT key,phase FROM scoring WHERE phase IN ('CLAIMED','RUNNING','NEEDS_ATTENTION')").fetchall()
             if any(row["key"] in keys for row in active_scores):
                 raise E2EError("RERUN_SCORING_STILL_ACTIVE")
-            attempts = self._replace_attempts(db, selected, request_id, executor_revision)
+            override = request.get("sandbox_template_override")
+            if override:
+                from .custom_models import workbuddy_repair_unit
+                if set(expected) != keys or any(row["phase"] not in {"FAILED", "NEEDS_ATTENTION"} for row in selected):
+                    raise E2EError("WORKBUDDY_REPAIR_REQUIRES_EXPLICIT_FAILED_ATTEMPTS")
+                for row in selected:
+                    workbuddy_repair_unit(repair_units[row["unit_id"]], {"sandbox_template_override": override})
+            attempts = self._replace_attempts(db, selected, request_id, executor_revision, template_override=override)
             receipt = {"request_id": request_id, "request_sha256": digest(request), "attempts": attempts, "created_at": utc_now()}
             db.execute("INSERT INTO metadata VALUES (?,?)", (metadata_key, json.dumps(receipt)))
             return receipt
 
-    def _replace_attempts(self, db, selected, request_id, executor_revision, *, preserve_runtime=False):
+    def _replace_attempts(self, db, selected, request_id, executor_revision, *, preserve_runtime=False, template_override=None):
         """Reset prevalidated versions in the caller's transaction, preserving history."""
         db.execute("CREATE TABLE IF NOT EXISTS execution_history (key TEXT NOT NULL,attempt_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,scoring_data TEXT,PRIMARY KEY(key,attempt_id))")
         attempts = {}
@@ -309,6 +323,9 @@ class BatchStore:
                          rerun_request_id=request_id, executor_revision=executor_revision, created_at=utc_now())
             if preserve_runtime and row.get("runtime"):
                 fresh["runtime"] = row["runtime"]
+            effective_template = template_override or row.get("sandbox_template_override")
+            if effective_template:
+                fresh["sandbox_template_override"] = effective_template
             db.execute("DELETE FROM scoring WHERE key=?", (row["key"],))
             db.execute("UPDATE executions SET phase='PENDING',resource_held=0,data=? WHERE key=?", (json.dumps(fresh), row["key"]))
             db.execute("INSERT INTO events(at,kind,item_key,data) VALUES (?,?,?,?)", (

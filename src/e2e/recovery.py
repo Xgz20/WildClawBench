@@ -131,10 +131,13 @@ def register_recovery(root: Path, request: dict):
                 or len(set(retry_keys)) != len(retry_keys)
                 or sorted(retry_keys) != completion_plan(rows)['rerun_keys']):
             raise E2EError('RECOVERY_RERUN_PLAN_INVALID')
+        def runtime_group(row):
+            return row['unit_id'], digest(row.get('sandbox_template_override'))
+
         runtimes = {}
         for row in rows:
             if row.get('runtime'):
-                runtimes.setdefault(row['unit_id'], {})[digest(row['runtime'])] = row['runtime']
+                runtimes.setdefault(runtime_group(row), {})[digest(row['runtime'])] = row['runtime']
         if any(len(values) > 1 for values in runtimes.values()):
             raise E2EError('RECOVERY_UNIT_RUNTIME_AMBIGUOUS')
         attempts = {}
@@ -153,8 +156,9 @@ def register_recovery(root: Path, request: dict):
             data.update(recovery_id=request["recovery_id"], collector_revision=target)
             if not row.get("dispatch_armed_at"):
                 data["executor_revision"] = target
-                if not data.get('runtime') and row['unit_id'] in runtimes:
-                    data['runtime'] = next(iter(runtimes[row['unit_id']].values()))
+                group = runtime_group(row)
+                if not data.get('runtime') and group in runtimes:
+                    data['runtime'] = next(iter(runtimes[group].values()))
             db.execute("UPDATE executions SET data=? WHERE key=?", (json.dumps(data), row["key"]))
             resumed.append(row["key"])
         receipt = {"schema": SCHEMA, "recovery_id": request["recovery_id"], "source_revision": request["source_revision"],
