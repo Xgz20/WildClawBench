@@ -237,7 +237,7 @@ class BatchStore:
 
     def rerun_selected(self, execution_keys: list[str], request_id: str, *,
                        expected_attempts=None, executor_revision=None, workbuddy_repair_template=False,
-                       template_overrides=None) -> dict:
+                       template_overrides=None, run_options=None) -> dict:
         """Replace an explicit multi-case/round selection in one transaction."""
         if (not isinstance(execution_keys, list) or not execution_keys
                 or any(not isinstance(key, str) or not key for key in execution_keys)
@@ -245,6 +245,11 @@ class BatchStore:
             raise E2EError("RERUN_EXECUTION_SELECTION_INVALID")
         request = {"execution_keys": sorted(execution_keys), "expected_attempts": expected_attempts or {},
                    "executor_revision": executor_revision}
+        if run_options is not None:
+            if (not isinstance(run_options, dict) or set(run_options) - {"concurrency", "timeout_seconds"}
+                    or any(type(v) is not int or v < 1 for v in run_options.values())):
+                raise E2EError("RERUN_RUNTIME_INVALID")
+            request["run_options"] = dict(run_options)
         repair_units = None
         if workbuddy_repair_template:
             from .custom_models import WORKBUDDY_REPAIR_BINDING
@@ -312,20 +317,21 @@ class BatchStore:
             if overrides:
                 from .execution_templates import effective_unit
                 if (set(overrides) != {row["unit_id"] for row in selected} or set(expected) != keys
-                        or any(row["phase"] not in {"FAILED", "NEEDS_ATTENTION"} for row in selected)):
+                        or any(row["phase"] not in {"FAILED", "NEEDS_ATTENTION", "COMPLETED", "CANCELLED"} for row in selected)):
                     raise E2EError("RERUN_TEMPLATE_REQUIRES_EXPLICIT_FAILED_ATTEMPTS")
                 for unit_id, candidate in overrides.items():
                     if not isinstance(candidate, dict) or "harness" not in candidate:
                         raise E2EError("RERUN_TEMPLATE_OVERRIDES_INVALID")
                     effective_unit(repair_units[unit_id], {"sandbox_template_override": candidate})
             attempts = self._replace_attempts(db, selected, request_id, executor_revision,
-                                              template_override=override, template_overrides=overrides)
+                                              template_override=override, template_overrides=overrides,
+                                              run_options=request.get("run_options"))
             receipt = {"request_id": request_id, "request_sha256": digest(request), "attempts": attempts, "created_at": utc_now()}
             db.execute("INSERT INTO metadata VALUES (?,?)", (metadata_key, json.dumps(receipt)))
             return receipt
 
     def _replace_attempts(self, db, selected, request_id, executor_revision, *, preserve_runtime=False,
-                          template_override=None, template_overrides=None):
+                          template_override=None, template_overrides=None, run_options=None):
         """Reset prevalidated versions in the caller's transaction, preserving history."""
         db.execute("CREATE TABLE IF NOT EXISTS execution_history (key TEXT NOT NULL,attempt_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,scoring_data TEXT,PRIMARY KEY(key,attempt_id))")
         attempts = {}
@@ -340,6 +346,8 @@ class BatchStore:
             fresh.update(attempt_id=attempt, execution_root=(Path(row["execution_root"]).parent / attempt).as_posix(),
                          execution_version=version + 1, previous_attempt_id=row["attempt_id"],
                          rerun_request_id=request_id, executor_revision=executor_revision, created_at=utc_now())
+            if run_options or (preserve_runtime and row.get("run_options")):
+                fresh["run_options"] = run_options or row["run_options"]
             if preserve_runtime and row.get("runtime"):
                 fresh["runtime"] = row["runtime"]
             effective_template = ((template_overrides or {}).get(row["unit_id"])

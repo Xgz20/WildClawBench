@@ -38,6 +38,38 @@ class CaseRerunTests(unittest.TestCase):
         self.assertEqual((current['phase'], current['execution_version']), ('CANCELLED', 2))
         self.assertEqual(len(self.fixture.provider.calls), calls)
 
+    def test_scheduled_public_command_drains_only_one_paused_round(self):
+        from src import dispatch_control
+        from src.e2e import cli
+
+        workspace = self.root.parent / 'intent-workspace'
+        (workspace / 'batches').mkdir(parents=True)
+        moved = workspace / 'batches' / self.root.name
+        self.root.rename(moved)
+        store = BatchStore(moved)
+        key = 'unit/run-0002/t0'
+        chosen = store.update(key, 'FAILED', resource_held=False)
+        other_key = 'other/run-0001/t1'
+        other = store.update(other_key, 'PENDING', resource_held=False)
+        dispatch_control.request(moved, 'pause')
+        expected = workspace / 'expected.json'
+        atomic_json(expected, {key: chosen['attempt_id']})
+        args = ['--workspace-root', str(workspace), '--batch-id', moved.name, '--request-id', 'public-plan']
+        with patch('src.e2e.agentcube.AgentCubeConfig.load', return_value=self.fixture.config), contextlib.redirect_stdout(io.StringIO()):
+            result = cli.main(['--api-version', '1', 'rerun-selected', *args, '--execution-key', key,
+                               '--expected-attempts', str(expected), '--schedule', '--start-selected-only',
+                               '--rerun-concurrency', '1', '--rerun-timeout', '120'])
+        self.assertEqual(result, 0)
+        self.assertEqual(store.get(key)['attempt_id'], chosen['attempt_id'])
+        calls = len(self.fixture.provider.calls)
+        run_batch(moved, self.fixture.config, driver_factory=self.fixture.factory, drain_request='public-plan')
+        final = store.get(key)
+        self.assertEqual((final['phase'], final['execution_version'], final['run_options']['timeout_seconds']),
+                         ('COMPLETED', 2, 120))
+        self.assertEqual(len(self.fixture.provider.calls), calls + 1)
+        self.assertEqual(store.get(other_key), other)
+        self.assertEqual(dispatch_control.read(moved)['desired'], 'paused')
+
     def setUp(self):
         self.fixture = test_scheduler.SchedulerTests()
         self.fixture.setUp()

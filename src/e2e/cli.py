@@ -126,6 +126,17 @@ def build_parser() -> argparse.ArgumentParser:
     selected_rerun.add_argument("--execution-key", action="append", required=True)
     selected_rerun.add_argument("--request-id", required=True)
     selected_rerun.add_argument("--expected-attempts", type=Path)
+    selected_rerun.add_argument("--rerun-concurrency", type=int)
+    selected_rerun.add_argument("--rerun-timeout", type=int)
+    selected_rerun.add_argument("--schedule", action="store_true")
+    selected_rerun.add_argument("--start-selected-only", action="store_true")
+    selected_rerun.add_argument("--repeat-completed", action="store_true")
+    selected_rerun.add_argument("--confirmed-completed", type=Path)
+    drain = commands.add_parser("drain-rerun")
+    _batch(drain)
+    _agentcube(drain)
+    drain.add_argument("--request-id", required=True)
+    drain.add_argument("--jsonl", action="store_true")
     selected_rerun.add_argument("--cancel-before-dispatch", action="store_true")
     template_choice = selected_rerun.add_mutually_exclusive_group()
     template_choice.add_argument("--workbuddy-repair-template", action="store_true")
@@ -321,10 +332,37 @@ def _rerun_selected(args):
     progress = (lambda event: _print_event(args, args.batch_id, event)) if args.jsonl else None
     if args.workbuddy_repair_template:
         request["workbuddy_repair_template"] = True
+    runtime = {key: value for key, value in (("concurrency", args.rerun_concurrency),
+                                             ("timeout_seconds", args.rerun_timeout)) if value is not None}
+    if runtime:
+        request["run_options"] = runtime
     if args.template_overrides:
         request["template_overrides"] = read_json(args.template_overrides)
+    if args.schedule:
+        from src import dispatch_control
+        from . import rerun_intents
+        from .store import BatchStore
+        from .engine import load_batch
+        root = _batch_root(args)
+        request.update(start_selected_only=args.start_selected_only, only_unsuccessful=not args.repeat_completed)
+        if args.confirmed_completed:
+            request["confirmed_completed"] = read_json(args.confirmed_completed)
+        store = BatchStore(root)
+        with dispatch_control.gate(root):
+            rerun_intents.register(store, load_batch(root), request, dispatch_control.read(root), AgentCubeConfig.load(args.agentcube_config))
+        return {"rounds": rerun_intents.status(store, args.request_id)}
     return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config), progress=progress,
                      rerun_selection=request, cancel_before_dispatch=args.cancel_before_dispatch)
+
+
+def _drain_rerun(args):
+    from .engine import run_batch
+    from .agentcube import AgentCubeConfig
+    from .rerun_intents import status
+    from .store import BatchStore
+    root = _batch_root(args)
+    run_batch(root, AgentCubeConfig.load(args.agentcube_config), drain_request=args.request_id)
+    return {"rounds": status(BatchStore(root), args.request_id)}
 
 
 def _cleanup(args):
@@ -553,7 +591,7 @@ def main(argv=None) -> int:
         except (ValueError, FileExistsError, FileNotFoundError, ModuleNotFoundError) as error:
             print(json.dumps({"type": "POC_INPUT_ERROR", "error": str(error)}, ensure_ascii=False))
             return 2
-    handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "execution-history": _execution_history,
+    handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "drain-rerun": _drain_rerun, "execution-history": _execution_history,
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup, "retention-reap": _retention_reap,
                 "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "validate-preprocess": _validate_preprocess,
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score, "desktop-score": _desktop_score, "general-report": _general_report,
@@ -562,7 +600,7 @@ def main(argv=None) -> int:
         result = handlers[args.command](args)
         if args.api_version:
             from .protocol import envelope, snapshot
-            if args.command in {"status", "resume", "rerun-case", "rerun-selected", "cleanup", "reconcile-absent-creation"} or (args.command == "run" and not args.dry_run):
+            if (args.command in {"status", "resume", "rerun-case", "rerun-selected", "cleanup", "reconcile-absent-creation"} and not getattr(args, "schedule", False)) or (args.command == "run" and not args.dry_run):
                 result = snapshot(_batch_root(args) if args.command != "run" else args.workspace_root.expanduser().resolve() / "batches" / result["batch_id"])
             print(json.dumps(envelope("result", result), ensure_ascii=False), flush=True)
         elif getattr(args, "jsonl", False):

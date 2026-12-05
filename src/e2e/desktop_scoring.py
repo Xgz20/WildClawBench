@@ -895,6 +895,13 @@ def run_desktop_score(batch: Path, output: Path, value: dict, agentcube: AgentCu
         previous = read_json(output / 'result.json') if (output / 'result.json').is_file() else {}
         cached = {r['execution_key']: r for r in previous.get('executions', [])
                   if r.get('status') == 'valid' and r.get('container_released')}
+        withdrawn_path = output / "control/withdrawn-rounds.json"
+        withdrawn = set(read_json(withdrawn_path)) if withdrawn_path.is_file() else set()
+        for item in selected:
+            if item["key"] in withdrawn and item["key"] not in cached:
+                cached[item["key"]] = {"execution_key": item["key"], "task_id":item["task_id"], "unit_id":item["unit_id"],
+                    "run_index":item["run_index"], "execution_attempt_id":item["attempt_id"], "status":"unscored",
+                    "total_score":None, "container_released":True, "error":"SCORING_ROUND_SUPERSEDED"}
         remaining = [item for item in selected if item['key'] not in cached]
         remaining.sort(key=lambda item: not (output/'jobs'/('desk-'+digest([str(output),item['key']])[:24])/'control/state.json').exists())
         completed = dispatch_control.run_queue(output, remaining, run, config['concurrency'],

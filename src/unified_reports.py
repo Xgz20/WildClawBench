@@ -165,7 +165,8 @@ def _conditions(source,item,receipt,files):
     profile=dict(receipt.get('config') or lineage.get('scoring_profile') or source.get('scorer') or {})
     if not profile.get('reader_revision'):profile['reader_revision']=lineage.get('score_reader_revision')
     if receipt.get('scoring',{}).get('rule_image_id'):profile['rule_image_id']=receipt['scoring']['rule_image_id']
-    result={'client_version':source.get('harness',{}).get('version'),'client_version_status':'recorded',
+    runtime=lineage.get('execution_runtime') or {}
+    result={'client_version':runtime.get('harness_version',source.get('harness',{}).get('version')),'client_version_status':'recorded',
             'declared_client_version':lineage.get('declared_client_version'),
             'prompt_adaptation':lineage.get('prompt_adaptation'),'actual_prompt_bound':False}
     if item.get('execution_record'):

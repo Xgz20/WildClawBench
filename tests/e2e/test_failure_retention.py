@@ -30,7 +30,7 @@ def failed(fixture):
     row = store.rows()[0]
     store.update(row["key"], "RUNNING", resource_held=True, session_id="failed-session",
                  dispatch_armed_at="2026-11-25T00:00:00+00:00", runtime=fixture.config.public())
-    driver = Mock()
+    driver = Mock(unit=fixture.manifest["units"][0])
     driver.config = fixture.config
     driver.root = fixture.root / row["execution_root"]
     driver.staging = driver.root / "staging"

@@ -43,7 +43,7 @@ class BackendTests(unittest.TestCase):
             driver.batch = root
             driver.staging = root / "staging"
             driver.task = {"input_root": "case"}
-            driver.unit = {"model": "GLM-5.3", "timeout_override": 600, "workbuddy_full_access": False}
+            driver.unit = {"model": "GLM-5.3", "timeout_override": 600, "template": "legacy-workbuddy", "harness": "workbuddy", "workbuddy_full_access": False}
             public = root / "case/execution"
             (public / "workspace").mkdir(parents=True)
             (public / "PROMPT.md").write_text("test prompt")

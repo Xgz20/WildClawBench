@@ -34,6 +34,7 @@ def assess(units):
     warnings=[]; result=[]; all_profiles=set(); platforms=set()
     for unit in units:
         rows=unit['rows'];runtimes={};versions=set();declared=set();adaptations=set()
+        version_rounds=defaultdict(int)
         observed=bound=0;candidate_ids=set();by_task=defaultdict(set);efforts=set();unknown_efforts=0
         for row in rows:
             conditions=row.get('conditions') or {}
@@ -45,6 +46,7 @@ def assess(units):
             all_profiles.add(runtime['fingerprint'])
             observed+=conditions.get('client_version_status')=='observed'
             if conditions.get('client_version'):versions.add(conditions['client_version'])
+            version_rounds[conditions.get('client_version') or '未记录'] += 1
             if conditions.get('collector_client_version'):versions.add(conditions['collector_client_version'])
             if conditions.get('declared_client_version'):declared.add(conditions['declared_client_version'])
             adaptation=conditions.get('prompt_adaptation') or {}
@@ -58,7 +60,7 @@ def assess(units):
         conflict=(len(versions)>1 or bool(versions and declared and versions!=declared)
                   or any((r.get('conditions') or {}).get('client_version_conflict') for r in rows))
         version_status='conflicting_records' if conflict else 'observed' if observed==len(rows) and rows else 'recorded' if versions else 'unavailable'
-        item={'unit_id':unit['id'],'platform':platform,'client_versions':sorted(versions),
+        item={'unit_id':unit['id'],'platform':platform,'client_versions':sorted(versions),'client_version_rounds':dict(sorted(version_rounds.items())),
               'declared_client_versions':sorted(declared),'client_version_status':version_status,
               'observed_version_rounds':observed,'prompt_profiles':sorted(adaptations),
               'configured_reasoning_efforts':sorted(efforts),'unknown_reasoning_effort_rounds':unknown_efforts,
@@ -128,6 +130,8 @@ def condition_rows(assessment, labels):
                  ('实际Prompt绑定',f"{unit['actual_prompt_bound_rounds']}/{unit['task_runs']}",'缺失不补造'),
                  ('执行覆盖',f"{unit['unique_executions']}次独立执行 / {unit['task_runs']}题次",'不把重复评分当成重跑'),
                  ('失败与空分',f"有效零分{unit['valid_zero_rounds']}；执行异常{unit['execution_error_rounds']}；评分异常{unit['evaluation_error_rounds']}；未评分{unit['unscored_rounds']}",'有效零分保留；评分异常和未评分不补0')]
+        if len(unit.get('client_version_rounds', {})) > 1:
+            entries.append(('客户端版本覆盖', ' / '.join(f'{v}：{n} 轮' for v,n in unit['client_version_rounds'].items()), '按所选轮次统计'))
         for profile in unit['runtime_configurations']:
             f=profile['fields'];value=' / '.join(str(f[k]) for k in ('harness','model','reasoning_effort','cli_version','image_id','score_skill_version') if f.get(k))
             entries.append(('评分运行时',value or None,'摘要 '+profile['fingerprint'][:12]+('；未知：'+','.join(profile['missing_fields']) if profile['missing_fields'] else '')))

@@ -7,6 +7,9 @@ RERUN_CAPABILITY = "execution-rerun-select-template-v1"
 
 
 def effective_unit(unit, item):
+    timeout = (item.get("run_options") or {}).get("timeout_seconds")
+    if timeout is not None:
+        unit = {**unit, "timeout_override": timeout}
     override = item.get("sandbox_template_override")
     if override is None:
         return unit
