@@ -30,6 +30,7 @@ from .desktop_web_evidence import verify_chatgpt_browser, verify_native_browser
 from .engine import load_batch
 from .handoff import export_scoring_context
 from .preparation import normalize_template_binding
+from .scoring_limits import SCORING_CONCURRENCY_LIMITS
 from .store import BatchStore, controller_lock, refresh_controller_heartbeat
 from .trace import model_identity
 from .windows_preprocess import diagnostic_code, public_diagnostics
@@ -117,7 +118,9 @@ def _config(value):
             config["reasoning_effort"] = effort
     identifier(config["template"], "template")
     config["template_binding"] = normalize_template_binding(value.get("template_binding"))
-    concurrency_limit = None if harness == "astudio" and os.environ.get("WCB_PUBLIC_UNLIMITED_CONCURRENCY") == "1" else 8
+    concurrency_limit = SCORING_CONCURRENCY_LIMITS["agentcube-desktop"]
+    if harness == "astudio" and os.environ.get("WCB_PUBLIC_UNLIMITED_CONCURRENCY") == "1":
+        concurrency_limit = None
     for key, lo, hi in (("concurrency", 1, concurrency_limit), ("timeout_seconds", 60, 14400)):
         if type(config[key]) is not int or config[key] < lo or (hi is not None and config[key] > hi):
             raise E2EError("DESKTOP_SCORING_PARAMETER_INVALID")

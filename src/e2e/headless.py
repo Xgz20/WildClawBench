@@ -17,6 +17,7 @@ from .artifacts import extract_zip, inventory, remove_temporary_tree, _protect_o
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .engine import load_batch, verify_ready
 from .handoff import export_scoring_context
+from .scoring_limits import SCORING_CONCURRENCY_LIMITS
 from .store import BatchStore, controller_lock, refresh_controller_heartbeat
 
 SCHEMA = 'wildclawbench.headless-score-job/v1'
@@ -54,7 +55,7 @@ def normalize_config(value: dict) -> dict:
             ipaddress.IPv4Address(address)
         except (ValueError, TypeError):
             raise E2EError('HEADLESS_DNS_OVERRIDE_ADDRESS_INVALID')
-    if type(result['concurrency']) is not int or not 1 <= result['concurrency'] <= 8:
+    if type(result['concurrency']) is not int or not 1 <= result['concurrency'] <= SCORING_CONCURRENCY_LIMITS['docker-cli']:
         raise E2EError('HEADLESS_CONCURRENCY_INVALID')
     for field in ['timeout_seconds', 'rule_timeout_seconds']:
         if type(result[field]) is not int or not 1 <= result[field] <= 14400:

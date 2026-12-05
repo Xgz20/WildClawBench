@@ -51,6 +51,11 @@ class HeadlessContractTests(unittest.TestCase):
         with self.assertRaisesRegex(E2EError, 'CONCURRENCY'):
             self.config(concurrency=0)
 
+    def test_headless_scoring_concurrency_limit(self):
+        self.assertEqual(self.config(concurrency=10)['concurrency'], 10)
+        with self.assertRaisesRegex(E2EError, 'HEADLESS_CONCURRENCY_INVALID'):
+            self.config(concurrency=11)
+
     @patch('src.e2e.headless.docker')
     def test_unknown_daemon_state_is_not_treated_as_missing_container(self, command):
         command.return_value = subprocess.CompletedProcess([], 1, '', 'Cannot connect to Docker daemon')

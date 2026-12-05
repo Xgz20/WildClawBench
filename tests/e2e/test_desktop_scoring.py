@@ -122,6 +122,16 @@ class DesktopScoringTests(unittest.TestCase):
             with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
                 scoring._config({**CONFIG, "concurrency": 100, "timeout_seconds": 14401})
 
+    def test_desktop_scoring_concurrency_limit(self):
+        with patch.dict(scoring.os.environ):
+            scoring.os.environ.pop("WCB_PUBLIC_UNLIMITED_CONCURRENCY", None)
+            for harness, effort in [("astudio", "high"), ("chatgpt-desktop", "low")]:
+                with self.subTest(harness=harness):
+                    config = {**CONFIG, "harness": harness, "reasoning_effort": effort}
+                    self.assertEqual(scoring._config({**config, "concurrency": 20})["concurrency"], 20)
+                    with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
+                        scoring._config({**config, "concurrency": 21})
+
     def test_installation_uses_short_polls_and_waits_for_atomic_worker_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
             driver = object.__new__(scoring.ScoringDriver)

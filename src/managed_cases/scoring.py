@@ -19,6 +19,7 @@ from .contracts import CONTEXT_SCHEMA, canonical, sha, render_template, effectiv
 from src.e2e.artifacts import inventory
 from src.cli_scoring import input_inventory, workspace_inventory, copy_workspace
 from src.e2e.common import atomic_json,digest,file_sha256
+from src.e2e.scoring_limits import SCORING_CONCURRENCY_LIMITS
 from src.utils.judge_shim import parse_json_candidate
 
 
@@ -317,12 +318,14 @@ def score_batch(batch,output,config,agentcube_config=None,keys=None):
                 'evaluation_error':sum(e['status']=='evaluation_error' for e in rows),
                 'unscored':len(selected)-len(rows),'containers_held':sum(not e.get('container_released',True) for e in rows)}}
         atomic_json(output/'result.json',value);return value
-    with controller_lock(output,'managed-scoring') as owner,ThreadPoolExecutor(max_workers=min(max(config.get('concurrency',1),1),8)) as pool:
+    limit = SCORING_CONCURRENCY_LIMITS.get(config.get("transport"), SCORING_CONCURRENCY_LIMITS["api"])
+    workers = min(max(config.get("concurrency", 1), 1), limit)
+    with controller_lock(output,'managed-scoring') as owner, ThreadPoolExecutor(max_workers=workers) as pool:
         pending=iter(selected);running={}
         cancelled=False
         while True:
             cancelled=cancelled or (output/'cancel.json').exists()
-            while not cancelled and len(running)<min(max(config.get('concurrency',1),1),8):
+            while not cancelled and len(running) < workers:
                 row=next(pending,None)
                 if row is None:break
                 running[pool.submit(execute,row)]=row
