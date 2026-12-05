@@ -177,7 +177,11 @@ $proof.phase='completed';foreach($entry in @{after=$after;late_process_detected=
 """.replace("__PROOF__", "'" + proof_path.replace("'", "''") + "'").replace(
         "__WORKSPACE__", "'" + workspace.replace("'", "''") + "'")
     if product == "workbuddy":
-        script=script.replace('AStudio.exe','WorkBuddy.exe').replace('Programs\\AStudio\\','Programs\\WorkBuddy\\').replace('Programs\\AStudio Data\\','Programs\\WorkBuddy Data\\')
+        launcher = "$_.Name -ieq 'WorkBuddy.exe'"
+        modern = r"$_.Name -ieq 'WorkBuddy-app.exe' -and $_.ExecutablePath -like '*\Programs\WorkBuddy\versions\*'"
+        script = (script.replace("$_.Name -ieq 'AStudio.exe'", f"({launcher} -or ({modern}))")
+                  .replace('Programs\\AStudio\\', 'Programs\\WorkBuddy\\')
+                  .replace('Programs\\AStudio Data\\', 'Programs\\WorkBuddy Data\\'))
     elif product in {"qwenwork", "doubaowork"}:
         executable, directory = (("QwenWorkCN.exe", r"*\Programs\QwenWorkCN\*") if product == "qwenwork"
                                  else ("DoubaoWork.exe", r"*\DoubaoWork\*"))
@@ -680,6 +684,13 @@ try {
         if (before_binding["session"] != binding["session"]
                 or not native_path.read_bytes().startswith(before_close.read_bytes())):
             raise E2EError("NATIVE_CHANGED_DURING_CLEANUP")
+        children = {Path(row["path"]).name: row for row in binding.get("linked_children", ())}
+        for child in before_binding.get("linked_children", ()):
+            name = Path(child["path"]).name
+            if (name not in children or children[name]["session_id"] != child["session_id"]
+                    or children[name]["parent_call_id"] != child["parent_call_id"]
+                    or not (native_path.parent / name).read_bytes().startswith((before_close.parent / name).read_bytes())):
+                raise E2EError("WORKBUDDY_CHILD_CHANGED_DURING_CLEANUP")
         atomic_json(self.staging / "metadata/native-binding.json", {key: value for key, value in binding.items() if key != "events"})
         atomic_json(self.staging / "metadata/controller-runtime.json", {"config": runtime, "guest_workspace": GUEST_WORKSPACE,
                                                                       "session_id": sid, "process_cleanup": cleanup})
@@ -866,19 +877,23 @@ print(json.dumps({
         atomic_json(self.staging/'metadata/workbuddy-diagnostics.json',diagnostics)
         bound=[]
         failures=[]
+        primary_paths = []
+        child_paths = []
         for path in changed:
             if not path.casefold().startswith(self.native_root.casefold()+'\\'):raise E2EError('NATIVE_PATH_OUTSIDE_ROOT')
             data=self.client.windows_download(sid,path)
             if len(data)!=after[path]['Length'] or hashlib.sha256(data).hexdigest()!=after[path]['Sha256']:raise E2EError('NATIVE_TRANSFER_MISMATCH')
             name=path.replace('\\','/').rsplit('/',1)[-1];identifier(name,'native_filename');local=native_dir/name;local.write_bytes(data)
+            (child_paths if name.startswith("agent-") else primary_paths).append(local)
+        for local in primary_paths:
             try:
-                binding=normalize_workbuddy(local,identity=identity,prompt=prompt,guest_cwd=GUEST_WORKSPACE,requested_model=self.unit['model'],requested_max_mode=self.unit.get('max_mode',False),report=report,product_report=product,diagnostics=diagnostics)
+                binding=normalize_workbuddy(local,identity=identity,prompt=prompt,guest_cwd=GUEST_WORKSPACE,requested_model=self.unit['model'],requested_max_mode=self.unit.get('max_mode',False),report=report,product_report=product,diagnostics=diagnostics,child_paths=child_paths)
                 bound.append((local,binding))
             except E2EError as error:
-                atomic_json(self.staging/'metadata'/(stage+'-'+name+'.binding-error.json'),{'error':str(error)})
-                failures.append({'file':name,'error':str(error)})
+                atomic_json(self.staging/'metadata'/(stage+'-'+local.name+'.binding-error.json'),{'error':str(error)})
+                failures.append({'file':local.name,'error':str(error)})
         _check_native_binding(self.staging, stage, changed, bound, failures)
-        if len(changed)!=1:raise E2EError('WORKBUDDY_ADDITIONAL_NATIVE_SESSIONS_NEED_BINDING')
+        if len(primary_paths)!=1:raise E2EError('WORKBUDDY_ADDITIONAL_NATIVE_SESSIONS_NEED_BINDING')
         return bound[0]
 
     def _read_workbuddy_diagnostics(self,sid):

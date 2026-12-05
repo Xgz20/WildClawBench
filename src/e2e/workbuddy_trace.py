@@ -16,7 +16,8 @@ def normalize_workbuddy(
     report,
     product_report=None,
     diagnostics=None,
-    requested_max_mode=False
+    requested_max_mode=False,
+    child_paths=(),
 ):
     module = (
         Path(__file__).resolve().parents[2]
@@ -32,8 +33,20 @@ def normalize_workbuddy(
         "product_report": product_report,
         "diagnostics": diagnostics,
         "raw_name": path.name,
+        "child_paths": [str(path) for path in child_paths],
     }
-    script = """import{readFileSync}from'node:fs';import{pathToFileURL}from'node:url';const m=await import(pathToFileURL(process.argv[1]).href),r=JSON.parse(readFileSync(0,'utf8'));console.log(JSON.stringify(m.analyzeWorkBuddy(readFileSync(process.argv[2]),r)));"""
+    script = """import {readFileSync} from 'node:fs';
+import {basename} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const m = await import(pathToFileURL(process.argv[1]).href);
+const request = JSON.parse(readFileSync(0, 'utf8'));
+const primary = readFileSync(process.argv[2]);
+const binding = m.analyzeWorkBuddy(primary, request);
+if (request.child_paths.length) {
+  const sources = request.child_paths.map(path => ({name: basename(path), bytes: readFileSync(path)}));
+  binding.linked_children = m.bindAgentCubeWorkBuddyChildren(primary, binding, sources);
+}
+console.log(JSON.stringify(binding));"""
     result = subprocess.run(
         ["node", "--input-type=module", "-e", script, str(module), str(path)],
         input=json.dumps(value),

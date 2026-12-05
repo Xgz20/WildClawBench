@@ -1,5 +1,6 @@
 from pathlib import Path
 import json, tempfile
+import pytest
 from src.e2e.agentcube import AgentCubeConfig
 from src.e2e.common import atomic_json, read_json
 from src.e2e.engine import run_batch, verify_ready
@@ -10,7 +11,8 @@ from src.e2e.workbuddy_trace import normalize_workbuddy
 from tests.e2e.test_scheduler import FakeDriver, Provider, GUEST
 
 
-def test_workbuddy_original_seal_and_scoring_skill_handoff_replay():
+@pytest.mark.parametrize("has_child", [False, True])
+def test_workbuddy_original_seal_and_scoring_skill_handoff_replay(has_child):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = Path(__file__).resolve().parents[2]
@@ -80,6 +82,23 @@ def test_workbuddy_original_seal_and_scoring_skill_handoff_replay():
                 ]
                 raw = self.staging / "native/session-123456.jsonl"
                 raw.parent.mkdir()
+                child_paths = []
+                if has_child:
+                    child = raw.with_name("agent-child.jsonl")
+                    child.write_text(json.dumps({
+                        "type": "message", "role": "user", "content": "Check the table",
+                        "sessionId": "child", "cwd": GUEST, "providerData": {
+                            "agent": "sheet-agent", "rootRequestId": "req", "conversationRequestId": "child-req",
+                        },
+                    }) + "\n")
+                    child_paths.append(child)
+                    rows[1:1] = [
+                        {"type": "function_call", "name": "Agent", "callId": "delegate",
+                         "arguments": {"subagent_type": "sheet-agent", "prompt": "Check the table"},
+                         "timestamp": "2026-11-17T00:00:00.100Z", "providerData": {"conversationRequestId": "req"}},
+                        {"type": "function_call_result", "name": "Agent", "callId": "delegate",
+                         "content": "checked", "status": "completed", "timestamp": "2026-11-17T00:00:00.200Z"},
+                    ]
                 raw.write_text(
                     "\n".join(
                         json.dumps({"sessionId": "session-123456", "cwd": GUEST, **row})
@@ -94,6 +113,7 @@ def test_workbuddy_original_seal_and_scoring_skill_handoff_replay():
                     guest_cwd=GUEST,
                     requested_model="GLM-5.3",
                     report=report,
+                    child_paths=child_paths,
                     product_report={
                         "product_report": True,
                         "workflow": {"workspace": GUEST, "model": "GLM-5.3"},
@@ -151,6 +171,12 @@ def test_workbuddy_original_seal_and_scoring_skill_handoff_replay():
                 Path(context["context_root"]) / context["execution_record"]
             )
             assert record["harness"]["id"] == "workbuddy"
+            trace = (Path(context["context_root"]) / context["execution_record"]).parent / "trace"
+            index = read_json(trace / "trace-index.json")
+            assert len(index["raw_trace"]) == 1
+            if has_child:
+                assert (trace / "raw/workbuddy-subagents/agent-child.jsonl").is_file()
+                assert any(ref["path"] == "bindings/workbuddy-agentcube-child-sdk.json" for ref in index["binding_evidence"])
         finally:
             for path in root.rglob("*"):
                 if path.is_dir():

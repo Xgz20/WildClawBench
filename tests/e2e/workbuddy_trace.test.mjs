@@ -1,5 +1,24 @@
 import{test}from'node:test';import assert from'node:assert/strict';
-import{analyzeWorkBuddy}from'../../tools/report/e2e-shared/general-resource-supplements/agentcube-workbuddy-binding.mjs';
+import{analyzeWorkBuddy,bindAgentCubeWorkBuddyChildren}from'../../tools/report/e2e-shared/general-resource-supplements/agentcube-workbuddy-binding.mjs';
+
+test('bind an AgentCube child only to a matching completed primary Agent call', () => {
+  const f = fixture();
+  Object.assign(f.rows[1], { name: 'Agent', arguments: JSON.stringify({ subagent_type: 'sheet-agent', prompt: 'check table' }) });
+  Object.assign(f.rows[2], { name: 'Agent', status: 'completed' });
+  const primary = analyzeWorkBuddy(f.bytes(), f.options);
+  const user = { type: 'message', role: 'user', content: 'check table', sessionId: 'child', cwd: f.options.guest_cwd,
+    providerData: { rootRequestId: 'r1', conversationRequestId: 'child-req', agent: 'sheet-agent' } };
+  const source = () => ({ name: 'agent-child.jsonl', bytes: Buffer.from(JSON.stringify(user) + '\n') });
+  assert.equal(bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source()])[0].parent_call_id, 'call1');
+  user.providerData.rootRequestId = 'foreign';
+  assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source()]), /CHILD_REQUEST_UNBOUND/);
+  user.providerData.rootRequestId = 'r1';
+  user.content = 'different';
+  assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source()]), /CHILD_PARENT_CALL_UNBOUND/);
+  user.content = 'check table';
+  f.rows[2].status = 'failed';
+  assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source()]), /CHILD_PARENT_CALL_UNBOUND/);
+});
 function fixture(){const cwd='C:\\ProgramData\\WGUI\\workspace\\project',prompt='Do the task';const providerData={messageId:'m1',conversationRequestId:'r1',requestModelName:'GLM-5.3',usage:{requests:1,inputTokens:100,outputTokens:10,totalTokens:110},rawUsage:{prompt_tokens:100,completion_tokens:10,total_tokens:110,prompt_tokens_details:{cached_tokens:50}}};
  const rows=[{type:'message',role:'user',content:[{type:'input_text',text:'<user_query>'+prompt+'</user_query>'}],timestamp:'2026-11-17T00:00:00Z'},{type:'function_call',callId:'call1',name:'Read',arguments:'{}',providerData,timestamp:'2026-11-17T00:00:00.100Z'},{type:'function_call_result',callId:'call1',content:'data',timestamp:'2026-11-17T00:00:00.200Z'},{type:'message',role:'assistant',content:[{type:'output_text',text:'Done'}],status:'completed',providerData:{...providerData,messageId:'m2'},timestamp:'2026-11-17T00:00:01Z'}].map(x=>({sessionId:'session-123456',cwd,...x}));
  const options={identity:{batch_id:'b',unit_id:'u',task_id:'t',attempt_id:'a'},prompt,guest_cwd:cwd,requested_model:'GLM-5.3',raw_name:'s.jsonl',report:{schema_version:2,status:'completed'},product_report:{product_report:true,workflow:{workspace:cwd,model:'GLM-5.3'}},diagnostics:{model:'GLM-5.3',workspace:cwd,max_mode:false}};return {rows,options,bytes:()=>Buffer.from(rows.map(x=>JSON.stringify(x)).join('\n'))};}

@@ -6,6 +6,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 import re
 import os
+import shutil
 import threading
 import time
 
@@ -73,8 +74,23 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
     if outcome.get("recovery"):
         proof["native_terminal_recovery"] = outcome["recovery"]
     atomic_json(proof_path, proof)
+    evidence = [_artifact(proof_path, staging / "trace")]
+    children = binding.get("linked_children", ())
+    for child in children:
+        target = inside(staging / "trace", child["path"])
+        path = Path(outcome["native_path"]).parent / target.name
+        source = inside(staging, path.as_posix())
+        if file_sha256(source) != child["sha256"] or source.stat().st_size != child["size"]:
+            raise E2EError("WORKBUDDY_CHILD_ARCHIVE_SOURCE_DRIFT")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    if children:
+        child_proof = staging / "trace/bindings/workbuddy-agentcube-child-sdk.json"
+        atomic_json(child_proof, {"schema": "wildclawbench.agentcube-workbuddy-child-sdk/v1",
+                                 "primary_sha256": binding["raw_sha256"], "children": children})
+        evidence.append(_artifact(child_proof, staging / "trace"))
     index = write_trace(staging / "trace", staging / outcome["native_path"], binding,
-                        binding_artifacts=[_artifact(proof_path, staging / "trace")])
+                        binding_artifacts=evidence)
     (staging / "final-response.md").write_text(binding["final_response"], encoding="utf-8")
     sources = [_artifact(staging / "metadata/report.json", staging), _artifact(staging / "trace/trace-index.json", staging),
                _artifact(staging / "trace/raw" / Path(outcome["native_path"]).name, staging)]
@@ -132,8 +148,13 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
     if unit["harness"]=="workbuddy":
         from .workbuddy_trace import normalize_workbuddy
         archived=read_json(original/"metadata/native-binding.json")
-        binding=normalize_workbuddy(inside(original,outcome["native_path"]),identity=outcome["identity"],prompt=prompt,guest_cwd=archived["session"]["cwd"],
-            requested_model=unit["model"],requested_max_mode=unit.get("max_mode",False),report=outcome["report"],**{k:archived["controller_binding"][k] for k in ["product_report","diagnostics"]})
+        primary = inside(original, outcome["native_path"])
+        children = [inside(original / "trace", child["path"]) for child in archived.get("linked_children", ())]
+        binding=normalize_workbuddy(primary,identity=outcome["identity"],prompt=prompt,guest_cwd=archived["session"]["cwd"],
+            requested_model=unit["model"],requested_max_mode=unit.get("max_mode",False),report=outcome["report"],
+            child_paths=children,**{k:archived["controller_binding"][k] for k in ["product_report","diagnostics"]})
+        if binding.get("linked_children") != archived.get("linked_children"):
+            raise E2EError("WORKBUDDY_CHILD_ARCHIVE_BINDING_DRIFT")
     elif unit["harness"] in {"qwenwork", "doubaowork"}:
         from .product_trace import normalize_product
         archived = read_json(original / "metadata/native-binding.json")

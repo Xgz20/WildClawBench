@@ -189,5 +189,6 @@ def apply_to_run(driver, sid, config):
     if driver.unit["template"] == REASONING_TEMPLATE and receipt.get("reasoning_effort") != driver.unit["reasoning_effort"]:
         raise E2EError("CUSTOM_MODEL_PREPARE_RECEIPT_MISMATCH")
     config["model"] = receipt["selection_name"]
-    if driver.product == "astudio":
+    if driver.product == "astudio" or (driver.product == "workbuddy"
+            and "prepared_model_id" in getattr(driver, "ui_fields", ())):
         config["prepared_model_id"] = receipt["model_id"]

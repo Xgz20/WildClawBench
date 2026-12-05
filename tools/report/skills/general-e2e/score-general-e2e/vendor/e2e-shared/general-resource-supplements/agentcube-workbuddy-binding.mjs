@@ -141,6 +141,51 @@ export function analyzeWorkBuddy(bytes, input) {
 
 const same=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
 function stable(v){return Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v}
+const CHILD_PREFIX = 'raw/workbuddy-subagents/';
+const CHILD_PROOF = 'bindings/workbuddy-agentcube-child-sdk.json';
+
+function sdkRows(bytes) {
+  return bytes.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim()).map(JSON.parse);
+}
+
+export function bindAgentCubeWorkBuddyChildren(primaryBytes, binding, sources) {
+  const primary = sdkRows(primaryBytes);
+  const parents = primary.filter(row => row.type === 'function_call' && row.name === 'Agent');
+  const completed = new Set(primary.filter(row => row.type === 'function_call_result' && row.name === 'Agent'
+    && row.status === 'completed').map(row => row.callId));
+  const names = new Set(), sessions = new Set(), parentIds = new Set();
+  const types = new Set(['session-meta', 'message', 'reasoning', 'function_call', 'function_call_result', 'model-usage']);
+  return [...sources].sort((a, b) => a.name.localeCompare(b.name, 'en')).map(({ name, bytes }) => {
+    ensure(/^agent-[A-Za-z0-9_-]+\.jsonl$/.test(name) && !names.has(name), 'WORKBUDDY_CHILD_FILENAME_INVALID');
+    names.add(name);
+    const rows = sdkRows(bytes);
+    const users = rows.filter(row => row.type === 'message' && row.role === 'user'
+      && !row.providerData?.isMeta && !row.providerData?.isCompactInternal);
+    const first = users[0], child = first?.sessionId, request = first?.providerData?.conversationRequestId;
+    const root = binding.session;
+    ensure(child && child !== root.session_id && request && request !== root.turn_id && !sessions.has(child)
+      && users.every(row => row.providerData?.rootRequestId === root.turn_id), 'WORKBUDDY_CHILD_REQUEST_UNBOUND');
+    sessions.add(child);
+    ensure(rows.every(row => types.has(row.type) && (row.type === 'session-meta'
+      || ((!row.cwd || pathEqual(row.cwd, root.cwd)) && (row.sessionId === child || row.type === 'model-usage')
+        && (!row.providerData?.rootRequestId || row.providerData.rootRequestId === root.turn_id)))), 'WORKBUDDY_CHILD_SCOPE_MISMATCH');
+    const parentsForChild = parents.filter(row => {
+      if (!completed.has(row.callId)) return false;
+      try {
+        const args = typeof row.arguments === 'string' ? JSON.parse(row.arguments) : row.arguments;
+        return args?.subagent_type === first.providerData.agent && args?.prompt === textOf(first.content);
+      } catch {
+        return false;
+      }
+    });
+    ensure(parentsForChild.length === 1 && !parentIds.has(parentsForChild[0].callId), 'WORKBUDDY_CHILD_PARENT_CALL_UNBOUND');
+    const parent = parentsForChild[0].callId;
+    parentIds.add(parent);
+    return { path: CHILD_PREFIX + name, sha256: sha(bytes), size: bytes.length, session_id: child,
+      root_request_id: root.turn_id, request_id: request, parent_call_id: parent, event_count: rows.length };
+  });
+}
+
 async function readInside(root,path){
   ensure(typeof path==='string'&&!path.includes('\\'),'WORKBUDDY_ARCHIVE_PATH_INVALID');const full=resolve(root,path),rel=relative(resolve(root),full);
   ensure(rel&&!rel.startsWith('..')&&!isAbsolute(rel),'WORKBUDDY_ARCHIVE_PATH_ESCAPE');
@@ -158,6 +203,21 @@ export async function verifyAgentCubeWorkBuddy({unitRoot,traceRoot,index,stateBy
  const replay=analyzeWorkBuddy(raw,{identity:state.identity,prompt,guest_cwd:bound.session.cwd,requested_model:state.unit.model,requested_max_mode:state.unit.max_mode||false,report:state.report,...bound.controller_binding,raw_name:ref.path.split('/').at(-1)});
  ensure(!replay.missing.length&&same(replay.session,bound.session)&&replay.actual_model===bound.actual_model&&replay.max_mode===bound.max_mode&&replay.raw_sha256===bound.raw_sha256&&replay.prompt_sha256===state.prompt_sha256,'WORKBUDDY_ARCHIVE_BINDING');
  ensure(same(replay.prompt_transport,bound.prompt_transport),'WORKBUDDY_ARCHIVE_PROMPT_TRANSPORT');
+ const childProofs=(index.binding_evidence || []).filter(entry=>entry.path===CHILD_PROOF);
+ const children=bound.linked_children || [];
+ ensure(childProofs.length===(children.length?1:0),'WORKBUDDY_ARCHIVE_CHILD_SCOPE');
+ if(children.length){
+   const evidence=await readInside(traceRoot,CHILD_PROOF);
+   ensure(sha(evidence)===childProofs[0].sha256&&evidence.length===childProofs[0].size,'WORKBUDDY_ARCHIVE_CHILD_PROOF_DRIFT');
+   const proof=JSON.parse(evidence);
+   ensure(proof.schema==='wildclawbench.agentcube-workbuddy-child-sdk/v1'
+      &&proof.primary_sha256===ref.sha256&&same(proof.children,children),'WORKBUDDY_ARCHIVE_CHILD_REF');
+   const sources=[];
+   for(const child of children){
+     sources.push({name:child.path.slice(CHILD_PREFIX.length),bytes:await readInside(traceRoot,child.path)});
+   }
+   ensure(same(bindAgentCubeWorkBuddyChildren(raw,replay,sources),children),'WORKBUDDY_ARCHIVE_CHILD_BINDING');
+ }
  const transcript=(await readInside(traceRoot,index.transcript.path));ensure(sha(transcript)===index.transcript.sha256&&transcript.length===index.transcript.size,'WORKBUDDY_ARCHIVE_TRANSCRIPT_DRIFT');
  const events=transcript.toString('utf8').split(/\r?\n/).filter(x=>x.trim()).map(JSON.parse);ensure(same(events,replay.events)&&same(index.calls,replay.calls),'WORKBUDDY_ARCHIVE_TRANSCRIPT_REPLAY');
  const final=(await readInside(unitRoot,record.evidence.final_response_path)).toString('utf8');ensure(final===replay.final_response,'WORKBUDDY_ARCHIVE_FINAL_DRIFT');

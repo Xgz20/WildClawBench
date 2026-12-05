@@ -365,6 +365,11 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
     from eval_general_e2e.contracts.validator import validate_contract
     for value in (record, receipt, read_json(evidence / "trace/trace-index.json"), read_json(evidence / "resource-metrics.json")):
         validate_contract(value)
+    if verification_skill is None and binding.get("linked_children"):
+        current = Path(__file__).resolve().parents[2] / "tools/report/skills/general-e2e/collect-general-e2e"
+        frozen_metadata = installed / "collect-general-e2e/skill-metadata.json"
+        if read_json(frozen_metadata)["version"] != read_json(current / "skill-metadata.json")["version"]:
+            verification_skill = current
     verification, verifier = _verify_general_collector(temporary, unit_root, task["task_id"], installed, verification_skill)
     return {"scene": "general", "unit_root": "unit", "execution_record": (evidence / "execution-record.json").relative_to(temporary).as_posix(),
             "scoring_package": scoring_zip.relative_to(temporary).as_posix(), "report_config": "report-config.json",
