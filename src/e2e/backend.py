@@ -552,8 +552,8 @@ try {
             # The guest resumes the original target identities from its durable
             # proof and returns base64, preserving JSON bytes across the gateway.
             script = process_cleanup_script(proof_path, GUEST_WORKSPACE, product=self.product)
-            if self.product == "chatgpt-desktop":
-                # Run PowerShell directly to avoid cmd.exe's shorter command length limit.
+            if self.product in {"chatgpt-desktop", "workbuddy"}:
+                # Run PowerShell directly. WorkBuddy's cleanup command can also exceed cmd.exe's limit.
                 command = ["powershell.exe", *_powershell_arguments(script)]
             else:
                 command = powershell(script)

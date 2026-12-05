@@ -171,7 +171,7 @@ class BackendTests(unittest.TestCase):
                     self.assertTrue((driver.staging / "native/before-cleanup/rollout-0.jsonl").is_file())
 
     def test_cleanup_discovery_can_resume_when_no_mutation_proof_exists(self):
-        for driver_type in (AStudioSandboxDriver, ChatGPTDesktopSandboxDriver):
+        for driver_type in (AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):
             with self.subTest(driver=driver_type), tempfile.TemporaryDirectory() as directory:
                 driver = object.__new__(driver_type)
                 driver.staging = Path(directory)
@@ -187,7 +187,7 @@ class BackendTests(unittest.TestCase):
                 driver.client.windows_execute.return_value = {"output": base64.b64encode(json.dumps(proof).encode()).decode()}
                 self.assertEqual(driver._cleanup_processes("sid"), proof)
                 command = driver.client.windows_execute.call_args.args[1]
-                if driver_type is ChatGPTDesktopSandboxDriver:
+                if driver_type in (ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):
                     self.assertIsInstance(command, list)
                     self.assertEqual(command[:-1], ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand"])
                 else:
