@@ -18,6 +18,9 @@ from . import DEFAULT_AGENTCUBE_NAMESPACE, DEFAULT_AGENTCUBE_TEMPLATE
 from .common import E2EError, identifier, read_json, redact
 
 
+TEMPLATE_NOT_FOUND = "AGENTCUBE_TEMPLATE_NOT_FOUND"
+
+
 class PlatformError(E2EError):
     def __init__(self, message: str, *, uncertain: bool = False, platform_code: str | None = None):
         super().__init__(message)
@@ -177,6 +180,10 @@ class AgentCubeClient:
         except ValueError as error:
             raise PlatformError(f"{action}_INVALID_JSON", uncertain=True) from error
         if not isinstance(payload, dict) or payload.get("code", 0) != 0:
+            if (action == "CREATE_SESSION" and isinstance(payload, dict)
+                    and type(payload.get("code")) is int and payload["code"] == 10005 and payload.get("data") is None
+                    and payload.get("msg") == f"code interpreter not found: {self.config.namespace}/{self.config.template}"):
+                raise PlatformError(TEMPLATE_NOT_FOUND, platform_code="10005")
             if action=="CREATE_SESSION" and "USER_QUOTA_NOT_ACTIVE" in str(payload):
                 raise PlatformError("AgentCube 沙箱配额未生效（USER_QUOTA_NOT_ACTIVE）；请检查当前调用身份的有效配额规则。",platform_code="USER_QUOTA_NOT_ACTIVE")
             raise self._rejected(payload, action)

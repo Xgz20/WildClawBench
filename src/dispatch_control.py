@@ -86,7 +86,7 @@ def claim(root, callback):
         return True
 
 
-def run_queue(root, items, work, concurrency, *, tick=None):
+def run_queue(root, items, work, concurrency, *, tick=None, stop_admission=None):
     """No prefetched future queue; intent and admission share the same gate.
 
     Returns index -> outcome. Unsubmitted items retain their durable queue state.
@@ -96,6 +96,8 @@ def run_queue(root, items, work, concurrency, *, tick=None):
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         while True:
             while next_index<len(items) and len(active)<concurrency:
+                if stop_admission is not None and stop_admission():
+                    break
                 index=next_index
                 def submit():active[pool.submit(work,items[index])]=index
                 if not claim(root,submit):break

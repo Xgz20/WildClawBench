@@ -239,6 +239,34 @@ test('unproven empty process observations cannot pass as cleanup', async t => {
   await assert.rejects(value.verify(), /PROCESS_ROOT_INVALID/);
 });
 
+test('an exited AStudio root can leave verified workspace descendants for cleanup', async t => {
+  const value = await fixture(t);
+  const cwd = value.record.session.cwd;
+  const curl = {pid: 21, parent_pid: 12, name: 'curl.exe', path: 'C:\\Windows\\System32\\curl.exe',
+    created: '2026-12-02T12:33:23.9887350Z', command: `curl.exe -o "${cwd}\\results\\report.pdf"`};
+  const console = {pid: 22, parent_pid: 21, name: 'conhost.exe', path: 'C:\\Windows\\System32\\conhost.exe',
+    created: '2026-12-02T12:33:24.0298900Z', command: 'conhost.exe'};
+  const cleanup = value.state.process_cleanup;
+  Object.assign(cleanup, {platform: 'win32', late_process_detected: false, before: [console, curl]});
+  assert.equal((await value.verify()).verified, true);
+  console.parent_pid = 13;
+  await assert.rejects(value.verify(), /PROCESS_ROOT_INVALID/);
+  console.parent_pid = 21;
+  curl.command = `curl.exe -o "${cwd}-other\\results\\report.pdf"`;
+  await assert.rejects(value.verify(), /PROCESS_ROOT_INVALID/);
+});
+
+test('AStudio builtin web fetch short name still binds the same call and arguments', async t => {
+  const value = await fixture(t);
+  value.rows[3].payload.namespace = 'mcp__acode';
+  value.rows[3].payload.name = 'astron_web_fetch';
+  value.transcript[0].tool.name = 'astron_web_fetch';
+  await value.rewriteRaw();
+  assert.equal((await value.verify()).native_tool_calls, 1);
+  value.transcript[0].tool.arguments.file = 'different';
+  await assert.rejects(value.verify(), /TOOL_CALL_MISMATCH/);
+});
+
 test('MCP end metadata must bind to the canonical call and result', async t => {
   const value = await fixture(t);
   value.rows[3].payload.name = 'mcp__acode_apps__connector_sites__manage_site';

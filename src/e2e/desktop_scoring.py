@@ -12,12 +12,13 @@ import stat
 import subprocess
 import zipfile
 import sys
+from threading import Event
 import time
 
 from src.wildclawbench_web3d import METRIC_PROFILE as WEB_3D_PROFILE
 
 from . import windows_preprocess
-from .agentcube import AgentCubeConfig, PlatformError
+from .agentcube import AgentCubeConfig, PlatformError, TEMPLATE_NOT_FOUND
 from .artifacts import extract_zip, inventory, remove_temporary_tree
 from .backend import (
     AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, GUEST_WORKSPACE, ObservationPaused,
@@ -196,7 +197,7 @@ def _prepare(batch, item, work, attempt, config):
             raise E2EError("DESKTOP_SCORING_INPUT_DRIFT")
         return task
     if not context.is_dir():
-        export_scoring_context(batch, item["key"], context)
+        export_scoring_context(batch, item["key"], context, attempt_id=item["attempt_id"])
     handoff = read_json(context / "handoff.json")
     scene = handoff["scene"]
     if scene not in SKILLS:
@@ -775,6 +776,15 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
     except (E2EError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         code = diagnostic_code(error, "DESKTOP_SCORING_EXECUTION_FAILED")
         row.update(status="evaluation_error", error=code)
+        creation_rejected = (isinstance(error, PlatformError) and code == TEMPLATE_NOT_FOUND
+                             and error.platform_code == "10005" and not error.uncertain
+                             and state.data.get("phase") == "CREATING" and not state.data.get("session_id"))
+        if creation_rejected:
+            namespace = config.get("template_binding", {}).get("namespace", agentcube.namespace)
+            row["failure_diagnostics"] = {
+                "domain": "agentcube", "http_status": 200, "occurred_at": utc_now(),
+                "message": f"AgentCube 找不到评分模板 {namespace}/{config['template']}（10005）",
+            }
         diagnostic = work / "scoring-verification.json"
         if diagnostic.is_file():
             row["artifacts"].update(_artifacts(work, log=diagnostic))
@@ -796,7 +806,8 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
         if driver and code == "CONTROLLER_EXECUTION_INCOMPLETE":
             row["artifacts"].update(driver.archive_incomplete_run(work))
             row.update(_incomplete_native_failure(work, row["artifacts"], driver))
-        state.update(None, "release", result=row)
+        # Publish the rejection and released ownership in the same durable state.
+        state.update(None, "release", result=row, **({"resource_held": False} if creation_rejected else {}))
     finally:
         if driver:
             try:
@@ -837,9 +848,14 @@ def run_desktop_score(batch: Path, output: Path, value: dict, agentcube: AgentCu
             if config.get("chatgpt_scoring_auth") == "subscription":
                 _verify_subscription_profile(config)
             atomic_json(path, request, create=True)
+        template_rejected = Event()
+
         def run(item):
             attempt = "desk-" + digest([str(output), item["key"]])[:24]
-            return _job(batch, item, config, agentcube, output / "jobs" / attempt, attempt, output / "cancel.json")
+            row = _job(batch, item, config, agentcube, output / "jobs" / attempt, attempt, output / "cancel.json")
+            if row.get("error") == TEMPLATE_NOT_FOUND and row.get("container_released"):
+                template_rejected.set()
+            return row
         from src import dispatch_control
         if (output/'cancel.json').exists():
             from .agentcube import AgentCubeClient
@@ -879,14 +895,27 @@ def run_desktop_score(batch: Path, output: Path, value: dict, agentcube: AgentCu
         remaining = [item for item in selected if item['key'] not in cached]
         remaining.sort(key=lambda item: not (output/'jobs'/('desk-'+digest([str(output),item['key']])[:24])/'control/state.json').exists())
         completed = dispatch_control.run_queue(output, remaining, run, config['concurrency'],
-            tick=lambda: refresh_controller_heartbeat(output, owner))
-        outcomes = list(cached.values()) + [completed.get(i) or {
-            'execution_key': item['key'], 'task_id': item['task_id'], 'unit_id': item['unit_id'],
-            'run_index': item['run_index'], 'execution_attempt_id': item['attempt_id'],
-            'status': 'unscored', 'total_score': None, 'container_released': not (output/'jobs'/('desk-'+digest([str(output),item['key']])[:24])/'control/state.json').exists(),
-            'scoring_stage': 'paused' if dispatch_control.read(output)['desired'] == 'paused' else 'cancelled',
-            'error': 'SCORING_PAUSED' if dispatch_control.read(output)['desired'] == 'paused' else 'SCORING_CANCELLED'}
-            for i, item in enumerate(remaining)]
+            tick=lambda: refresh_controller_heartbeat(output, owner), stop_admission=template_rejected.is_set)
+        desired = dispatch_control.read(output)['desired']
+        waiting_stage, waiting_error = {
+            'paused': ('paused', 'SCORING_PAUSED'),
+            'cancelled': ('cancelled', 'SCORING_CANCELLED'),
+            'running': ('unscored', 'SCORING_TEMPLATE_UNAVAILABLE'),
+        }[desired]
+        outcomes = list(cached.values())
+        for index, item in enumerate(remaining):
+            if index in completed:
+                outcomes.append(completed[index])
+                continue
+            state_path = output / 'jobs' / ('desk-' + digest([str(output), item['key']])[:24]) / 'control/state.json'
+            state = read_json(state_path) if state_path.is_file() else {}
+            outcomes.append({
+                'execution_key': item['key'], 'task_id': item['task_id'], 'unit_id': item['unit_id'],
+                'run_index': item['run_index'], 'execution_attempt_id': item['attempt_id'],
+                'status': 'unscored', 'total_score': None, 'container_released': not state.get('resource_held', False),
+                'scoring_stage': waiting_stage,
+                'error': 'SCORING_EXECUTION_NOT_READY' if item['phase'] != 'COMPLETED' else waiting_error,
+            })
         held = sum(not row["container_released"] for row in outcomes)
         result = {**request, "output_root": str(output), "source_batch_root": str(batch), "executions": outcomes,
                   "summary": {"total": len(outcomes), "valid": sum(row["status"] == "valid" for row in outcomes),
@@ -894,7 +923,11 @@ def run_desktop_score(batch: Path, output: Path, value: dict, agentcube: AgentCu
                               "unscored": sum(row["status"] == "unscored" for row in outcomes),
                               "containers_held": held},
                   "status": "NEEDS_ATTENTION" if held else "COMPLETED"}
-        if not held and dispatch_control.read(output)['desired'] == 'paused' and any(r.get('error') == 'SCORING_PAUSED' for r in outcomes):
+        if template_rejected.is_set():
+            result["error"] = TEMPLATE_NOT_FOUND
+            if not held and desired == 'running':
+                result["status"] = "FAILED"
+        if not held and desired == 'paused' and any(r.get('error') == 'SCORING_PAUSED' for r in outcomes):
             result['status'] = 'PAUSED'
         atomic_json(output / "result.json", result)
         return result

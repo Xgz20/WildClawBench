@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 import zipfile
 
 from src.e2e import desktop_scoring as scoring
-from src.e2e.agentcube import AgentCubeConfig
+from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, TEMPLATE_NOT_FOUND
 from src.e2e.backend import astudio_model_from_catalog
 from src.e2e.common import E2EError, atomic_json, digest, file_sha256
 from src.e2e.desktop_web_bundle_guest import unpack
@@ -34,6 +34,79 @@ def browser_event(server, name, call, output, arguments=None):
 
 
 class DesktopScoringTests(unittest.TestCase):
+    def test_only_the_exact_template_creation_rejection_has_the_typed_error(self):
+        config = AgentCubeConfig(template=CONFIG["template"], namespace=CONFIG["template_binding"]["namespace"])
+        client = AgentCubeClient(config)
+        self.addCleanup(client.close)
+        response = Mock(status_code=200)
+        payload = {"code": 10005, "msg": "code interpreter not found: trial-windows/score-template", "data": None}
+        with patch.object(client, "_request", return_value=response):
+            response.json.return_value = payload
+            with self.assertRaisesRegex(PlatformError, TEMPLATE_NOT_FOUND) as error:
+                client.create_session()
+            self.assertEqual(error.exception.platform_code, "10005")
+            self.assertFalse(error.exception.uncertain)
+            response.json.return_value = {**payload, "msg": "different endpoint error"}
+            with self.assertRaisesRegex(PlatformError, "CREATE_SESSION_REJECTED"):
+                client.create_session()
+
+    def test_missing_template_releases_ownership_and_stops_further_admissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "scoring"
+            rows = [{**ITEM, "key": f"execution-{i}", "task_id": f"case-{i}"} for i in range(5)]
+            rows[-1]["phase"] = "FAILED"
+            dispatches = []
+
+            def setup(**kwargs):
+                driver = Mock()
+                driver.staging = root / "absent-metadata"
+
+                def execute():
+                    dispatches.append(kwargs["item"]["key"])
+                    kwargs["store"].update(None, "CREATING", resource_held=True)
+                    raise PlatformError(TEMPLATE_NOT_FOUND, platform_code="10005")
+
+                driver.execute.side_effect = execute
+                return driver
+
+            manifest = {"tasks": [{"task_id": row["task_id"], "scene": row["scene"]} for row in rows]}
+            with patch.object(scoring, "load_batch", return_value=manifest), \
+                    patch.object(scoring, "BatchStore", return_value=Mock(rows=Mock(return_value=rows))), \
+                    patch.object(scoring, "_prepare", return_value={}), \
+                    patch.object(scoring, "ScoringDriver", side_effect=setup):
+                score_result = scoring.run_desktop_score(root, output, CONFIG, AgentCubeConfig())
+            self.assertEqual(dispatches, [rows[0]["key"]])
+            self.assertEqual(score_result["status"], "FAILED")
+            self.assertEqual(score_result["error"], TEMPLATE_NOT_FOUND)
+            self.assertEqual(score_result["summary"], {
+                "total": 5, "valid": 0, "evaluation_error": 1, "unscored": 4, "containers_held": 0,
+            })
+            self.assertEqual(score_result["executions"][-1]["error"], "SCORING_EXECUTION_NOT_READY")
+            self.assertEqual(score_result["executions"][1]["error"], "SCORING_TEMPLATE_UNAVAILABLE")
+            state = json.loads(next(output.glob("jobs/*/control/state.json")).read_text())
+            self.assertEqual(state["phase"], "completed")
+            self.assertFalse(state["resource_held"])
+
+    def test_uncertain_creation_still_requires_resource_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            driver = Mock(staging=root / "absent-metadata")
+
+            def setup(**kwargs):
+                def execute():
+                    kwargs["store"].update(None, "CREATING", resource_held=True)
+                    raise PlatformError("CREATE_SESSION_ID_MISSING", uncertain=True)
+
+                driver.execute.side_effect = execute
+                return driver
+
+            with patch.object(scoring, "_prepare", return_value={}), patch.object(scoring, "ScoringDriver", side_effect=setup):
+                row = scoring._job(root, ITEM, CONFIG, AgentCubeConfig(), root / "job", "desk-test", root / "cancel.json")
+            self.assertEqual(row["error"], "CREATE_SESSION_ID_MISSING")
+            self.assertFalse(row["container_released"])
+            driver.client.delete_session.assert_not_called()
+
     def test_openapi_concurrency_is_positive_and_environment_scoped(self):
         with patch.dict(scoring.os.environ):
             scoring.os.environ.pop("WCB_PUBLIC_UNLIMITED_CONCURRENCY", None)

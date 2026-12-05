@@ -5,10 +5,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from src.e2e.agentcube import AgentCubeConfig
-from src.e2e.common import read_json
+from src.e2e.common import E2EError, read_json
+from src.e2e import handoff
 from src.e2e.client_identity import observe_advisory, PROFILE
 from src.e2e.engine import run_batch
 from src.e2e.handoff import prepare_scoring_context
@@ -21,6 +23,25 @@ from tests.e2e.test_scheduler import FakeDriver, Provider
 
 
 class GeneralImportTests(unittest.TestCase):
+    def test_historical_handoff_replays_only_the_reviewed_collector_errors(self):
+        root = Path("/fixture")
+        receipt = {"path": "verification-skill/collect-general-e2e", "version": "0.12.45"}
+        original = subprocess.CompletedProcess([], 1, stdout="", stderr="AGENTCUBE_TOOL_CALL_MISMATCH\n")
+        verified = subprocess.CompletedProcess([], 0, stdout='{"status":"PASS"}', stderr="")
+        with patch.object(handoff, "_freeze_collector", return_value=receipt) as freeze, \
+                patch.object(handoff.subprocess, "run", side_effect=[original, verified]) as run:
+            result, verifier = handoff._verify_general_collector(root, root / "unit", "case", root / "installed", None)
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(verifier["original_error"], "AGENTCUBE_TOOL_CALL_MISMATCH")
+        self.assertEqual(run.call_count, 2)
+        freeze.assert_called_once()
+
+        original.stderr = "AGENTCUBE_RAW_DRIFT\n"
+        with patch.object(handoff, "_freeze_collector") as freeze, patch.object(handoff.subprocess, "run", return_value=original):
+            with self.assertRaisesRegex(E2EError, "AGENTCUBE_RAW_DRIFT"):
+                handoff._verify_general_collector(root, root / "unit", "case", root / "installed", None)
+        freeze.assert_not_called()
+
     def test_file_candidate_modes_survive_import_and_scoring_prepare(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -89,6 +89,44 @@ async function child(root, name) {
   return readFile(path);
 }
 
+function workspaceProcessesVerified(processes, workspace) {
+  if (typeof workspace !== 'string' || !win32.isAbsolute(workspace)) return false;
+  const workspacePath = win32.normalize(workspace).toLowerCase();
+  const candidates = new Map();
+  for (const process of processes) {
+    if (!Number.isSafeInteger(process?.pid) || process.pid <= 0 || candidates.has(process.pid)
+        || !Number.isSafeInteger(process.parent_pid) || process.parent_pid < 0 || process.parent_pid === process.pid
+        || typeof process.name !== 'string' || process.name.toLowerCase() === 'astudio.exe'
+        || typeof process.path !== 'string' || !win32.isAbsolute(process.path)
+        || win32.basename(process.path).toLowerCase() !== process.name.toLowerCase()
+        || typeof process.created !== 'string' || !Number.isFinite(Date.parse(process.created))) return false;
+    candidates.set(process.pid, process);
+  }
+  const owned = new Set();
+  for (const process of candidates.values()) {
+    const command = (typeof process.command === 'string' ? process.command : '')
+      .replaceAll('/', '\\').toLowerCase();
+    let offset = command.indexOf(workspacePath);
+    while (offset >= 0) {
+      const preceding = command[offset - 1];
+      const following = command[offset + workspacePath.length];
+      if ((!preceding || /["'= \t]/.test(preceding)) && (!following || /[\\ "'\t]/.test(following))) {
+        owned.add(process.pid);
+        break;
+      }
+      offset = command.indexOf(workspacePath, offset + workspacePath.length);
+    }
+  }
+  let size;
+  do {
+    size = owned.size;
+    for (const process of candidates.values()) {
+      if (owned.has(process.parent_pid)) owned.add(process.pid);
+    }
+  } while (size !== owned.size);
+  return owned.size === candidates.size;
+}
+
 /** Replay the remote profile independently from the execution controller. */
 export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateBytes, record }) {
   const state = JSON.parse(stateBytes.toString('utf8'));
@@ -149,7 +187,11 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
     && cleanup.quiet_observed_milliseconds >= 5000, 'AGENTCUBE_CLEANUP_UNVERIFIED');
   const root = cleanup.before.find(item => item.pid === cleanup.root_pid);
   const alreadyExited = cleanup.disposition === 'already_exited'
-    && cleanup.root_pid === null && cleanup.before.length === 0;
+    && cleanup.root_pid === null && (cleanup.before.length === 0
+      || (cleanup.platform === 'win32' && cleanup.late_process_detected === false
+        && (cleanup.additional_targets === undefined
+          || (Array.isArray(cleanup.additional_targets) && cleanup.additional_targets.length === 0))
+        && workspaceProcessesVerified(cleanup.before, cleanup.workspace)));
   requireValue(alreadyExited || (root?.name?.toLowerCase() === 'astudio.exe' && root.path && root.created),
     'AGENTCUBE_PROCESS_ROOT_INVALID');
   requireValue(state.native_binding && same(state.native_binding.session.cwd, record.session?.cwd)
@@ -242,7 +284,10 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
     const found = normalizedCalls.filter(item => item.tool?.call_id === call.call_id);
     let args = call.arguments ?? call.input;
     if (typeof args === 'string') { try { args = JSON.parse(args); } catch {} }
-    requireValue(found.length === 1 && found[0].tool.name === call.name && same(found[0].tool.arguments, args), 'AGENTCUBE_TOOL_CALL_MISMATCH');
+    const observedName = found[0]?.tool.name;
+    const webFetchAlias = call.name === 'mcp__acode__astron_web_fetch' && observedName === 'astron_web_fetch';
+    requireValue(found.length === 1 && (observedName === call.name || webFetchAlias)
+      && same(found[0].tool.arguments, args), 'AGENTCUBE_TOOL_CALL_MISMATCH');
   }
   for (const result of results) {
     const found = normalizedResults.filter(item => item.tool?.call_id === result.call_id);

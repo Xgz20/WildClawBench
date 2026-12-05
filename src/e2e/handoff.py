@@ -18,6 +18,54 @@ from .trace import ADAPTER, DOUBAO_ADAPTER, _is_desktop_user, account_doubao_tra
 from .preprocessing import execution_prompt
 
 
+_REPLAYABLE_ASTUDIO_COLLECTOR_ERRORS = frozenset({
+    "AGENTCUBE_PROCESS_ROOT_INVALID", "AGENTCUBE_TOOL_CALL_MISMATCH",
+})
+
+
+def _freeze_collector(temporary: Path, source: Path) -> dict:
+    metadata = read_json(source / "skill-metadata.json")
+    if metadata.get("name") != "collect-general-e2e" or metadata.get("contract_version") != "general-e2e-contract-v1":
+        raise E2EError("SUPPLEMENTAL_COLLECTOR_INCOMPATIBLE")
+    source_hash = digest(inventory(source))
+    copied = temporary / "verification-skill/collect-general-e2e"
+    repo = Path(__file__).resolve().parents[2]
+    if source.resolve() == repo / "tools/report/skills/general-e2e/collect-general-e2e":
+        builder = load_script(repo / "tools/e2e-build/build_skill_packages.py", "supplemental_collector_builder")
+        packages = temporary / "verification-packages"
+        built = builder.build_skill_packages(repo, packages, skill_names=["collect-general-e2e"])
+        extract_zip(packages / built["skills"][0]["archive"], copied, strip_root=True)
+    else:
+        _copy(source, copied, protect=False)
+    return {"path": copied.relative_to(temporary).as_posix(), "version": metadata["version"],
+            "inventory_sha256": digest(inventory(copied)), "source": str(source),
+            "source_inventory_sha256": source_hash}
+
+
+def _verify_general_collector(temporary, unit_root, task_id, installed, verification_skill):
+    def verify(collector):
+        return subprocess.run(["node", str(collector), "--verify-only", "--unit-root", str(unit_root), "--task-id", task_id],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    collector = "scripts/finalize_astronstudio_execution.mjs"
+    original_error = None
+    if verification_skill is None:
+        verification = verify(installed / "collect-general-e2e" / collector)
+        if not verification.returncode:
+            return json.loads(verification.stdout), None
+        original_error = verification.stderr.strip()
+        if original_error not in _REPLAYABLE_ASTUDIO_COLLECTOR_ERRORS:
+            raise E2EError("GENERAL_HANDOFF_VERIFICATION_FAILED: " + verification.stderr[-2000:])
+        verification_skill = Path(__file__).resolve().parents[2] / "tools/report/skills/general-e2e/collect-general-e2e"
+    verifier = _freeze_collector(temporary, verification_skill)
+    if original_error is not None:
+        verifier["original_error"] = original_error
+    verification = verify(temporary / verifier["path"] / collector)
+    if verification.returncode:
+        raise E2EError("GENERAL_HANDOFF_VERIFICATION_FAILED: " + verification.stderr[-2000:])
+    return json.loads(verification.stdout), verifier
+
+
 def _sent_prompt_metadata(original, base, payload, metadata):
     from .preprocessing import file_sha256_bytes
     from .prompt_transport import ASTUDIO_CARD_PROFILE
@@ -317,36 +365,12 @@ def _general_context(batch: Path, temporary: Path, manifest: dict, item: dict, t
     from eval_general_e2e.contracts.validator import validate_contract
     for value in (record, receipt, read_json(evidence / "trace/trace-index.json"), read_json(evidence / "resource-metrics.json")):
         validate_contract(value)
-    collector = installed / "collect-general-e2e/scripts/finalize_astronstudio_execution.mjs"
-    verifier = None
-    if verification_skill is not None:
-        metadata = read_json(verification_skill / "skill-metadata.json")
-        if metadata.get("name") != "collect-general-e2e" or metadata.get("contract_version") != "general-e2e-contract-v1":
-            raise E2EError("SUPPLEMENTAL_COLLECTOR_INCOMPATIBLE")
-        inventory(verification_skill)
-        copied = temporary / "verification-skill/collect-general-e2e"
-        repo = Path(__file__).resolve().parents[2]
-        if verification_skill.resolve() == repo / "tools/report/skills/general-e2e/collect-general-e2e":
-            # 源码目录的 vendor 是开发桥接；用确定性构建器补齐自包含依赖再封存。
-            builder = load_script(repo / "tools/e2e-build/build_skill_packages.py", "supplemental_collector_builder")
-            packages = temporary / "verification-packages"
-            built = builder.build_skill_packages(repo, packages, skill_names=["collect-general-e2e"])
-            extract_zip(packages / built["skills"][0]["archive"], copied, strip_root=True)
-        else:
-            _copy(verification_skill, copied, protect=False)
-        verifier = {"path": "verification-skill/collect-general-e2e", "version": metadata["version"],
-                    "inventory_sha256": digest(inventory(copied)), "source": str(verification_skill),
-                    "source_inventory_sha256": digest(inventory(verification_skill))}
-        collector = copied / "scripts/finalize_astronstudio_execution.mjs"
-    verification = subprocess.run(["node", str(collector), "--verify-only", "--unit-root", str(unit_root), "--task-id", task["task_id"]],
-                                  capture_output=True, text=True, encoding="utf-8")
-    if verification.returncode != 0:
-        raise E2EError("GENERAL_HANDOFF_VERIFICATION_FAILED: " + verification.stderr[-2000:])
+    verification, verifier = _verify_general_collector(temporary, unit_root, task["task_id"], installed, verification_skill)
     return {"scene": "general", "unit_root": "unit", "execution_record": (evidence / "execution-record.json").relative_to(temporary).as_posix(),
             "scoring_package": scoring_zip.relative_to(temporary).as_posix(), "report_config": "report-config.json",
             "installed_skills": str(installed),
             "supplemental_verifier": verifier,
-            "verification": {"status": json.loads(verification.stdout)["status"], "candidate_sha256": candidate_sha}}
+            "verification": {"status": verification["status"], "candidate_sha256": candidate_sha}}
 
 
 def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task: dict, unit: dict, ready: dict,
