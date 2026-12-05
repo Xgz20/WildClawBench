@@ -267,9 +267,10 @@ def _write_web(task: dict, destination: Path, repo: Path, web) -> dict:
             "requirements": {"env": "", "skills": "", "warmup": ""}}
 
 
-def normalize_template_binding(binding: object) -> dict:
+def normalize_template_binding(binding: object, harness=None) -> dict:
+    required = {"id", "namespace", "image_digest", "profile_id", "waa_revision"}
     if (not isinstance(binding, dict)
-            or set(binding) != {"id", "namespace", "image_digest", "profile_id", "waa_revision"}
+            or not required <= set(binding) <= required | {"desktop_runtime"}
             or type(binding["id"]) is not int or binding["id"] < 1
             or not isinstance(binding["image_digest"], str)
             or not re.fullmatch(r"sha256:[a-f0-9]{64}", binding["image_digest"])
@@ -278,6 +279,8 @@ def normalize_template_binding(binding: object) -> dict:
         raise E2EError("AGENTCUBE_TEMPLATE_BINDING_INVALID")
     identifier(binding["namespace"], "namespace")
     identifier(binding["profile_id"], "profile_id")
+    if "desktop_runtime" in binding:
+        custom_models.validate_desktop_runtime(binding["desktop_runtime"], harness)
     return dict(binding)
 
 
@@ -387,7 +390,7 @@ def normalize_plan(raw: dict) -> dict:
                 DEFAULT_AGENTCUBE_TEMPLATE, "winarena-pc-20261118-a"}:
             unit["workbuddy_full_access"] = True
         if "template_binding" in raw_unit:
-            unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"])
+            unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"], unit["harness"])
         if "custom_model" in raw_unit:
             unit["custom_model"] = custom_models.normalize(raw_unit["custom_model"], unit)
             unit["reasoning_effort"] = custom_models.reasoning_effort(unit)

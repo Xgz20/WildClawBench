@@ -158,6 +158,23 @@ class CaseRerunTests(unittest.TestCase):
         self.assertEqual(driver.config.template, WORKBUDDY_REPAIR_BINDING["template"])
         self.assertEqual(driver.config.namespace, WORKBUDDY_REPAIR_BINDING["namespace"])
 
+    def test_selected_abnormal_round_keeps_the_published_template_across_retries(self):
+        key = "unit/run-0002/t0"
+        before = self.store.get("unit/run-0001/t0")
+        failed = self.store.update(key, "FAILED", resource_held=False)
+        unit = self.manifest["units"][0]
+        target = {"id": 7, "template": "registered-release", "namespace": "agentcube-windows",
+                  "profile_id": "fixture-profile", "waa_revision": "a" * 40, "image_digest": "sha256:" + "b" * 64,
+                  "policy_version": 4, "harness": unit["harness"]}
+        attempts = {key: failed["attempt_id"]}
+        self.store.rerun_selected([key], "published-template", expected_attempts=attempts, template_overrides={"unit": target})
+        rerun = self.store.get(key)
+        self.assertEqual(rerun["sandbox_template_override"], target)
+        self.assertEqual(self.store.get("unit/run-0001/t0"), before)
+        self.store.update(key, "FAILED", resource_held=False)
+        self.store.rerun_selected([key], "retry-current-template", expected_attempts={key: rerun["attempt_id"]})
+        self.assertEqual(self.store.get(key)["sandbox_template_override"], target)
+
     def test_selected_rerun_rejects_invalid_or_stale_selection_without_partial_reset(self):
         before = self.store.rows()
         keys = ['unit/run-0001/t0', 'other/run-0002/t1']

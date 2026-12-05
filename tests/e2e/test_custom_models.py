@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.e2e import custom_models as custom
+from src.e2e import custom_models as custom, execution_templates
 from src.e2e.common import E2EError
 from src.e2e.preparation import normalize_plan
 from src.e2e.trace import custom_model_identity
@@ -89,3 +89,31 @@ def test_prepare_uses_private_credential_and_binds_run_to_its_session(
     assert config == {"model": "org/model", **pin}
     with pytest.raises(E2EError,match="CUSTOM_MODEL_PREPARE_RECEIPT_MISMATCH"):
         custom.apply_to_run(driver, "another", config)
+
+@pytest.mark.parametrize("harness,api_format", [("workbuddy", "openai_chat"), ("astronstudio", "openai_response")])
+def test_published_runtime_metadata_applies_to_new_units_and_template_overrides(harness, api_format):
+    raw = plan(harness, api_format)
+    source = raw["units"][0]
+    source.update(template=custom.REASONING_TEMPLATE, reasoning_effort="low")
+    old_unit = normalize_plan(raw)["units"][0]
+    binding = {
+        "id": 8, "namespace": "agentcube-windows", "image_digest": "sha256:" + "1" * 64,
+        "profile_id": "fixture-catalog", "waa_revision": "a" * 40,
+        "desktop_runtime": {"custom_model_reasoning_efforts": ["low", "high"]},
+    }
+    template = "version-from-published-catalog"
+    source.update(template=template, template_binding=binding)
+    new_unit = normalize_plan(raw)["units"][0]
+    assert new_unit["reasoning_effort"] == "low"
+    profile = {"harness": harness, "template": template, "custom_models_supported": True,
+               "desktop_runtime": binding["desktop_runtime"]}
+    assert custom.supported(profile)
+    override = {**binding, "template": template, "harness": harness, "policy_version": 3}
+    selected = execution_templates.effective_unit(old_unit, {"sandbox_template_override": override})
+    assert selected["template_binding"] == new_unit["template_binding"]
+    assert selected["model"] == old_unit["model"] and selected["reasoning_effort"] == "low"
+    with pytest.raises(E2EError, match="RERUN_TEMPLATE_INCOMPATIBLE"):
+        execution_templates.effective_unit(old_unit, {"sandbox_template_override": {**override, "harness": "foreign"}})
+    stale = {**override, "desktop_runtime": {"custom_model_reasoning_efforts": ["high"]}}
+    with pytest.raises(E2EError, match="CUSTOM_MODEL_REASONING_UNSUPPORTED"):
+        execution_templates.effective_unit(old_unit, {"sandbox_template_override": stale})

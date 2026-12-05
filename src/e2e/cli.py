@@ -127,7 +127,9 @@ def build_parser() -> argparse.ArgumentParser:
     selected_rerun.add_argument("--request-id", required=True)
     selected_rerun.add_argument("--expected-attempts", type=Path)
     selected_rerun.add_argument("--cancel-before-dispatch", action="store_true")
-    selected_rerun.add_argument("--workbuddy-repair-template", action="store_true")
+    template_choice = selected_rerun.add_mutually_exclusive_group()
+    template_choice.add_argument("--workbuddy-repair-template", action="store_true")
+    template_choice.add_argument("--template-overrides", type=Path)
     selected_rerun.add_argument("--jsonl", action="store_true")
     history = commands.add_parser("execution-history", help="只读查询一个用例轮次的历史版本")
     _batch(history)
@@ -319,6 +321,8 @@ def _rerun_selected(args):
     progress = (lambda event: _print_event(args, args.batch_id, event)) if args.jsonl else None
     if args.workbuddy_repair_template:
         request["workbuddy_repair_template"] = True
+    if args.template_overrides:
+        request["template_overrides"] = read_json(args.template_overrides)
     return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config), progress=progress,
                      rerun_selection=request, cancel_before_dispatch=args.cancel_before_dispatch)
 

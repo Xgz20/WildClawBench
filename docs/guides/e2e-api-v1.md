@@ -68,6 +68,16 @@ python eval/run_e2e.py --api-version 1 rerun-selected \
 `--cancel-before-dispatch` 仍创建可审计的新版本，但取消其派发。
 原 `rerun-case`、单轮重跑、执行历史和版本化导出接口保持兼容。
 
+支持 `execution-rerun-select-template-v1` 的执行器接受可选的 `--template-overrides`。
+该 JSON 由平台按选中的实际执行单元生成，以 `unit_id` 为键，值包含模板登记 ID、客户端、
+模板名、Namespace、镜像摘要、控制器修订、能力 profile ID 和策略版本。已发布的桌面运行能力随模板一并冻结。
+只有已收口的异常轮次可更换模板。提交需要全部选中轮次的期望 attempt ID。
+重跑保存到新 attempt，接续和重试以该 attempt 的模板绑定为准。
+
+支持 `agentcube-desktop-runtime-profile-v1` 的执行器接受能力清单提供的 `desktop_runtime`。
+该字段可声明三方模型推理档位、WorkBuddy 日常办公输入模式、已核验的权限适配文件摘要。
+平台将其写入冻结模板绑定。权限适配在运行时比对沙箱文件摘要。
+
 ## 单轮异常资源核验
 
 发布 `execution-attention-reconcile-v1` 的发行支持 `reconcile-attention`：

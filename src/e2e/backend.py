@@ -20,7 +20,7 @@ from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .trace import normalize_rollout, windows_equal
-from . import custom_models, preprocessing, windows_preprocess
+from . import custom_models, execution_templates, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
 
@@ -236,7 +236,7 @@ class AStudioSandboxDriver:
     def __init__(self, *, batch_root: Path, store, item: dict, task: dict, unit: dict,
                  config: AgentCubeConfig, stop_event, client_factory=AgentCubeClient):
         self.batch = batch_root
-        unit = custom_models.workbuddy_repair_unit(unit, item)
+        unit = execution_templates.effective_unit(unit, item)
         self.store, self.key, self.task, self.unit = store, item["key"], task, unit
         self.config = replace(
             config,
@@ -411,7 +411,10 @@ try {
             ui["reasoning"] = {"none": "None", "high": "High", "max": "Max"}[self.unit["reasoning_effort"].casefold()]
         if self.product=="workbuddy":
             # The 5.12.2 template opens a regular composer without mode pills.
-            regular_composer = self.unit["template"] == custom_models.TEMPLATE or custom_models.uses_reasoning_template(self.unit)
+            regular_composer = custom_models.desktop_runtime(self.unit).get(
+                "workbuddy_regular_composer",
+                self.unit["template"] == custom_models.TEMPLATE or custom_models.uses_reasoning_template(self.unit),
+            )
             proposed = {"mode": "日常办公" if regular_composer else "代码开发",
                         "max_mode": self.unit.get("max_mode", False), "permission": "full access"}
             if not regular_composer:
@@ -851,7 +854,9 @@ print(json.dumps({
                 "ui_automation.py": "4ca2d49f3fe7abbdbb70ab9463ef114b5fd2c31c7d6c2e8928d26add9be62f15",
             },
         }
-        expected = reviewed_permission_drivers.get(self.unit.get("template"))
+        expected = custom_models.desktop_runtime(self.unit).get(
+            "workbuddy_permission_sha256", reviewed_permission_drivers.get(self.unit.get("template")),
+        )
         if not value.get("workbuddy_permission_forwarded") and expected:
             # This template grants and reads back full access in the native
             # runner itself. Trust that path only for the reviewed guest pair.

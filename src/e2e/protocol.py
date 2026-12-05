@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import custom_models, doubao_serial, preprocessing
+from . import custom_models, doubao_serial, execution_templates, preprocessing
 
 from collections import Counter
 from datetime import datetime
@@ -103,9 +103,11 @@ def describe(repo: Path) -> dict:
             doubao_serial.CAPABILITY,
             custom_models.CAPABILITY,
             custom_models.REASONING_CAPABILITY,
+            custom_models.RUNTIME_PROFILE_CAPABILITY,
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
             custom_models.WORKBUDDY_REPAIR_CAPABILITY,
+            execution_templates.RERUN_CAPABILITY,
             "case-attention-isolation-v1",
             "execution-attention-reconcile-v1",
             "execution-recovery-upgrade-v1",
@@ -332,6 +334,15 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
             )
             continue
         profile = matches[0]
+        if binding and "desktop_runtime" in binding and (
+            profile["template"] != unit["template"]
+            or profile.get("template_namespace") != binding["namespace"]
+            or profile.get("controller_revision") != binding["waa_revision"]
+            or profile.get("image_digest") != binding["image_digest"]
+            or profile.get("desktop_runtime") != binding["desktop_runtime"]
+        ):
+            issues.append({"code": "EXECUTOR_TEMPLATE_RUNTIME_BINDING_MISMATCH", "unit_id": unit["unit_id"]})
+            continue
         if unit["harness"] == "chatgpt-desktop" and unit.get("chatgpt_permission", "ask for approval") != profile.get("default_permission", "ask for approval"):
             issues.append({"code": "CHATGPT_DESKTOP_PERMISSION_NOT_PUBLISHED", "unit_id": unit["unit_id"]})
         if unit.get("custom_model"):

@@ -401,7 +401,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
             heartbeat()
             if not selected_row(item) or item["phase"] in {"COMPLETED", "FAILED", "CANCELLED"}:
                 continue
-            pair = (item["unit_id"], item["task_id"])
+            pair = (item["unit_id"], item["task_id"], digest(item.get("sandbox_template_override")))
             if pair in checked:
                 continue
             checked.add(pair)

@@ -10,6 +10,7 @@ from .common import E2EError, atomic_json, identifier, read_json
 
 CAPABILITY = "agentcube-desktop-custom-models-v1"
 REASONING_CAPABILITY = "agentcube-desktop-custom-model-reasoning-v1"
+RUNTIME_PROFILE_CAPABILITY = "agentcube-desktop-runtime-profile-v1"
 TEMPLATE = "winarena-pc-20261203-a"
 REVISION = "8c95967827643dbf332c63f0164d2de309a04cf9"
 REASONING_TEMPLATE = "winarena-pc-20261205-reasoning-a"
@@ -35,7 +36,38 @@ PREPARE_JOB = "custom-model-prepare"
 GUEST_KEY_ENV = "WGUI_MODEL_API_KEY"
 
 
+def desktop_runtime(unit):
+    return (unit.get("template_binding") or {}).get("desktop_runtime", {})
+
+
+def validate_desktop_runtime(value, harness):
+    if not isinstance(value, dict) or not value or set(value) - {
+        "custom_model_reasoning_efforts", "workbuddy_regular_composer", "workbuddy_permission_sha256",
+    }:
+        raise E2EError("DESKTOP_TEMPLATE_RUNTIME_INVALID")
+    if "custom_model_reasoning_efforts" in value:
+        efforts = value["custom_model_reasoning_efforts"]
+        if (not isinstance(efforts, list) or not efforts or any(
+            not isinstance(effort, str) or effort not in REASONING_EFFORTS.get(harness, ())
+            for effort in efforts
+        ) or len(set(efforts)) != len(efforts)):
+            raise E2EError("DESKTOP_TEMPLATE_REASONING_INVALID")
+    if "workbuddy_regular_composer" in value and (
+        harness != "workbuddy" or type(value["workbuddy_regular_composer"]) is not bool
+    ):
+        raise E2EError("WORKBUDDY_COMPOSER_INVALID")
+    if "workbuddy_permission_sha256" in value:
+        hashes = value["workbuddy_permission_sha256"]
+        if (harness != "workbuddy" or not isinstance(hashes, dict)
+                or set(hashes) != {"ui_driver.py", "ui_automation.py"}
+                or any(not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                       for digest in hashes.values())):
+            raise E2EError("WORKBUDDY_PERMISSION_HASH_INVALID")
+
+
 def uses_reasoning_template(unit):
+    if "desktop_runtime" in unit.get("template_binding", {}):
+        return bool(desktop_runtime(unit).get("custom_model_reasoning_efforts"))
     return unit["template"] == REASONING_TEMPLATE or (
         unit["harness"] == "workbuddy" and unit["template"] == WORKBUDDY_REPAIR_TEMPLATE
     )
@@ -56,6 +88,10 @@ def workbuddy_repair_unit(unit, item):
 def supported(profile):
     if profile.get("harness") not in FORMATS:
         return False
+    if profile.get("desktop_runtime"):
+        validate_desktop_runtime(profile["desktop_runtime"], profile["harness"])
+        return (profile.get("custom_models_supported") is True
+                and bool(profile["desktop_runtime"].get("custom_model_reasoning_efforts")))
     if profile.get("template") == TEMPLATE:
         return profile.get("controller_revision") == REVISION
     binding = profile.get("template_binding") or {}
@@ -67,7 +103,7 @@ def supported(profile):
 
 def allowed_efforts(unit):
     if uses_reasoning_template(unit):
-        return REASONING_EFFORTS[unit["harness"]]
+        return desktop_runtime(unit).get("custom_model_reasoning_efforts", REASONING_EFFORTS[unit["harness"]])
     return ("none",) if unit["harness"] == "workbuddy" else ()
 
 
@@ -75,7 +111,8 @@ def reasoning_effort(unit):
     effort = unit.get("reasoning_effort")
     if uses_reasoning_template(unit):
         if effort is None:
-            effort = "high"
+            allowed = allowed_efforts(unit)
+            effort = "high" if "high" in allowed else allowed[0]
         elif isinstance(effort, str):
             effort = effort.casefold()
         if unit.get("max_mode"):
@@ -117,7 +154,10 @@ def normalize(binding, unit):
         raise E2EError("CUSTOM_MODEL_ENDPOINT_INVALID") from None
     template_binding = unit.get("template_binding")
     if template_binding:
-        if uses_reasoning_template(unit):
+        if "desktop_runtime" in template_binding:
+            if not uses_reasoning_template(unit):
+                raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
+        elif uses_reasoning_template(unit):
             repaired = unit["template"] == WORKBUDDY_REPAIR_TEMPLATE
             if (template_binding["waa_revision"] != (WORKBUDDY_REPAIR_REVISION if repaired else REASONING_REVISION)
                     or template_binding["image_digest"] != (WORKBUDDY_REPAIR_IMAGE if repaired else REASONING_IMAGE)
