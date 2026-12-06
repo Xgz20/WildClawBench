@@ -96,3 +96,20 @@ class DeclaredRuleReviewTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+def test_cli_rule_review_accepts_verified_context_map():
+    import pytest
+    from src.utils.declared_rule_review import validate_decisions
+
+    request = {"contexts": {"first": {}, "second": {}}}
+    first = {"context_id": "first", "status": "judged", "passed": True, "reason": "证据支持",
+             "evidence_locations": ["原表第一行"]}
+    second = {**first, "context_id": "second", "passed": False}
+    assert validate_decisions(request, {"decisions": {"first": first, "second": second}}) == {
+        "first": True, "second": False,
+    }
+    for decisions in ({"first": first}, {"first": second, "second": second},
+                      {"first": first, "foreign": second}):
+        with pytest.raises(ValueError, match="RULE_REVIEW_RESPONSE_SCOPE_MISMATCH"):
+            validate_decisions(request, {"decisions": decisions})

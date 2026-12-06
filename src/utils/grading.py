@@ -285,6 +285,7 @@ def run_grading(
     judge_evidence: dict | None = None,
     rule_python: str = "python3",
     cli_evidence_pages: bool = False,
+    missing_report_pair: tuple[str, ...] = (),
 ) -> dict:
     """Dispatch grading by task format.
 
@@ -315,6 +316,7 @@ def run_grading(
             judge_evidence=judge_evidence or {},
             rule_python=rule_python,
             cli_evidence_pages=cli_evidence_pages,
+            missing_report_pair=missing_report_pair,
         )
     return _run_grading_legacy(
         task_id,
@@ -1452,6 +1454,7 @@ def _run_grading_v2(
     judge_evidence: dict | None = None,
     rule_python: str = "python3",
     cli_evidence_pages: bool = False,
+    missing_report_pair: tuple[str, ...] = (),
 ) -> dict:
     """v2 path: rule checks + declarative LLM rubric, weight-combined.
 
@@ -1561,6 +1564,14 @@ def _run_grading_v2(
 
     # ---- combine ----
     if (judge_evidence or {}).get("semantic_status_profile") == EVIDENCE_STATUS_PROFILE:
+        # Both editions are missing from a verified execution snapshot. The
+        # locked rubric assigns zero for unavailable core sections.
+        if (missing_report_pair and auto_breakdown.get("c1_files") == 0
+                and isinstance(llm_breakdown, EvidenceAwareScores)
+                and "c6_readability" in llm_breakdown and llm_breakdown["c6_readability"] is None):
+            llm_breakdown["c6_readability"] = 0.0
+            llm_breakdown.statuses["c6_readability"] = {"status": "fail",
+                "reason": "已核对冻结执行清单，Word 与 PDF 两份候选交付均缺失，核心内容不可用。"}
         scores = finalize_cli_score(auto_score if has_rules else None, auto_breakdown,
             llm_breakdown, grading_weights,
             error=llm_notes if not isinstance(llm_breakdown, EvidenceAwareScores) else None)
