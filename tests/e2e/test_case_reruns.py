@@ -55,11 +55,24 @@ class CaseRerunTests(unittest.TestCase):
         expected = workspace / 'expected.json'
         atomic_json(expected, {key: chosen['attempt_id']})
         args = ['--workspace-root', str(workspace), '--batch-id', moved.name, '--request-id', 'public-plan']
-        with patch('src.e2e.agentcube.AgentCubeConfig.load', return_value=self.fixture.config), contextlib.redirect_stdout(io.StringIO()):
-            result = cli.main(['--api-version', '1', 'rerun-selected', *args, '--execution-key', key,
-                               '--expected-attempts', str(expected), '--schedule', '--start-selected-only',
-                               '--rerun-concurrency', '1', '--rerun-timeout', '120'])
-        self.assertEqual(result, 0)
+        confirmed = workspace / 'confirmed-completed.json'
+        command = ['--api-version', '1', 'rerun-selected', *args, '--execution-key', key,
+                   '--expected-attempts', str(expected), '--confirmed-completed', str(confirmed),
+                   '--schedule', '--start-selected-only', '--rerun-concurrency', '1', '--rerun-timeout', '120']
+        with patch('src.e2e.agentcube.AgentCubeConfig.load', return_value=self.fixture.config):
+            atomic_json(confirmed, {"execution_keys": []})
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(cli.main(command), 2)
+            self.assertEqual(json.loads(output.getvalue())['data']['message'], 'RERUN_CONFIRMED_COMPLETED_INVALID')
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(cli.main(['--api-version', '1', 'rerun-registration-status', *args]), 0)
+            self.assertIs(json.loads(output.getvalue())['data']['registered'], False)
+            atomic_json(confirmed, [])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(command), 0)
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(cli.main(['--api-version', '1', 'rerun-registration-status', *args]), 0)
+            self.assertIs(json.loads(output.getvalue())['data']['registered'], True)
         self.assertEqual(store.get(key)['attempt_id'], chosen['attempt_id'])
         calls = len(self.fixture.provider.calls)
         run_batch(moved, self.fixture.config, driver_factory=self.fixture.factory, drain_request='public-plan')

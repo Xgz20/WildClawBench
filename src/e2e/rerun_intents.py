@@ -1,13 +1,16 @@
 """Durable per-round requests consumed under the existing execution controller lock."""
 
 import json
+from contextlib import closing
+import sqlite3
 
-from .common import E2EError, digest, identifier, utc_now
+from .common import E2EError, digest, identifier, inside, read_json, utc_now
 from .execution_templates import effective_unit
 from .preprocessing import budget
 from .retention import execution_held
 
 PREFIX = "round-rerun:"
+REGISTRATION_SCHEMA = "wildclawbench.rerun-registration-status/v1"
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "NEEDS_ATTENTION"}
 
 
@@ -240,3 +243,21 @@ def status(store, request_id):
             info["phase"] = row["phase"]
             info["held"] = bool(row["resource_held"])
         return intent["rounds"]
+
+
+def registration_status(root, request_id):
+    """Read the immutable request registration without taking dispatch ownership."""
+    key = PREFIX + identifier(request_id, "request_id")
+    manifest = read_json(inside(root, "batch.json"))
+    if manifest.get("schema") != "wildclawbench.sandbox-batch/v1" or manifest["plan"]["batch_id"] != root.name:
+        raise E2EError("BATCH_IDENTITY_INVALID")
+    path = inside(root, "control/state.sqlite")
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)) as db:
+            manifest_sha = db.execute("SELECT value FROM metadata WHERE key='plan_sha256'").fetchone()
+            if not manifest_sha or manifest_sha[0] != digest(manifest):
+                raise E2EError("BATCH_MANIFEST_DRIFT")
+            exists = db.execute("SELECT 1 FROM metadata WHERE key=?", (key,)).fetchone() is not None
+    except sqlite3.Error as exc:
+        raise E2EError("RERUN_REGISTRATION_STATUS_UNAVAILABLE") from exc
+    return {"schema": REGISTRATION_SCHEMA, "batch_id": root.name, "request_id": request_id, "registered": exists}

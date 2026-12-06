@@ -137,6 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
     _agentcube(drain)
     drain.add_argument("--request-id", required=True)
     drain.add_argument("--jsonl", action="store_true")
+    rerun_registration = commands.add_parser("rerun-registration-status", help="只读检查重跑计划是否已登记")
+    _batch(rerun_registration)
+    rerun_registration.add_argument("--request-id", required=True)
     selected_rerun.add_argument("--cancel-before-dispatch", action="store_true")
     template_choice = selected_rerun.add_mutually_exclusive_group()
     template_choice.add_argument("--workbuddy-repair-template", action="store_true")
@@ -327,6 +330,19 @@ def _execution_history(args):
     return execution_history(_batch_root(args), args.execution_key)
 
 
+def _confirmed_execution_keys(path):
+    if path.is_symlink() or not path.is_file():
+        raise E2EError("RERUN_CONFIRMED_COMPLETED_INVALID")
+    try:
+        keys = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeError) as exc:
+        raise E2EError("RERUN_CONFIRMED_COMPLETED_INVALID") from exc
+    if (not isinstance(keys, list) or any(not isinstance(key, str) or not key for key in keys)
+            or len(set(keys)) != len(keys)):
+        raise E2EError("RERUN_CONFIRMED_COMPLETED_INVALID")
+    return keys
+
+
 def _rerun_selected(args):
     from .agentcube import AgentCubeConfig
     from .engine import run_batch
@@ -351,13 +367,18 @@ def _rerun_selected(args):
         root = _batch_root(args)
         request.update(start_selected_only=args.start_selected_only, only_unsuccessful=not args.repeat_completed)
         if args.confirmed_completed:
-            request["confirmed_completed"] = read_json(args.confirmed_completed)
+            request["confirmed_completed"] = _confirmed_execution_keys(args.confirmed_completed)
         store = BatchStore(root)
         with dispatch_control.gate(root):
             rerun_intents.register(store, load_batch(root), request, dispatch_control.read(root), AgentCubeConfig.load(args.agentcube_config))
         return {"rounds": rerun_intents.status(store, args.request_id)}
     return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config), progress=progress,
                      rerun_selection=request, cancel_before_dispatch=args.cancel_before_dispatch)
+
+
+def _rerun_registration_status(args):
+    from .rerun_intents import registration_status
+    return registration_status(_batch_root(args), args.request_id)
 
 
 def _drain_rerun(args):
@@ -606,7 +627,7 @@ def main(argv=None) -> int:
         except (ValueError, FileExistsError, FileNotFoundError, ModuleNotFoundError) as error:
             print(json.dumps({"type": "POC_INPUT_ERROR", "error": str(error)}, ensure_ascii=False))
             return 2
-    handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "drain-rerun": _drain_rerun, "execution-history": _execution_history,
+    handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "drain-rerun": _drain_rerun, "rerun-registration-status": _rerun_registration_status, "execution-history": _execution_history,
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup, "retention-reap": _retention_reap,
                 "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "reconcile-attention-batch": _reconcile_attention_batch,
                 "validate-preprocess": _validate_preprocess,

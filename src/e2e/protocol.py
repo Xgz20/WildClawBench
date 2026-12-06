@@ -110,6 +110,7 @@ def describe(repo: Path) -> dict:
             execution_templates.RERUN_CAPABILITY,
             "execution-rerun-runtime-v1",
             "execution-round-intent-v1",
+            "execution-rerun-registration-status-v1",
             "scoring-round-withdrawal-v1",
             "case-attention-isolation-v1",
             "execution-attention-reconcile-v1",
