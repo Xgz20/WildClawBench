@@ -6,7 +6,7 @@ from unittest.mock import patch
 from eval_general_e2e.datasets.bundle import compile_dataset, write_manifest_lock
 from eval_general_e2e.datasets.catalog import load_registered_dataset
 from eval_general_e2e.datasets.discovery import discover_frozen_tasks
-from src.case_catalog import index
+from src.case_catalog import document, index
 from src.e2e.common import E2EError
 from src.e2e.dataset_assets import ASSET_ROOT, frozen_dataset, maintained_releases, publish
 from tests.general_e2e import test_dataset_catalog as catalog_fixture
@@ -78,10 +78,14 @@ class DatasetAssetsTests(unittest.TestCase):
 
     def test_only_final_releases_are_offered_and_old_ids_cannot_start_new_batches(self):
         self.assertEqual(set(maintained_releases(REPO)), {
-            'general-custom60-v1', 'general-custom70-v6', 'general-challenge60-v3', 'xiaofa-legal30-v1',
+            'general-custom60-v1', 'general-custom70-v7', 'general-challenge60-v3', 'xiaofa-legal30-v1',
         })
         group = index(REPO, 'general-work')['datasets'][0]
-        self.assertEqual([row['id'] for row in group['releases']], ['general-custom70-v6'])
+        self.assertEqual([row['id'] for row in group['releases']], ['general-custom70-v7'])
+        with self.assertRaisesRegex(E2EError, 'GENERAL_DATASET_RETIRED'):
+            frozen_dataset(REPO, 'general-custom70-v6')
+        self.assertTrue(document(REPO, 'general-work', '01_Information_Search_Organization_task_004_luxun_national_character_source_comparison',
+                                 'general-custom70-v6')['content'])
         with self.assertRaisesRegex(E2EError, 'GENERAL_DATASET_RETIRED'):
             frozen_dataset(REPO, 'general-custom70-v5')
         with self.assertRaisesRegex(ValueError, 'CASE_LIBRARY_RELEASE_UNKNOWN'):

@@ -9,6 +9,7 @@ CONTRACT_SHA = 'aa0729866b2e01eed5afded886a72633140bbe0478335969b37e088b687296a2
 SOURCE_SHA = 'e7500c47aec4d700e217546cb9efcbc25b06fa360586eaa79b0b191d68826dd5'
 PRIOR_SOURCE_SHA = 'f93566fe176758953c40c63f1747a8248a864948588f7a02393f59e1b51f3702'
 DATASET = {'id': 'general-custom70-v6', 'digest': '20f9383bd124402703bf106d5d306cf64674cac6f83d1f7daa8e1859c3e03288'}
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 PROFILE = 'news-two-explicit-equivalent-column-names/v1'
 ERROR_KIND = 'news-native-header-extraction-review/v1'
 HEADINGS = {'alias_seen': '别名/原文名称', 'merged_source_count': '报道片段总数'}
@@ -59,7 +60,7 @@ def read_workbook(data):
 
 def marker(contract, contract_sha, dataset):
     if (contract.get('task_id') == TASK and contract_sha == CONTRACT_SHA
-            and {k: dataset.get(k) for k in DATASET} == DATASET
+            and {k: dataset.get(k) for k in DATASET} in (DATASET, V7_DATASET)
             and hashlib.sha256(contract.get('automated_checks', '').encode()).hexdigest() == SOURCE_SHA):
         return {'profile': PROFILE, 'contract_sha256': CONTRACT_SHA, 'source_sha256': SOURCE_SHA,
                 'prior_effective_source_sha256': PRIOR_SOURCE_SHA, 'headings': HEADINGS,

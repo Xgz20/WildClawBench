@@ -13,6 +13,7 @@ DATASET = {
     "digest": "20f9383bd124402703bf106d5d306cf64674cac6f83d1f7daa8e1859c3e03288",
 }
 PROFILE = "funnel-disjoint-summary-tables/v1"
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 RUNTIME_KEY = "funnel_summary_table_profile"
 ERROR_KIND = "funnel-chart-helper-overwrites-summary/v1"
 REQUIRED_FIELDS = {
@@ -40,7 +41,7 @@ def _ge2e_funnel_summary_columns(headers, required):
 def marker(contract, sha, dataset):
     source = contract.get("automated_checks", "")
     if (contract.get("task_id") == TASK and sha == CONTRACT
-            and all(dataset.get(key) == value for key, value in DATASET.items())
+            and {key: dataset.get(key) for key in DATASET} in (DATASET, V7_DATASET)
             and hashlib.sha256(source.encode()).hexdigest() == SOURCE):
         return {"profile": PROFILE, "contract_sha256": CONTRACT, "source_sha256": SOURCE}
     return None

@@ -290,6 +290,9 @@ def load_catalog(repo_root: Path) -> dict[str, dict[str, Any]]:
             allowed = _strings(entry.get("releases"), "alias releases")
             if entry["default_release"] not in allowed or any(release not in DATASETS for release in allowed):
                 raise CatalogError("series alias has an invalid release")
+            archived = _strings(entry.get("archived_documents", []), "archived document releases", empty=True)
+            if set(archived) - (set(allowed) - {entry["default_release"]}):
+                raise CatalogError("archived documents must select a superseded release in this series")
         else:
             path = repository_path(root, entry.get("definition"), label="definition")
             if entry.get("kind") not in {None, "family"}:
@@ -322,7 +325,8 @@ def load_registered_dataset(repo_root: Path, dataset_id: str, *, release_id: str
         if data.get("dataset_id") != dataset_id:
             raise CatalogError("builtin manifest dataset ID mismatch")
         revision = (data.get("source") or {}).get("revision")
-        if (not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision)
+        revision_pattern = r"sha256:[0-9a-f]{64}" if definition.reference_base_release else r"[0-9a-f]{40}"
+        if (not isinstance(revision, str) or not re.fullmatch(revision_pattern, revision)
                 or definition.source_revision and revision != definition.source_revision):
             raise CatalogError("builtin manifest source revision mismatch")
         definition = replace(definition, task_ids=tuple(t["task_id"] for t in data["tasks"]),

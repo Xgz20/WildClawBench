@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from .dataset_selection import BUILTIN_CLI_RELEASES
 
 def build_run_batch_parser(default_model: str, default_parallel: int) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -12,7 +13,7 @@ def build_run_batch_parser(default_model: str, default_parallel: int) -> argpars
 
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--task", "-t", help="Path or ID of an active task")
-    mode.add_argument("--dataset", choices=["general-custom60-v1", *(f"general-custom70-v{i}" for i in range(2, 7))],
+    mode.add_argument("--dataset", choices=BUILTIN_CLI_RELEASES,
                       help="Run a frozen General release by ID")
     mode.add_argument(
         "--category",

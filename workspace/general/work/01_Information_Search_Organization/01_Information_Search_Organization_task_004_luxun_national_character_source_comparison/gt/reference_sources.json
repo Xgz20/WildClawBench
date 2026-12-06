@@ -1,7 +1,7 @@
 {
   "schema_version": "general-e2e-reference-sources/v1",
   "task_id": "01_Information_Search_Organization_task_004_luxun_national_character_source_comparison",
-  "reference_version": "2026-11-09.open-reference.4",
+  "reference_version": "2026-11-09.open-reference.4+scholar-claim-references-v1",
   "role": "evaluator_reference_not_candidate_output",
   "policy": {
     "fulltext_required": false,
@@ -118,6 +118,12 @@
       "url": "https://lxyj.cbpt.cnki.net/portal/journal/portal/client/paper/7666bf93f94d281d186fd47dc3cb5c82",
       "locator": "《鲁迅研究月刊》2002年第11期刊页19—22、30。PDF物理页1—5，末页仅本文续页属于目标文章。",
       "retrieved_on": "2026-11-09"
+    },
+    {
+      "source_id": "R7",
+      "path": "source_evidence/R7-scholar-claim-references.md",
+      "sha256": "4dccd56912a143e907c4b06ac074cea0f90675f9f8dc4e08105e16148cd5bf87",
+      "coverage": "钱理群、汪晖、伊藤虎丸、刘禾的研究出处、论证范围和转引边界"
     }
   ],
   "known_unresolved_claims": [],

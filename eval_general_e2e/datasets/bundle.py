@@ -14,17 +14,18 @@ import stat
 import subprocess
 import zipfile
 from collections import Counter
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence
 from .source_history import FrozenSources, pre_migration_sources
 
 from .catalog import load_mapping, load_registered_dataset, repository_path
-from .layout import task_id_conflicts
+from .layout import relocated_task, task_id_conflicts, workspace_for_task
 from .definition import (
     DATASETS, DEFAULT_DEFINITION, DatasetDefinition, GENERAL116_DEFINITION,
     GENERAL70_V2_DEFINITION, GENERAL70_V3_DEFINITION, GENERAL70_V4_DEFINITION,
-    GENERAL70_V5_DEFINITION, GENERAL70_V6_DEFINITION, INFO004_OPEN_DEFINITION,
+    GENERAL70_V5_DEFINITION, GENERAL70_V6_DEFINITION, GENERAL70_V7_DEFINITION, INFO004_OPEN_DEFINITION,
     INFO004_OPEN_V2_DEFINITION, INFO004_OPEN_V3_DEFINITION,
 )
 from eval_general_e2e.shared.dataset_bundle.verify import (
@@ -448,6 +449,38 @@ def _registered_registry_bytes(
     })
 
 
+@contextmanager
+def reference_revision_sources(repo_root: Path, definition: DatasetDefinition, *, additional_paths=()):
+    """Combine an archived release with its explicitly reviewed scoring files."""
+    base = DATASETS[definition.reference_base_release]
+    with pre_migration_sources(repo_root, base, additional_paths=additional_paths) as historical:
+        if historical is None:
+            raise ValueError("reference revision requires archived baseline sources")
+        for relative in definition.reference_source_files:
+            target = repository_path(historical, relative, label="reference revision file")
+            is_task = relative.startswith(base.task_root + "/")
+            if is_task:
+                current = relocated_task(repo_root, Path(relative))
+            else:
+                workspace, separator, filename = relative.partition("/gt/")
+                if not separator or not workspace.startswith(base.workspace_root + "/"):
+                    raise ValueError("reference revision may only replace task definitions or private scoring files")
+                current = workspace_for_task(repo_root, Path(workspace)) / "gt" / filename
+            if current.is_symlink() or not current.resolve().is_relative_to(repo_root):
+                raise ValueError("unsafe reference source file: " + relative)
+            updated = current.read_bytes()
+            if is_task:
+                _, previous_sections, _ = _parse_task_source(target)
+                _, current_sections, _ = _parse_task_source(current, raw=updated)
+                old_workspace = _strip_codeblock(previous_sections["Workspace Path"])
+                new_workspace = _strip_codeblock(current_sections["Workspace Path"])
+                if workspace_for_task(repo_root, Path(old_workspace)) != repo_root / new_workspace:
+                    raise ValueError("reference revision changes the task workspace: " + relative)
+                updated = updated.replace(new_workspace.encode(), old_workspace.encode())
+            target.write_bytes(updated)
+        yield historical
+
+
 def compile_dataset(
     repo_root: Path,
     *,
@@ -456,6 +489,14 @@ def compile_dataset(
 ) -> tuple[dict[str, Any], list[BundleMember]]:
     """Compile source tasks into a manifest plus deterministic archive members."""
     repo_root = repo_root.resolve()
+    if definition.reference_base_release:
+        with reference_revision_sources(repo_root, definition) as historical:
+            manifest, members = _compile_source_tree(
+                historical, definition=replace(definition, source_revision=None), source_revision=None)
+            revision = source_revision or definition.source_revision
+            if revision and revision != manifest["source"]["revision"]:
+                raise ValueError("reference revision source content differs from the frozen identity")
+            return manifest, members
     with pre_migration_sources(repo_root, definition) as historical:
         if historical is not None:
             locked = load_manifest_lock(repository_path(repo_root, definition.manifest_path, label="manifest"))
@@ -607,7 +648,7 @@ def _compile_source_tree(
         execution_contract, scoring_contract = _task_contracts(
             task_id, metadata, sections, execution_tree, scoring_tree
         )
-        if definition.dataset_id in {"general-work-working", GENERAL116_DEFINITION.dataset_id, GENERAL70_V2_DEFINITION.dataset_id, GENERAL70_V3_DEFINITION.dataset_id, GENERAL70_V4_DEFINITION.dataset_id, GENERAL70_V5_DEFINITION.dataset_id, GENERAL70_V6_DEFINITION.dataset_id, INFO004_OPEN_DEFINITION.dataset_id, INFO004_OPEN_V2_DEFINITION.dataset_id, INFO004_OPEN_V3_DEFINITION.dataset_id}:
+        if definition.dataset_id in {"general-work-working", GENERAL116_DEFINITION.dataset_id, GENERAL70_V2_DEFINITION.dataset_id, GENERAL70_V3_DEFINITION.dataset_id, GENERAL70_V4_DEFINITION.dataset_id, GENERAL70_V5_DEFINITION.dataset_id, GENERAL70_V6_DEFINITION.dataset_id, GENERAL70_V7_DEFINITION.dataset_id, INFO004_OPEN_DEFINITION.dataset_id, INFO004_OPEN_V2_DEFINITION.dataset_id, INFO004_OPEN_V3_DEFINITION.dataset_id}:
             _adapt_imported_contract(scoring_contract)
         execution_bytes = _json_bytes(execution_contract)
         scoring_bytes = _json_bytes(scoring_contract)

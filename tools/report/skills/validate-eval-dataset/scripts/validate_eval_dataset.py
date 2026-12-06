@@ -570,6 +570,14 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError):
             pass  # The normal selector produces the structured diagnostic.
         else:
+            if registered.definition.reference_base_release:
+                from eval_general_e2e.datasets.bundle import reference_revision_sources
+                with reference_revision_sources(repo_root, registered.definition, additional_paths=["skills"]) as historical:
+                    for relative in ("datasets/catalog.yaml", registered.definition.manifest_path):
+                        target = historical / relative
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes((repo_root / relative).read_bytes())
+                    return validate(args, historical, report_root=repo_root, frozen=registered)
             paths = ["skills", "datasets/catalog.yaml", registered.definition.manifest_path]
             if registered.definition_path:
                 paths.append(registered.definition_path.relative_to(repo_root).as_posix())
@@ -641,7 +649,8 @@ def validate(args, repo_root: Path, *, report_root: Path | None = None, frozen=N
         try:
             selected = load_registered_dataset(repo_root, args.dataset_id, release_id=args.release_id)
             locked = load_manifest_lock(selected.manifest_path) if selected.status == "frozen" else None
-            manifest, _ = compile_dataset(repo_root, definition=selected.definition,
+            source_root = report_root if selected.definition.reference_base_release else repo_root
+            manifest, _ = compile_dataset(source_root or repo_root, definition=selected.definition,
                 source_revision=locked["source"]["revision"] if locked else "static-validation-only")
             if locked is not None and manifest != locked:
                 raise ValueError("冻结版本题面、素材或评分来源发生变化，必须发布新版本")

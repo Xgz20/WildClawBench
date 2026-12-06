@@ -26,9 +26,10 @@ def canonical_script(repo: Path, scene: str, skill: str, script: str):
     return load_script(path, "wcb_sandbox_" + skill.replace("-", "_") + "_" + script.replace(".", "_"))
 
 
-def _general_catalog(repo: Path, dataset: str):
+def _general_catalog(repo: Path, dataset: str, *, allow_archived_document: bool = False):
     from .dataset_assets import frozen_dataset
-    manifest, members = frozen_dataset(repo, dataset)
+    manifest, members = (frozen_dataset(repo, dataset, allow_archived_document=True)
+                         if allow_archived_document else frozen_dataset(repo, dataset))
     tasks = []
     for task in manifest["tasks"]:
         tasks.append({**task, "scene": "general", "metric_profile": "general-e2e-contract-v1",
@@ -67,6 +68,8 @@ def _current_general(repo: Path, dataset: str, selection: dict, web):
         registry_path=workspace_root.replace("workspace/", "datasets/", 1) + "/task_sources.yaml",
         frozen_source_index=None,
         current_source_paths=(),
+        reference_base_release=None,
+        reference_source_files=(),
         revision_scope=(task_root, workspace_root),
         constraints={},
     )

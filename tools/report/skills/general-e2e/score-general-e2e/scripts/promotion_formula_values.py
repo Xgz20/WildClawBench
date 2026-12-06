@@ -6,6 +6,7 @@ TASK='03_Data_Analysis_task_007_promotion_discounts_sales_margin'
 CONTRACT='d9dc7cbb2f558326a419ccc40318761b83f50e45b8c91fec3e97077562cd336b'
 SOURCE='b0e0cabf28c9edba2e8ac6eee88f8b8b0f528fa75cbab843c8ab98a8b1962a88'
 DATASET={'id':'general-custom70-v6','digest':'20f9383bd124402703bf106d5d306cf64674cac6f83d1f7daa8e1859c3e03288'}
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 PROFILE='promotion-readonly-native-formula-values/v1'
 
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -29,7 +30,7 @@ def probe_lock():
         'writer_configuration':str(config),'pointer_sha256':sha(pointer),'validation_sha256':sha(validation)}
 
 def marker(contract,contract_sha,dataset,*,probe=None):
-    if (contract.get('task_id')!=TASK or contract_sha!=CONTRACT or dataset!=DATASET
+    if (contract.get('task_id')!=TASK or contract_sha!=CONTRACT or dataset not in (DATASET, V7_DATASET)
         or hashlib.sha256(contract.get('automated_checks','').encode()).hexdigest()!=SOURCE):return None
     probe=probe_lock() if probe is None else probe
     if probe is None:return None

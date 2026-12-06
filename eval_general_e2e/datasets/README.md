@@ -10,7 +10,7 @@
 
 ```bash
 python -m eval_general_e2e.datasets.bundle build --dataset-id general-regression --release-id general-custom60-v1
-python -m eval_general_e2e.datasets.bundle build --dataset-id general-work --release-id general-custom70-v6
+python -m eval_general_e2e.datasets.bundle build --dataset-id general-work --release-id general-custom70-v7
 python -m eval_general_e2e.datasets.bundle build --dataset-id general-challenge --release-id general-challenge60-v3
 ```
 
@@ -29,6 +29,7 @@ python -m eval_general_e2e.datasets.bundle build --dataset-id general-challenge 
 | `general-custom70-v4` | 冻结杨联芬原刊参考 | 70 | 同一70题范围及独立五维 |
 | `general-custom70-v5` | 补齐Info002作者消歧与Info004董炳月、王吉鹏／荆亚平原刊证据 | 70 | 同一70题范围及独立五维 |
 | `general-custom70-v6` | 保留v5并补齐Info001冻结题源及参考 | 70 | 同一70题范围及独立五维 |
+| `general-custom70-v7` | 补齐Info004学术解释出处和论证范围 | 70 | 执行输入沿用v6，新增材料仅供裁判 |
 | `general-challenge60-v3` | `tasks/general/challenge/`，按冻结清单选择 | 60 | 独立七维，7类，含6道必须理解视觉信息的题目 |
 
 挑战集题号形如 `01_Office_Documents_task_001_policy_crosswalk`。
@@ -47,7 +48,7 @@ CLI显式数据集执行从已核验的冻结材料生成独立的 `exec/gt` Wor
 模式复验后复用。归档题面与GT使用同一冻结版本，缓存漂移即拒绝调度。
 恢复输出检查真实 `evaluation_scope.json.planned_tasks` 的版本与digest，防止跨版混用结果。
 
-当前70题新任务选择最终版 `general-custom70-v6`。以下记录说明 v5 的历史修订：当时配套 Score 0.10.94 / Orchestrate 0.11.78 或经核验的后续版本。
+当前70题新任务选择 `general-custom70-v7`。历史 CLI 评分异常可在同组选择「当前兼容版本」。框架校验原规则、评分细则和参考索引后追加适用的补证，并在本次评分回执中记录来源摘要。以下记录说明 v5 的历史修订：当时配套 Score 0.10.94 / Orchestrate 0.11.78 或经核验的后续版本。
 新版私有评分材料可离线核对新增来源。构建使用 `python -m eval_general_e2e.datasets.bundle build --dataset general-custom70-v5`。
 v4的68道其余题、全部公开Prompt及执行材料摘要保持一致。旧批次使用原数据锁。
 

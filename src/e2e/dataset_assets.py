@@ -26,17 +26,18 @@ ASSET_ROOT = ".wildclawbench-assets"
 ASSET_SCHEMA = "wildclawbench.e2e-dataset-assets/v1"
 
 
-def maintained_releases(repo: Path, *, scenario: str | None = None) -> dict[str, dict]:
+def maintained_releases(repo: Path, *, scenario: str | None = None,
+                        include_archived_documents: bool = False) -> dict[str, dict]:
     result = {}
     for entry in library(repo)["datasets"].values():
         if (entry["scene"] in {"general", "legal"} and "e2e" in entry["modes"]
                 and (scenario is None or entry["scene"] == scenario)):
-            for release in releases(repo, entry):
+            for release in releases(repo, entry, include_archived_documents=include_archived_documents):
                 result[release["id"]] = release["manifest"]
     return result
 
 
-def frozen_dataset(repo: Path, dataset: str) -> tuple[dict, list[BundleMember]]:
+def frozen_dataset(repo: Path, dataset: str, *, allow_archived_document: bool = False) -> tuple[dict, list[BundleMember]]:
     try:
         registered = load_registered_dataset(repo, dataset)
     except (OSError, ValueError) as exc:
@@ -44,7 +45,8 @@ def frozen_dataset(repo: Path, dataset: str) -> tuple[dict, list[BundleMember]]:
     if registered.status != "frozen":
         raise E2EError("GENERAL_DATASET_NOT_FROZEN")
     release_id = registered.definition.dataset_id
-    supported = maintained_releases(repo)
+    supported = (maintained_releases(repo, include_archived_documents=True)
+                 if allow_archived_document else maintained_releases(repo))
     if release_id not in supported:
         raise E2EError("GENERAL_DATASET_RETIRED")
     locked = supported[release_id]
@@ -96,7 +98,7 @@ def publish(repo: Path, output: Path) -> dict:
         raise ValueError(f"dataset asset output already exists: {output}")
     output.mkdir(parents=True)
     rows = {}
-    for release_id, locked in maintained_releases(repo).items():
+    for release_id, locked in maintained_releases(repo, include_archived_documents=True).items():
         archive = output / "datasets" / f"{release_id}.zip"
         result = build_registered_bundle(repo, release_id, archive)
         if result["dataset_digest"] != locked["dataset_digest"]:
@@ -118,8 +120,8 @@ def main():
     args = parser.parse_args()
     repo = args.repo_root.resolve()
     if args.verify:
-        result = {release_id: frozen_dataset(repo, release_id)[0]["dataset_digest"]
-                  for release_id in maintained_releases(repo)}
+        result = {release_id: frozen_dataset(repo, release_id, allow_archived_document=True)[0]["dataset_digest"]
+                  for release_id in maintained_releases(repo, include_archived_documents=True)}
     else:
         result = publish(repo, args.output.resolve())
     print(json.dumps(result, ensure_ascii=False, indent=2))

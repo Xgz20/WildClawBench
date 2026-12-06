@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from eval_general_e2e.datasets.bundle import DATASETS, compile_dataset
 from tests.general_e2e.test_local_scoring_runtime import RUNTIME,REPO_ROOT,Fixture
 from tests.general_e2e import test_general_scoring_orchestration as orchestration_tests
 
@@ -49,8 +50,9 @@ class GeneratedEvidenceGlobTests(unittest.TestCase):
         self.assertIsNone(GLOBS.policy({'identity':{'task_id':'other'}},{'automated_checks':None}))
 
     def test_revised70_globs_bind_new_contracts_without_changing_old_catalog_or_rules(self):
-        from src.utils.task_parser import parse_task_md
         dataset=json.loads((REPO_ROOT/'eval_general_e2e/datasets/manifests/general-custom70-v2.json').read_text())
+        _, members = compile_dataset(REPO_ROOT, definition=DATASETS[dataset['dataset_id']])
+        contracts = {m.path: json.loads(m.data) for m in members if m.path.endswith('/private-scoring/contract.json')}
         previous={r['task_id']:r for r in GLOBS.registry()}
         rows=GLOBS.registry('general-custom70-v2');self.assertEqual(len(rows),4)
         for row in rows:
@@ -59,8 +61,7 @@ class GeneratedEvidenceGlobTests(unittest.TestCase):
             self.assertEqual(row['dataset'],{'id':dataset['dataset_id'],'digest':dataset['dataset_digest']})
             self.assertEqual(row['patterns'],previous[row['task_id']]['patterns'])
             self.assertEqual(row['source_sha256'],previous[row['task_id']]['source_sha256'])
-            parsed=parse_task_md(REPO_ROOT/task['source']['task_path'])
-            contract={'task_id':row['task_id'],'automated_checks':parsed['automated_checks'],'judge_evidence':parsed['judge_evidence']}
+            contract=contracts[task['bundle']['scoring_contract_path']]
             manifest={'identity':{'task_id':row['task_id']},'digests':{'contract_sha256':row['contract_sha256']},'dataset':row['dataset']}
             self.assertEqual(GLOBS.policy(manifest,contract),row)
             self.assertEqual(GLOBS.descriptor(manifest,contract)['catalog_sha256'],GLOBS.CATALOG_V2_SHA)
@@ -69,16 +70,16 @@ class GeneratedEvidenceGlobTests(unittest.TestCase):
 
     def test_v6_catalog_binds_all_four_unchanged_contracts_and_rejects_dataset_drift(self):
         dataset=json.loads((REPO_ROOT/'eval_general_e2e/datasets/manifests/general-custom70-v6.json').read_text())
+        _, members = compile_dataset(REPO_ROOT, definition=DATASETS[dataset['dataset_id']])
+        contracts = {m.path: json.loads(m.data) for m in members if m.path.endswith('/private-scoring/contract.json')}
         previous={r['task_id']:r for r in GLOBS.registry('general-custom70-v5')}
         rows=GLOBS.registry('general-custom70-v6')
         self.assertEqual(len(rows),4)
-        from src.utils.task_parser import parse_task_md
         for row in rows:
             task=next(t for t in dataset['tasks'] if t['task_id']==row['task_id'])
             self.assertEqual(row['contract_sha256'],task['digests']['scoring_contract_sha256'])
             self.assertEqual(row['source_sha256'],previous[row['task_id']]['source_sha256'])
-            parsed=parse_task_md(REPO_ROOT/task['source']['task_path'])
-            contract={'task_id':row['task_id'],'automated_checks':parsed['automated_checks'],'judge_evidence':parsed['judge_evidence']}
+            contract=contracts[task['bundle']['scoring_contract_path']]
             manifest={'identity':{'task_id':row['task_id']},'digests':{'contract_sha256':row['contract_sha256']},'dataset':row['dataset']}
             self.assertEqual(GLOBS.policy(manifest,contract),row)
             manifest['dataset']={**row['dataset'],'digest':'0'*64}

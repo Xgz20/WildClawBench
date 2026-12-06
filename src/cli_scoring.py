@@ -19,7 +19,8 @@ from .e2e.common import atomic_json, digest, read_json, file_sha256
 def describe():
     return {'schema':'wildclawbench.cli-scoring-runner/v2',
             'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
-                            'frozen-error-regrade-v1','paged-cli-judge-evidence-v1']}
+                            'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
+                            'reviewed-reference-supplements-v1']}
 
 
 def workspace_inventory(root):
@@ -353,6 +354,10 @@ def _score(input_root, output, config, agentcube_config=None):
     channel = output / 'channel'
     channel.mkdir()
     cli_evidence_pages = config['transport'] in {'docker-cli', 'agentcube-desktop'}
+    supplement = supplement_receipt = None
+    if config['transport'] == 'docker-cli' and config.get('use_reviewed_reference_supplements') is True:
+        from . import cli_reference_supplements
+        supplement = cli_reference_supplements.resolve(source, task)
     if cli_evidence_pages:
         (channel / 'full-evidence-enabled').touch()
         effective_prompt = source / 'execution-prompt.md'
@@ -431,6 +436,8 @@ def _score(input_root, output, config, agentcube_config=None):
                         if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
                         archive = channel / 'full-evidence'
                         full_evidence = archive if (archive / 'index.json').is_file() else None
+                        if supplement is not None and supplement_receipt is None:
+                            supplement_receipt = cli_reference_supplements.publish(archive, supplement, digest(manifest))
                         text = (docker_judge(work, config, full_evidence=full_evidence)
                                 if config['transport'] == 'docker-cli'
                                 else desktop_judge(work, config, agentcube_config, full_evidence=full_evidence))
@@ -456,6 +463,8 @@ def _score(input_root, output, config, agentcube_config=None):
             scoring['full_evidence_index'] = {
                 'path': str(evidence_index.relative_to(output)), 'sha256': file_sha256(evidence_index),
             }
+        if supplement_receipt is not None:
+            scoring['reference_supplement'] = supplement_receipt
         correction = output/'rule-source-correction.json'
         if correction.is_file():
             scoring['rule_source_correction']={'path':correction.name,'sha256':file_sha256(correction),

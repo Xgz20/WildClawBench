@@ -47,7 +47,7 @@ class CaseLibraryTests(unittest.TestCase):
 
     def test_formal_version_and_working_subset_are_distinct(self):
         working = index(REPO, "general-work")["datasets"][0]
-        frozen = index(REPO, "general-work", "general-custom70-v6")["datasets"][0]
+        frozen = index(REPO, "general-work", "general-custom70-v7")["datasets"][0]
         self.assertGreater(working["task_count"], len(frozen["cases"]))
         self.assertEqual(len(frozen["cases"]), 70)
         selection = {"task_ids": [frozen["cases"][0]["task_id"]]}

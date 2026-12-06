@@ -30,6 +30,8 @@ class DatasetDefinition:
     frozen_source_index: Optional[str] = None
     task_ids: tuple[str, ...] = ()
     current_source_paths: tuple[str, ...] = ()
+    reference_base_release: str | None = None
+    reference_source_files: tuple[str, ...] = ()
     registry_path: str = "tasks/extension/task_sources.yaml"
     capability_map_path: str = "tools/report/data/checkpoint_capability_map7.yaml"
     manifest_path: str = "eval_general_e2e/datasets/manifests/general-custom60-v1.json"
@@ -139,6 +141,16 @@ GENERAL70_V6_DEFINITION = replace(
         "workspace/general_e2e/01_Information_Search_Organization/task_001_acl2024_long_context_qa/gt",
     ),
 )
+GENERAL70_V7_DEFINITION = replace(
+    GENERAL70_V6_DEFINITION, dataset_id="general-custom70-v7",
+    created_at="2026-12-06T00:00:00+08:00", source_revision=None,
+    reference_base_release=GENERAL70_V6_DEFINITION.dataset_id,
+    reference_source_files=(
+        "tasks/general_e2e/01_Information_Search_Organization/01_Information_Search_Organization_task_004_luxun_national_character_source_comparison.md",
+        "workspace/general_e2e/01_Information_Search_Organization/task_004_luxun_national_character_source_comparison/gt/reference_sources.json",
+        "workspace/general_e2e/01_Information_Search_Organization/task_004_luxun_national_character_source_comparison/gt/source_evidence/R7-scholar-claim-references.md",
+    ),
+)
 INFO004_OPEN_DEFINITION = replace(
     GENERAL70_V3_DEFINITION, dataset_id="general-info004-open-v1", created_at="2026-11-04T00:00:00+08:00",
     source_revision="4bc133fd3b8e710f8bd8e163bac97a5bcb4c06d3",
@@ -158,7 +170,7 @@ INFO004_OPEN_V3_DEFINITION = replace(
     source_revision="df8ff3b4530e1d93e65f3ec83d401c2990745a51",
     frozen_source_index="eval_general_e2e/datasets/source-snapshots/general-info004-open-v3/index.json",
 )
-_BUILTIN_DEFINITIONS = (DEFAULT_DEFINITION, GENERAL116_DEFINITION, GENERAL70_V2_DEFINITION, GENERAL70_V3_DEFINITION, GENERAL70_V4_DEFINITION, GENERAL70_V5_DEFINITION, GENERAL70_V6_DEFINITION, INFO004_OPEN_DEFINITION, INFO004_OPEN_V2_DEFINITION, INFO004_OPEN_V3_DEFINITION)
+_BUILTIN_DEFINITIONS = (DEFAULT_DEFINITION, GENERAL116_DEFINITION, GENERAL70_V2_DEFINITION, GENERAL70_V3_DEFINITION, GENERAL70_V4_DEFINITION, GENERAL70_V5_DEFINITION, GENERAL70_V6_DEFINITION, GENERAL70_V7_DEFINITION, INFO004_OPEN_DEFINITION, INFO004_OPEN_V2_DEFINITION, INFO004_OPEN_V3_DEFINITION)
 
 
 DATASETS = {
@@ -178,6 +190,7 @@ GENERAL70_V3_DEFINITION = DATASETS[GENERAL70_V3_DEFINITION.dataset_id]
 GENERAL70_V4_DEFINITION = DATASETS[GENERAL70_V4_DEFINITION.dataset_id]
 GENERAL70_V5_DEFINITION = DATASETS[GENERAL70_V5_DEFINITION.dataset_id]
 GENERAL70_V6_DEFINITION = DATASETS[GENERAL70_V6_DEFINITION.dataset_id]
+GENERAL70_V7_DEFINITION = DATASETS[GENERAL70_V7_DEFINITION.dataset_id]
 INFO004_OPEN_DEFINITION = DATASETS[INFO004_OPEN_DEFINITION.dataset_id]
 INFO004_OPEN_V2_DEFINITION = DATASETS[INFO004_OPEN_V2_DEFINITION.dataset_id]
 INFO004_OPEN_V3_DEFINITION = DATASETS[INFO004_OPEN_V3_DEFINITION.dataset_id]

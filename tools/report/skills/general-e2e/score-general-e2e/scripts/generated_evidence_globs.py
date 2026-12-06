@@ -16,11 +16,12 @@ CATALOG_V3_SHA='7cb950bb8610663cf22d85f9fc62bdbbbeab0bbaee04149bc48ea3e1711fc8c1
 CATALOG_V4_SHA='b7945f7ee10d477c89cb06ace410e97ad7c4b00443d04fc3ec5d1b6faaa79452'
 CATALOG_V5_SHA='5f0eec302f18d98408b564423d41ab8e9278d41cf237beb6addcfe04209ae406'
 CATALOG_V6_SHA='c2b67ee613b2dfca2e5fefae68e2a12b7fa48988d4453c0b85c82627f9cf3bd5'
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 ERROR_KIND='declared-evidence-glob-implementation-repair/v1'
 
 
 def registry(dataset_id=None):
-    version={'general-custom70-v2':'v2','general-custom70-v3':'v3','general-custom70-v4':'v4','general-custom70-v5':'v5','general-custom70-v6':'v6'}.get(dataset_id,'v1')
+    version={'general-custom70-v2':'v2','general-custom70-v3':'v3','general-custom70-v4':'v4','general-custom70-v5':'v5','general-custom70-v6':'v6','general-custom70-v7':'v6'}.get(dataset_id,'v1')
     expected={'v1':CATALOG_SHA,'v2':CATALOG_V2_SHA,'v3':CATALOG_V3_SHA,'v4':CATALOG_V4_SHA,'v5':CATALOG_V5_SHA,'v6':CATALOG_V6_SHA}[version]
     raw=(Path(__file__).resolve().parents[1]/('data/reviewed-generated-file-globs-'+version+'.json')).read_bytes()
     if hashlib.sha256(raw).hexdigest()!=expected:raise ValueError('EVIDENCE_GLOB_CATALOG_DRIFT')
@@ -34,7 +35,8 @@ def policy(manifest,contract):
     declared=[e.get('path') for e in (contract.get('judge_evidence') or {}).get('required',[]) if isinstance(e,dict)]
     if (len(rows)!=1 or contract.get('task_id')!=row['task_id'] or not isinstance(source,str)
             or manifest.get('digests',{}).get('contract_sha256')!=row['contract_sha256']
-            or manifest.get('dataset')!=row['dataset']
+            or (manifest.get('dataset') != row['dataset'] and not (
+                manifest.get('dataset') == V7_DATASET and row['dataset']['id'] == 'general-custom70-v6'))
             or hashlib.sha256(source.encode('utf-8')).hexdigest()!=row['source_sha256']
             or not set(row['patterns']).issubset(declared)):
         return None
@@ -43,7 +45,7 @@ def policy(manifest,contract):
 
 def descriptor(manifest,contract):
     row=policy(manifest,contract)
-    catalog_sha={'general-custom70-v2':CATALOG_V2_SHA,'general-custom70-v3':CATALOG_V3_SHA,'general-custom70-v4':CATALOG_V4_SHA,'general-custom70-v5':CATALOG_V5_SHA,'general-custom70-v6':CATALOG_V6_SHA}.get(manifest.get('dataset',{}).get('id'),CATALOG_SHA)
+    catalog_sha={'general-custom70-v2':CATALOG_V2_SHA,'general-custom70-v3':CATALOG_V3_SHA,'general-custom70-v4':CATALOG_V4_SHA,'general-custom70-v5':CATALOG_V5_SHA,'general-custom70-v6':CATALOG_V6_SHA,'general-custom70-v7':CATALOG_V6_SHA}.get(manifest.get('dataset',{}).get('id'),CATALOG_SHA)
     return None if row is None else {'profile':PROFILE,'catalog_sha256':catalog_sha,
         'contract_sha256':row['contract_sha256'],'source_sha256':row['source_sha256'],'patterns':row['patterns']}
 

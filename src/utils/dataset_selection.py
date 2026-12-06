@@ -3,6 +3,9 @@ from pathlib import Path
 import json
 
 
+BUILTIN_CLI_RELEASES = ("general-custom60-v1", *(f"general-custom70-v{i}" for i in range(2, 8)))
+
+
 def require_dataset_output_scope(output_root: Path, manifest):
     """Reject cross-version reuse before any model prompt is dispatched."""
     scope=output_root/'evaluation_scope.json'
@@ -27,8 +30,7 @@ def dataset_task_paths(repo: Path, dataset_id: str, *, materialize_root: Path | 
         dataset_manifest_path, load_manifest_lock)
     from eval_general_e2e.datasets.source_history import dataset_task_path
     from eval_general_e2e.datasets.layout import load_layout
-    if dataset_id not in {'general-custom60-v1', 'general-custom70-v2', 'general-custom70-v3',
-                          'general-custom70-v4', 'general-custom70-v5', 'general-custom70-v6'}:
+    if dataset_id not in BUILTIN_CLI_RELEASES:
         raise ValueError("UNSUPPORTED_CLI_DATASET")
     definition = DATASETS[dataset_id]
     if ((repo / ".wildclawbench-assets/index.json").is_file()
@@ -39,7 +41,7 @@ def dataset_task_paths(repo: Path, dataset_id: str, *, materialize_root: Path | 
         manifest, members = compile_dataset(repo, definition=definition)
     if manifest != load_manifest_lock(dataset_manifest_path(dataset_id)):
         raise ValueError("CLI_DATASET_SOURCE_DRIFT: rebuild a reviewed dataset version before dispatch")
-    historical = dataset_id in load_layout(repo).get("historical_releases", ())
+    historical = bool(definition.reference_base_release) or dataset_id in load_layout(repo).get("historical_releases", ())
     source_root = None
     if materialize_root is not None or historical:
         from eval_general_e2e.datasets.workspaces import materialize_verified_workspaces

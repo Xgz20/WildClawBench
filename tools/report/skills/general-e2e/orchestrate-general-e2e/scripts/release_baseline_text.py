@@ -11,6 +11,7 @@ V4_SOURCE='ec04d3539c64efaf0909e4c0772164e39fa30c835d389eff46d2c5becaa59fe1'
 V4_DATASET={'id':'general-custom70-v4','digest':'914783354b23efa4f814342187ebe931df76cbcb0b2ea3dd85bd3f5705f485ff'}
 V5_DATASET={'id': 'general-custom70-v5', 'digest': '8503a341fc496b88e1b8e368105e2d700360e026fa5c22578a819f0beb748a6d'}
 V6_DATASET={'id':'general-custom70-v6','digest':'20f9383bd124402703bf106d5d306cf64674cac6f83d1f7daa8e1859c3e03288'}
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 V3_DATASET={'id':'general-custom70-v3','digest':'2a9ebd7ee9330a6d7fd7261df44275e8980eb95275b0ada2c80b4005573132b7'}
 
 def registry(contract_sha=None):
@@ -29,7 +30,7 @@ def registry(contract_sha=None):
 def marker(contract,contract_sha,dataset):
     row=registry(contract_sha)
     binding={k:dataset.get(k) for k in ['id','digest']}
-    dataset_matches=(binding in [V3_DATASET,V4_DATASET,V5_DATASET,V6_DATASET] if contract_sha==V4_CONTRACT else binding==row['dataset'])
+    dataset_matches=(binding in [V3_DATASET,V4_DATASET,V5_DATASET,V6_DATASET,V7_DATASET] if contract_sha==V4_CONTRACT else binding==row['dataset'])
     if (contract.get('task_id')==row['task_id'] and contract_sha==row['contract_sha256']
             and dataset_matches
             and hashlib.sha256(contract.get('automated_checks','').encode()).hexdigest()==row['source_sha256']):

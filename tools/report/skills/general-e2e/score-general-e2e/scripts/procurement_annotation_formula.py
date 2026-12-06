@@ -8,6 +8,7 @@ CONTRACT='64ba6743b737870353efc5aebec923ae82f018b6d8bf36583709b142d5515a34'
 SOURCE='7117b998478660abcb33c78c87074e0f0e89b496cfb7beb632e37a61432c979b'
 BASE='249c58ced38141fe9a1070ec004f338804f7cf993f5d04b8c55a7edcfa5c2c7e'
 DATASET={'id':'general-custom70-v6','digest':'20f9383bd124402703bf106d5d306cf64674cac6f83d1f7daa8e1859c3e03288'}
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 PROFILE='procurement-native-annotation-errors-and-quantity-total/v1'
 
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -29,7 +30,7 @@ def probe_lock():
 
 def marker(contract,contract_sha,dataset,*,probe=None):
     if (contract.get('task_id')!=TASK or contract_sha!=CONTRACT
-            or {k:dataset.get(k) for k in DATASET}!=DATASET
+            or {k:dataset.get(k) for k in DATASET} not in (DATASET, V7_DATASET)
             or hashlib.sha256(contract.get('automated_checks','').encode()).hexdigest()!=SOURCE):return None
     probe=probe_lock() if probe is None else probe
     if probe is None:return None

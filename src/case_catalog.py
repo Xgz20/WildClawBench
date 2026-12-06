@@ -99,7 +99,7 @@ def current_cases(repo: Path, dataset: str, entry: dict | None = None) -> list[d
     return list(rows.values())
 
 
-def releases(repo: Path, entry: dict) -> list[dict]:
+def releases(repo: Path, entry: dict, *, include_archived_documents: bool = False) -> list[dict]:
     if entry.get("web_release"):
         from src.wildclawbench_web3d.releases import load_release
         lock = load_release(repo, entry)
@@ -111,7 +111,8 @@ def releases(repo: Path, entry: dict) -> list[dict]:
     definition = catalog[series]
     if definition.get("kind") == "alias":
         default = definition["default_release"]
-        paths = {default: catalog[default]["manifest"]}
+        archived = definition.get("archived_documents", []) if include_archived_documents else []
+        paths = {key: catalog[key]["manifest"] for key in (*archived, default)}
     else:
         definition = load_mapping(repository_path(repo, definition["definition"], label="dataset definition"))
         default = definition["default_release"]
@@ -190,9 +191,9 @@ def document(repo: Path, dataset: str, task_id: str, release: str | None = None,
         text = task_path.read_text(encoding="utf-8")
     elif release:
         from src.e2e.preparation import _general_catalog
-        if release not in {item["id"] for item in releases(repo, dataset_entry(repo, dataset))}:
+        if release not in {item["id"] for item in releases(repo, entry, include_archived_documents=True)}:
             raise ValueError("CASE_LIBRARY_RELEASE_UNKNOWN")
-        tasks, members, _ = _general_catalog(repo, release)
+        tasks, members, _ = _general_catalog(repo, release, allow_archived_document=True)
         task = next((row for row in tasks if row["task_id"] == task_id and "invalid" not in row["tags"]), None)
         if task is None:
             raise ValueError("CASE_LIBRARY_TASK_UNKNOWN")

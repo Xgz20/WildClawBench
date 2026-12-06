@@ -7,6 +7,7 @@ CONTRACT='da305783b6cd1427d8e5f59922310896bdf55c4520093da1aaea34240c24bcf2'
 SOURCE='0df6363a8bb5cc0f1f27fc30e6c62f02a84212e67cc43351eee5767ec6dc87c7'
 BASE='e70fa8f963704f5f48d4957abb8986d0ecc6145d0fc8142e252dc7896dcad8de'
 DATASET={'id':'general-custom70-v6','digest':'20f9383bd124402703bf106d5d306cf64674cac6f83d1f7daa8e1859c3e03288'}
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 PROFILE='work-order-explicit-equivalent-headers/v2'
 ERROR_KIND='work-order-native-equivalent-header-review/v1'
 HEADERS={'分摊生产工时':'actual','排期偏差异常':'flags','缺陷率异常':'flags',
@@ -14,7 +15,7 @@ HEADERS={'分摊生产工时':'actual','排期偏差异常':'flags','缺陷率�
 
 def marker(contract,sha,dataset):
     if (contract.get('task_id')==TASK and sha==CONTRACT
-            and {k:dataset.get(k) for k in DATASET}==DATASET
+            and {k:dataset.get(k) for k in DATASET} in (DATASET, V7_DATASET)
             and hashlib.sha256(contract.get('automated_checks','').encode()).hexdigest()==SOURCE):
         return {'profile':PROFILE,'contract_sha256':CONTRACT,'source_sha256':SOURCE,
                 'base_effective_source_sha256':BASE,'headers':HEADERS,

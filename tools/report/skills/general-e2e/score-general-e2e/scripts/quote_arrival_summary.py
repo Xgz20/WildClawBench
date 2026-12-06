@@ -8,6 +8,7 @@ CONTRACT='35838d318be427d0d292b7ae866761c4a66f0ada24c977e69ea4e15d9607fb13'
 SOURCE='9db04e9b4d6dd9abbfbe990454b84022847355ca37093c52109770674ba4a5ee'
 BASE='530705542b2aca0a8c638f2ad642e4bc996c4feaae9a63b5ea832867eb0567e0'
 DATASET={'id':'general-custom70-v6','digest':'20f9383bd124402703bf106d5d306cf64674cac6f83d1f7daa8e1859c3e03288'}
+V7_DATASET = {'id': 'general-custom70-v7', 'digest': 'cfaa08831ec07aef88e30922c33c6e0711bf53b4ea3dd8e2c0a5ca11979cef43'}
 PROFILE_V1='quote-explicit-arrival-and-mode-summary/v1'
 PROFILE='quote-explicit-arrival-and-mode-summary/v2'
 V1_EFFECTIVE='f34b07bdbe29b1ca41121f453806d056cdb17d268345718405bd8958a4a604ed'
@@ -18,7 +19,7 @@ def marker(contract,sha,dataset,*,profile=None):
     profile=PROFILE if profile is None else profile
     if profile not in {PROFILE_V1,PROFILE}:return None
     if (contract.get('task_id')==TASK and sha==CONTRACT
-            and {k:dataset.get(k) for k in DATASET}==DATASET
+            and {k:dataset.get(k) for k in DATASET} in (DATASET, V7_DATASET)
             and hashlib.sha256(contract.get('automated_checks','').encode()).hexdigest()==SOURCE):
         return {'profile':profile,'contract_sha256':CONTRACT,'source_sha256':SOURCE,
                 'base_effective_source_sha256':BASE,'heading':({'Estimated arrival time':'elapsed'} if profile==PROFILE_V1 else {'Estimated arrival time':'elapsed','Est. delivery incl. lead time':'elapsed'}),

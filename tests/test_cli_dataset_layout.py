@@ -54,7 +54,7 @@ class CLIDatasetLayoutTests(unittest.TestCase):
     def test_legacy_and_catalog_selectors_match_exact_frozen_membership(self):
         for dataset_id, alias, count in (
             ("general-custom60-v1", "general-regression", 60),
-            ("general-custom70-v6", "general-work", 70),
+            ("general-custom70-v7", "general-work", 70),
         ):
             with self.subTest(dataset=dataset_id):
                 manifest = json.loads((run_batch.ROOT_DIR / "eval_general_e2e/datasets/manifests"
