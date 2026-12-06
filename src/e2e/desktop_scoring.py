@@ -99,6 +99,17 @@ def _config(value):
         raise E2EError("DESKTOP_SCORER_MODEL_INVALID")
     config = {key: value.get(key) for key in ("model", "template", "concurrency", "timeout_seconds")}
     config["harness"] = harness
+    if value.get("score_skill_dir") or value.get("score_skill_inventory_sha256"):
+        directory, expected = value.get("score_skill_dir"), value.get("score_skill_inventory_sha256")
+        if not isinstance(directory, str) or not directory or not isinstance(expected, str):
+            raise E2EError("DESKTOP_SCORE_SKILL_BINDING_REQUIRED")
+        source = Path(directory).expanduser().resolve(strict=True)
+        metadata = read_json(source / "skill-metadata.json")
+        if metadata.get("name") != SKILLS["general"] or metadata.get("contract_version") != "general-e2e-contract-v1":
+            raise E2EError("DESKTOP_SCORE_SKILL_INCOMPATIBLE")
+        if digest(inventory(source)) != expected:
+            raise E2EError("DESKTOP_SCORE_SKILL_DRIFT")
+        config.update(score_skill_dir=str(source), score_skill_inventory_sha256=expected)
     effort = value.get("reasoning_effort")
     if harness == "chatgpt-desktop":
         if effort not in {"low", "high"}:
@@ -217,7 +228,14 @@ def _prepare(batch, item, work, attempt, config):
     tooling.mkdir()
     skill = Path(handoff["installed_skills"]) / SKILLS[scene]
     installed = tooling / SKILLS[scene]
-    _copy(skill, installed)
+    if scene == "general" and config.get("score_skill_dir"):
+        from .headless import _install_score_skill
+        source = Path(config["score_skill_dir"])
+        if digest(inventory(source)) != config["score_skill_inventory_sha256"]:
+            raise E2EError("DESKTOP_SCORE_SKILL_DRIFT")
+        _install_score_skill(source, installed, work / "score-skill-packages")
+    else:
+        _copy(skill, installed)
     files = _files(installed)
     metadata = read_json(installed / "skill-metadata.json")
     lock = {"name": SKILLS[scene], "version": metadata["version"], "files": files,
@@ -506,7 +524,15 @@ def _read_general(work, returned, context, attempt, model, *, needs_agent=True):
     target.parent.mkdir(exist_ok=True)
     if not target.exists():
         _copy(candidate.parent, target)
-    skill = Path(context["installed_skills"]) / SKILLS["general"] / "scripts/score_general_e2e.py"
+    # Use the exact Skill sent to this scorer, including selected upgrades.
+    prepared = work / "input/execution/workspace/desktop-scoring-tooling"
+    lock_file = prepared / "skill-lock.json"
+    skill_root = Path(context["installed_skills"]) / SKILLS["general"]
+    if lock_file.is_file():
+        skill_root = prepared / SKILLS["general"]
+        if digest(_files(skill_root)) != read_json(lock_file)["inventory_sha256"]:
+            raise E2EError("DESKTOP_SCORE_SKILL_DRIFT")
+    skill = skill_root / "scripts/score_general_e2e.py"
     with (target / "score.json").open(encoding="utf-8") as stream:
         score = json.load(stream)
     if score.get("identity", {}).get("attempt_id") != attempt or (needs_agent and (score.get("judge") or {}).get("model") != model):

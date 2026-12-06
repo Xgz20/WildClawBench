@@ -793,3 +793,42 @@ def test_general_return_diagnoses_an_unbound_replacement_attempt(tmp_path):
     assert diagnostic["expected_attempt"] == "desk-original"
     assert diagnostic["returned_attempts"] == ["desk-original-r4"]
     assert not (tmp_path / "attempts").exists()
+
+
+
+def test_desktop_regrade_verifies_with_the_selected_skill(tmp_path, monkeypatch):
+    import pytest
+
+    work = tmp_path / "work"
+    context = work / "context"
+    context.mkdir(parents=True)
+    (context / "execution.json").write_text("{}")
+    (context / "scoring.zip").write_text("frozen bytes")
+    selected_skill = work / "input/execution/workspace/desktop-scoring-tooling/score-general-e2e"
+    entry = selected_skill / "scripts/score_general_e2e.py"
+    entry.parent.mkdir(parents=True)
+    entry.write_text("# selected verifier")
+    atomic_json(selected_skill.parent / "skill-lock.json", {
+        "inventory_sha256": digest(scoring._files(selected_skill)),
+    })
+    returned = tmp_path / "returned"
+    source = returned / "attempts/desk-fixed"
+    source.mkdir(parents=True)
+    atomic_json(source / "score.json", {
+        "identity": {"attempt_id": "desk-fixed"}, "judge": {"model": CONFIG["model"]},
+        "result": {"valid": True, "total_score": 0.8},
+    })
+    atomic_json(source / "attempt-manifest.json", {"source": {
+        "execution_record_sha256": file_sha256(context / "execution.json"),
+        "scoring_package_sha256": file_sha256(context / "scoring.zip"),
+    }})
+    handoff = {"installed_skills": str(tmp_path / "frozen"), "execution_record": "execution.json",
+               "scoring_package": "scoring.zip"}
+    verify = Mock(return_value='{"status":"PASS"}')
+    monkeypatch.setattr(scoring, "_run", verify)
+    monkeypatch.setattr(scoring, "restore_general_permissions", lambda _: {})
+    assert scoring._read_general(work, returned, handoff, "desk-fixed", CONFIG["model"])[1] == 0.8
+    assert verify.call_args.args[0][1] == entry
+    entry.write_text("# bytes changed")
+    with pytest.raises(E2EError, match="DESKTOP_SCORE_SKILL_DRIFT"):
+        scoring._read_general(work, returned, handoff, "desk-fixed", CONFIG["model"])

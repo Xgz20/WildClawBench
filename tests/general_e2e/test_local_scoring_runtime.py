@@ -4,13 +4,14 @@ import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import warnings
@@ -43,6 +44,27 @@ def load_module(name: str, path: Path):
 
 
 RUNTIME = load_module("wildclawbench_local_scoring_runtime_test", SCRIPT_PATH)
+
+
+def test_windows_rule_worker_finds_system_powershell_with_restricted_path():
+    def get_system_directory(buffer, size):
+        buffer.value = r"C:\Windows\System32"
+        return len(buffer.value)
+
+    windows_os = SimpleNamespace(name="nt", pathsep=";", environ={
+        "PATH": r"C:\untrusted-tools", "SYSTEMROOT": r"C:\Windows",
+        "PATHEXT": ".COM;.EXE", "AGENTCUBE_AUTH_TOKEN": "test-credential",
+    })
+    kernel32 = SimpleNamespace(GetSystemDirectoryW=get_system_directory)
+    with patch.object(RUNTIME, "os", windows_os), patch.object(
+        RUNTIME.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True,
+    ):
+        env = RUNTIME._sanitized_environment(PureWindowsPath(r"C:\scorer\venv\python.exe"))
+
+    assert env["PATH"].split(";") == [
+        r"C:\scorer\venv", r"C:\Windows\System32", r"C:\Windows\System32\WindowsPowerShell\v1.0",
+    ]
+    assert "AGENTCUBE_AUTH_TOKEN" not in env
 
 
 def sha256_bytes(value: bytes) -> str:
