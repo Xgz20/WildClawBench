@@ -113,6 +113,7 @@ def describe(repo: Path) -> dict:
             "scoring-round-withdrawal-v1",
             "case-attention-isolation-v1",
             "execution-attention-reconcile-v1",
+            "execution-attention-reconcile-batch-v1",
             "execution-recovery-upgrade-v1",
             "execution-recovery-completion-v1",
             "dispatch-controls-v1",

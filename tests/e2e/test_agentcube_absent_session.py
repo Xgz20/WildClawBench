@@ -33,3 +33,15 @@ class AbsentSessionTests(unittest.TestCase):
                               ("sessionId original not found", 10005)]:
             with self.subTest(message=message, code=code), self.assertRaises(PlatformError):
                 self.client(message, code).confirm_session_absent("original")
+
+    def test_inspection_only_reports_present_for_exact_session(self):
+        client = self.client("ok", 0)
+        response = client._request.return_value
+        response.json.return_value = {"code": 0, "data": {"sessionId": "original", "status": "running"}}
+        self.assertEqual(client.inspect_session("original")["disposition"], "present")
+        with self.assertRaises(PlatformError):
+            client.confirm_session_absent("original")
+        response.json.return_value["data"]["sessionId"] = "different"
+        with self.assertRaises(PlatformError):
+            client.inspect_session("original")
+        self.assertTrue(all(call.args[0] == "GET" for call in client._request.call_args_list))

@@ -175,6 +175,11 @@ def build_parser() -> argparse.ArgumentParser:
     attention.add_argument('--expected-session-id', required=True)
     attention.add_argument('--request-id', required=True)
     attention.add_argument('--cancel-original', action='store_true')
+    attention_batch = commands.add_parser('reconcile-attention-batch', help='批量核验原沙箱，保留各轮回执')
+    _batch(attention_batch)
+    _agentcube(attention_batch)
+    attention_batch.add_argument('--targets', type=Path, required=True)
+    attention_batch.add_argument('--request-id', required=True)
     restore = commands.add_parser("restore", help="从原始备份生成新的本地工作副本")
     _batch(restore)
     restore.add_argument("--execution-key", required=True)
@@ -390,6 +395,16 @@ def _reconcile_attention(args):
         cancel_original=args.cancel_original)
 
 
+def _reconcile_attention_batch(args):
+    from .agentcube import AgentCubeConfig
+    from .attention import inspect_attention_batch
+    request = read_json(args.targets)
+    if set(request) != {"rounds"}:
+        raise E2EError("ATTENTION_BATCH_INVALID_TARGETS")
+    return inspect_attention_batch(_batch_root(args), request["rounds"], args.request_id,
+                                   AgentCubeConfig.load(args.agentcube_config))
+
+
 def _retention_reap(args):
     import time
     from .agentcube import AgentCubeConfig
@@ -593,7 +608,8 @@ def main(argv=None) -> int:
             return 2
     handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "drain-rerun": _drain_rerun, "execution-history": _execution_history,
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup, "retention-reap": _retention_reap,
-                "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "validate-preprocess": _validate_preprocess,
+                "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "reconcile-attention-batch": _reconcile_attention_batch,
+                "validate-preprocess": _validate_preprocess,
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score, "desktop-score": _desktop_score, "general-report": _general_report,
                 **{name: _public_command for name in ("describe", "catalog", "preflight", "events", "artifacts", "environment-status", "inspect-preprocess-asset", "recovery-check")}}
     try:

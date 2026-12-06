@@ -115,3 +115,65 @@ def test_machine_command_returns_resolution_receipt_not_execution_snapshot(atten
     assert receipt['data']['schema']=='wildclawbench.execution-attention-reconciliation/v1'
     assert receipt['data']['can_rerun'] and 'executions' not in receipt['data']
     client.delete_session.assert_not_called();client.submit_job.assert_not_called()
+
+
+def test_bulk_inspect_preserves_partial_progress_and_never_reissues_or_deletes(attention):
+    from src.e2e.attention import inspect_attention_batch
+
+    fixture, store, first, client = attention
+    more = store.rows()[1:4]
+    for row, session in zip(more, ("still-running", "lookup-error", "other-attempt")):
+        store.update(row["key"], "NEEDS_ATTENTION", resource_held=True, session_id=session,
+                     runtime=fixture.config.public(), dispatch_armed_at="sent")
+    rows = store.rows()[:4]
+    targets = [{"execution_key": row["key"], "expected_attempt_id": row["attempt_id"],
+                "expected_session_id": row["session_id"]} for row in rows]
+    targets[-1]["expected_attempt_id"] = "stale"
+
+    def inspect(session):
+        if session == "lookup-error":
+            raise PlatformError("network failure")
+        if session == "still-running":
+            return {"confirmed": False, "session_id": session, "disposition": "present"}
+        return {"confirmed": True, "session_id": session, "disposition": "already_absent"}
+
+    client.inspect_session.side_effect = inspect
+    before = store.rows()[4:]
+    outcome = inspect_attention_batch(fixture.root, targets, "bulk-request", fixture.config, client_factory=lambda _: client)
+    assert [row["status"] for row in outcome["rows"]] == ["reconciled", "present", "unconfirmed", "skipped"]
+    assert [store.get(row["key"])["resource_held"] for row in rows] == [False, True, True, True]
+    assert store.rows()[4:] == before
+    assert store.get(first["key"])["preservation_error"] == "FAILED_EXECUTION_COLLECTION_INCOMPLETE"
+    retried = inspect_attention_batch(fixture.root, targets, "bulk-request", fixture.config, client_factory=lambda _: client)
+    assert retried["rows"][0]["status"] == "already_reconciled"
+    requested = [call.args[0] for call in client.inspect_session.call_args_list]
+    assert requested.count("original-session") == 1
+    assert "other-attempt" not in requested
+    client.create_session.assert_not_called()
+    client.submit_job.assert_not_called()
+    client.delete_session.assert_not_called()
+
+
+def test_bulk_machine_command_is_inspect_only(attention, monkeypatch, capsys):
+    import json
+    from src.e2e import attention as module
+    from src.e2e.cli import main
+
+    fixture, _, row, client = attention
+    target = fixture.root.parent / "batches" / fixture.root.name
+    target.parent.mkdir()
+    fixture.root.rename(target)
+    fixture.root = target
+    path = target.parent / "targets.json"
+    path.write_text(json.dumps({"rounds": [{"execution_key": row["key"], "expected_attempt_id": row["attempt_id"],
+                                            "expected_session_id": "original-session"}]}))
+    monkeypatch.setattr(AgentCubeConfig, "load", lambda _: fixture.config)
+    monkeypatch.setattr(module, "AgentCubeClient", lambda _: client)
+    client.inspect_session.return_value = {"confirmed": True, "session_id": "original-session",
+                                            "disposition": "already_absent"}
+    assert main(["--api-version", "1", "reconcile-attention-batch", "--workspace-root", str(target.parent.parent),
+                 "--batch-id", target.name, "--targets", str(path), "--request-id", "cli-bulk"]) == 0
+    reply = json.loads(capsys.readouterr().out)
+    assert reply["data"]["schema"] == module.BATCH_SCHEMA
+    assert reply["data"]["rows"][0]["status"] == "reconciled"
+    client.delete_session.assert_not_called()

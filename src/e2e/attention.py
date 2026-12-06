@@ -1,12 +1,36 @@
-"""Resolve one stopped observer's resource uncertainty without dispatching work."""
+"""Reconcile stopped execution observers without dispatching work."""
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .agentcube import AgentCubeConfig, AgentCubeClient, PlatformError
 from .common import E2EError, atomic_json, digest, identifier, inside, utc_now
-from .store import BatchStore, controller_lock
+from .store import BatchStore, controller_lock, refresh_controller_heartbeat
 
 CAPABILITY = 'execution-attention-reconcile-v1'
 SCHEMA = 'wildclawbench.execution-attention-reconciliation/v1'
+
+
+BATCH_CAPABILITY = "execution-attention-reconcile-batch-v1"
+BATCH_SCHEMA = "wildclawbench.execution-attention-batch-reconciliation/v1"
+INSPECTION_WORKERS = 5
+
+
+def _frozen_config(row, config):
+    runtime = row.get("runtime")
+    if (not row.get("session_id") or not isinstance(runtime, dict)
+            or any(runtime.get(key) != getattr(config, key)
+                   for key in ("user_id", "app_id", "workload_manager_url", "router_url"))):
+        raise E2EError("ATTENTION_RUNTIME_IDENTITY_MISMATCH")
+    try:
+        return AgentCubeConfig(**{**runtime, "auth_token": config.auth_token})
+    except (TypeError, ValueError) as exc:
+        raise E2EError("ATTENTION_RUNTIME_IDENTITY_MISMATCH") from exc
+
+
+def _publish_absence(store, key, receipt):
+    store.update(key, "NEEDS_ATTENTION", resource_held=False, cleanup=receipt["proof"],
+                 attention_reconciliation={field: receipt[field] for field in
+                     ("schema", "status", "checked_at", "cancel_original", "attempt_id", "session_id")})
 
 
 def reconcile_attention(root: Path, execution_key: str, expected_attempt_id: str, expected_session_id: str,
@@ -25,15 +49,11 @@ def reconcile_attention(root: Path, execution_key: str, expected_attempt_id: str
                   'session_id': expected_session_id, 'cancel_original': bool(cancel_original)}
         if not row['resource_held']:
             return {**result, 'status': 'already_reconciled', 'resource_held': False, 'can_rerun': True}
-        runtime = row.get('runtime')
-        if not expected_session_id or not runtime or any(runtime.get(key) != getattr(config, key)
-                for key in ('user_id', 'app_id', 'workload_manager_url', 'router_url')):
-            raise E2EError('ATTENTION_RUNTIME_IDENTITY_MISMATCH')
-        frozen = AgentCubeConfig(**{**runtime, 'auth_token': config.auth_token})
+        frozen = _frozen_config(row, config)
         # This journal is outside staging/original. Existing collected evidence
         # stays in the old execution directory when a later rerun gets a new ID.
         journal = inside(root, row['execution_root']) / 'control' / ('attention-' + request_id + '.json')
-        before = {**result, 'requested_at': utc_now(), 'runtime_sha256': digest(runtime),
+        before = {**result, 'requested_at': utc_now(), 'runtime_sha256': digest(row['runtime']),
                   'prior_phase': row['phase'], 'prior_error': row.get('error'),
                   'prior_preservation_error': row.get('preservation_error'),
                   'execution_root': row['execution_root'], 'status': 'checking'}
@@ -70,8 +90,93 @@ def reconcile_attention(root: Path, execution_key: str, expected_attempt_id: str
         receipt = {**before, 'status': 'reconciled', 'resource_held': False, 'can_rerun': True,
                    'proof': proof, 'checked_at': utc_now()}
         atomic_json(journal, receipt)
-        store.update(execution_key, 'NEEDS_ATTENTION', resource_held=False, cleanup=proof,
-                     attention_reconciliation={key: receipt[key] for key in
-                         ('schema', 'status', 'checked_at', 'cancel_original', 'attempt_id', 'session_id')})
+        _publish_absence(store, execution_key, receipt)
         store.export_events()
         return receipt
+
+
+def _inspect_session(frozen, sid, client_factory):
+    client = None
+    try:
+        client = client_factory(frozen)
+        proof = client.inspect_session(sid)
+        if proof.get("session_id") == sid:
+            if proof.get("confirmed") is True and proof.get("disposition") == "already_absent":
+                return "reconciled", proof
+            if proof.get("confirmed") is False and proof.get("disposition") == "present":
+                return "present", None
+    except (PlatformError, OSError, ValueError):
+        pass
+    finally:
+        if client is not None:
+            client.close()
+    return "unconfirmed", None
+
+
+def inspect_attention_batch(root, targets, request_id, config, *, client_factory=None):
+    from .engine import load_batch
+    from .common import read_json
+
+    load_batch(root)
+    identifier(request_id, "request_id")
+    fields = ("execution_key", "expected_attempt_id", "expected_session_id")
+    if (not isinstance(targets, list) or not targets or any(
+            not isinstance(target, dict) or set(target) != set(fields)
+            or any(not isinstance(target[field], str) or not target[field] for field in fields)
+            for target in targets)):
+        raise E2EError("ATTENTION_BATCH_INVALID_TARGETS")
+    if len({target["execution_key"] for target in targets}) != len(targets):
+        raise E2EError("ATTENTION_BATCH_DUPLICATE_EXECUTION")
+
+    store = BatchStore(root)
+    client_factory = client_factory or AgentCubeClient
+    results = {}
+    with controller_lock(root) as owner, ThreadPoolExecutor(max_workers=INSPECTION_WORKERS) as pool:
+        active = {}
+        for target in targets:
+            key, attempt, sid = (target[field] for field in fields)
+            receipt = {"schema": SCHEMA, "execution_key": key, "attempt_id": attempt,
+                       "session_id": sid, "cancel_original": False}
+            try:
+                row = store.get(key)
+            except E2EError:
+                results[key] = {**receipt, "status": "skipped", "reason": "execution_changed"}
+                continue
+            if row["attempt_id"] != attempt or row.get("session_id") != sid or row["phase"] != "NEEDS_ATTENTION":
+                results[key] = {**receipt, "status": "skipped", "reason": "execution_changed"}
+                continue
+            if not row["resource_held"]:
+                results[key] = {**receipt, "status": "already_reconciled", "resource_held": False}
+                continue
+            try:
+                frozen = _frozen_config(row, config)
+            except E2EError:
+                results[key] = {**receipt, "status": "unconfirmed", "resource_held": True,
+                                "reason": "runtime_identity_mismatch"}
+                continue
+            journal = inside(root, row["execution_root"]) / "control" / ("attention-" + request_id + ".json")
+            before = {**receipt, "status": "checking", "requested_at": utc_now(),
+                      "runtime_sha256": digest(row["runtime"]), "prior_phase": row["phase"],
+                      "execution_root": row["execution_root"]}
+            if journal.is_file():
+                saved = read_json(journal)
+                if any(saved.get(field) != value for field, value in receipt.items()):
+                    results[key] = {**receipt, "status": "skipped", "reason": "request_conflict"}
+                    continue
+            atomic_json(journal, before)
+            active[pool.submit(_inspect_session, frozen, sid, client_factory)] = (key, journal, before)
+        for future in as_completed(active):
+            key, journal, before = active[future]
+            refresh_controller_heartbeat(root, owner)
+            state, proof = future.result()
+            result = {**before, "status": state, "resource_held": state != "reconciled", "checked_at": utc_now()}
+            if state == "reconciled":
+                result["proof"] = proof
+            elif state == "unconfirmed":
+                result["reason"] = "session_lookup_unconfirmed"
+            atomic_json(journal, result)
+            if state == "reconciled":
+                _publish_absence(store, key, result)
+            results[key] = result
+        store.export_events()
+    return {"schema": BATCH_SCHEMA, "rows": [results[target["execution_key"]] for target in targets]}

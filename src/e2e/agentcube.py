@@ -217,19 +217,28 @@ class AgentCubeClient:
         return {"http_status": response.status_code, "response": redact(body, self.config.auth_token),
                 "confirmed": response.status_code != 202}
 
-    def confirm_session_absent(self, sid: str) -> dict:
+    def inspect_session(self, sid: str) -> dict:
         response = self._request("GET", self.config.workload_manager_url.rstrip("/")
                                  + "/v1/sandbox/sessions/" + quote(sid, safe=""), timeout=30)
         try:
             body = response.json()
         except ValueError as error:
             raise PlatformError("SESSION_ABSENCE_NOT_CONFIRMED") from error
-        if (response.status_code != 200 or not isinstance(body, dict)
-                or body.get("code") != 10001 or body.get("data") is not None
-                or body.get("msg") != "sessionId " + sid + " not found"):
+        if response.status_code != 200 or not isinstance(body, dict):
             raise PlatformError("SESSION_ABSENCE_NOT_CONFIRMED")
-        return {"confirmed": True, "session_id": sid, "http_status": 200,
-                "platform_code": 10001, "disposition": "already_absent"}
+        code, data = body.get("code"), body.get("data")
+        if type(code) is int and code == 10001 and data is None and body.get("msg") == f"sessionId {sid} not found":
+            return {"confirmed": True, "session_id": sid, "http_status": 200,
+                    "platform_code": 10001, "disposition": "already_absent"}
+        if type(code) is int and code == 0 and isinstance(data, dict) and data.get("sessionId") == sid:
+            return {"confirmed": False, "session_id": sid, "http_status": 200, "disposition": "present"}
+        raise PlatformError("SESSION_ABSENCE_NOT_CONFIRMED")
+
+    def confirm_session_absent(self, sid: str) -> dict:
+        result = self.inspect_session(sid)
+        if not result["confirmed"]:
+            raise PlatformError("SESSION_ABSENCE_NOT_CONFIRMED")
+        return result
 
     def execute(self, sid: str, command: str, timeout=30) -> dict:
         response = self._request("POST", self.picod + "/execute", sid=sid, timeout=timeout + 5,
