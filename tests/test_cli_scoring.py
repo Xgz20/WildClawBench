@@ -177,3 +177,27 @@ class CliScoringTests(unittest.TestCase):
             result = _load_resume_result(root, task, 'model-x', False, False)
             self.assertEqual(result['scoring_status'], 'pending')
             self.assertNotIn('_reliability_rerun', task)
+
+
+def test_missing_report_pair_resolves_readability_only_when_absence_is_verified(tmp_path, monkeypatch):
+    from src.utils import grading
+    from src.wildclawbench_grading_core.criterion_states import validate_semantic_response
+
+    criteria = [{"key": "c6_readability", "weight": 1}]
+    response = {"scores": {"c6_readability": None}, "criterion_statuses": {
+        "c6_readability": {"status": "evidence_insufficient", "reason": "无法核验两版交付"}},
+        "claim_reviews": {}}
+    monkeypatch.setattr(grading, "_exec_container_grade", lambda *a, **kw: ({"c1_files": 0, "overall_score": 0}, None))
+    monkeypatch.setattr(grading, "_grade_llm_rubric",
+                        lambda *a, **kw: validate_semantic_response(response, criteria))
+    settings = {"task_id": "fixture", "automated_checks": "def grade(): pass", "output_dir": tmp_path,
+                "rubric_criteria": criteria, "grading_weights": {"automated": .4, "llm_judge": .6},
+                "judge_evidence": {"semantic_status_profile": "evidence-aware-v1"}}
+
+    unconfirmed = grading.run_grading(**settings)
+    assert unconfirmed["overall_score"] is None
+    assert unconfirmed["_grading"]["unresolved_criteria"] == ["c6_readability"]
+
+    confirmed = grading.run_grading(**settings, missing_report_pair=("results/project_report.docx", "results/project_report.pdf"))
+    assert confirmed["overall_score"] == 0
+    assert confirmed["_grading"]["criterion_statuses"]["c6_readability"]["status"] == "fail"

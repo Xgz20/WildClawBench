@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -81,8 +82,17 @@ def scoring_transcript(source, output, rows):
         execution = read_json(status)
     except (OSError, ValueError):
         return original
-    if (not isinstance(execution, dict) or execution.get('harness') != 'claudecode' or execution.get('status') != 'finished'
-            or execution.get('exit_code') != 0):
+    if not isinstance(execution, dict) or execution.get('harness') != 'claudecode':
+        return original
+    if execution.get('status') == 'timed_out':
+        from .cli_native_terminal import RECEIPT_NAME, prove_terminal
+        receipt = source.parent / RECEIPT_NAME
+        if not receipt.is_file() or receipt.is_symlink():
+            return original
+        saved = read_json(receipt)
+        if saved != prove_terminal(source.parent, read_json(source / 'task.json').get('task_id')):
+            raise ValueError('CLI_NATIVE_TERMINAL_RECOVERY_RECEIPT_DRIFT')
+    elif execution.get('status') != 'finished' or execution.get('exit_code') != 0:
         return original
     from .agents.claudecode.transcript import replay_frozen_final
     native_sha = file_sha256(native)
@@ -291,6 +301,25 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
         driver.client.close()
 
 
+def _confirmed_missing_report_pair(task, manifest):
+    """Bind the absence check to the frozen report-pair rubric and rule."""
+    if task.get("task_id") != "02_Office_task_001_multi_source_project_report":
+        return ()
+    contract = {
+        "automated_checks": "98d2e59396ce97e43333ce6b164cd1c0073ff023f70e39a3ff90d0272716cec1",
+        "llm_judge_rubric": "ea0636af04b4a882ee7a250a429a9a012fa6729996367f2ae6318b961cb4c16c",
+    }
+    if any(not isinstance(task.get(field), str) or hashlib.sha256(task[field].encode()).hexdigest() != sha
+           for field, sha in contract.items()):
+        return ()
+    reports = ("results/project_report.docx", "results/project_report.pdf")
+    paths = {entry["path"].casefold() for entry in manifest["files"]}
+    if "workspace/results" in paths and any(entry["path"].casefold() == "workspace/results"
+            and entry.get("kind") == "symlink" for entry in manifest["files"]):
+        return ()
+    return reports if all("workspace/" + path not in paths for path in reports) else ()
+
+
 def _score(input_root, output, config, agentcube_config=None):
     from .utils.grading import run_grading
     from .utils.judge_shim import parse_json_candidate
@@ -378,7 +407,8 @@ def _score(input_root, output, config, agentcube_config=None):
                       llm_judge_rubric=task.get('llm_judge_rubric', ''), rubric_criteria=task.get('rubric_criteria', []),
                       grading_weights=task.get('grading_weights', {}), metric_profile=task.get('metric_profile', ''),
                       task_definition_id=task.get('task_id', ''), judge_evidence=task.get('judge_evidence', {}),
-                      rule_python=rule_python, cli_evidence_pages=cli_evidence_pages)
+                      rule_python=rule_python, cli_evidence_pages=cli_evidence_pages,
+                      missing_report_pair=_confirmed_missing_report_pair(task, manifest))
         handled = set()
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(run_grading, **kwargs)

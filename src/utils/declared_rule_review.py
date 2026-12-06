@@ -89,6 +89,11 @@ def digest(value):
 def validate_decisions(request,response):
     rows=response.get('decisions') if isinstance(response,dict) else None
     expected=set(request['contexts'])
+    if isinstance(rows, dict):
+        if set(rows) != expected or any(not isinstance(row, dict) or row.get('context_id') != key
+                                        for key, row in rows.items()):
+            raise ValueError('RULE_REVIEW_RESPONSE_SCOPE_MISMATCH')
+        rows = list(rows.values())
     if (not isinstance(rows,list) or len(rows)!=len(expected)
         or any(not isinstance(row,dict) for row in rows)
         or {row.get('context_id') for row in rows}!=expected):
