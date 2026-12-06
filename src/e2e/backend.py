@@ -386,15 +386,7 @@ try {
             raise E2EError("NATIVE_INVENTORY_INVALID")
         return {row["FullName"]: row for row in rows}
 
-    def _upload(self, sid):
-        if self.unit.get("workbuddy_full_access") is False:
-            raise E2EError("GENERAL_E2E_FULL_ACCESS_REQUIRED: sandbox unit requests default permissions")
-        if self.product == "workbuddy" and "permission" not in getattr(self, "ui_fields", {"permission"}):
-            raise E2EError("GENERAL_E2E_FULL_ACCESS_UNVERIFIABLE: controller permission field missing")
-        self.client.checked(sid, "mkdir -p /run/wgui /workspace/input /logs/agent /logs/artifacts")
-        self.client.windows_execute(sid, powershell("$ErrorActionPreference='Stop';New-Item -ItemType Directory -Force -Path '"
-                                                    + GUEST_WORKSPACE + "'|Out-Null"))
-        public = inside(self.batch, self.task["input_root"]) / "execution"
+    def _upload_workspace(self, sid, public):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as target:
             for path in sorted((public / "workspace").rglob("*")):
@@ -404,6 +396,17 @@ try {
         self.client.upload(sid, "/tmp/wcb-input.zip", archive.getvalue())
         unpack = "import zipfile,pathlib;pathlib.Path('/workspace/input').mkdir(parents=True,exist_ok=True);zipfile.ZipFile('/tmp/wcb-input.zip').extractall('/workspace/input')"
         self.client.checked(sid, "python3 -c " + shlex.quote(unpack), 120)
+        self._checked_job("workspace-upload", WGUI + " workspace upload --source /workspace/input --guest " + shlex.quote(GUEST_WORKSPACE))
+
+    def _upload(self, sid):
+        if self.unit.get("workbuddy_full_access") is False:
+            raise E2EError("GENERAL_E2E_FULL_ACCESS_REQUIRED: sandbox unit requests default permissions")
+        if self.product == "workbuddy" and "permission" not in getattr(self, "ui_fields", {"permission"}):
+            raise E2EError("GENERAL_E2E_FULL_ACCESS_UNVERIFIABLE: controller permission field missing")
+        self.client.checked(sid, "mkdir -p /run/wgui /workspace/input /logs/agent /logs/artifacts")
+        self.client.windows_execute(sid, powershell("$ErrorActionPreference='Stop';New-Item -ItemType Directory -Force -Path '"
+                                                    + GUEST_WORKSPACE + "'|Out-Null"))
+        public = inside(self.batch, self.task["input_root"]) / "execution"
         prompt, _ = self._prompt_input(freeze=True)
         self.client.upload(sid, "/run/wgui/instruction.txt", prompt)
         ui = {"permission": "full access"}
@@ -438,7 +441,7 @@ try {
         self.client.upload(sid, "/run/wgui/collect-request.json", json.dumps(collect).encode())
         atomic_json(self.staging / "metadata/run-request.json", request)
         atomic_json(self.staging / "metadata/collect-request.json", collect)
-        self._checked_job("workspace-upload", WGUI + " workspace upload --source /workspace/input --guest " + shlex.quote(GUEST_WORKSPACE))
+        self._upload_workspace(sid, public)
         from . import windows_workspace
         windows_workspace.install(self, sid, powershell)
         if self.product == "astudio" and not self.unit.get("custom_model") and self.unit["model"].casefold() in ASTUDIO_CATALOG_MODELS:

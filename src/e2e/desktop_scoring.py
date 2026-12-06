@@ -17,7 +17,7 @@ import time
 
 from src.wildclawbench_web3d import METRIC_PROFILE as WEB_3D_PROFILE
 
-from . import windows_preprocess
+from . import scoring_workspace, windows_preprocess
 from .agentcube import AgentCubeConfig, PlatformError, TEMPLATE_NOT_FOUND
 from .artifacts import extract_zip, inventory, remove_temporary_tree
 from .backend import (
@@ -186,7 +186,8 @@ def _prompt(scene, task_id, record, archive, attempt, config, *, metric_profile=
         f"输出根为 attempts，固定评分尝试为 {attempt}，语义协议 codex-agent-judge-v1，裁判模型 {config['model']}，推理档 {config.get('reasoning_effort', 'none')}。"
         "评分 Python 使用 desktop-scoring-tooling/installation.json 中已校验的 python；"
         "run-rules、prepare-rule-review、check-aggregation 等 --runtime-python 参数均使用这个专用虚拟环境，禁止改用系统 Python 或修改 runtime lock。"
-        "按冻结题目运行规则、证据查询和语义合分流程，完成 finalize 与 verify-score，保留 attempts 下的全部标准回执。\n"
+        "按冻结题目运行规则、证据查询和语义合分流程。遇到校验错误时在固定尝试内继续核对，保持锁定的尝试 ID，不创建带后缀的新尝试。"
+        "只有固定尝试已经生成 score.json 且 verify-score 通过后才报告已交付。若原配置无法完成，保留工具错误和日志。\n"
     )
 
 
@@ -352,6 +353,9 @@ class ScoringWorkspace:
 
 
 class ScoringDriver(ScoringWorkspace, AStudioSandboxDriver):
+    def _upload_workspace(self, sid, public):
+        scoring_workspace.upload(self, sid, public / "workspace", GUEST_WORKSPACE, WGUI, powershell)
+
     def _native_model(self):
         mapping = self.store.get(self.key).get("native_scorer_model")
         if not mapping or mapping.get("name") != self.unit["model"]:
@@ -484,10 +488,20 @@ def _run(argv, cwd, *, log=None):
 
 
 def _read_general(work, returned, context, attempt, model, *, needs_agent=True):
-    candidates = list((returned / "attempts").rglob("score.json"))
-    if len(candidates) != 1:
-        raise E2EError("DESKTOP_SCORING_GENERAL_RESULT_MISSING")
-    candidate = candidates[0]
+    attempts = returned / "attempts"
+    candidate = attempts / attempt / "score.json"
+    if candidate.is_symlink() or candidate.parent.is_symlink() or attempts.is_symlink():
+        raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
+    if not candidate.is_file():
+        alternatives = sorted(path.parent.relative_to(attempts).as_posix()
+                              for path in attempts.glob("*/score.json") if path.is_file())
+        atomic_json(work / "scoring-artifact-failure.json", {
+            "expected_attempt": attempt, "returned_attempts": alternatives,
+            "error_code": ("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH" if alternatives
+                           else "DESKTOP_SCORING_GENERAL_RESULT_MISSING"),
+        })
+        raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH" if alternatives
+                       else "DESKTOP_SCORING_GENERAL_RESULT_MISSING")
     target = work / "attempts" / attempt
     target.parent.mkdir(exist_ok=True)
     if not target.exists():
@@ -789,7 +803,12 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
                 "message": f"AgentCube 找不到评分模板 {namespace}/{config['template']}（10005）",
             }
         diagnostic = work / "scoring-verification.json"
-        if diagnostic.is_file():
+        artifact_failure = work / "scoring-artifact-failure.json"
+        if artifact_failure.is_file():
+            row["artifacts"].update(_artifacts(work, log=artifact_failure))
+            row["failure_diagnostics"] = {"domain": "scoring_verification", "occurred_at": utc_now(),
+                                           "message": "固定评分尝试未生成可核验产物（" + code + "）"}
+        elif diagnostic.is_file():
             row["artifacts"].update(_artifacts(work, log=diagnostic))
             steps = read_json(diagnostic).get("steps", [])
             if steps and steps[-1].get("error_code"):
@@ -798,7 +817,8 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
         elif driver:
             metadata = driver.staging / "metadata"
             diagnostic = next((metadata / name for name in (ASTUDIO_RUNTIME_FAILURE_LOG,
-                               "scoring-runtime-steps.jsonl", "scoring-install-failure.json")
+                               "scoring-runtime-steps.jsonl", "scoring-install-failure.json",
+                               "scoring-workspace-transfer.json")
                                if (metadata / name).is_file()), None)
             if diagnostic:
                 row["artifacts"].update(_artifacts(work, log=diagnostic))
@@ -807,6 +827,11 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
                     row["failure_diagnostics"] = {"domain": "scoring_runtime", "occurred_at": failure["occurred_at"],
                                                   "message": "AStudio 沙箱准备失败（" + failure["error_code"] + "）"}
         if driver and code == "CONTROLLER_EXECUTION_INCOMPLETE":
+            failure = (state.data.get("report") or {}).get("failure") or {}
+            stage = failure.get("stage")
+            if isinstance(stage, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", stage):
+                row["failure_diagnostics"] = {"domain": "controller", "occurred_at": utc_now(),
+                                               "message": "桌面裁判未完成（" + stage + "）"}
             row["artifacts"].update(driver.archive_incomplete_run(work))
             row.update(_incomplete_native_failure(work, row["artifacts"], driver))
         # Publish the rejection and released ownership in the same durable state.

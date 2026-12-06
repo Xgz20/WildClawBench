@@ -664,7 +664,7 @@ class DesktopScoringTests(unittest.TestCase):
     def test_general_rejects_a_score_for_a_different_frozen_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            returned = work / "returned/attempts/foreign"
+            returned = work / "returned/attempts/desk-scope"
             returned.mkdir(parents=True)
             context = work / "context"
             context.mkdir()
@@ -778,3 +778,18 @@ class DesktopScoringTests(unittest.TestCase):
             with zipfile.ZipFile(artifacts["evidence"]) as evidence:
                 audit = json.loads(evidence.read("native-visual-verification.json"))
             self.assertEqual(len(audit["screenshots"]), len(images))
+
+
+def test_general_return_diagnoses_an_unbound_replacement_attempt(tmp_path):
+    import pytest
+
+    returned = tmp_path / "returned"
+    alternate = returned / "attempts/desk-original-r4"
+    alternate.mkdir(parents=True)
+    (alternate / "score.json").write_text("{}")
+    with pytest.raises(E2EError, match="DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH"):
+        scoring._read_general(tmp_path, returned, {}, "desk-original", CONFIG["model"])
+    diagnostic = json.loads((tmp_path / "scoring-artifact-failure.json").read_text())
+    assert diagnostic["expected_attempt"] == "desk-original"
+    assert diagnostic["returned_attempts"] == ["desk-original-r4"]
+    assert not (tmp_path / "attempts").exists()
