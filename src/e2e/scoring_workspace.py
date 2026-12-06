@@ -1,0 +1,94 @@
+"""Transfer the complete AStudio scoring workspace in bounded archive parts."""
+import json
+from pathlib import Path, PureWindowsPath
+import shlex
+import shutil
+import tempfile
+import zipfile
+
+from .common import E2EError, atomic_json, file_sha256, identifier
+from .windows_preprocess import CHUNK_BYTES, CHUNKS_PER_UPLOAD, PYTHON
+
+
+def _pack(source, archive_path):
+    count = 0
+    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(source.rglob("*")):
+            if path.is_symlink():
+                # The existing workspace link transport installs these after delivery.
+                continue
+            relative = path.relative_to(source).as_posix()
+            entry = zipfile.ZipInfo(relative + ("/" if path.is_dir() else ""))
+            if path.is_dir():
+                archive.writestr(entry, b"")
+            else:
+                entry.compress_type = zipfile.ZIP_DEFLATED
+                entry.file_size = path.stat().st_size
+                with path.open("rb") as data, archive.open(entry, "w") as target:
+                    shutil.copyfileobj(data, target)
+            count += 1
+    return count
+
+
+def upload(driver, sid, source, guest_workspace, wgui, encode):
+    attempt = identifier(driver.store.get(driver.key)["attempt_id"], "attempt_id")
+    with tempfile.TemporaryDirectory(prefix="wcb-scoring-transfer-") as temporary:
+        archive = Path(temporary) / "workspace.zip"
+        entries = _pack(source, archive)
+        sha256 = file_sha256(archive)
+        transfer = attempt + "-" + sha256[:16]
+        remote = "/tmp/wcb-score-workspace-" + transfer
+        guest = PureWindowsPath(r"C:\ProgramData\WGUI\scoring-transfer") / transfer
+        metadata = driver.staging / "metadata/scoring-workspace-transfer.json"
+        progress = {"archive_sha256": sha256, "archive_bytes": archive.stat().st_size,
+                    "entries": entries, "parts": 0, "status": "transferring"}
+        atomic_json(metadata, progress)
+
+        def prepare(directory):
+            driver.checkpoint()
+            driver.client.checked(sid, "mkdir -p " + shlex.quote(directory), timeout=30)
+
+        def deliver(label):
+            source = remote + "/" + label
+            destination = guest / label
+            command = (wgui + " workspace upload --source " + shlex.quote(source)
+                       + " --guest " + shlex.quote(str(destination)))
+            # Retry only a confirmed failure, before the judge is dispatched.
+            for number in range(2):
+                receipt = driver._job(f"scoring-workspace-{sha256[:12]}-{label}-{number}", command, timeout=180)
+                if receipt["exit_code"] == 0:
+                    return
+                progress.update(failed_group=label, exit_code=receipt["exit_code"])
+                atomic_json(metadata, progress)
+            raise E2EError("SCORING_WORKSPACE_PART_UPLOAD_FAILED")
+
+        prepare(remote + "/control")
+        worker = Path(__file__).with_name("scoring_workspace_guest.py")
+        driver.client.upload(sid, remote + "/control/restore.py", worker.read_bytes())
+        deliver("control")
+        with archive.open("rb") as stream:
+            part = stream.read(CHUNK_BYTES)
+            while part:
+                label = f"group-{progress['parts'] // CHUNKS_PER_UPLOAD:05d}"
+                prepare(remote + "/" + label)
+                for _ in range(CHUNKS_PER_UPLOAD):
+                    driver.checkpoint()
+                    driver.client.upload(sid, f"{remote}/{label}/part-{progress['parts']:05d}", part, timeout=120)
+                    progress["parts"] += 1
+                    part = stream.read(CHUNK_BYTES)
+                    if not part:
+                        break
+                deliver(label)
+                atomic_json(metadata, progress)
+        arguments = (str(guest / "control/restore.py"), str(guest), guest_workspace, sha256, str(progress["parts"]))
+        quoted = " ".join("'" + argument.replace("'", "''") + "'" for argument in arguments)
+        result = driver.client.windows_execute(sid, encode(
+            "$ErrorActionPreference='Stop';$p=" + PYTHON + "; & $p -I " + quoted
+            + ";if($LASTEXITCODE -ne 0){throw 'SCORING_WORKSPACE_RESTORE_FAILED'}"
+        ), timeout=600)
+        expected = {k: progress[k] for k in ("archive_sha256", "parts", "entries")}
+        if json.loads(result["output"].strip()) != expected:
+            raise E2EError("SCORING_WORKSPACE_TRANSFER_RECEIPT_MISMATCH")
+        progress.pop("failed_group", None)
+        progress.pop("exit_code", None)
+        atomic_json(metadata, {**progress, "status": "verified"})
