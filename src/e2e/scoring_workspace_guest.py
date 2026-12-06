@@ -20,7 +20,19 @@ def assert_plain(path):
             raise ValueError("SCORING_WORKSPACE_LINK_IN_PATH")
 
 
+def extended_windows_path(path: PureWindowsPath) -> PureWindowsPath:
+    """Use Win32 extended paths without relying on the template's long-path policy."""
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("SCORING_WORKSPACE_ROOT_INVALID")
+    if path.drive.startswith("\\"):
+        raise ValueError("SCORING_WORKSPACE_ROOT_INVALID")
+    return PureWindowsPath("\\\\?\\" + str(path))
+
+
 def restore(bundle, target, sha256, parts):
+    if os.name == "nt":
+        bundle = Path(extended_windows_path(PureWindowsPath(bundle)))
+        target = Path(extended_windows_path(PureWindowsPath(target)))
     assert_plain(bundle)
     assert_plain(target)
     digest = hashlib.sha256()

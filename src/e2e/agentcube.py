@@ -28,6 +28,21 @@ class PlatformError(E2EError):
         self.platform_code = platform_code
 
 
+class WindowsCommandError(PlatformError):
+    """A Windows process exited unsuccessfully with a redacted response."""
+
+    def __init__(self, result: dict, auth_token: str):
+        self.diagnostics = {
+            key: str(redact(result[key], auth_token))[:4096]
+            for key in ("error", "stderr", "output")
+            if isinstance(result.get(key), str) and result[key].strip()
+        }
+        if type(result.get("returncode")) is int:
+            self.diagnostics["returncode"] = result["returncode"]
+        detail = self.diagnostics.get("error") or self.diagnostics.get("stderr") or ""
+        super().__init__("WINDOWS_COMMAND_FAILED: " + detail[:1500])
+
+
 @dataclass(frozen=True)
 class AgentCubeConfig:
     workload_manager_url: str = "http://cyxh-agent-prod.maas.private"
@@ -313,7 +328,7 @@ class AgentCubeClient:
                                  json={"command": command, "shell": isinstance(command, str)})
         result = self._json(response, "WINDOWS_EXECUTE")
         if result.get("returncode") != 0:
-            raise PlatformError("WINDOWS_COMMAND_FAILED: " + str(redact(result.get("error", "")[:1500], self.config.auth_token)))
+            raise WindowsCommandError(result, self.config.auth_token)
         return result
 
     def windows_download(self, sid: str, path: str) -> bytes:

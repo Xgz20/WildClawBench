@@ -816,23 +816,40 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
                     "message": "评分产物校验失败：" + steps[-1]["error_code"]}
         elif driver:
             metadata = driver.staging / "metadata"
-            diagnostic = next((metadata / name for name in (ASTUDIO_RUNTIME_FAILURE_LOG,
-                               "scoring-runtime-steps.jsonl", "scoring-install-failure.json",
-                               "scoring-workspace-transfer.json")
-                               if (metadata / name).is_file()), None)
-            if diagnostic:
-                row["artifacts"].update(_artifacts(work, log=diagnostic))
-                if diagnostic.name == ASTUDIO_RUNTIME_FAILURE_LOG:
-                    failure = read_json(diagnostic)
-                    row["failure_diagnostics"] = {"domain": "scoring_runtime", "occurred_at": failure["occurred_at"],
-                                                  "message": "AStudio 沙箱准备失败（" + failure["error_code"] + "）"}
+            transfer = metadata / "scoring-workspace-transfer.json"
+            restore_failure = read_json(transfer).get("restore_failure") if transfer.is_file() else None
+            if restore_failure:
+                row["artifacts"].update(_artifacts(work, log=transfer))
+                row["failure_diagnostics"] = {
+                    "domain": "scoring_runtime", "occurred_at": restore_failure["occurred_at"],
+                    "message": "Windows 评分工作区恢复失败（" + restore_failure["code"] + "）",
+                }
+            else:
+                diagnostic = next((metadata / name for name in (ASTUDIO_RUNTIME_FAILURE_LOG,
+                                   "scoring-runtime-steps.jsonl", "scoring-install-failure.json",
+                                   "scoring-workspace-transfer.json")
+                                   if (metadata / name).is_file()), None)
+                if diagnostic:
+                    row["artifacts"].update(_artifacts(work, log=diagnostic))
+                    if diagnostic.name == ASTUDIO_RUNTIME_FAILURE_LOG:
+                        failure = read_json(diagnostic)
+                        row["failure_diagnostics"] = {"domain": "scoring_runtime", "occurred_at": failure["occurred_at"],
+                                                      "message": "AStudio 沙箱准备失败（" + failure["error_code"] + "）"}
         if driver and code == "CONTROLLER_EXECUTION_INCOMPLETE":
+            row["artifacts"].update(driver.archive_incomplete_run(work))
             failure = (state.data.get("report") or {}).get("failure") or {}
+            saved_diagnostic = driver.staging / "metadata/wgui-failure.json"
+            if not failure.get("stage") and saved_diagnostic.is_file():
+                try:
+                    fallback = read_json(saved_diagnostic).get("failure")
+                    if isinstance(fallback, dict):
+                        failure = fallback
+                except (E2EError, OSError):
+                    pass
             stage = failure.get("stage")
             if isinstance(stage, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", stage):
                 row["failure_diagnostics"] = {"domain": "controller", "occurred_at": utc_now(),
                                                "message": "桌面裁判未完成（" + stage + "）"}
-            row["artifacts"].update(driver.archive_incomplete_run(work))
             row.update(_incomplete_native_failure(work, row["artifacts"], driver))
         # Publish the rejection and released ownership in the same durable state.
         state.update(None, "release", result=row, **({"resource_held": False} if creation_rejected else {}))

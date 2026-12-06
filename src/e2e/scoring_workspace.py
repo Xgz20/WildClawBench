@@ -6,8 +6,22 @@ import shutil
 import tempfile
 import zipfile
 
-from .common import E2EError, atomic_json, file_sha256, identifier
+from .agentcube import PlatformError, WindowsCommandError
+from .common import E2EError, atomic_json, file_sha256, identifier, redact, utc_now
 from .windows_preprocess import CHUNK_BYTES, CHUNKS_PER_UPLOAD, PYTHON
+
+
+# This runs in the newly reserved AStudio scoring guest before the scoring
+# worker starts. Fresh long-path-aware processes see the guest policy.
+_ENABLE_LONG_PATHS = r"""
+$key='HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+if ((Get-ItemProperty -LiteralPath $key -ErrorAction Stop).LongPathsEnabled -ne 1) {
+    New-ItemProperty -LiteralPath $key -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force | Out-Null
+}
+if ((Get-ItemProperty -LiteralPath $key -ErrorAction Stop).LongPathsEnabled -ne 1) {
+    throw 'SCORING_WORKSPACE_LONG_PATH_POLICY_NOT_ENABLED'
+}
+"""
 
 
 def _pack(source, archive_path):
@@ -82,13 +96,33 @@ def upload(driver, sid, source, guest_workspace, wgui, encode):
                 atomic_json(metadata, progress)
         arguments = (str(guest / "control/restore.py"), str(guest), guest_workspace, sha256, str(progress["parts"]))
         quoted = " ".join("'" + argument.replace("'", "''") + "'" for argument in arguments)
-        result = driver.client.windows_execute(sid, encode(
-            "$ErrorActionPreference='Stop';$p=" + PYTHON + "; & $p -I " + quoted
-            + ";if($LASTEXITCODE -ne 0){throw 'SCORING_WORKSPACE_RESTORE_FAILED'}"
-        ), timeout=600)
-        expected = {k: progress[k] for k in ("archive_sha256", "parts", "entries")}
-        if json.loads(result["output"].strip()) != expected:
-            raise E2EError("SCORING_WORKSPACE_TRANSFER_RECEIPT_MISMATCH")
+        atomic_json(metadata, {**progress, "status": "restoring"})
+        try:
+            result = driver.client.windows_execute(sid, encode(
+                "$ErrorActionPreference='Stop';" + _ENABLE_LONG_PATHS + "$p=" + PYTHON
+                + ";if(!(Test-Path -LiteralPath $p)){throw 'SCORING_WORKSPACE_PYTHON_UNAVAILABLE'};"
+                + " & $p -I -X utf8 " + quoted + ";exit $LASTEXITCODE"
+            ), timeout=600)
+            expected = {key: progress[key] for key in ("archive_sha256", "parts", "entries")}
+            try:
+                receipt = json.loads(result["output"].strip().lstrip("\ufeff"))
+            except (AttributeError, KeyError, ValueError) as error:
+                raise E2EError("SCORING_WORKSPACE_RESTORE_RECEIPT_INVALID") from error
+            if receipt != expected:
+                raise E2EError("SCORING_WORKSPACE_TRANSFER_RECEIPT_MISMATCH")
+        except (E2EError, OSError) as error:
+            if isinstance(error, WindowsCommandError):
+                details = error.diagnostics
+            else:
+                details = {"message": str(redact(str(error), driver.client.config.auth_token))[:1500]}
+                if isinstance(error, PlatformError) and error.platform_code:
+                    details["platform_code"] = error.platform_code
+            atomic_json(metadata, {**progress, "status": "restore_failed", "restore_failure": {
+                "code": str(error).split(":", 1)[0] if isinstance(error, E2EError) else type(error).__name__,
+                "occurred_at": utc_now(),
+                **details,
+            }})
+            raise
         progress.pop("failed_group", None)
         progress.pop("exit_code", None)
-        atomic_json(metadata, {**progress, "status": "verified"})
+        atomic_json(metadata, {**progress, "status": "verified", "long_paths_enabled": True})
