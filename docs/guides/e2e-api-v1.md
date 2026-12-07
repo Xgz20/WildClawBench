@@ -149,6 +149,15 @@ scoring-purpose 导出另提供 parent_reports，按 run 保存完整父 General
 
 每个 `asset` 固定 `kind`、`name`、`size` 和 `sha256`。`skill` 指定 `target` 和 `source`，来源为 `auto`、`user`、`astudio` 或 `runtime`。`plugin` 指定已安装插件的 `target` 和本地或远程 `marketplace`。`acode` 从 ZIP 中读取内核及配套清单。`powershell` 可在 `attachments` 中绑定 `kind=file` 的附件，并通过 `$env:WCB_PREPROCESS_ATTACHMENTS` 读取。预检为每步预留最多 300 秒的投递预算及运行预算。
 
+发布 `preprocess-upload-files-v1` 的执行器支持 AStudio 方案中的 `upload_files`。
+附件为 `file` 时保留原文件名并原样写入，为 `upload_zip` 时按 ZIP 内的相对路径解压。
+`destination_base=acode_bin` 以沙箱实际的 ACode EXE 所在目录为根，`target_directory`
+可为空或指定子目录。`destination_base=absolute` 要求 `target_directory` 为带盘符的
+Windows 绝对目录。缺失目录自动创建，同名文件覆盖，其他文件保留。
+回执包含实际核验的文件数 `file_count` 和目标文件摘要 `after_sha256`。
+例如，将含有顶层 `libexec/` 的 ZIP 上传到 `acode_bin`，并在方案中将此步骤放在
+`acode` 之前，使更换内核时的启动核验可以使用新依赖。
+
 远程市场插件通过已安装的缓存身份绑定目标。试验包替换本次沙箱内原缓存目录的内容，保留远程身份记录和原缓存目录版本。回执分别标明试验包版本与远程缓存版本。独立验证记录缓存摘要及可取得的运行时回读。正式执行在发题前和任务返回后检查缓存身份、目录及摘要，发生变化时拒绝发布该次执行就绪回执。
 
 投递先压缩并切块，每次 WGUI 工作区上传最多 32 MiB，以兼容单次 64 MiB 限制。Windows 端核验完整包和成员摘要后才执行。回执在同一个 Windows 会话中回读，文件未发布时继续等待，发布后核对本次步骤身份。

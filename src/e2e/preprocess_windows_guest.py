@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from threading import Thread
 import time
 import tomllib
@@ -553,6 +554,71 @@ def apply_acode(work, step, binary, home):
         raise
 
 
+def _upload_path_type(path):
+    if path.is_relative_to(Path(r"C:\ProgramData\WGUI")):
+        raise StepError("PREPROCESS_UPLOAD_DIRECTORY_PROTECTED")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise StepError("PREPROCESS_UPLOAD_TARGET_LINK")
+    return stat.S_IFMT(info.st_mode)
+
+
+def _make_upload_directory(directory, created):
+    for folder in (*reversed(directory.parents), directory):
+        existing = _upload_path_type(folder)
+        if existing is None:
+            folder.mkdir()
+            created.append(folder)
+        elif existing != stat.S_IFDIR:
+            raise StepError("PREPROCESS_UPLOAD_TARGET_TYPE_CONFLICT")
+
+
+def apply_uploaded_files(payload, directory):
+    expected = tree(payload)
+    destinations = []
+    created, applied = [], []
+    try:
+        _make_upload_directory(directory, created)
+        for relative in expected:
+            target = directory / relative
+            _make_upload_directory(target.parent, created)
+            existing = _upload_path_type(target)
+            if existing not in {None, stat.S_IFREG}:
+                raise StepError("PREPROCESS_UPLOAD_TARGET_TYPE_CONFLICT")
+            destinations.append((relative, target, existing is not None))
+        with tempfile.TemporaryDirectory(prefix=".wcb-upload-", dir=directory) as scratch:
+            staging = Path(scratch)
+            for index, (relative, target, exists) in enumerate(destinations):
+                if exists:
+                    shutil.copy2(target, staging / f"{index}.backup")
+                shutil.copyfile(payload / relative, staging / str(index))
+            try:
+                for index, (relative, target, exists) in enumerate(destinations):
+                    (staging / str(index)).replace(target)
+                    applied.append((index, target, exists))
+                    if sha(target) != expected[relative]:
+                        raise StepError("PREPROCESS_UPLOAD_TARGET_DIGEST_MISMATCH")
+            except Exception:
+                for index, target, exists in reversed(applied):
+                    if exists:
+                        (staging / f"{index}.backup").replace(target)
+                    else:
+                        target.unlink()
+                raise
+    except Exception:
+        for folder in reversed(created):
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+        raise
+    return {"after_sha256": hashlib.sha256(json.dumps(expected, sort_keys=True).encode()).hexdigest(),
+            "file_count": len(expected)}
+
+
 def apply(work, step):
     if step["kind"] == "powershell":
         env = os.environ.copy()
@@ -602,6 +668,16 @@ try {
             return result
         return {"exit_code": 0}
     quiescent(work)
+    if step["kind"] == "upload_files":
+        directory = Path(step["target_directory"])
+        if step["destination_base"] == "acode_bin":
+            binary, *_ = astudio_paths()
+            if not user_path(binary).is_file():
+                raise StepError("ASTUDIO_ACODE_TARGET_UNVERIFIED")
+            directory = binary.parent / directory
+        if not directory.is_absolute():
+            raise StepError("PREPROCESS_UPLOAD_DIRECTORY_INVALID")
+        return apply_uploaded_files(work / "payload", directory)
     binary, data, source, home = astudio_paths()
     if step["kind"] == "skill":
         return apply_skill(work, step, binary, data, source, home)

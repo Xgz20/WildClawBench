@@ -17,6 +17,7 @@ from src.e2e.common import E2EError, atomic_json, digest, read_json, utc_now
 from src.e2e.preparation import normalize_plan
 from src.e2e import preprocess_windows_guest as guest
 from src.e2e.preprocessing import augment_prompt, effective, freeze_assets, frozen_prompt_directives, frozen_recipe, inspect_asset, selection
+from src.e2e.preprocessing import normalize_recipe
 from src.e2e.windows_preprocess import _receipt, _upload, apply_recipe, bind_running_acode, build_payload
 
 
@@ -26,6 +27,94 @@ def recipe(asset):
 
 
 class PreprocessingTests(unittest.TestCase):
+    def test_upload_zip_places_nested_files_and_preserves_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            assets = root / "preprocess-assets"
+            assets.mkdir()
+            archive = root / "bundle.zip"
+            with zipfile.ZipFile(archive, "w") as package:
+                package.writestr("libexec/acode-shell", "new shell")
+                package.writestr("libexec/nested/dependency.dll", "dependency")
+            asset = inspect_asset(archive, "upload_zip", "bundle.zip")
+            archive.rename(assets / asset["sha256"])
+            upload = {"kind": "upload_files", "destination_base": "acode_bin", "target_directory": "",
+                      "asset": asset, "timeout": 60}
+            config = {**recipe(asset), "steps": [upload]}
+            step = normalize_recipe(config, "astronstudio")["steps"][0]
+            payload = root / "payload"
+            build_payload(root, step, payload)
+            destination = root / "bin"
+            libexec = destination / "libexec"
+            libexec.mkdir(parents=True)
+            (libexec / "acode-shell").write_text("old shell")
+            keep = libexec / "keep.txt"
+            keep.write_text("other file")
+            receipt = guest.apply_uploaded_files(payload, destination)
+            self.assertEqual(receipt["file_count"], 2)
+            self.assertEqual(receipt["after_sha256"], guest.tree_digest(payload))
+            self.assertEqual((libexec / "acode-shell").read_text(), "new shell")
+            self.assertEqual((libexec / "nested/dependency.dll").read_text(), "dependency")
+            self.assertEqual(keep.read_text(), "other file")
+            with self.assertRaisesRegex(E2EError, "PREPROCESS_ACTION_REQUIRES_ASTUDIO"):
+                normalize_recipe(config, "workbuddy")
+
+    def test_upload_file_preserves_bytes_and_rejects_unsafe_paths(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            assets = root / "preprocess-assets"
+            assets.mkdir()
+            source = root / "asset"
+            source.write_bytes(b"opaque zip bytes")
+            asset = inspect_asset(source, "file", "payload.zip")
+            source.rename(assets / asset["sha256"])
+            step = {"kind": "upload_files", "destination_base": "absolute", "target_directory": r"C:\Dev\assets",
+                    "timeout": 60, "asset": asset}
+            build_payload(root, step, root / "payload")
+            destination = root / "new" / "target"
+            guest.apply_uploaded_files(root / "payload", destination)
+            self.assertEqual((destination / "payload.zip").read_bytes(), b"opaque zip bytes")
+            linked = root / "linked"
+            linked.symlink_to(destination, target_is_directory=True)
+            with self.assertRaisesRegex(guest.StepError, "PREPROCESS_UPLOAD_TARGET_LINK"):
+                guest.apply_uploaded_files(root / "payload", linked)
+            for path in (r"\\machine\share", r"C:relative", r"C:\foo\..\bar", r"C:\foo:stream"):
+                request = {**recipe(asset), "steps": [{**step, "target_directory": path}]}
+                with self.subTest(path=path), self.assertRaisesRegex(E2EError, "PREPROCESS_UPLOAD_DIRECTORY_INVALID"):
+                    normalize_recipe(request, "astronstudio")
+
+    def test_upload_zip_rejects_traversal(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            archive = Path(scratch) / "traversal.zip"
+            with zipfile.ZipFile(archive, "w") as package:
+                package.writestr("../outside.dll", "unsafe")
+            with self.assertRaisesRegex(E2EError, "PREPROCESS_INVALID_FILE_NAME"):
+                inspect_asset(archive, "upload_zip", archive.name)
+
+    def test_upload_restores_overwritten_file_if_later_write_fails(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            payload = root / "payload"
+            destination = root / "destination"
+            payload.mkdir()
+            destination.mkdir()
+            (payload / "a.txt").write_text("replacement")
+            (payload / "b.txt").write_text("new file")
+            original = destination / "a.txt"
+            original.write_text("original")
+            replace = Path.replace
+
+            def fail_second(source, target):
+                if target == destination / "b.txt":
+                    raise OSError("fixture write failure")
+                return replace(source, target)
+
+            with patch.object(Path, "replace", fail_second):
+                with self.assertRaisesRegex(OSError, "fixture write failure"):
+                    guest.apply_uploaded_files(payload, destination)
+            self.assertEqual(original.read_text(), "original")
+            self.assertEqual(list(destination.iterdir()), [original])
+
     def test_live_kernel_binding_survives_process_exit_after_controller_completion(self):
         with tempfile.TemporaryDirectory() as directory:
             checksum = "a" * 64

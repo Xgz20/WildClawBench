@@ -14,7 +14,7 @@ import zipfile
 
 from .agentcube import PlatformError
 from .common import E2EError, atomic_json, digest, file_sha256, utc_now
-from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, checked_asset, inspect_asset
+from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, UPLOAD_STEP, checked_asset, inspect_asset
 
 
 CHUNK_BYTES = 8 * 1024 * 1024
@@ -59,8 +59,12 @@ def build_payload(batch, step, destination):
     asset = step["asset"]
     kind = step["kind"]
     path = _asset(batch, asset)
-    metadata = inspect_asset(path, kind, asset["name"])
+    metadata = inspect_asset(path, asset["kind"], asset["name"])
     recipe = {key: value for key, value in step.items() if key not in {"asset", "attachments"}}
+    if kind == UPLOAD_STEP and asset["kind"] == "file":
+        destination.mkdir()
+        shutil.copyfile(path, destination / metadata["name"])
+        return recipe
     if kind == "powershell":
         destination.mkdir()
         (destination / "step.ps1").write_text(path.read_text(encoding="utf-8-sig"), encoding="utf-8-sig", newline="")
@@ -78,9 +82,11 @@ def build_payload(batch, step, destination):
             raise E2EError("PREPROCESS_PLUGIN_ASSET_TARGET_MISMATCH")
         recipe["version"] = metadata["version"]
         prefix = metadata["root"]
-    else:
+    elif kind == "acode":
         prefix = ""
         recipe["version"] = metadata["version"]
+    else:
+        prefix = ""
     prefix = prefix + "/" if prefix else ""
     destination.mkdir()
     with zipfile.ZipFile(path) as archive:
@@ -244,6 +250,11 @@ def _receipt(driver, sid, guest, job, step, encode):
             details = public_diagnostics(row.get("diagnostics"), result["error"])
             if details:
                 result["diagnostics"] = details
+        elif step["kind"] == UPLOAD_STEP:
+            if (type(row.get("file_count")) is not int or not 1 <= row["file_count"] <= 2000
+                    or "after_sha256" not in result):
+                raise E2EError("PREPROCESS_STEP_RECEIPT_INVALID")
+            result["file_count"] = row["file_count"]
         elif step["kind"] != "powershell" and not {"before_sha256", "after_sha256"} <= result.keys():
             raise E2EError("PREPROCESS_STEP_RECEIPT_INVALID")
         elif step["kind"] == "powershell" and result.get("exit_code") != 0:

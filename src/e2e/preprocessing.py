@@ -17,13 +17,16 @@ PROMPT_CAPABILITY = "execution-prompt-plugin-mentions-v1"
 INDEPENDENT_PROMPT_CAPABILITY = "execution-independent-plugin-mentions-v1"
 PROMPT_STEP_CAPABILITY = "preprocess-prompt-plugin-step-v1"
 PROMPT_STEP = "prompt_plugin"
+UPLOAD_STEP_CAPABILITY = "preprocess-upload-files-v1"
+UPLOAD_STEP = "upload_files"
+UPLOAD_ASSET_KINDS = {"file", "upload_zip"}
 PLUGIN_VALIDATION = "installed-plugin-v1"
-KINDS = {"skill", "plugin", "acode", "powershell", PROMPT_STEP}
+KINDS = {"skill", "plugin", "acode", "powershell", PROMPT_STEP, UPLOAD_STEP}
 PROMPT_DIRECTIVE_KEYS = {"default", "overrides"}
 EXE = "acode-windows-x64.exe"
 MANIFEST = "acode-runtime-manifest.json"
 SHA = re.compile(r"[0-9a-f]{64}\Z")
-ARCHIVE_LIMIT = {"skill": (50, 100), "plugin": (50, 100), "acode": (512, 768)}
+ARCHIVE_LIMIT = {"skill": (50, 100), "plugin": (50, 100), "acode": (512, 768), "upload_zip": (100, 400)}
 SCRIPT_LIMIT = 256 * 1024
 FILE_LIMIT = 100 * 1024 * 1024
 TRANSFER_TIMEOUT = 300
@@ -36,6 +39,26 @@ def safe_name(value):
             or re.fullmatch(r"(?i:con|nul|aux|prn|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?", value)):
         raise E2EError("PREPROCESS_INVALID_FILE_NAME")
     return value
+
+
+def upload_directory(base, value):
+    if not isinstance(value, str) or len(value) > 240:
+        raise E2EError("PREPROCESS_UPLOAD_DIRECTORY_INVALID")
+    path = value.replace("/", "\\")
+    if base == "acode_bin":
+        if not path:
+            return path
+        directory = path.rstrip("\\")
+    elif base == "absolute" and re.match(r"[A-Za-z]:\\[^\\]", path):
+        directory = path[3:].rstrip("\\")
+    else:
+        raise E2EError("PREPROCESS_UPLOAD_DIRECTORY_INVALID")
+    try:
+        for segment in directory.split("\\"):
+            safe_name(segment)
+    except E2EError as exc:
+        raise E2EError("PREPROCESS_UPLOAD_DIRECTORY_INVALID") from exc
+    return path.rstrip("\\")
 
 
 def archive_files(archive, expanded_mib):
@@ -105,7 +128,8 @@ def inspect_asset(path: Path, kind: str, name: str):
     import hashlib
 
     safe_name(name)
-    if not isinstance(kind, str) or kind not in (KINDS - {PROMPT_STEP}) | {"file"} or not path.is_file() or path.is_symlink():
+    if (not isinstance(kind, str) or kind not in (KINDS - {PROMPT_STEP, UPLOAD_STEP}) | UPLOAD_ASSET_KINDS
+            or not path.is_file() or path.is_symlink()):
         raise E2EError("PREPROCESS_ASSET_INVALID")
     size = path.stat().st_size
     limit = ARCHIVE_LIMIT[kind][0] * 1024 * 1024 if kind in ARCHIVE_LIMIT else (
@@ -162,6 +186,9 @@ def inspect_asset(path: Path, kind: str, name: str):
                             markets.add(name)
                 if markets:
                     result["marketplaces"] = sorted(markets)
+            elif kind == "upload_zip":
+                if not files:
+                    raise E2EError("PREPROCESS_UPLOAD_ARCHIVE_EMPTY")
             else:
                 if not {EXE, MANIFEST}.issubset(files):
                     raise E2EError("PREPROCESS_ACODE_PACKAGE_INCOMPLETE")
@@ -213,12 +240,20 @@ def normalize_recipe(raw, harness):
             continue
         base = {"kind", "asset", "timeout"}
         fields = {"skill": {"target", "source"}, "plugin": {"target", "marketplace"},
-                  "acode": set(), "powershell": {"attachments"}}[kind]
+                  "acode": set(), "powershell": {"attachments"},
+                  UPLOAD_STEP: {"destination_base", "target_directory"}}[kind]
         if set(item) != base | fields or type(item["timeout"]) is not int or not 10 <= item["timeout"] <= 600:
             raise E2EError("PREPROCESS_ACTION_FIELDS_INVALID")
         if kind != "powershell" and harness != "astronstudio":
             raise E2EError("PREPROCESS_ACTION_REQUIRES_ASTUDIO")
-        step = {**item, "asset": asset_ref(item["asset"], kind)}
+        ref_kind = kind
+        if kind == UPLOAD_STEP:
+            ref_kind = item["asset"].get("kind") if isinstance(item["asset"], dict) else None
+            if not isinstance(ref_kind, str) or ref_kind not in UPLOAD_ASSET_KINDS:
+                raise E2EError("PREPROCESS_ASSET_REFERENCE_INVALID")
+        step = {**item, "asset": asset_ref(item["asset"], ref_kind)}
+        if kind == UPLOAD_STEP:
+            step["target_directory"] = upload_directory(step["destination_base"], step["target_directory"])
         if kind in {"skill", "plugin"}:
             identifier(step["target"], "preprocess_target")
         if kind == "skill" and step["source"] not in ("auto", "user", "astudio", "runtime"):
@@ -232,7 +267,7 @@ def normalize_recipe(raw, harness):
             names = {asset["name"].casefold() for asset in step["attachments"]}
             if len(names) != len(step["attachments"]):
                 raise E2EError("PREPROCESS_ATTACHMENTS_DUPLICATE_NAME")
-        else:
+        elif kind != UPLOAD_STEP:
             target = tuple(step[key] for key in sorted(fields))
             if (kind, target) in targets:
                 raise E2EError("PREPROCESS_DUPLICATE_TARGET")
