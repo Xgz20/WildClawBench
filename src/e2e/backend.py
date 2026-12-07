@@ -593,6 +593,9 @@ try {
         native_dir.mkdir(parents=True, exist_ok=True)
         bound = []
         failures = []
+        accept_background_titles = (
+            self.product == "astudio" and os.environ.get("WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS") == "1"
+        )
         background_titles = []
         filenames = set()
         for path in changed:
@@ -600,9 +603,10 @@ try {
                 raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
             name = path.replace("\\", "/").rsplit("/", 1)[-1]
             identifier(name, "native_filename")
-            if name.casefold() in filenames:
-                raise E2EError("NATIVE_ROLLOUT_FILENAME_COLLISION")
-            filenames.add(name.casefold())
+            if accept_background_titles:
+                if name.casefold() in filenames:
+                    raise E2EError("NATIVE_ROLLOUT_FILENAME_COLLISION")
+                filenames.add(name.casefold())
             data = self.client.windows_download(sid, path)
             if len(data) != after[path]["Length"] or hashlib.sha256(data).hexdigest() != after[path]["Sha256"]:
                 raise E2EError("NATIVE_TRANSFER_MISMATCH")
@@ -615,7 +619,7 @@ try {
                                             desktop=self.product == "chatgpt-desktop")
                 bound.append((local, binding))
             except E2EError as error:
-                if self.product == "astudio" and str(error) == "NATIVE_PROMPT_MISMATCH":
+                if accept_background_titles and str(error) == "NATIVE_PROMPT_MISMATCH":
                     background = astudio_title_rollout(data, GUEST_WORKSPACE)
                     if background:
                         background_titles.append({
@@ -627,6 +631,8 @@ try {
         _check_native_binding(self.staging, stage, changed, bound, failures)
         local, binding = bound[0]
         if len(changed) != 1:
+            if not accept_background_titles:
+                raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")
             session = binding["session"]
             if (len(background_titles) != len(changed) - 1
                     or len({row["session_id"] for row in background_titles}) != len(background_titles)

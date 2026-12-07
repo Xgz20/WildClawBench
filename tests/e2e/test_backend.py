@@ -210,10 +210,21 @@ class BackendTests(unittest.TestCase):
                     self.assertEqual(diagnostic["failures"], [{"file": "rollout-0.jsonl", "error": reason}])
                     self.assertTrue((driver.staging / "native/before-cleanup/rollout-0.jsonl").is_file())
 
-    def test_astudio_binds_main_task_and_preserves_closed_background_title(self):
+    def test_background_title_rollout_requires_openapi_opt_in(self):
         raw = rollout_bytes(title_rollout_rows())
-        for product, accepted in (("astudio", True), ("chatgpt-desktop", False)):
-            with self.subTest(product=product), tempfile.TemporaryDirectory() as directory:
+        flag = "WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS"
+        for product, setting, accepted in (
+            ("astudio", None, False),
+            ("astudio", "0", False),
+            ("astudio", "1", True),
+            ("chatgpt-desktop", "1", False),
+        ):
+            with (self.subTest(product=product, setting=setting), patch.dict(os.environ),
+                  tempfile.TemporaryDirectory() as directory):
+                if setting is None:
+                    os.environ.pop(flag, None)
+                else:
+                    os.environ[flag] = setting
                 driver = object.__new__(AStudioSandboxDriver)
                 driver.product = product
                 driver.staging = Path(directory)
