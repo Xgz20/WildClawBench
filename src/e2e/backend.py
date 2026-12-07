@@ -19,7 +19,7 @@ import zipfile
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate_chatgpt_gateway
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
-from .trace import normalize_rollout, windows_equal
+from .trace import astudio_title_rollout, normalize_rollout, windows_equal
 from . import custom_models, execution_templates, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
@@ -593,11 +593,20 @@ try {
         native_dir.mkdir(parents=True, exist_ok=True)
         bound = []
         failures = []
+        accept_background_titles = (
+            self.product == "astudio" and os.environ.get("WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS") == "1"
+        )
+        background_titles = []
+        filenames = set()
         for path in changed:
             if not path.casefold().startswith(self.native_root.casefold() + "\\"):
                 raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
             name = path.replace("\\", "/").rsplit("/", 1)[-1]
             identifier(name, "native_filename")
+            if accept_background_titles:
+                if name.casefold() in filenames:
+                    raise E2EError("NATIVE_ROLLOUT_FILENAME_COLLISION")
+                filenames.add(name.casefold())
             data = self.client.windows_download(sid, path)
             if len(data) != after[path]["Length"] or hashlib.sha256(data).hexdigest() != after[path]["Sha256"]:
                 raise E2EError("NATIVE_TRANSFER_MISMATCH")
@@ -610,12 +619,29 @@ try {
                                             desktop=self.product == "chatgpt-desktop")
                 bound.append((local, binding))
             except E2EError as error:
+                if accept_background_titles and str(error) == "NATIVE_PROMPT_MISMATCH":
+                    background = astudio_title_rollout(data, GUEST_WORKSPACE)
+                    if background:
+                        background_titles.append({
+                            **background, "file": name, "size": len(data), "sha256": after[path]["Sha256"],
+                        })
+                        continue
                 atomic_json(self.staging / "metadata" / (stage + "-" + name + ".binding-error.json"), {"error": str(error)})
                 failures.append({"file": name, "error": str(error)})
         _check_native_binding(self.staging, stage, changed, bound, failures)
+        local, binding = bound[0]
         if len(changed) != 1:
-            raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")
-        return bound[0]
+            if not accept_background_titles:
+                raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")
+            session = binding["session"]
+            if (len(background_titles) != len(changed) - 1
+                    or len({row["session_id"] for row in background_titles}) != len(background_titles)
+                    or len({row["turn_id"] for row in background_titles}) != len(background_titles)
+                    or any(row["session_id"] == session["session_id"] or row["turn_id"] == session["turn_id"]
+                           for row in background_titles)):
+                raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")
+            binding["background_title_rollouts"] = background_titles
+        return local, binding
 
     def _prepare_runtime(self, sid):
         from .windows_runtime import prepare_runtime
@@ -698,6 +724,9 @@ try {
         if (before_binding["session"] != binding["session"]
                 or not native_path.read_bytes().startswith(before_close.read_bytes())):
             raise E2EError("NATIVE_CHANGED_DURING_CLEANUP")
+        background_titles = {row["file"]: row for row in binding.get("background_title_rollouts", ())}
+        if any(background_titles.get(row["file"]) != row for row in before_binding.get("background_title_rollouts", ())):
+            raise E2EError("ASTUDIO_BACKGROUND_ROLLOUT_CHANGED_DURING_CLEANUP")
         children = {Path(row["path"]).name: row for row in binding.get("linked_children", ())}
         for child in before_binding.get("linked_children", ()):
             name = Path(child["path"]).name
