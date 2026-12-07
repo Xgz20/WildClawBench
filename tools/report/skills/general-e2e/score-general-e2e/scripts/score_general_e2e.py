@@ -2164,6 +2164,7 @@ def prepare_attempt(
                    if quote_arrival_summary.marker(contract,_sha256_bytes(contract_bytes),dataset) is not None else {}),
                 **({'shared_rule_source_repair': shared_source_repairs.marker(contract)}
                    if shared_source_repairs.marker(contract) is not None else {}),
+                **shared_source_repairs.pdf_integrity_binding(contract),
                 **({'acl_index_header_profile':acl_index_headers.marker(contract)}
                    if acl_index_headers.marker(contract) is not None else {}),
                 **({'warranty_recovery_layout_profile':warranty_recovery_layout.marker(contract,_sha256_bytes(contract_bytes),dataset)}
@@ -3632,6 +3633,7 @@ def _effective_rule_source(
         corrected, receipt = acl_index_headers.effective_source(manifest,source,corrected,receipt)
         corrected, receipt = work_order_equivalent_headers.effective_source(manifest,source,corrected,receipt)
         corrected, receipt = news_header_equivalence.effective_source(manifest,source,corrected,receipt)
+        corrected, receipt = shared_source_repairs.apply_pdf_integrity(manifest, source, corrected, receipt)
     except ValueError as exc:
         raise ScoringRuntimeError("RULE_SOURCE_CORRECTION_MISMATCH", str(exc)) from exc
     if receipt is not None:
@@ -6900,6 +6902,8 @@ def _verify_rule_source_correction(root: Path, manifest: Mapping[str, Any]) -> N
     if not path.exists():
         if manifest.get('runtime',{}).get('rule_review_profile'):
             raise ScoringRuntimeError('RULE_REVIEW_BINDING_MISSING')
+        if manifest.get("runtime", {}).get("pdf_content_integrity"):
+            raise ScoringRuntimeError("PDF_CONTENT_INTEGRITY_BINDING_MISSING")
         return
     if path.is_symlink() or not path.is_file():
         raise ScoringRuntimeError("RULE_SOURCE_CORRECTION_INVALID", "path")
@@ -7645,6 +7649,7 @@ def prepare_rescore_attempt(
                    if quote_arrival_summary.marker(_read_json(staging/source_paths['contract']),_sha256_file(staging/source_paths['contract']),source_manifest['dataset']) is not None else {}),
                 **({'shared_rule_source_repair': shared_source_repairs.marker(_read_json(staging/source_paths['contract']))}
                    if shared_source_repairs.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
+                **shared_source_repairs.pdf_integrity_binding(_read_json(staging / source_paths["contract"])),
                 **({'acl_index_header_profile':acl_index_headers.marker(_read_json(staging/source_paths['contract']))}
                    if acl_index_headers.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
                 **({'warranty_recovery_layout_profile':warranty_recovery_layout.marker(_read_json(staging/source_paths['contract']),_sha256_file(staging/source_paths['contract']),source_manifest['dataset'])}

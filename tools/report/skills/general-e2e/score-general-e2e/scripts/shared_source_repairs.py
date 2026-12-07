@@ -6,18 +6,19 @@ import hashlib
 
 
 @lru_cache(maxsize=1)
-def _module():
-    path=Path(__file__).parent.parent/'vendor/e2e-shared/wildclawbench_grading_core/source_repairs.py'
+def _module(name="source_repairs"):
+    filename = name + ".py"
+    path=Path(__file__).parent.parent/'vendor/e2e-shared/wildclawbench_grading_core'/filename
     if not path.is_file():
         if (Path(__file__).parent.parent/'bundled-components.json').exists():
             raise ValueError('SHARED_RULE_SOURCE_REPAIRS_UNAVAILABLE')
         # The repository CLI also runs in isolated subprocesses without
         # PYTHONPATH. Resolve its sibling source explicitly; a standalone
         # package (bundled-components.json present) must never use a checkout.
-        path=Path(__file__).resolve().parents[6]/'src/wildclawbench_grading_core/source_repairs.py'
+        path=Path(__file__).resolve().parents[6]/'src/wildclawbench_grading_core'/filename
         if not path.is_file():
             raise ValueError('SHARED_RULE_SOURCE_REPAIRS_UNAVAILABLE')
-    spec=importlib.util.spec_from_file_location('_general_e2e_shared_source_repairs',path)
+    spec=importlib.util.spec_from_file_location('_general_e2e_shared_' + name,path)
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -42,3 +43,18 @@ def marker(contract, *, profile=None):
         return None
     return {'profile': row['profile'], 'source_sha256': source_sha,
             'current_source_sha256': row['current_source_sha256']}
+
+
+def pdf_integrity_binding(contract):
+    module = _module("pdf_integrity")
+    locked = module.marker(contract.get("automated_checks"))
+    return {module.RUNTIME_KEY: locked} if locked else {}
+
+
+def apply_pdf_integrity(manifest, original, effective, prior):
+    frozen = manifest.get("runtime", {}).get("pdf_content_integrity")
+    if frozen is None:
+        return effective, prior
+    return _module("pdf_integrity").effective_source(original, effective, prior, frozen=frozen,
+        task_id=manifest.get("identity", {}).get("task_id"),
+        contract_sha256=manifest.get("digests", {}).get("contract_sha256"))

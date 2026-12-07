@@ -622,6 +622,7 @@ def _exec_container_grade(
     same loader/shim/docker-exec machinery as the legacy path, but returns the
     parsed dict instead of writing score.json (the v2 combiner writes once).
     """
+    from src.wildclawbench_grading_core import pdf_integrity
     from src.wildclawbench_grading_core.source_repairs import effective_source
     original_source = automated_checks
     automated_checks, source_repair = effective_source(None, automated_checks)
@@ -633,6 +634,10 @@ def _exec_container_grade(
         if rule_review_configuration is not None:
             automated_checks, source_repair = declared_rule_review.review_source(
                 rule_review_configuration['profile'], original_source, automated_checks, source_repair)
+    automated_checks, source_repair = pdf_integrity.effective_source(
+        original_source, automated_checks, source_repair,
+        frozen=pdf_integrity.marker(original_source), task_id=task_definition_id,
+    )
     if source_repair is not None:
         from src.e2e.common import atomic_json
 

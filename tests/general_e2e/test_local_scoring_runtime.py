@@ -403,6 +403,28 @@ class LocalScoringRuntimeTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.venv_temp.cleanup()
 
+    def test_new_rule_worker_binds_shared_pdf_check_and_verifies_its_receipt(self):
+        source = """
+PDF_INTEGRITY_PROFILE = "pdf-content-integrity/v1"
+
+def grade(transcript, workspace_path):
+    pages = (("reference", (0, 0, 1, 1), (), (1, 1, "identical-render")),)
+    result = compare_pdf_integrity(None, None, pages, pages)
+    score = float(result["status"] == "equivalent")
+    return {"fixture": score, "overall_score": score}
+"""
+        attempt = Fixture(self.root / "pdf-integrity", rule=source).prepare()
+        manifest = json.loads((attempt / "attempt-manifest.json").read_text())
+        self.assertEqual(manifest["runtime"]["pdf_content_integrity"]["mode"], "explicit")
+        result = RUNTIME.run_rules_attempt(
+            attempt_root=attempt, runtime_python=self.runtime_python, timeout_seconds=30,
+        )
+        self.assertEqual(result["rule_component"]["score"], 1.0)
+        receipt = json.loads((attempt / "rule-source-correction.json").read_text())
+        self.assertEqual(receipt["correction_id"], "pdf-content-integrity/v1")
+        self.assertEqual(receipt["contract_sha256"], manifest["digests"]["contract_sha256"])
+        RUNTIME._verify_rule_source_correction(attempt, manifest)
+
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="general-e2e-rule-test-")
         self.root = Path(self.temp.name)

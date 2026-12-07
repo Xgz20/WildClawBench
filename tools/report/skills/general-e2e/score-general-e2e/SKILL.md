@@ -3,6 +3,10 @@ name: score-general-e2e
 description: 对一个冻结的 General E2E 任务运行自动规则与指定语义裁判，生成证据可追溯的标准评分；不负责批量调度、执行 Harness 或报告汇总。
 ---
 
+`0.29.16` 在规则 Worker 中支持 PDF 完整性判定。已确认候选 PDF 的参考字节被置零且原有内容页变为空白时，规则可按该文件交付不通过继续计算。等价检查先行，证据不足的版本继续沿用原门禁。新评分尝试冻结判定实现及规则摘要，诊断包含候选和参考文件摘要、差异计数与页码。
+
+新自动规则可声明 `PDF_INTEGRITY_PROFILE = "pdf-content-integrity/v1"` 并调用 `compare_pdf_integrity(candidate, reference, candidate_pages, reference_pages)`。按顺序提供每页的规范化文本、页面坐标、图像签名和不透明 RGB 渲染的宽高及 SHA-256。规则依据 `equivalent`、`corrupt` 或 `undetermined` 计算本题检查点。
+
 `0.29.12` 为库存汇总题登记精确源码修复 Profile，支持有界字符串清理和内置类型检查；原题、候选、GT、权重及旧分保持。已识别的评分器不支持操作返回 `RULE_EVALUATOR_UNSUPPORTED`，不把未运行的业务用例计零。新尝试冻结共享修复版本，旧尝试仍按原 manifest 回放。
 
 `0.29.11` 增加只读 `check-semantics --attempt-root <attempt> --response <新草稿文件>`，重放正式导入的全部校验且不写终态或分数。必须先通过预检再正式导入；草稿使用 attempt 根目录的新文件 `judge-response-input.json`，不能写入保留的 `semantic/response.json`。引用使用查询实际返回的 ID，不按命令次数推算。预检通过后正式导入仍重新校验；旧终态保持不可重置，原 Rubric、权重和候选材料不改。

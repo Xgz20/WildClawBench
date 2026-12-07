@@ -507,6 +507,7 @@ process.stdout.write(JSON.stringify({{
         self.assertTrue((package / "html_runtime.py").is_file())
         self.assertTrue((package / "html_observer.mjs").is_file())
         self.assertTrue((package / 'inventory_calls.py').is_file())
+        self.assertTrue((package / "pdf_integrity.py").is_file())
         runtime_script = root / "scripts/score_general_e2e.py"
         self.assertTrue(runtime_script.is_file())
         self.assertTrue((root / "scripts/rule_worker.py").is_file())
@@ -536,7 +537,7 @@ print(json.dumps(result))
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         payload = json.loads(completed.stdout)
-        self.assertEqual(payload["version"], "0.16.2")
+        self.assertEqual(payload["version"], "0.16.3")
         self.assertEqual(payload['inventory_profile'],'inventory-bounded-string-and-type-calls/v1')
         self.assertEqual(payload["bom_profile"], "expense-policy-json-utf8-bom/v1")
         self.assertTrue(payload["marker_api"])
@@ -559,7 +560,11 @@ module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 run_rules, error_type = module._import_grading_core()
-print(json.dumps({'run_rules': run_rules.__name__, 'error': error_type.__name__}))
+pdf_binding = module.shared_source_repairs.pdf_integrity_binding(
+    {'automated_checks': 'PDF_INTEGRITY_PROFILE = "pdf-content-integrity/v1"'}
+)
+print(json.dumps({'run_rules': run_rules.__name__, 'error': error_type.__name__,
+                  'pdf': pdf_binding['pdf_content_integrity']['mode']}))
 """
         runtime_completed = subprocess.run(
             [sys.executable, "-I", "-c", runtime_source, str(runtime_script)],
@@ -572,7 +577,7 @@ print(json.dumps({'run_rules': run_rules.__name__, 'error': error_type.__name__}
         self.assertEqual(runtime_completed.returncode, 0, runtime_completed.stderr)
         self.assertEqual(
             json.loads(runtime_completed.stdout),
-            {"run_rules": "run_rules", "error": "GradingCoreError"},
+            {"run_rules": "run_rules", "error": "GradingCoreError", "pdf": "explicit"},
         )
         self.assertNotIn(
             str(REPO_ROOT), runtime_completed.stdout + runtime_completed.stderr

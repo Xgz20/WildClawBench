@@ -93,12 +93,13 @@
     },
     {
       "name": "grading-core",
-      "version": "0.16.2",
+      "version": "0.16.3",
       "source_root": "src/wildclawbench_grading_core",
       "vendor_root": "vendor/e2e-shared/wildclawbench_grading_core",
       "entrypoints": [
         "__init__.py",
         "source_repairs.py",
+        "pdf_integrity.py",
         "inventory_calls.py",
         "native_text.py",
         "office_runtime.py",
