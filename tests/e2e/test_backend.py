@@ -19,6 +19,32 @@ from src.e2e.backend import (
 )
 from src.e2e.cli import build_parser, _run
 from src.e2e.common import E2EError, digest
+from src.e2e.trace import _ASTUDIO_BACKGROUND_METADATA_PROMPT, astudio_title_rollout
+
+
+def title_rollout_rows():
+    prompt = "You generate concise chat thread titles.\nQuoted example"
+    reply = '{"title":"Example"}'
+    return [
+        {"type": "session_meta", "payload": {"id": "title-session", "session_id": "title-session",
+            "originator": "astudio_desktop", "source": "vscode", "cwd": GUEST_WORKSPACE}},
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "title-turn"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "developer",
+            "content": [{"type": "input_text", "text": _ASTUDIO_BACKGROUND_METADATA_PROMPT}]}},
+        {"type": "turn_context", "payload": {"cwd": GUEST_WORKSPACE, "turn_id": "title-turn"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": prompt}]}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": prompt}},
+        {"type": "event_msg", "payload": {"type": "agent_message", "message": reply}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": reply}]}},
+        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "title-turn",
+            "last_agent_message": reply}},
+    ]
+
+
+def rollout_bytes(rows):
+    return ("\n".join(json.dumps(row) for row in rows) + "\n").encode()
 
 
 class BackendTests(unittest.TestCase):
@@ -183,6 +209,60 @@ class BackendTests(unittest.TestCase):
                 if count == 1:
                     self.assertEqual(diagnostic["failures"], [{"file": "rollout-0.jsonl", "error": reason}])
                     self.assertTrue((driver.staging / "native/before-cleanup/rollout-0.jsonl").is_file())
+
+    def test_astudio_binds_main_task_and_preserves_closed_background_title(self):
+        raw = rollout_bytes(title_rollout_rows())
+        for product, accepted in (("astudio", True), ("chatgpt-desktop", False)):
+            with self.subTest(product=product), tempfile.TemporaryDirectory() as directory:
+                driver = object.__new__(AStudioSandboxDriver)
+                driver.product = product
+                driver.staging = Path(directory)
+                driver.unit = {"model": "test"}
+                driver.client = Mock()
+                inputs = {
+                    NATIVE_ROOT + r"\rollout-main.jsonl": b"main",
+                    NATIVE_ROOT + r"\rollout-title.jsonl": raw,
+                }
+                driver._inventory_native = Mock(return_value={
+                    path: {"Length": len(data), "Sha256": hashlib.sha256(data).hexdigest()}
+                    for path, data in inputs.items()
+                })
+                driver.client.windows_download.side_effect = lambda sid, path: inputs[path]
+                primary = {"session": {"session_id": "main-session", "turn_id": "main-turn"},
+                           "events": [{"type": "assistant_message"}]}
+                with patch("src.e2e.backend.normalize_rollout",
+                           side_effect=[primary, E2EError("NATIVE_PROMPT_MISMATCH")]):
+                    if not accepted:
+                        with self.assertRaisesRegex(E2EError, "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"):
+                            driver._bound_native("sid", {}, {}, {}, "prompt", "before-cleanup")
+                        continue
+                    native, binding = driver._bound_native("sid", {}, {}, {}, "prompt", "before-cleanup")
+                self.assertEqual(native.read_bytes(), b"main")
+                self.assertEqual(binding["events"], [{"type": "assistant_message"}])
+                self.assertEqual(binding["background_title_rollouts"], [{
+                    "file": "rollout-title.jsonl", "session_id": "title-session", "turn_id": "title-turn",
+                    "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+                }])
+                self.assertEqual(native.with_name("rollout-title.jsonl").read_bytes(), raw)
+
+    def test_background_title_signature_rejects_tool_use_and_ambiguous_turns(self):
+        original = title_rollout_rows()
+        self.assertEqual(astudio_title_rollout(rollout_bytes(original), GUEST_WORKSPACE),
+                         {"session_id": "title-session", "turn_id": "title-turn"})
+        for change in ("tool", "forged-user-marker", "wrong-turn", "wrong-workspace", "no-terminal"):
+            with self.subTest(change=change):
+                rows = title_rollout_rows()
+                if change == "tool":
+                    rows.insert(6, {"type": "response_item", "payload": {"type": "function_call"}})
+                elif change == "forged-user-marker":
+                    rows[2]["payload"]["role"] = "user"
+                elif change == "wrong-turn":
+                    rows[-1]["payload"]["turn_id"] = "foreign-turn"
+                elif change == "wrong-workspace":
+                    rows[3]["payload"]["cwd"] = r"C:\unrelated"
+                else:
+                    rows.pop()
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
 
     def test_cleanup_discovery_can_resume_when_no_mutation_proof_exists(self):
         for driver_type in (AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):
