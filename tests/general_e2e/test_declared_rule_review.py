@@ -106,10 +106,27 @@ def test_cli_rule_review_accepts_verified_context_map():
     first = {"context_id": "first", "status": "judged", "passed": True, "reason": "证据支持",
              "evidence_locations": ["原表第一行"]}
     second = {**first, "context_id": "second", "passed": False}
-    assert validate_decisions(request, {"decisions": {"first": first, "second": second}}) == {
-        "first": True, "second": False,
-    }
-    for decisions in ({"first": first}, {"first": second, "second": second},
-                      {"first": first, "foreign": second}):
+    first_without_id = {key: value for key, value in first.items() if key != "context_id"}
+    second_without_id = {key: value for key, value in second.items() if key != "context_id"}
+    for decisions in (
+        {"first": first, "second": second},
+        {"first": first_without_id, "second": second_without_id},
+        {"first": first_without_id, "second": second},
+    ):
+        assert validate_decisions(request, {"decisions": decisions}) == {"first": True, "second": False}
+    assert "context_id" not in first_without_id
+    assert "context_id" not in second_without_id
+    for decisions in (
+        {"first": first},
+        {"first": second, "second": second},
+        {"first": {**first, "context_id": None}, "second": second},
+        {"first": first_without_id, "foreign": second_without_id},
+        [first_without_id, second],
+    ):
         with pytest.raises(ValueError, match="RULE_REVIEW_RESPONSE_SCOPE_MISMATCH"):
             validate_decisions(request, {"decisions": decisions})
+    with pytest.raises(ValueError, match="RULE_REVIEW_EVIDENCE_LOCATIONS_REQUIRED"):
+        validate_decisions(request, {"decisions": {
+            "first": {**first_without_id, "evidence_locations": []},
+            "second": second_without_id,
+        }})
