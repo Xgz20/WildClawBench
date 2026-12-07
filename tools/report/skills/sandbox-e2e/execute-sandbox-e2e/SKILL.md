@@ -26,6 +26,10 @@ Web 使用 `--scenario web`。多配置单元使用 `--plan <batch-plan.json>`�
 
 执行可在受管独立进程中运行，启动时保留完整 argv、PID、创建身份及日志位置。控制会话重连后先核验原进程，继续观察原批次。创建或派发未知时进入 NEEDS_ATTENTION，依据平台和原 job 证据恢复。
 
+平台确认部署前的执行器已退出且未留下正式回执时，通过 `close-interrupted-execution --interruption-id <id>` 收口原派发。已验收轮次保留，未派发轮次可重新选择，已派发轮次须先核验原沙箱。处理补跑计划时加 `--request-id <原补跑请求 ID>`，限定为该计划。
+
+WorkBuddy 已完成但轨迹绑定失败，且原沙箱已释放时，可通过 `recover-workbuddy-backup --execution-key <轮次> --expected-attempt-id <原尝试> --expected-backup-sha256 <原备份摘要>` 重新验收。原始归档保留，验收通过后仍使用同一执行身份。
+
 结果操作使用同一入口的 restore、export、import。restore 生成新工作副本，source archive SHA 作为恢复依据。export 支持按 execution-key、unit 和 run 选择，purpose=scoring 会生成独立评分材料及锁定 Skill。
 
 需要执行与评分并行时，将批次交给 `$orchestrate-e2e-pipeline`。它消费相同的 execution-ready 队列。

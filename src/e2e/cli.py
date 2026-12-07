@@ -137,6 +137,10 @@ def build_parser() -> argparse.ArgumentParser:
     _agentcube(drain)
     drain.add_argument("--request-id", required=True)
     drain.add_argument("--jsonl", action="store_true")
+    interrupted = commands.add_parser("close-interrupted-execution", help="收口失去观察器的执行，不重新派发")
+    _batch(interrupted)
+    interrupted.add_argument("--interruption-id", required=True)
+    interrupted.add_argument("--request-id")
     rerun_registration = commands.add_parser("rerun-registration-status", help="只读检查重跑计划是否已登记")
     _batch(rerun_registration)
     rerun_registration.add_argument("--request-id", required=True)
@@ -154,6 +158,11 @@ def build_parser() -> argparse.ArgumentParser:
     recovery.add_argument("--capsule", type=Path, required=True)
     recovery.add_argument("--post-cleanup", type=Path, required=True)
     recovery.add_argument("--expected-capsule-sha256", required=True)
+    backup_recovery = commands.add_parser("recover-workbuddy-backup", help="从已校验的 WorkBuddy 备份恢复取证")
+    _batch(backup_recovery)
+    backup_recovery.add_argument("--execution-key", required=True)
+    backup_recovery.add_argument("--expected-attempt-id", required=True)
+    backup_recovery.add_argument("--expected-backup-sha256", required=True)
     cleanup = commands.add_parser("cleanup", help="回收本批次登记的沙箱")
     _batch(cleanup)
     _agentcube(cleanup)
@@ -315,6 +324,12 @@ def _resume(args):
                      recovery=read_json(args.recovery_receipt) if args.recovery_receipt else None)
 
 
+def _recover_workbuddy_backup(args):
+    from .workbuddy_backup_recovery import recover_workbuddy_backup
+    return recover_workbuddy_backup(_batch_root(args), args.execution_key, args.expected_attempt_id,
+                                    args.expected_backup_sha256)
+
+
 def _rerun_case(args):
     from .agentcube import AgentCubeConfig
     from .engine import run_batch
@@ -392,6 +407,11 @@ def _drain_rerun(args):
     root = _batch_root(args)
     run_batch(root, AgentCubeConfig.load(args.agentcube_config), drain_request=args.request_id)
     return {"rounds": status(BatchStore(root), args.request_id)}
+
+
+def _close_interrupted_execution(args):
+    from .interruption import close_interrupted
+    return close_interrupted(_batch_root(args), args.interruption_id, request_id=args.request_id)
 
 
 def _cleanup(args):
@@ -636,7 +656,9 @@ def main(argv=None) -> int:
             print(json.dumps({"type": "POC_INPUT_ERROR", "error": str(error)}, ensure_ascii=False))
             return 2
     handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "drain-rerun": _drain_rerun, "rerun-registration-status": _rerun_registration_status, "execution-history": _execution_history,
-                "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup, "retention-reap": _retention_reap,
+                "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup,
+                "close-interrupted-execution": _close_interrupted_execution, "retention-reap": _retention_reap,
+                "recover-workbuddy-backup": _recover_workbuddy_backup,
                 "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "reconcile-attention-batch": _reconcile_attention_batch,
                 "validate-preprocess": _validate_preprocess,
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score,

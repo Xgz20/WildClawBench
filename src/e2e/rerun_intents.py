@@ -197,6 +197,8 @@ def apply_waiting(store, revision, busy_keys, control, only_request=None):
                         data.update(
                             rerun_request_id=req["request_id"], run_options=options
                         )
+                        if data.pop("interruption_id", None):
+                            data.pop("error", None)
                         if paused_grant or after_cancel:
                             data["selected_only_generation"] = control["generation"]
                         else:

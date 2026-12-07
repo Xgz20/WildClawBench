@@ -47,7 +47,7 @@ def refresh_controller_heartbeat(batch_root: Path, owner: dict, name="execution"
 
 
 @contextmanager
-def controller_lock(batch_root: Path, name="execution"):
+def controller_lock(batch_root: Path, name="execution", *, require_expired=False):
     directory = batch_root / "control"
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / (name + ".lock")
@@ -65,14 +65,19 @@ def controller_lock(batch_root: Path, name="execution"):
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
             raise E2EError(f"CONTROLLER_ALREADY_RUNNING: {name}") from error
+        owner_path = directory / (name + "-owner.json")
+        if require_expired and owner_path.is_file():
+            previous = _lease_status(read_json(owner_path))
+            if previous["lease_status"] == "fresh":
+                raise E2EError("EXECUTION_OBSERVER_LEASE_ACTIVE")
         owner = {"pid": os.getpid(), "host": socket.gethostname(), "instance_id": uuid.uuid4().hex,
                  "started_at": utc_now(), **_lease_times()}
-        atomic_json(directory / (name + "-owner.json"), owner)
+        atomic_json(owner_path, owner)
         try:
             yield owner
         finally:
             released_at = utc_now()
-            atomic_json(directory / (name + "-owner.json"), {**owner, "released_at": released_at, "lease_expires_at": released_at})
+            atomic_json(owner_path, {**owner, "released_at": released_at, "lease_expires_at": released_at})
             stream.seek(0)
             if os.name == "nt":
                 msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
@@ -387,6 +392,24 @@ class BatchStore:
             db.execute("INSERT INTO scoring VALUES (?,?,'READY',?)", (key, source_sha, json.dumps(ready)))
             db.execute("INSERT INTO events(at,kind,item_key,data) VALUES (?,?,?,?)",
                        (utc_now(), "SCORING_READY", key, json.dumps({"backup_sha256": source_sha})))
+
+    def publish_backup_recovery(self, item, ready, recovery):
+        with self.transaction() as db:
+            raw = db.execute("SELECT * FROM executions WHERE key=?", (item["key"],)).fetchone()
+            row = self._row(raw)
+            if (row["phase"] != "FAILED" or row["resource_held"] or row["attempt_id"] != item["attempt_id"]
+                    or row["execution_root"] != item["execution_root"]
+                    or db.execute("SELECT 1 FROM scoring WHERE key=?", (item["key"],)).fetchone()):
+                raise E2EError("EXECUTION_BACKUP_RECOVERY_STATE_CHANGED")
+            data = json.loads(raw["data"])
+            data.update(execution_root=ready["execution_root"], error=None, backup_recovery=recovery, updated_at=utc_now())
+            db.execute("UPDATE executions SET phase='COMPLETED',data=? WHERE key=?", (json.dumps(data), item["key"]))
+            db.execute("INSERT INTO scoring VALUES (?,?,'READY',?)",
+                       (item["key"], ready["backup_sha256"], json.dumps(ready)))
+            for kind, payload in (("EXECUTION_BACKUP_RECOVERED", recovery),
+                                  ("SCORING_READY", {"backup_sha256": ready["backup_sha256"]})):
+                db.execute("INSERT INTO events(at,kind,item_key,data) VALUES (?,?,?,?)",
+                           (utc_now(), kind, item["key"], json.dumps(payload)))
 
     def scoring_rows(self) -> list[dict]:
         with self.transaction() as db:

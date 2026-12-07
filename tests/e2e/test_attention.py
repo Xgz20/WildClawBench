@@ -50,6 +50,26 @@ def test_confirmed_absence_releases_only_selected_reservation_without_dispatch(a
     assert store.versions(row['key'])[0]['attempt_id']==row['attempt_id']
 
 
+def test_interrupted_inspection_collects_only_a_completed_original_job(attention, monkeypatch):
+    f, store, row, client = attention
+    original_job = {'job_id': 'task-run-original', 'remote_directory': '/tmp/wcb-e2e-jobs/task-run-original'}
+    store.update(row['key'], 'NEEDS_ATTENTION', jobs={'task-run': original_job},
+                 error={'code': 'EXECUTION_OBSERVER_INTERRUPTED'})
+    client.download.side_effect = [b'0', b'{"schema_version":2,"status":"completed"}']
+
+    def collect(root, ledger, attempt, manifest, unit, task, config, stop):
+        assert attempt['attempt_id'] == row['attempt_id']
+        assert attempt['jobs']['task-run'] == original_job
+        ledger.update(attempt['key'], 'COMPLETED', resource_held=False)
+
+    monkeypatch.setattr('src.e2e.engine._worker', collect)
+    result = invoke(*attention)
+    assert result['status'] == 'collected'
+    assert store.get(row['key'])['phase'] == 'COMPLETED'
+    client.submit_job.assert_not_called()
+    client.create_session.assert_not_called()
+
+
 @pytest.mark.parametrize('failure',['live','wrong_id','lookup_error'])
 def test_unconfirmed_state_never_releases_original_or_deletes_it(attention,failure):
     f,store,row,client=attention;before=store.get(row['key'])

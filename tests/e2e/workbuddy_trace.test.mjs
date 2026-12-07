@@ -1,6 +1,36 @@
 import{test}from'node:test';import assert from'node:assert/strict';
 import{analyzeWorkBuddy,bindAgentCubeWorkBuddyChildren}from'../../tools/report/e2e-shared/general-resource-supplements/agentcube-workbuddy-binding.mjs';
 
+test('WorkBuddy team notices and wrapped background assignments use native provenance', () => {
+  const f = fixture();
+  const cwd = f.options.guest_cwd;
+  const ctx = { cwd, sessionId: 'session-123456' };
+  const notification = {
+    ...ctx, id: 'notice', type: 'message', role: 'user',
+    content: '<teammate-message teammate_id="system">Worker finished</teammate-message>',
+    providerData: { agent: 'cli', conversationRequestId: 'r1', teammateMessage: { from: 'system' } },
+  };
+  f.rows.splice(3, 0, notification);
+  const args = { subagent_type: 'sheet-agent', prompt: 'Check table' };
+  Object.assign(f.rows[1], { name: 'Agent', arguments: JSON.stringify(args) });
+  const spawn = { name: 'sheet-agent-1', taskId: 'agent-child', teamName: '_auto_session-123456', prompt: args.prompt };
+  Object.assign(f.rows[2], { name: 'Agent', status: 'completed', providerData: { conversationRequestId: 'r1', toolResult: {
+    renderer: { type: 'team-member-spawned', value: JSON.stringify(spawn) }, subAgent: { sessionId: 'agent-child' },
+  } } });
+  const bound = analyzeWorkBuddy(f.bytes(), f.options);
+  assert.equal(bound.events.filter(e => e.type === 'user_message').length, 1);
+  assert(bound.events.some(e => e.type === 'status' && e.content === 'workbuddy_system_teammate_message'));
+  notification.providerData.startsNewUserRequest = true;
+  assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /SINGLE_TASK_BINDING_AMBIGUOUS/);
+  delete notification.providerData.startsNewUserRequest;
+  const child = { cwd, sessionId: 'child-session', type: 'message', role: 'user',
+    content: '<teammate-message teammate_id="team-lead" summary="Initial task assignment for sheet-agent-1">\nCheck table\n</teammate-message>',
+    providerData: { agent: 'sheet-agent-1', rootRequestId: 'r1', conversationRequestId: 'child-request' } };
+  const source = { name: 'agent-child.jsonl', bytes: Buffer.from(JSON.stringify(child)) };
+  assert.equal(bindAgentCubeWorkBuddyChildren(f.bytes(), bound, [source])[0].parent_call_id, 'call1');
+  assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), bound, [{ ...source, name: 'agent-other.jsonl' }]), /CHILD_PARENT_CALL_UNBOUND/);
+});
+
 test('bind an AgentCube child only to a matching completed primary Agent call', () => {
   const f = fixture();
   Object.assign(f.rows[1], { name: 'Agent', arguments: JSON.stringify({ subagent_type: 'sheet-agent', prompt: 'check table' }) });

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import custom_models, doubao_serial, execution_templates, preprocessing
+from . import custom_models, doubao_serial, execution_templates, interruption, preprocessing
 
 from collections import Counter
 from datetime import datetime
@@ -114,6 +114,7 @@ def describe(repo: Path) -> dict:
             "execution-rerun-registration-status-v1",
             "scoring-round-withdrawal-v1",
             "case-attention-isolation-v1",
+            interruption.CAPABILITY,
             "execution-attention-reconcile-v1",
             "execution-attention-reconcile-batch-v1",
             "execution-recovery-upgrade-v1",
@@ -649,8 +650,12 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
     held = sum(row["resource_held"] for row in executions)
     execution_held = raw.get("execution_resources_held", held)
     lease = raw.get("controllers", {}).get("execution") or {}
+    interrupted = lease.get("lease_status") != "fresh" and any(
+        row["stage"] in {"PENDING", "NEEDS_ATTENTION"}
+        and (row.get("error") or {}).get("code") == interruption.ERROR for row in executions
+    )
     state = "running"
-    if (counts.get("NEEDS_ATTENTION") and (terminal or lease.get('lease_status') != 'fresh')) or (
+    if interrupted or (counts.get("NEEDS_ATTENTION") and (terminal or lease.get('lease_status') != 'fresh')) or (
         execution_held and all(row["stage"] in TERMINAL_PHASES for row in executions)
     ):
         state = "needs_attention"
@@ -673,7 +678,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
         ["export"] if terminal or any(row["exportable"] for row in executions) else []
     )
     if lease.get("lease_status") != "fresh":
-        if not terminal:
+        if not terminal and not interrupted:
             actions.append("resume")
         if held:
             actions.append("cleanup")

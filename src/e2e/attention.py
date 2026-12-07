@@ -1,5 +1,6 @@
 """Reconcile stopped execution observers without dispatching work."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
 from pathlib import Path
 
 from .agentcube import AgentCubeConfig, AgentCubeClient, PlatformError
@@ -33,10 +34,43 @@ def _publish_absence(store, key, receipt):
                      ("schema", "status", "checked_at", "cancel_original", "attempt_id", "session_id")})
 
 
+def _collect_interrupted_result(root, store, row, manifest, frozen, client_factory):
+    from threading import Event
+    from .engine import _worker
+    from .interruption import ERROR
+
+    job = (row.get("jobs") or {}).get("task-run") or {}
+    if ((row.get("error") or {}).get("code") != ERROR or not row.get("dispatch_armed_at")
+            or not job.get("job_id") or job.get("remote_directory") != "/tmp/wcb-e2e-jobs/" + job["job_id"]):
+        return None
+    client = client_factory(frozen)
+    try:
+        if client.download(row["session_id"], job["remote_directory"] + "/exit_code").strip() != b"0":
+            return None
+        report = json.loads(client.download(row["session_id"], "/logs/artifacts/run/report.json"))
+        if not isinstance(report, dict) or report.get("schema_version") != 2 or report.get("status") != "completed":
+            return None
+    except (PlatformError, OSError, ValueError):
+        return None
+    finally:
+        client.close()
+    unit = next(unit for unit in manifest["units"] if unit["unit_id"] == row["unit_id"])
+    task = next(task for task in manifest["tasks"] if task["task_id"] == row["task_id"])
+    # The original task-run job must already have a terminal receipt. The
+    # standard worker can now collect and validate it without sending a prompt.
+    _worker(root, store, row, manifest, unit, task, frozen, Event())
+    current = store.get(row["key"])
+    if current["phase"] == "COMPLETED":
+        return {"status": "collected", "resource_held": current["resource_held"]}
+    if current["phase"] == "FAILED":
+        return {"status": "collection_failed", "resource_held": current["resource_held"]}
+    return None
+
+
 def reconcile_attention(root: Path, execution_key: str, expected_attempt_id: str, expected_session_id: str,
                         request_id: str, config: AgentCubeConfig, *, cancel_original=False, client_factory=None):
     from .engine import load_batch
-    load_batch(root)
+    manifest = load_batch(root)
     identifier(request_id, 'request_id')
     store = BatchStore(root)
     with controller_lock(root):
@@ -50,6 +84,11 @@ def reconcile_attention(root: Path, execution_key: str, expected_attempt_id: str
         if not row['resource_held']:
             return {**result, 'status': 'already_reconciled', 'resource_held': False, 'can_rerun': True}
         frozen = _frozen_config(row, config)
+        if not cancel_original:
+            collected = _collect_interrupted_result(root, store, row, manifest, frozen, client_factory or AgentCubeClient)
+            if collected:
+                store.export_events()
+                return {**result, **collected, "can_rerun": not collected["resource_held"]}
         # This journal is outside staging/original. Existing collected evidence
         # stays in the old execution directory when a later rerun gets a new ID.
         journal = inside(root, row['execution_root']) / 'control' / ('attention-' + request_id + '.json')
@@ -117,7 +156,7 @@ def inspect_attention_batch(root, targets, request_id, config, *, client_factory
     from .engine import load_batch
     from .common import read_json
 
-    load_batch(root)
+    manifest = load_batch(root)
     identifier(request_id, "request_id")
     fields = ("execution_key", "expected_attempt_id", "expected_session_id")
     if (not isinstance(targets, list) or not targets or any(
@@ -164,12 +203,16 @@ def inspect_attention_batch(root, targets, request_id, config, *, client_factory
                     results[key] = {**receipt, "status": "skipped", "reason": "request_conflict"}
                     continue
             atomic_json(journal, before)
-            active[pool.submit(_inspect_session, frozen, sid, client_factory)] = (key, journal, before)
+            active[pool.submit(_inspect_session, frozen, sid, client_factory)] = (key, journal, before, row, frozen)
         for future in as_completed(active):
-            key, journal, before = active[future]
+            key, journal, before, row, frozen = active[future]
             refresh_controller_heartbeat(root, owner)
             state, proof = future.result()
             result = {**before, "status": state, "resource_held": state != "reconciled", "checked_at": utc_now()}
+            if state == "present":
+                collected = _collect_interrupted_result(root, store, row, manifest, frozen, client_factory)
+                if collected:
+                    result.update(collected)
             if state == "reconciled":
                 result["proof"] = proof
             elif state == "unconfirmed":

@@ -53,7 +53,8 @@ def _artifact(path: Path, root: Path) -> dict:
     return {"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "sha256": file_sha256(path)}
 
 
-def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dict, task: dict, outcome: dict) -> dict:
+def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dict, task: dict, outcome: dict,
+             *, publish_state=True) -> dict:
     execution = inside(root, item["execution_root"])
     staging = execution / "staging"
     binding = outcome["binding"]
@@ -73,6 +74,8 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
     proof_path = staging / "trace/bindings/execution-proof.json"
     if outcome.get("recovery"):
         proof["native_terminal_recovery"] = outcome["recovery"]
+    if outcome.get("backup_recovery"):
+        proof["backup_recovery"] = outcome["backup_recovery"]
     atomic_json(proof_path, proof)
     evidence = [_artifact(proof_path, staging / "trace")]
     children = binding.get("linked_children", ())
@@ -96,11 +99,13 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
                _artifact(staging / "trace/raw" / Path(outcome["native_path"]).name, staging)]
     atomic_json(staging / "resource-metrics.json", resource_metrics(outcome["identity"], binding, sources))
     atomic_json(staging / "metadata/result.json", {key: value for key, value in outcome.items() if key != "binding"})
-    store.update(item["key"], "SEALING", identity=outcome["identity"])
+    if publish_state:
+        store.update(item["key"], "SEALING", identity=outcome["identity"])
     receipt = seal_execution(execution, outcome["identity"])
     ready = _ready_document(root, item, manifest, unit, task, outcome, binding, receipt)
     atomic_json(execution / "execution-ready.json", ready, create=True)
-    store.publish_ready(item["key"], ready)
+    if publish_state:
+        store.publish_ready(item["key"], ready)
     (execution / "execution-ready.json").chmod(0o444)
     return ready
 
@@ -363,6 +368,8 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
 
     def selected_row(row):
         if drain_request and row.get("rerun_request_id") != drain_request:
+            return False
+        if row.get("interruption_id"):
             return False
         return (row['unit_id'] in selected and (not selected_tasks or row['task_id'] in selected_tasks)
                 and (not selected_keys or row['key'] in selected_keys))
