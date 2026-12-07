@@ -11,6 +11,7 @@ description: 为 AgentCube 或 WindowsAgentArena 接入新的 Windows 桌面 Har
 
 - 确认产品名、运行形态和模式，以及评测用的模型或档位。安装包、版本、支持的 Windows 架构和认证方式优先从已批准制品及产品资料中核实。目标客户端名称是开展调查的起点。
 - 对接 AgentCube 或 wgui 时，先读本机 `~/Tool/AStudioEval/context/source-map.md`，再读评测框架的 `docs/guides/agentcube-source-navigation.md`。从用户指定的基线模板或当前维护方配置查到实际命名空间、镜像 digest、WAA 修订和构建主机。源码地图用于定位代码。
+- 公司 AgentCube 默认内网入口为 `http://cyxh-agent-prod.maas.private`，用于核对基线、注册模板和拉起验证会话。用户指定其他环境时，以该环境的实际入口为准。
 - 根据目标找到官方或公司已批准的安装源、产品认证入口和一个可验证的最小任务。只有缺失信息会阻止当前阶段时才询问，例如无法读取基线、必须由用户操作 SSO，或尚无可用的运行时凭据配置。回复中使用脱敏证据。
 
 ## 选择实施阶段
