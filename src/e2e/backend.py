@@ -144,7 +144,17 @@ Save $proof;
 foreach($p in ($targets|Sort-Object @{Expression={if($_.pid -eq $proof.root_pid){0}else{1}}})){
  $live=Get-CimInstance Win32_Process -Filter ('ProcessId='+$p.pid);
  for($retry=0;$live -and -not $live.ExecutablePath -and $retry -lt 20;$retry++){Start-Sleep -Milliseconds 100;$live=Get-CimInstance Win32_Process -Filter ('ProcessId='+$p.pid)};
- if($live){$current=Snap $live;if($current.created -ne $p.created -or $current.path -ne $p.path){throw 'PROCESS_IDENTITY_CHANGED'};Stop-Process -Id $p.pid -Force -ErrorAction Stop}
+ if($live){
+   $current=Snap $live;
+   if($current.created -ne $p.created -or $current.path -ne $p.path){throw 'PROCESS_IDENTITY_CHANGED'}
+   try {Stop-Process -Id $p.pid -Force -ErrorAction Stop}
+   catch {
+     # A child may exit on its own between identity inspection and Stop-Process.
+     if($_.FullyQualifiedErrorId -ne 'NoProcessFoundForGivenId,Microsoft.PowerShell.Commands.StopProcessCommand'){throw}
+     $remaining=Get-CimInstance Win32_Process -Filter ('ProcessId='+$p.pid) -ErrorAction Stop;
+     if($remaining){throw}
+   }
+ }
 };
 $ownedExitGraceMs=__OWNED_EXIT_GRACE_MS__;
 $settle=[Diagnostics.Stopwatch]::StartNew();
@@ -555,11 +565,8 @@ try {
             # The guest resumes the original target identities from its durable
             # proof and returns base64, preserving JSON bytes across the gateway.
             script = process_cleanup_script(proof_path, GUEST_WORKSPACE, product=self.product)
-            if self.product in {"chatgpt-desktop", "workbuddy"}:
-                # Run PowerShell directly. WorkBuddy's cleanup command can also exceed cmd.exe's limit.
-                command = ["powershell.exe", *_powershell_arguments(script)]
-            else:
-                command = powershell(script)
+            # The shared cleanup script can exceed cmd.exe's command-line limit.
+            command = ["powershell.exe", *_powershell_arguments(script)]
             proof = _decode_output(self.client.windows_execute(sid, command, timeout=120))
             if proof.get("phase") == "completed":
                 atomic_json(path, proof)

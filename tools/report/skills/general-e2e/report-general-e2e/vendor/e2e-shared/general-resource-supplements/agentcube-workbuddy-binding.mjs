@@ -166,9 +166,21 @@ export function bindAgentCubeWorkBuddyChildren(primaryBytes, binding, sources) {
     ensure(child && child !== root.session_id && request && request !== root.turn_id && !sessions.has(child)
       && users.every(row => row.providerData?.rootRequestId === root.turn_id), 'WORKBUDDY_CHILD_REQUEST_UNBOUND');
     sessions.add(child);
-    ensure(rows.every(row => types.has(row.type) && (row.type === 'session-meta'
-      || ((!row.cwd || pathEqual(row.cwd, root.cwd)) && (row.sessionId === child || row.type === 'model-usage')
-        && (!row.providerData?.rootRequestId || row.providerData.rootRequestId === root.turn_id)))), 'WORKBUDDY_CHILD_SCOPE_MISMATCH');
+    const terminals = rows.filter(row => row.type === 'acp-terminal-state');
+    ensure(terminals.length <= 1 && rows.every(row => {
+      if (row.type === 'acp-terminal-state') {
+        // A child can end or be cancelled before the parent finishes. ACP
+        // terminal envelopes identify the child by request and root IDs.
+        return ['cancelled', 'end_turn'].includes(row.stopReason)
+          && row.requestId === request && row.rootRequestId === root.turn_id
+          && pathEqual(row.cwd, root.cwd) && (!row.sessionId || row.sessionId === child)
+          && (!row.providerData?.conversationRequestId || row.providerData.conversationRequestId === request)
+          && (!row.providerData?.rootRequestId || row.providerData.rootRequestId === root.turn_id);
+      }
+      return types.has(row.type) && (row.type === 'session-meta'
+        || ((!row.cwd || pathEqual(row.cwd, root.cwd)) && (row.sessionId === child || row.type === 'model-usage')
+          && (!row.providerData?.rootRequestId || row.providerData.rootRequestId === root.turn_id)));
+    }), 'WORKBUDDY_CHILD_SCOPE_MISMATCH');
     const parentsForChild = parents.filter(row => {
       if (!completed.has(row.callId)) return false;
       try {

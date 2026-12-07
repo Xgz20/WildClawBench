@@ -83,10 +83,9 @@ class BackendTests(unittest.TestCase):
             with self.assertRaisesRegex(E2EError, "GENERAL_E2E_FULL_ACCESS_UNVERIFIABLE"):
                 driver._upload("sid")
 
-    def test_cleanup_script_fits_windows_command_limit_and_roundtrips(self):
+    def test_cleanup_script_preserves_process_identity_and_quiet_observation(self):
         script = process_cleanup_script(r"C:\Windows\Temp\wcb-cleanup-attempt.json", GUEST_WORKSPACE)
         command = powershell(script)
-        self.assertLess(len(command), 8191)
         bootstrap = base64.b64decode(command.rsplit(" ", 1)[1]).decode("utf-16-le")
         compressed = bootstrap.split("FromBase64String('", 1)[1].split("'", 1)[0]
         self.assertEqual(gzip.decompress(base64.b64decode(compressed)).decode("utf-8"), script)
@@ -95,6 +94,21 @@ class BackendTests(unittest.TestCase):
         self.assertIn("$targets=@($proof.before)+$additional", script)
         self.assertIn("CLEANUP_PROOF_IDENTITY_MISMATCH", script)
         self.assertIn("WORKSPACE_PROCESS_IDENTITY_UNAVAILABLE", script)
+
+    def test_cleanup_only_ignores_missing_pid_after_cim_confirms_absence(self):
+        script = process_cleanup_script("proof.json", GUEST_WORKSPACE, product="workbuddy")
+        stop = script.index("Stop-Process -Id $p.pid -Force -ErrorAction Stop")
+        self.assertLess(script.index("PROCESS_IDENTITY_CHANGED"), stop)
+        self.assertIn(
+            "if($_.FullyQualifiedErrorId -ne 'NoProcessFoundForGivenId,Microsoft.PowerShell.Commands.StopProcessCommand'){throw}",
+            script[stop:],
+        )
+        self.assertIn(
+            "$remaining=Get-CimInstance Win32_Process -Filter ('ProcessId='+$p.pid) -ErrorAction Stop;\n"
+            "     if($remaining){throw}",
+            script[stop:],
+        )
+        self.assertLess(script.index("if($remaining){throw}"), script.index("while($quiet.ElapsedMilliseconds -lt 5000)"))
 
     def test_chatgpt_cleanup_waits_for_the_original_process_to_disappear(self):
         script = process_cleanup_script(
@@ -187,11 +201,9 @@ class BackendTests(unittest.TestCase):
                 driver.client.windows_execute.return_value = {"output": base64.b64encode(json.dumps(proof).encode()).decode()}
                 self.assertEqual(driver._cleanup_processes("sid"), proof)
                 command = driver.client.windows_execute.call_args.args[1]
-                if driver_type in (ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):
-                    self.assertIsInstance(command, list)
-                    self.assertEqual(command[:-1], ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand"])
-                else:
-                    self.assertIsInstance(command, str)
+                self.assertIsInstance(command, list)
+                self.assertEqual(command[:-1], ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand"])
+                self.assertLess(len(" ".join(command)), 32767)
                 driver.client.windows_download.assert_not_called()
 
     def test_timeout_salvage_quiesces_agent_and_preserves_prior_live_snapshot(self):

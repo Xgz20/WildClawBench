@@ -8,8 +8,17 @@ test('bind an AgentCube child only to a matching completed primary Agent call', 
   const primary = analyzeWorkBuddy(f.bytes(), f.options);
   const user = { type: 'message', role: 'user', content: 'check table', sessionId: 'child', cwd: f.options.guest_cwd,
     providerData: { rootRequestId: 'r1', conversationRequestId: 'child-req', agent: 'sheet-agent' } };
-  const source = () => ({ name: 'agent-child.jsonl', bytes: Buffer.from(JSON.stringify(user) + '\n') });
+  const source = (...events) => ({ name: 'agent-child.jsonl', bytes: Buffer.from([user, ...events].map(x => JSON.stringify(x)).join('\n')) });
   assert.equal(bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source()])[0].parent_call_id, 'call1');
+  const terminal = { type: 'acp-terminal-state', stopReason: 'cancelled', rootRequestId: 'r1', requestId: 'child-req',
+    cwd: f.options.guest_cwd, providerData: { conversationRequestId: 'child-req' } };
+  assert.equal(bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source(terminal)])[0].event_count, 2);
+  assert.equal(bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source({...terminal, stopReason: 'end_turn'})])[0].parent_call_id, 'call1');
+  for (const invalid of [{requestId: 'foreign'}, {rootRequestId: 'foreign'}, {sessionId: 'foreign'},
+    {cwd: 'C:\\other'}, {stopReason: 'unknown'}, {providerData: {conversationRequestId: 'foreign'}}]) {
+    assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source({...terminal, ...invalid})]), /CHILD_SCOPE_MISMATCH/);
+  }
+  assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source(terminal, terminal)]), /CHILD_SCOPE_MISMATCH/);
   user.providerData.rootRequestId = 'foreign';
   assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source()]), /CHILD_REQUEST_UNBOUND/);
   user.providerData.rootRequestId = 'r1';
@@ -18,6 +27,7 @@ test('bind an AgentCube child only to a matching completed primary Agent call', 
   user.content = 'check table';
   f.rows[2].status = 'failed';
   assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source()]), /CHILD_PARENT_CALL_UNBOUND/);
+  assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), primary, [source(terminal)]), /CHILD_PARENT_CALL_UNBOUND/);
 });
 function fixture(){const cwd='C:\\ProgramData\\WGUI\\workspace\\project',prompt='Do the task';const providerData={messageId:'m1',conversationRequestId:'r1',requestModelName:'GLM-5.3',usage:{requests:1,inputTokens:100,outputTokens:10,totalTokens:110},rawUsage:{prompt_tokens:100,completion_tokens:10,total_tokens:110,prompt_tokens_details:{cached_tokens:50}}};
  const rows=[{type:'message',role:'user',content:[{type:'input_text',text:'<user_query>'+prompt+'</user_query>'}],timestamp:'2026-11-17T00:00:00Z'},{type:'function_call',callId:'call1',name:'Read',arguments:'{}',providerData,timestamp:'2026-11-17T00:00:00.100Z'},{type:'function_call_result',callId:'call1',content:'data',timestamp:'2026-11-17T00:00:00.200Z'},{type:'message',role:'assistant',content:[{type:'output_text',text:'Done'}],status:'completed',providerData:{...providerData,messageId:'m2'},timestamp:'2026-11-17T00:00:01Z'}].map(x=>({sessionId:'session-123456',cwd,...x}));
