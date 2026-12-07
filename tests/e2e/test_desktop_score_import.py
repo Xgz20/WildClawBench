@@ -10,7 +10,7 @@ import zipfile
 
 from src.e2e import desktop_scoring as scoring
 from src.e2e.artifacts import extract_zip, inventory, remove_temporary_tree
-from src.e2e.common import E2EError, atomic_json, file_sha256
+from src.e2e.common import E2EError, atomic_json, digest, file_sha256
 from src.e2e.desktop_score_import import restore_general_permissions
 from tests.e2e.test_desktop_scoring import CONFIG, ITEM
 
@@ -66,6 +66,90 @@ class DesktopScoreImportTests(unittest.TestCase):
             (target / "escape").symlink_to(Path(directory))
             with self.assertRaisesRegex(E2EError, "WORKSPACE_LINK_TARGET_INVALID"):
                 restore_general_permissions(target)
+
+    def test_file_only_collection_restores_frozen_empty_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, target = self.fixture(Path(directory))
+            manifest_path = target / "attempt-manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["private_scoring"]["workspace_entries"].extend([
+                {"path": "nested/empty", "type": "directory", "mode": "0555"},
+                {"path": "nested/empty/child", "type": "directory", "mode": "0500"},
+            ])
+            manifest_path.write_text(json.dumps(manifest))
+            parent = target / "private/gt/nested"
+            parent.chmod(0o555)
+            receipt = restore_general_permissions(target)
+            self.assertEqual(receipt["restored_empty_gt_directories"], [
+                "private/gt/nested/empty", "private/gt/nested/empty/child",
+            ])
+            self.assertEqual(parent.stat().st_mode & 0o777, 0o555)
+            self.assertEqual((parent / "empty/child").stat().st_mode & 0o777, 0o500)
+            self.assertEqual(list((parent / "empty/child").iterdir()), [])
+            self.assertFalse((source / "private/gt/nested/empty").exists())
+            self.assertEqual(restore_general_permissions(target)["restored_empty_gt_directories"], [])
+
+    def test_missing_reference_file_cannot_be_restored_as_an_empty_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, target = self.fixture(Path(directory))
+            shutil.rmtree(target / "private/gt/nested")
+            with self.assertRaisesRegex(E2EError, "GT_INVENTORY_INVALID"):
+                restore_general_permissions(target)
+            self.assertFalse((target / "private/gt/nested").exists())
+
+    def test_reimport_reuses_the_original_verified_receipt_and_never_changes_the_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, _ = self.fixture(root)
+            attempt = "desk-original"
+            job = root / attempt
+            work = job / "work"
+            returned = work / "desktop/staging/collect/workspace/attempts" / attempt
+            returned.parent.mkdir(parents=True)
+            shutil.copytree(source, returned)
+            manifest = json.loads((returned / "attempt-manifest.json").read_text())
+            identity = {"task_id": "office", "unit_id": "unit", "execution_attempt_id": "exec-1"}
+            judge = {"model": "judge"}
+            state_path = job / "control/state.json"
+            atomic_json(state_path, {"phase": "completed", "attempt_id": attempt, "resource_held": False,
+                                    "task_id": "office", "unit_id": "unit", "run_index": 1, "result": {
+                **identity, "scoring_attempt_id": attempt, "execution_key": "key", "run_index": 1,
+                "scene": "general", "status": "evaluation_error", "agent_used": True, "judge": judge,
+                "error": "DESKTOP_SCORING_GT_INVENTORY_INVALID",
+            }})
+            source_state = state_path.read_bytes()
+            context = work / "context"
+            atomic_json(context / "handoff.json", {"installed_skills": "unused", "execution_record": "execution.json",
+                                                   "scoring_package": "scoring.zip"})
+            atomic_json(context / "execution.json", {})
+            (context / "scoring.zip").write_bytes(b"package")
+            manifest.update(identity={**identity, "scoring_attempt_id": attempt}, source={
+                "execution_record_sha256": file_sha256(context / "execution.json"),
+                "scoring_package_sha256": file_sha256(context / "scoring.zip"),
+            })
+            atomic_json(returned / "attempt-manifest.json", manifest)
+            atomic_json(returned / "score.json", {"identity": {"attempt_id": attempt}, "judge": judge,
+                                                 "result": {"valid": True, "total_score": 0}})
+            skill = work / "input/execution/workspace/desktop-scoring-tooling/score-general-e2e"
+            verifier = skill / "scripts/score_general_e2e.py"
+            verifier.parent.mkdir(parents=True)
+            verifier.write_text('print(\'{"status":"PASS"}\')\n')
+            atomic_json(skill.parent / "skill-lock.json", {
+                "attempt": attempt, "model": judge["model"], "inventory_sha256": digest(scoring._files(skill)),
+            })
+            output = root / "output"
+            try:
+                recovered = scoring.reimport_general_score(job, output)
+                self.assertEqual(recovered["total_score"], 0)
+                self.assertEqual(recovered, scoring.reimport_general_score(job, output))
+                self.assertEqual(state_path.read_bytes(), source_state)
+                self.assertTrue((returned / "candidate-original").stat().st_mode & 0o222)
+                (output / recovered["artifacts"]["log"]["path"]).write_text("{}")
+                with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_REIMPORT_ARTIFACT_DRIFT"):
+                    scoring.reimport_general_score(job, output)
+            finally:
+                if output.is_dir():
+                    remove_temporary_tree(output)
 
     def test_failed_verification_keeps_diagnostic_code_and_redacted_log(self):
         with tempfile.TemporaryDirectory() as directory:

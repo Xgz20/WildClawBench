@@ -505,7 +505,7 @@ def _run(argv, cwd, *, log=None):
     return result.stdout
 
 
-def _read_general(work, returned, context, attempt, model, *, needs_agent=True):
+def _read_general(work, returned, context, attempt, model, *, needs_agent=True, source_work=None):
     attempts = returned / "attempts"
     candidate = attempts / attempt / "score.json"
     if candidate.is_symlink() or candidate.parent.is_symlink() or attempts.is_symlink():
@@ -525,7 +525,8 @@ def _read_general(work, returned, context, attempt, model, *, needs_agent=True):
     if not target.exists():
         _copy(candidate.parent, target)
     # Use the exact Skill sent to this scorer, including selected upgrades.
-    prepared = work / "input/execution/workspace/desktop-scoring-tooling"
+    source_work = source_work or work
+    prepared = source_work / "input/execution/workspace/desktop-scoring-tooling"
     lock_file = prepared / "skill-lock.json"
     skill_root = Path(context["installed_skills"]) / SKILLS["general"]
     if lock_file.is_file():
@@ -539,7 +540,7 @@ def _read_general(work, returned, context, attempt, model, *, needs_agent=True):
         raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
     inputs = read_json(target / "attempt-manifest.json").get("source", {})
     for name in ("execution_record", "scoring_package"):
-        if inputs.get(name + "_sha256") != file_sha256(inside(work / "context", context[name])):
+        if inputs.get(name + "_sha256") != file_sha256(inside(source_work / "context", context[name])):
             raise E2EError("DESKTOP_SCORING_GENERAL_SOURCE_DRIFT")
     log = work / "scoring-verification.json"
     atomic_json(log, {"permission_restoration": restore_general_permissions(target)})
@@ -547,6 +548,62 @@ def _read_general(work, returned, context, attempt, model, *, needs_agent=True):
     if verified.get("status") != "PASS":
         raise E2EError("DESKTOP_SCORING_VERIFICATION_NOT_PASS")
     return target / "score.json", score["result"].get("total_score") if score["result"].get("valid") else None, verified, {"log": log}
+
+
+def reimport_general_score(job, output):
+    """Verify a released job's failed import offline using its original scoring Skill."""
+    job, output = job.resolve(strict=True), output.resolve()
+    if output == job or output.is_relative_to(job) or job.is_relative_to(output):
+        raise E2EError("DESKTOP_SCORING_REIMPORT_OUTPUT_OVERLAP")
+    state_path = inside(job, "control/state.json")
+    state = read_json(state_path)
+    previous = state.get("result") or {}
+    attempt = state.get("attempt_id")
+    judge = previous.get("judge") or {}
+    if (state.get("phase") != "completed" or state.get("resource_held") is not False
+            or attempt != job.name or previous.get("scoring_attempt_id") != attempt
+            or previous.get("scene") != "general" or previous.get("status") != "evaluation_error"
+            or previous.get("error") != "DESKTOP_SCORING_GT_INVENTORY_INVALID"
+            or any(previous.get(key) != state.get(key) for key in ("task_id", "unit_id", "run_index"))
+            or not previous.get("agent_used") or not judge.get("model")):
+        raise E2EError("DESKTOP_SCORING_REIMPORT_NOT_ELIGIBLE")
+    source_work = inside(job, "work")
+    returned = inside(source_work, "desktop/staging/collect/workspace")
+    manifest = read_json(inside(returned, f"attempts/{attempt}/attempt-manifest.json"))
+    identity = manifest.get("identity", {})
+    if (identity.get("scoring_attempt_id") != attempt or any(
+            identity.get(key) != previous.get(key) for key in ("task_id", "unit_id", "execution_attempt_id"))):
+        raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
+    # This replay must use the same packaged validator as the original job.
+    lock_path = inside(source_work, "input/execution/workspace/desktop-scoring-tooling/skill-lock.json")
+    if not lock_path.is_file():
+        raise E2EError("DESKTOP_SCORE_SKILL_LOCK_MISSING")
+    lock = read_json(lock_path)
+    if lock.get("attempt") != attempt or lock.get("model") != judge["model"]:
+        raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
+    context = read_json(inside(source_work, "context/handoff.json"))
+    output.mkdir(parents=True, exist_ok=True)
+    with controller_lock(output):
+        result_path = output / "reimport.json"
+        source_sha = file_sha256(state_path)
+        if result_path.is_file():
+            result = read_json(result_path)
+            if result.get("source_state_sha256") != source_sha:
+                raise E2EError("DESKTOP_SCORING_REIMPORT_SOURCE_DRIFT")
+            for artifact in result["artifacts"].values():
+                if file_sha256(inside(output, artifact["path"])) != artifact["sha256"]:
+                    raise E2EError("DESKTOP_SCORING_REIMPORT_ARTIFACT_DRIFT")
+            return result
+        score, number, verification, other = _read_general(
+            output, returned, context, attempt, judge["model"], source_work=source_work)
+        if number is None:
+            raise E2EError("DESKTOP_SCORING_REIMPORT_SCORE_INVALID")
+        result = {"status": "valid", "total_score": number, "scoring_attempt_id": attempt,
+                  "execution_attempt_id": previous["execution_attempt_id"], "execution_key": previous["execution_key"],
+                  "original_error": previous["error"], "source_state_sha256": source_sha,
+                  "artifacts": _artifacts(output, score=score, **other), "verification": verification}
+        atomic_json(result_path, result)
+        return result
 
 
 def _build_web_on_guest(driver, package, skill):

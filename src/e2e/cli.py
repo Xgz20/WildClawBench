@@ -211,6 +211,9 @@ def build_parser() -> argparse.ArgumentParser:
     desktop.add_argument("--scorer-config", type=Path, required=True)
     desktop.add_argument("--output-root", type=Path, required=True)
     desktop.add_argument("--execution-key", action="append", default=[])
+    reimport = commands.add_parser("reimport-desktop-score", help="离线重新验收因参考目录缺失而未入库的桌面评分")
+    reimport.add_argument("--job-root", type=Path, required=True)
+    reimport.add_argument("--output-root", type=Path, required=True)
     report = commands.add_parser("general-report", help="从已验证的无头评分生成同源通用报告")
     report.add_argument("--source-manifest", type=Path, required=True)
     report.add_argument("--output-root", type=Path, required=True)
@@ -515,6 +518,11 @@ def _desktop_score(args):
                              AgentCubeConfig.load(args.agentcube_config), keys=args.execution_key or None)
 
 
+def _reimport_desktop_score(args):
+    from .desktop_scoring import reimport_general_score
+    return reimport_general_score(args.job_root, args.output_root)
+
+
 def _general_report(args):
     from .general_reports import generate_report
     return generate_report(read_json(args.source_manifest), args.output_root.resolve())
@@ -631,7 +639,8 @@ def main(argv=None) -> int:
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup, "retention-reap": _retention_reap,
                 "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "reconcile-attention-batch": _reconcile_attention_batch,
                 "validate-preprocess": _validate_preprocess,
-                "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score, "desktop-score": _desktop_score, "general-report": _general_report,
+                "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score,
+                "desktop-score": _desktop_score, "reimport-desktop-score": _reimport_desktop_score, "general-report": _general_report,
                 **{name: _public_command for name in ("describe", "catalog", "preflight", "events", "artifacts", "environment-status", "inspect-preprocess-asset", "recovery-check")}}
     try:
         result = handlers[args.command](args)

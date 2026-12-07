@@ -1,4 +1,4 @@
-"""Restore frozen filesystem protections after Windows ZIP transport."""
+"""Restore frozen directory shape and permissions after Windows collection."""
 import re
 import stat
 
@@ -7,7 +7,7 @@ from .common import E2EError, digest, inside, read_json
 
 
 def restore_general_permissions(attempt):
-    """Change permissions on the imported copy; leave every frozen byte intact."""
+    """Restore collection metadata on the imported copy without editing files."""
     before = inventory(attempt, allow_symlinks=True)
     manifest = read_json(attempt / "attempt-manifest.json")
     paths = manifest.get("paths", {})
@@ -16,24 +16,51 @@ def restore_general_permissions(attempt):
         raise E2EError("DESKTOP_SCORING_CANONICAL_COPY_INVALID")
     # ZIP transport creates writable directories and may discard DOS readonly
     # attributes. The archived verifier still requires canonical inputs sealed.
-    _protect(canonical, allow_symlinks=True)
     gt = inside(attempt, paths.get("gt"))
-    observed = {row["path"]: row for row in inventory(gt)}
+    # A file-only transport can omit the entire GT root if it has no files.
+    observed = {row["path"]: row for row in inventory(gt)} if gt.exists() else {}
     entries = manifest.get("private_scoring", {}).get("workspace_entries")
-    if not isinstance(entries, list) or len(entries) != len(observed):
+    if not isinstance(entries, list):
         raise E2EError("DESKTOP_SCORING_GT_INVENTORY_INVALID")
-    seen = set()
+    expected = set()
     modes = []
+    missing_directories = []
     for entry in entries:
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
             raise E2EError("DESKTOP_SCORING_GT_PERMISSIONS_INVALID")
-        name, mode = entry.get("path"), entry.get("mode")
-        value = observed.get(name)
-        if (name in seen or value is None or value["kind"] != entry.get("type")
+        name, mode, kind = entry["path"], entry.get("mode"), entry.get("type")
+        if (name in expected or kind not in ("directory", "file")
                 or not isinstance(mode, str) or not re.fullmatch(r"0[0-7]{3}", mode)):
             raise E2EError("DESKTOP_SCORING_GT_PERMISSIONS_INVALID")
-        seen.add(name)
-        modes.append((inside(gt, name), int(mode, 8)))
+        path = inside(gt, name)
+        if path.relative_to(gt).as_posix() != name:
+            raise E2EError("DESKTOP_SCORING_GT_PERMISSIONS_INVALID")
+        value = observed.get(name)
+        if value is None and kind == "directory":
+            missing_directories.append(path)
+        elif value is None:
+            raise E2EError("DESKTOP_SCORING_GT_INVENTORY_INVALID")
+        elif value["kind"] != kind:
+            raise E2EError("DESKTOP_SCORING_GT_PERMISSIONS_INVALID")
+        expected.add(name)
+        modes.append((path, int(mode, 8)))
+    if observed.keys() - expected:
+        raise E2EError("DESKTOP_SCORING_GT_INVENTORY_INVALID")
+    if not gt.exists():
+        missing_directories.append(gt)
+    available = {gt, *(gt / row["path"] for row in observed.values() if row["kind"] == "directory"),
+                 *missing_directories}
+    if any(path != gt and path.parent not in available for path in missing_directories):
+        raise E2EError("DESKTOP_SCORING_GT_INVENTORY_INVALID")
+    _protect(canonical, allow_symlinks=True)
+    for path in sorted(missing_directories, key=lambda path: (len(path.parts), path)):
+        # The collected copy may already be sealed by the transport.
+        mode = stat.S_IMODE(path.parent.stat().st_mode)
+        path.parent.chmod(mode | stat.S_IWUSR)
+        try:
+            path.mkdir()
+        finally:
+            path.parent.chmod(mode)
     # Restore the manifest's exact GT modes, rather than relaxing its verifier.
     for path, mode in sorted(modes, key=lambda item: len(item[0].parts), reverse=True):
         path.chmod(mode)
@@ -45,6 +72,8 @@ def restore_general_permissions(attempt):
     previous = {row["path"]: row["mode"] for row in before}
     return {"profile": "windows-general-score-import/v1", "content_unchanged": True,
             "file_inventory_sha256": digest(files(after)),
+            "restored_empty_gt_directories": [path.relative_to(attempt).as_posix() for path in
+                                              sorted(missing_directories)],
             "permissions": [{"path": row["path"], "before": f"{previous[row['path']]:04o}",
                              "after": f"{stat.S_IMODE(row['mode']):04o}"}
-                            for row in after if previous.get(row["path"]) != row["mode"]]}
+                            for row in after if row["path"] in previous and previous[row["path"]] != row["mode"]]}

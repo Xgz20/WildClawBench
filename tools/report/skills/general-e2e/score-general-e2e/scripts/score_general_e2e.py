@@ -51,6 +51,7 @@ import business_capability
 import semantic_aggregation
 import public_office_profiles
 import office001_native_profile
+import pptx_roundtrip
 import office001_rule_review
 import office001_semantic_ranges
 import private_reference_guard
@@ -2165,6 +2166,7 @@ def prepare_attempt(
                 **({'shared_rule_source_repair': shared_source_repairs.marker(contract)}
                    if shared_source_repairs.marker(contract) is not None else {}),
                 **shared_source_repairs.pdf_integrity_binding(contract),
+                **pptx_roundtrip.binding(contract),
                 **({'acl_index_header_profile':acl_index_headers.marker(contract)}
                    if acl_index_headers.marker(contract) is not None else {}),
                 **({'warranty_recovery_layout_profile':warranty_recovery_layout.marker(contract,_sha256_bytes(contract_bytes),dataset)}
@@ -3634,6 +3636,7 @@ def _effective_rule_source(
         corrected, receipt = work_order_equivalent_headers.effective_source(manifest,source,corrected,receipt)
         corrected, receipt = news_header_equivalence.effective_source(manifest,source,corrected,receipt)
         corrected, receipt = shared_source_repairs.apply_pdf_integrity(manifest, source, corrected, receipt)
+        corrected, receipt = pptx_roundtrip.effective_source(manifest, source, corrected, receipt)
     except ValueError as exc:
         raise ScoringRuntimeError("RULE_SOURCE_CORRECTION_MISMATCH", str(exc)) from exc
     if receipt is not None:
@@ -7650,6 +7653,7 @@ def prepare_rescore_attempt(
                 **({'shared_rule_source_repair': shared_source_repairs.marker(_read_json(staging/source_paths['contract']))}
                    if shared_source_repairs.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
                 **shared_source_repairs.pdf_integrity_binding(_read_json(staging / source_paths["contract"])),
+                **pptx_roundtrip.binding(_read_json(staging / source_paths["contract"])),
                 **({'acl_index_header_profile':acl_index_headers.marker(_read_json(staging/source_paths['contract']))}
                    if acl_index_headers.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
                 **({'warranty_recovery_layout_profile':warranty_recovery_layout.marker(_read_json(staging/source_paths['contract']),_sha256_file(staging/source_paths['contract']),source_manifest['dataset'])}

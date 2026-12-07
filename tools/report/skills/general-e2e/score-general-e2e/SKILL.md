@@ -3,6 +3,8 @@ name: score-general-e2e
 description: 对一个冻结的 General E2E 任务运行自动规则与指定语义裁判，生成证据可追溯的标准评分；不负责批量调度、执行 Harness 或报告汇总。
 ---
 
+`0.29.17` 兼容旧版 PPTX 规则的 WPS 编辑探测。只允许评分端 WPS 另存副本中的空图表 OLE 关系，保留包结构、内部关系、页数和渲染文本检查。原始候选和参考继续接受完整的外部依赖校验。新尝试冻结适配版本及规则摘要，旧回执按原实现复验。
+
 `0.29.16` 在规则 Worker 中支持 PDF 完整性判定。已确认候选 PDF 的参考字节被置零且原有内容页变为空白时，规则可按该文件交付不通过继续计算。等价检查先行，证据不足的版本继续沿用原门禁。新评分尝试冻结判定实现及规则摘要，诊断包含候选和参考文件摘要、差异计数与页码。
 
 新自动规则可声明 `PDF_INTEGRITY_PROFILE = "pdf-content-integrity/v1"` 并调用 `compare_pdf_integrity(candidate, reference, candidate_pages, reference_pages)`。按顺序提供每页的规范化文本、页面坐标、图像签名和不透明 RGB 渲染的宽高及 SHA-256。规则依据 `equivalent`、`corrupt` 或 `undetermined` 计算本题检查点。
