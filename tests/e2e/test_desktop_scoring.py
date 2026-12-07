@@ -111,11 +111,11 @@ class DesktopScoringTests(unittest.TestCase):
         with patch.dict(scoring.os.environ):
             scoring.os.environ.pop("WCB_PUBLIC_UNLIMITED_CONCURRENCY", None)
             with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
-                scoring._config({**CONFIG, "concurrency": 100})
+                scoring._config({**CONFIG, "concurrency": 201})
             scoring.os.environ["WCB_PUBLIC_UNLIMITED_CONCURRENCY"] = "1"
-            self.assertEqual(scoring._config({**CONFIG, "concurrency": 100})["concurrency"], 100)
+            self.assertEqual(scoring._config({**CONFIG, "concurrency": 201})["concurrency"], 201)
             with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
-                scoring._config({**CONFIG, "harness": "chatgpt-desktop", "reasoning_effort": "low", "concurrency": 100})
+                scoring._config({**CONFIG, "harness": "chatgpt-desktop", "reasoning_effort": "low", "concurrency": 201})
             for value in [0, -1, True, 1.5, "20", None]:
                 with self.subTest(value=value), self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
                     scoring._config({**CONFIG, "concurrency": value})
@@ -128,9 +128,9 @@ class DesktopScoringTests(unittest.TestCase):
             for harness, effort in [("astudio", "high"), ("chatgpt-desktop", "low")]:
                 with self.subTest(harness=harness):
                     config = {**CONFIG, "harness": harness, "reasoning_effort": effort}
-                    self.assertEqual(scoring._config({**config, "concurrency": 20})["concurrency"], 20)
+                    self.assertEqual(scoring._config({**config, "concurrency": 200})["concurrency"], 200)
                     with self.assertRaisesRegex(E2EError, "DESKTOP_SCORING_PARAMETER_INVALID"):
-                        scoring._config({**config, "concurrency": 21})
+                        scoring._config({**config, "concurrency": 201})
 
     def test_installation_uses_short_polls_and_waits_for_atomic_worker_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
