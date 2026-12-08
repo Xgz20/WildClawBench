@@ -11,6 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from .judge_audit import write_attempt, write_summary
 from .judge_shim import parse_json_candidate
+from .scoring_deadline import limit_scoring_timeout, mark_scoring_stage, run_scoring_subprocess, scoring_deadline
 from .ppt_evidence import build_ppt_evidence_code
 from .website_evidence import build_website_evidence_code
 from src.wildclawbench_grading_core.criterion_states import (
@@ -390,7 +391,7 @@ def _run_grading_legacy(
         runner_host = f.name
 
     try:
-        r_loader = subprocess.run(
+        r_loader = run_scoring_subprocess(
             ["docker", "cp", str(loader_src), f"{task_id}:/tmp/_transcript_loader.py"],
             capture_output=True, text=True,
         )
@@ -408,7 +409,7 @@ def _run_grading_legacy(
                 output_dir, task_id, f"judge shim module not found: {shim_src}",
                 write_error_score,
             )
-        r_shim = subprocess.run(
+        r_shim = run_scoring_subprocess(
             ["docker", "cp", str(shim_src), f"{task_id}:/tmp/_judge_shim.py"],
             capture_output=True, text=True,
         )
@@ -424,7 +425,7 @@ def _run_grading_legacy(
                 write_error_score,
             )
         try:
-            r_audit = subprocess.run(
+            r_audit = run_scoring_subprocess(
                 ["docker", "cp", str(audit_src), f"{task_id}:/tmp/_judge_audit.py"],
                 capture_output=True,
                 text=True,
@@ -444,7 +445,7 @@ def _run_grading_legacy(
                 f"docker cp judge audit failed: {r_audit.stderr}", write_error_score,
             )
 
-        r = subprocess.run(
+        r = run_scoring_subprocess(
             ["docker", "cp", runner_host, f"{task_id}:/tmp/_grade_runner.py"],
             capture_output=True, text=True,
         )
@@ -501,7 +502,7 @@ def _run_grading_legacy(
         judge_audit_error = ""
         grading_timeout_seconds = _grading_timeout_seconds()
         try:
-            r = subprocess.run(
+            r = run_scoring_subprocess(
                 ["docker", "exec", *env_args, task_id, rule_python, "/tmp/_grade_runner.py"],
                 capture_output=True,
                 text=True,
@@ -523,7 +524,7 @@ def _run_grading_legacy(
             judge_dir.mkdir(parents=True, exist_ok=True)
             audit_copy = None
             try:
-                audit_copy = subprocess.run(
+                audit_copy = run_scoring_subprocess(
                     ["docker", "cp", f"{task_id}:{audit_container_dir}/.", str(judge_dir)],
                     capture_output=True,
                     text=True,
@@ -659,7 +660,7 @@ def _exec_container_grade(
         return None, f"transcript loader module not found: {loader_src}"
     shim_src = Path(__file__).with_name("judge_shim.py")
     path_aliases_src = Path(__file__).resolve().parents[1] / "wildclawbench_workspace/rules.py"
-    path_aliases_copy = subprocess.run(
+    path_aliases_copy = run_scoring_subprocess(
         ["docker", "cp", str(path_aliases_src), f"{task_id}:/tmp/_workspace_path_aliases.py"],
         capture_output=True, text=True,
     )
@@ -731,18 +732,18 @@ def _exec_container_grade(
         runner_host = f.name
 
     try:
-        r_loader = subprocess.run(
+        r_loader = run_scoring_subprocess(
             ["docker", "cp", str(loader_src), f"{task_id}:/tmp/_transcript_loader.py"],
             capture_output=True, text=True,
         )
         if r_loader.returncode != 0:
             return None, f"docker cp transcript loader failed: {r_loader.stderr}"
         if shim_src.exists():
-            subprocess.run(
+            run_scoring_subprocess(
                 ["docker", "cp", str(shim_src), f"{task_id}:/tmp/_judge_shim.py"],
                 capture_output=True, text=True,
             )
-        r = subprocess.run(
+        r = run_scoring_subprocess(
             ["docker", "cp", runner_host, f"{task_id}:/tmp/_grade_runner.py"],
             capture_output=True, text=True,
         )
@@ -750,7 +751,7 @@ def _exec_container_grade(
             return None, f"docker cp failed: {r.stderr}"
 
         env_args = _build_grading_env_args(task_id, extra_env, lobster_env)
-        r = subprocess.run(
+        r = run_scoring_subprocess(
             ["docker", "exec", *env_args, task_id, rule_python, "/tmp/_grade_runner.py"],
             capture_output=True, text=True, timeout=_grading_timeout_seconds(),
         )
@@ -793,6 +794,8 @@ def _build_grading_env_args(
         "WCB_JUDGE_CHANNEL",
     ):
         value = os.environ.get(key, "").strip()
+        if key == "WILDCLAW_JUDGE_TIMEOUT_SECONDS" and scoring_deadline.get() is not None:
+            value = str(limit_scoring_timeout(_judge_timeout_seconds()))
         if value:
             env_args += ["-e", f"{key}={value}"]
     return env_args
@@ -960,7 +963,7 @@ def _exec_container_python(
     try:
         if not loader_src.exists():
             return None, f"transcript loader module not found: {loader_src}"
-        r_loader = subprocess.run(
+        r_loader = run_scoring_subprocess(
             ["docker", "cp", str(loader_src), f"{task_id}:/tmp/_transcript_loader.py"],
             capture_output=True, text=True,
         )
@@ -968,7 +971,7 @@ def _exec_container_python(
             return None, f"docker cp transcript loader failed: {r_loader.stderr}"
         if not shim_src.exists():
             return None, f"judge shim module not found: {shim_src}"
-        r_shim = subprocess.run(
+        r_shim = run_scoring_subprocess(
             ["docker", "cp", str(shim_src), f"{task_id}:/tmp/_judge_shim.py"],
             capture_output=True, text=True,
         )
@@ -976,7 +979,7 @@ def _exec_container_python(
             return None, f"docker cp judge shim failed: {r_shim.stderr}"
         if not workspace_evidence_src.exists():
             return None, f"workspace evidence module not found: {workspace_evidence_src}"
-        r_workspace_evidence = subprocess.run(
+        r_workspace_evidence = run_scoring_subprocess(
             [
                 "docker", "cp", str(workspace_evidence_src),
                 f"{task_id}:/tmp/_workspace_evidence.py",
@@ -988,7 +991,7 @@ def _exec_container_python(
                 "docker cp workspace evidence module failed: "
                 f"{r_workspace_evidence.stderr}"
             )
-        r_cli_evidence = subprocess.run(
+        r_cli_evidence = run_scoring_subprocess(
             ["docker", "cp", str(cli_judge_evidence_src), f"{task_id}:/tmp/_cli_judge_evidence.py"],
             capture_output=True, text=True,
         )
@@ -996,26 +999,26 @@ def _exec_container_python(
             return None, f"docker cp CLI evidence module failed: {r_cli_evidence.stderr}"
         if not native_evidence_src.is_file():
             return None, f"native evidence module not found: {native_evidence_src}"
-        r_native = subprocess.run(
+        r_native = run_scoring_subprocess(
             ["docker", "cp", str(native_evidence_src), f"{task_id}:/tmp/_native_artifact_text.py"],
             capture_output=True, text=True,
         )
         if r_native.returncode != 0:
             return None, f"docker cp native evidence module failed: {r_native.stderr}"
-        r_runtime = subprocess.run(
+        r_runtime = run_scoring_subprocess(
             ["docker", "cp", str(runtime_src), f"{task_id}:/tmp/_grading_runtime.py"],
             capture_output=True, text=True,
         )
         if r_runtime.returncode != 0:
             return None, f"docker cp grading runtime module failed: {r_runtime.stderr}"
-        r = subprocess.run(
+        r = run_scoring_subprocess(
             ["docker", "cp", runner_host, f"{task_id}:/tmp/_judge_runner.py"],
             capture_output=True, text=True,
         )
         if r.returncode != 0:
             return None, f"docker cp judge runner failed: {r.stderr}"
         env_args = _build_grading_env_args(task_id, "", None)
-        r = subprocess.run(
+        r = run_scoring_subprocess(
             ["docker", "exec", *env_args, task_id, "python3", "/tmp/_judge_runner.py"],
             capture_output=True, text=True, timeout=_grading_timeout_seconds(),
         )
@@ -1023,7 +1026,7 @@ def _exec_container_python(
             audit_dir.mkdir(parents=True, exist_ok=True)
             # Rendered PPT evidence is produced inside the container. Copy it
             # after every attempt so failed attempts remain inspectable too.
-            subprocess.run(
+            run_scoring_subprocess(
                 ["docker", "cp", f"{task_id}:{TMP_WORKSPACE}/.grading/judge/.", str(audit_dir)],
                 capture_output=True, text=True,
             )
@@ -1163,6 +1166,7 @@ def _grade_llm_rubric(
     weight-normalised mean of criterion scores. Invalid keys or score values are
     retried and never aligned positionally or silently clamped.
     """
+    mark_scoring_stage("semantic_grading")
     dynamic_website_visual = (
         metric_profile == WEBSITE_METRIC_PROFILE
         and evidence_mode == "browser_runtime+visual_llm"
@@ -1476,13 +1480,14 @@ def _run_grading_v2(
     website_runtime: dict = {}
     website_runtime_error = ""
     if metric_profile == WEBSITE_METRIC_PROFILE:
+        mark_scoring_stage("website_checks")
         from .website_checks import merge_website_evidence, run_website_checks
 
         website_runtime, website_runtime_error = run_website_checks(
             task_id,
             task_definition_id or task_id,
             output_dir,
-            timeout_seconds=_grading_timeout_seconds(),
+            timeout_seconds=limit_scoring_timeout(_grading_timeout_seconds()),
         )
         if website_runtime is None:
             website_runtime = {}
@@ -1498,6 +1503,7 @@ def _run_grading_v2(
     auto_score, auto_breakdown = 0.0, {}
     has_rules = bool(automated_checks.strip())
     if has_rules:
+        mark_scoring_stage("rule_grading")
         from . import declared_rule_review
         from functools import partial
         definition_id = task_definition_id or task_id

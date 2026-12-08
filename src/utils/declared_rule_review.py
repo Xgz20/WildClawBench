@@ -4,6 +4,7 @@ import ast,hashlib,json,re
 from contextlib import contextmanager
 from pathlib import Path
 import sys
+from .scoring_deadline import mark_scoring_stage, scoring_deadline
 
 PROFILE='warranty-recovery-reason-semantic-review/v1'
 TASK='02_Office_task_010_warranty_recovery_allocation'
@@ -142,6 +143,7 @@ def run(container_id,source,extra_env,lobster_env,transcript_path,*,task_definit
     import uuid
     folder=folder/uuid.uuid4().hex;folder.mkdir()
     save=lambda name,value:(folder/name).write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    mark_scoring_stage('rule_review_discovery')
     discovered,err=grade(container_id,source,extra_env,lobster_env,transcript_path,
         rule_review_configuration={'profile':profile,'mode':'discover','decisions':{}})
     save('discovery.json',{'result':discovered,'error':err,'provisional_scores_published':False})
@@ -155,7 +157,11 @@ def run(container_id,source,extra_env,lobster_env,transcript_path,*,task_definit
         'contexts':contexts,'input_snapshot':discovered.get('input_snapshot'),'provisional_scores_published':False}
     save('request.json',request)
     decisions = {}
+    deadline = scoring_deadline.get()
     for index, batch in enumerate(review_batches(contexts), 1):
+        mark_scoring_stage('rule_review_judge')
+        if deadline is not None:
+            deadline.review_batch = index
         batch_request = {key: value for key, value in request.items() if key not in {'contexts', 'input_snapshot'}}
         batch_request['contexts'] = batch
         try:code=reviewer_code(batch_request,model,max_tokens)
@@ -170,6 +176,8 @@ def run(container_id,source,extra_env,lobster_env,transcript_path,*,task_definit
             save(f'response-{index:04d}.json',response)
             decisions.update(validate_decisions(batch_request,response))
         except (KeyError,ValueError,TypeError) as exc:return None,str(exc)
+        if deadline is not None:
+            deadline.review_batches_completed = index
     if profile == ESCROW_PROFILE:
         with _general_rule_modules():
             import escrow_state_review
@@ -180,6 +188,7 @@ def run(container_id,source,extra_env,lobster_env,transcript_path,*,task_definit
                 ]}, decisions)
             except ValueError as exc:
                 return None, str(exc)
+    mark_scoring_stage('rule_review_apply')
     result,err=grade(container_id,source,extra_env,lobster_env,transcript_path,
         rule_review_configuration={'profile':profile,'mode':'apply','decisions':decisions,
             'expected_input_snapshot':request['input_snapshot']})

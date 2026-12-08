@@ -41,6 +41,7 @@ class GradingTimeoutTest(unittest.TestCase):
                 "",
                 None,
                 "",
+                output_dir=output_dir,
             )
             grading._exec_container_python("task", "print('{}')", "")
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 import hashlib
 import json
 import os
@@ -14,6 +15,10 @@ import threading
 
 from .e2e.artifacts import inventory
 from .e2e.common import atomic_json, digest, read_json, file_sha256
+from .utils.scoring_deadline import (
+    ScoringDeadline, ScoringRoundTimeout, limit_scoring_timeout, mark_scoring_stage,
+    run_scoring_subprocess, scoring_deadline,
+)
 
 
 def describe():
@@ -43,9 +48,12 @@ def copy_workspace(source, destination):
         raise RuntimeError('CLI_SCORING_WORKSPACE_COPY_DRIFT')
 
 
-def docker(*args, timeout=300):
-    result = subprocess.run(['docker', *map(str, args)], capture_output=True, text=True, timeout=timeout)
+def docker(*args, timeout=300, cleanup=False):
+    run = subprocess.run if cleanup else run_scoring_subprocess
+    result = run(['docker', *map(str, args)], capture_output=True, text=True, timeout=timeout)
     if result.returncode:
+        if cleanup and 'No such container' in result.stderr:
+            return ''
         raise RuntimeError('CLI_SCORING_DOCKER_FAILED: ' + result.stderr[-1200:])
     return result.stdout
 
@@ -173,11 +181,10 @@ def docker_judge(work, config, *, full_evidence=None):
               'from pathlib import Path;c=json.loads(Path("/job/config.json").read_text());'
               'w.launch_agent(c,Path("/job/PROMPT.md").read_text(),Path("/job/runtime"));'
               'w.agent_identity(c)')
-    atomic_json(work / 'config.json', config)
     token = uuid.uuid4().hex
     name = 'cli-judge-' + token
     owner = work.parent / 'control/containers' / (name + '.json')
-    daemon = run_docker(config,'info','--format','{{.ID}}')
+    daemon = run_docker(config,'info','--format','{{.ID}}', timeout=limit_scoring_timeout(60))
     identity = {'name': name, 'token': token, 'label': 'org.astron.eval.cli-judge',
                 'docker_context': config.get('docker_context', 'default'),
                 'docker_daemon_id':daemon.stdout.strip() if daemon is not None else None,'released':False}
@@ -187,6 +194,8 @@ def docker_judge(work, config, *, full_evidence=None):
     secret.chmod(0o600)
     try:
         try:
+            timeout = limit_scoring_timeout(config['timeout_seconds'])
+            atomic_json(work / 'config.json', {**config, 'timeout_seconds': timeout})
             run_docker(config, 'run', '--name', name, '--label', 'org.astron.eval.cli-judge=' + token,
                        *network, '--env-file', secret,
                        '--env', 'PYTHONDONTWRITEBYTECODE=1',
@@ -196,7 +205,7 @@ def docker_judge(work, config, *, full_evidence=None):
                        *fixed_mounts,
                        '--mount', f'type=bind,src={worker.parent},dst=/runner,readonly',
                        '--entrypoint', 'python', config['image_id'], '-c', script,
-                       timeout=config['timeout_seconds'] + 30)
+                       timeout=limit_scoring_timeout(timeout + 30))
         finally:
             verify_judge_candidate(original, expected, work / 'candidate-integrity.json')
         for response in (runtime / 'judge-response.json', work / 'judge-response.json', work / 'agent-final.txt'):
@@ -206,7 +215,7 @@ def docker_judge(work, config, *, full_evidence=None):
         return json.dumps(parse_json_candidate((work / 'judge.log').read_text()), ensure_ascii=False)
     finally:
         try:
-            removed = run_docker(config, 'rm', '-f', name, check=False)
+            removed = run_docker(config, 'rm', '-f', name, timeout=30, check=False)
             if removed is not None and removed.returncode and 'No such' not in removed.stderr:
                 raise RuntimeError('CLI_JUDGE_RELEASE_UNCONFIRMED')
             atomic_json(owner, {**identity, 'released': True})
@@ -265,7 +274,8 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
     item = {'key': 'judge', 'task_id': 'judge', 'unit_id': 'judge', 'run_index': 1,
             'attempt_id': 'judge-' + uuid.uuid4().hex, 'execution_root': 'desktop'}
     state.update(None, 'PENDING', **item)
-    unit = {**config, 'unit_id': 'judge', 'timeout_override': config['timeout_seconds']}
+    timeout = limit_scoring_timeout(config['timeout_seconds'])
+    unit = {**config, 'unit_id': 'judge', 'timeout_override': max(1, int(timeout))}
     class CliChatGPTDriver(ChatGPTScoringDriver):
         def _upload(self, sid):
             AStudioSandboxDriver._upload(self, sid)
@@ -277,9 +287,10 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
               'prompt_sha256': file_sha256(task_root / 'PROMPT.md'),
               'definition_inventory': workspace_inventory(work / 'input')}, unit=unit,
         config=agentcube_config if isinstance(agentcube_config,AgentCubeConfig) else AgentCubeConfig.load(agentcube_config),
-        stop_event=Stop(work.parent.parent / 'cancel.json', time.time() + config['timeout_seconds']))
+        stop_event=Stop(work.parent.parent / 'cancel.json', time.time() + timeout))
     try:
         response = driver.execute()
+        limit_scoring_timeout()
         atomic_json(work / 'native-binding.json', {k: v for k, v in response['binding'].items() if k != 'events'})
         shutil.copyfile(driver.staging / response['native_path'], work / 'judge-native.jsonl')
         atomic_json(work / 'scorer-trace.json', response['binding']['events'])
@@ -325,6 +336,7 @@ def _score(input_root, output, config, agentcube_config=None):
     from .utils.grading import run_grading
     from .utils.judge_shim import parse_json_candidate
     source, output = Path(input_root).resolve(), Path(output).resolve()
+    deadline = scoring_deadline.get()
     output.mkdir(parents=True, exist_ok=True)
     manifest = read_json(source / 'manifest.json')
     try:
@@ -365,6 +377,7 @@ def _score(input_root, output, config, agentcube_config=None):
             shutil.copyfile(effective_prompt, channel / 'task-prompt.md')
         elif isinstance(task.get('prompt'), str) and task['prompt'].strip():
             (channel / 'task-prompt.md').write_text(task['prompt'], encoding='utf-8')
+    mark_scoring_stage('prepare_grading')
     name = 'cli-grade-' + uuid.uuid4().hex
     grade_token = uuid.uuid4().hex
     actual_context = docker('context','show')
@@ -373,8 +386,6 @@ def _score(input_root, output, config, agentcube_config=None):
     atomic_json(grade_owner, {'name':name,'label':'org.astron.eval.cli-grade','token':grade_token,'docker_context':actual_context.strip() if isinstance(actual_context,str) else 'default',
         'docker_daemon_id':actual_daemon.strip() if isinstance(actual_daemon,str) else None,'released':False})
     rule_image = config.get('rule_image_id') or manifest['image']
-    docker('create', '--name', name, '--label', 'org.astron.eval.cli-grade='+grade_token, '--mount', f'type=bind,src={channel},dst=/scoring-channel',
-           '--entrypoint', 'sleep', rule_image, 'infinity')
     cancelled = threading.Event()
     def watch_cancel():
         while not cancelled.wait(.2):
@@ -384,6 +395,9 @@ def _score(input_root, output, config, agentcube_config=None):
     watcher=threading.Thread(target=watch_cancel,daemon=True);watcher.start()
     try:
         if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
+        docker('create', '--name', name, '--label', 'org.astron.eval.cli-grade='+grade_token,
+               '--mount', f'type=bind,src={channel},dst=/scoring-channel',
+               '--entrypoint', 'sleep', rule_image, 'infinity')
         docker('start', name)
         rule_python = 'python3'
         if config.get('rule_image_id'):
@@ -406,7 +420,7 @@ def _score(input_root, output, config, agentcube_config=None):
         else:
             os.environ.setdefault('JUDGE_MODEL', config['model'])
         os.environ['WILDCLAW_JUDGE_TIMEOUT_SECONDS'] = str(config['timeout_seconds'])
-        os.environ['WILDCLAW_GRADING_TIMEOUT_SECONDS'] = str(config['timeout_seconds'] + 60)
+        os.environ['WILDCLAW_GRADING_TIMEOUT_SECONDS'] = str(config['timeout_seconds'])
         kwargs = dict(task_id=name, automated_checks=task.get('automated_checks', ''), output_dir=output,
                       transcript_container_path='/tmp/cli-transcript.jsonl',
                       llm_judge_rubric=task.get('llm_judge_rubric', ''), rubric_criteria=task.get('rubric_criteria', []),
@@ -415,25 +429,30 @@ def _score(input_root, output, config, agentcube_config=None):
                       rule_python=rule_python, cli_evidence_pages=cli_evidence_pages,
                       missing_report_pair=_confirmed_missing_report_pair(task, manifest))
         handled = set()
+        mark_scoring_stage('grading')
         with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(run_grading, **kwargs)
+            future = pool.submit(copy_context().run, run_grading, **kwargs)
             while not future.done():
                 if (output/'cancel.json').exists():
                     from .scoring_cancel import cancel_resources
                     cancel_resources(output,config,case=True,desktop=False)
                     break
+                deadline.check()
                 for request_file in channel.glob('*.request.json'):
                     if request_file.name in handled:
                         continue
+                    deadline.check()
                     handled.add(request_file.name)
-                    request = read_json(request_file)
-                    work = output / 'judge-calls' / request_file.stem
-                    work.mkdir(parents=True)
-                    copy_workspace(source / 'workspace', work / 'candidate')
-                    atomic_json(work / 'judge-request.json', request)
-                    (work / 'PROMPT.md').write_text(judge_prompt(request, runtime_copy=config['transport'] == 'docker-cli'), encoding='utf-8')
+                    judge_call = request_file.stem.removesuffix('.request')
+                    deadline.last_judge_call = {'id': judge_call, 'status': 'running'}
                     try:
                         if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
+                        request = read_json(request_file)
+                        work = output / 'judge-calls' / request_file.stem
+                        work.mkdir(parents=True)
+                        copy_workspace(source / 'workspace', work / 'candidate')
+                        atomic_json(work / 'judge-request.json', request)
+                        (work / 'PROMPT.md').write_text(judge_prompt(request, runtime_copy=config['transport'] == 'docker-cli'), encoding='utf-8')
                         archive = channel / 'full-evidence'
                         full_evidence = archive if (archive / 'index.json').is_file() else None
                         if supplement is not None and supplement_receipt is None:
@@ -442,11 +461,17 @@ def _score(input_root, output, config, agentcube_config=None):
                                 if config['transport'] == 'docker-cli'
                                 else desktop_judge(work, config, agentcube_config, full_evidence=full_evidence))
                         parse_json_candidate(text)
+                        deadline.check()
                         result = {'text': text, 'model': config['model']}
+                        status = 'returned'
                     except Exception as exc:
-                        result = {'error': str(exc)}
+                        timed_out = isinstance(exc, ScoringRoundTimeout) or deadline.remaining() <= 0
+                        status = 'timed_out' if timed_out else 'failed'
+                        result = {'error': 'CLI_SCORING_ROUND_TIMEOUT' if timed_out else str(exc)}
+                    deadline.last_judge_call = {'id': judge_call, 'status': status}
                     atomic_json(request_file.with_name(request_file.name.replace('.request.', '.response.')), result)
-                time.sleep(0.1)
+                    deadline.check()
+                time.sleep(limit_scoring_timeout(0.1))
             result = future.result()
         scoring = {'transport': config['transport'], 'harness': config.get('harness'),
                    'rule_execution': 'docker',
@@ -469,19 +494,47 @@ def _score(input_root, output, config, agentcube_config=None):
         if correction.is_file():
             scoring['rule_source_correction']={'path':correction.name,'sha256':file_sha256(correction),
                 'profile':read_json(correction)['correction_id']}
+        mark_scoring_stage('publish')
         atomic_json(output / 'result.json', {'schema': 'wildclawbench.cli-score/v1',
                     'scores': result, 'scoring': scoring, 'config': config, 'source_manifest_sha256': digest(manifest)})
         return result
     finally:
         try:
-            docker('rm', '-f', name)
+            docker('rm', '-f', name, timeout=30, cleanup=True)
             atomic_json(grade_owner, {**read_json(grade_owner), 'released':True})
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            deadline.check()
+            raise
         finally:
             cancelled.set();watcher.join(timeout=2)
 
 
 def score(input_root, output, config, agentcube_config=None):
     from .e2e.store import controller_lock
-    output=Path(output);output.mkdir(parents=True,exist_ok=True)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
     with controller_lock(output):
-        return _score(input_root,output,config,agentcube_config)
+        deadline = ScoringDeadline(config.get('timeout_seconds', 3600))
+        token = scoring_deadline.set(deadline)
+        try:
+            return _score(input_root, output, config, agentcube_config)
+        except (TimeoutError, subprocess.TimeoutExpired) as exc:
+            if not isinstance(exc, ScoringRoundTimeout) and deadline.remaining() > 0:
+                raise
+            receipt = deadline.receipt()
+            atomic_json(output / 'scoring-timeout.json', receipt)
+            message = (
+                f'CLI_SCORING_ROUND_TIMEOUT: 单轮评分超过 {deadline.timeout_seconds:g} 秒，'
+                f'阶段 {receipt["stage"]}，已完成 {receipt["rule_review_batches_completed"]} 批规则复核'
+            )
+            scores = {'overall_score': None, '_grading': {'valid': False, 'status': 'evaluation_error'}, 'error': message}
+            atomic_json(output / 'score.json', scores)
+            atomic_json(output / 'result.json', {
+                'schema': 'wildclawbench.cli-score/v1', 'scores': scores,
+                'scoring': {'transport': config['transport'], 'timeout': receipt},
+                'config': {key: value for key, value in config.items() if 'key' not in key.lower()},
+                'source_manifest_sha256': digest(read_json(Path(input_root) / 'manifest.json')),
+            })
+            return scores
+        finally:
+            scoring_deadline.reset(token)

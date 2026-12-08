@@ -301,10 +301,12 @@ class ManagedJudgeNetworkTests(unittest.TestCase):
             def docker(config,*args,**kwargs):
                 calls.append(args)
                 if args[0]=='run':(work/'judge-response.json').write_text('{"scores":{"ok":1}}')
-                return SimpleNamespace(returncode=0,stderr='')
+                return SimpleNamespace(returncode=0,stdout='fixture-daemon',stderr='')
             config={'base_url':'http://judge.internal/v1','dns_overrides':{'judge.internal':'10.0.0.8'},'docker_context':'colima','image_id':'sha256:test','timeout_seconds':5}
             with patch('src.e2e.headless.docker',docker):self.assertIn('"ok":1',docker_judge(work,config))
-            self.assertIn('--add-host',calls[0]);self.assertIn('judge.internal:10.0.0.8',calls[0])
+            run = next(call for call in calls if call[0] == 'run')
+            self.assertIn('--add-host', run)
+            self.assertIn('judge.internal:10.0.0.8', run)
             with self.assertRaisesRegex(ValueError,'HOST_INVALID'):
                 docker_judge(work,{**config,'dns_overrides':{'other.internal':'10.0.0.8'}})
 

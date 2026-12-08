@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import uuid
@@ -34,6 +35,28 @@ def shared_temporary_directory():
 
 @unittest.skipUnless(os.environ.get('WCB_RUN_CLI_SCORING_DOCKER_TESTS') == '1', 'opt-in offline Docker integration')
 class CliScoringDockerTests(unittest.TestCase):
+    def test_expired_round_releases_real_rule_container(self):
+        with shared_temporary_directory() as temp:
+            root = Path(temp)
+            source, output = root / 'source', root / 'score'
+            (source / 'workspace').mkdir(parents=True)
+            atomic_json(source / 'task.json', {
+                'task_id': 'slow-rule-fixture',
+                'automated_checks': 'import time\ndef grade(**kwargs):\n    time.sleep(30)\n    return {"overall_score": 1.0}',
+            })
+            (source / 'transcript.jsonl').write_text('{"role":"assistant","content":"done"}\n')
+            atomic_json(source / 'manifest.json', {'image': 'python:3.11-bookworm', 'files': input_inventory(source)})
+            start = time.monotonic()
+            result = score(source, output, {'transport': 'api', 'model': 'fixture', 'timeout_seconds': 6})
+            self.assertLess(time.monotonic() - start, 20)
+            self.assertIn('CLI_SCORING_ROUND_TIMEOUT', result['error'])
+            self.assertIsNone(result['overall_score'])
+            receipt = json.loads((output / 'scoring-timeout.json').read_text())
+            self.assertEqual(receipt['stage'], 'grading')
+            owner = json.loads((output / 'control/grade-container.json').read_text())
+            self.assertTrue(owner['released'])
+            self.assertIsNone(headless.inspect_container({'docker_context': owner['docker_context']}, owner['name']))
+
     def test_real_docker_freeze_and_rule_grading_keep_link_semantics(self):
         name = 'wcb-cli-links-test-' + uuid.uuid4().hex[:12]
         with shared_temporary_directory() as temp:

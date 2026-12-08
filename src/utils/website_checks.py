@@ -6,6 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from .scoring_deadline import run_scoring_subprocess
+
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,7 @@ def run_website_checks(
 ) -> tuple[dict | None, str]:
     """Run the repository-owned website checker inside the task container."""
     module_name = website_check_module_name(task_definition_id)
-    cleanup_result = subprocess.run(
+    cleanup_result = run_scoring_subprocess(
         [
             "docker", "exec", container_name, "rm", "-rf",
             CONTAINER_CHECKS_DIR, CONTAINER_AUDIT_DIR,
@@ -60,7 +62,7 @@ def run_website_checks(
     # stay outside /tmp_workspace, so the agent cannot inspect answer assets
     # during generation.
     eval_dir = WEBSITE_TASK_WORKSPACE_DIR / module_name / "eval"
-    eval_cleanup = subprocess.run(
+    eval_cleanup = run_scoring_subprocess(
         ["docker", "exec", container_name, "rm", "-rf", CONTAINER_EVAL_DIR],
         capture_output=True,
         text=True,
@@ -68,7 +70,7 @@ def run_website_checks(
     if eval_cleanup.returncode != 0:
         return None, f"EVALUATOR_EVAL_CLEANUP_FAILED: {eval_cleanup.stderr.strip()}"
     if eval_dir.is_dir():
-        eval_copy = subprocess.run(
+        eval_copy = run_scoring_subprocess(
             [
                 "docker", "cp", f"{eval_dir}/.",
                 f"{container_name}:{CONTAINER_EVAL_DIR}/",
@@ -78,7 +80,7 @@ def run_website_checks(
         )
         if eval_copy.returncode != 0:
             return None, f"EVALUATOR_EVAL_COPY_FAILED: {eval_copy.stderr.strip()}"
-    copy_result = subprocess.run(
+    copy_result = run_scoring_subprocess(
         ["docker", "cp", str(WEBSITE_CHECKS_DIR), f"{container_name}:{CONTAINER_CHECKS_DIR}"],
         capture_output=True,
         text=True,
@@ -87,7 +89,7 @@ def run_website_checks(
         return None, f"EVALUATOR_COPY_FAILED: {copy_result.stderr.strip()}"
 
     try:
-        result = subprocess.run(
+        result = run_scoring_subprocess(
             [
                 "docker",
                 "exec",
@@ -114,7 +116,7 @@ def run_website_checks(
     finally:
         audit_dir = output_dir / "website"
         audit_dir.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
+        run_scoring_subprocess(
             ["docker", "cp", f"{container_name}:{CONTAINER_AUDIT_DIR}/.", str(audit_dir)],
             capture_output=True,
             text=True,

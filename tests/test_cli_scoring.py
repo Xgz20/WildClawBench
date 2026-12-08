@@ -10,9 +10,75 @@ from src.utils import judge_shim
 from src.cli_scoring import score, desktop_judge, scoring_transcript, verify_desktop_candidate
 from src.e2e.artifacts import inventory
 from src.e2e.common import atomic_json
+from src.utils import declared_rule_review
+from src.utils.scoring_deadline import limit_scoring_timeout
 
 
 class CliScoringTests(unittest.TestCase):
+    def test_rule_review_batches_share_one_scoring_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / 'source', root / 'score'
+            (source / 'workspace').mkdir(parents=True)
+            task = {'task_id': 'review-fixture', 'automated_checks': 'fixture'}
+            atomic_json(source / 'task.json', task)
+            (source / 'transcript.jsonl').write_text('{"role":"assistant","content":"done"}\n')
+            atomic_json(source / 'manifest.json', {'image': 'fixture', 'files': inventory(source)})
+            contexts = [{'text': 'a' * 32_000 + str(index)} for index in range(3)]
+            profile = declared_rule_review.HR_PROFILE
+            discovered = {'contexts': {declared_rule_review.digest(context): context for context in contexts},
+                          'profile': profile, 'provisional_scores_published': False}
+            clock, budgets = [0.0], []
+            rule_steps = []
+
+            def rule(*args, rule_review_configuration):
+                rule_steps.append(rule_review_configuration['mode'])
+                return discovered, ''
+
+            def review(*args, **kwargs):
+                with patch.dict('os.environ', {'WCB_JUDGE_CHANNEL': str(output / 'channel')}):
+                    response = judge_shim.OpenAI().chat.completions.create(model='fixture', messages=[])
+                return {'candidate_text': response.choices[0].message.content,
+                        'response': {'finish_reason': 'stop'}}, ''
+
+            def grader(**kwargs):
+                declared_rule_review.run(
+                    kwargs['task_id'], task['automated_checks'], '', None, '',
+                    task_definition_id=task['task_id'], output_dir=output, grade=rule,
+                    judge=review, model='fixture', max_tokens=1024,
+                )
+                return {'overall_score': 1.0}
+
+            def judge(*args, **kwargs):
+                budgets.append(limit_scoring_timeout(10))
+                if len(budgets) == 1:
+                    clock[0] = 6.0
+                    decision = {'context_id': next(iter(discovered['contexts'])), 'status': 'judged',
+                                'passed': True, 'reason': '与证据一致', 'evidence_locations': ['sheet A1']}
+                    return json.dumps({'decisions': [decision]})
+                clock[0] = 10.0
+                return '{"decisions":[]}'
+
+            config = {'transport': 'docker-cli', 'harness': 'codex', 'model': 'fixture', 'timeout_seconds': 10}
+            with patch.dict('os.environ', {}), patch.object(declared_rule_review, 'profile_for', return_value=profile), \
+                    patch('src.utils.scoring_deadline.monotonic', side_effect=lambda: clock[0]), \
+                    patch('src.utils.grading.run_grading', side_effect=grader), \
+                    patch('src.cli_scoring.docker_judge', side_effect=judge), patch('src.cli_scoring.docker') as docker:
+                result = score(source, output, config)
+
+            self.assertEqual(budgets, [10.0, 4.0])
+            self.assertEqual(rule_steps, ['discover'])
+            self.assertIsNone(result['overall_score'])
+            self.assertIn('CLI_SCORING_ROUND_TIMEOUT', result['error'])
+            self.assertEqual(json.loads((output / 'result.json').read_text())['config'], config)
+            receipt = json.loads((output / 'scoring-timeout.json').read_text())
+            self.assertEqual(receipt['stage'], 'rule_review_judge')
+            self.assertEqual(receipt['rule_review_batch'], 2)
+            self.assertEqual(receipt['rule_review_batches_completed'], 1)
+            self.assertEqual(receipt['last_judge_call']['status'], 'timed_out')
+            self.assertTrue(json.loads((output / 'control/grade-container.json').read_text())['released'])
+            self.assertEqual(docker.call_args.args[:2], ('rm', '-f'))
+
     def test_pure_rule_score_reports_that_no_desktop_judge_was_called(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
