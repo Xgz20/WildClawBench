@@ -14,7 +14,7 @@ if __name__ == '__main__':
     parser.add_argument('--output-root', type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--agentcube-config', type=Path)
-    parser.add_argument('--rule-review-checkpoint', type=Path)
+    parser.add_argument('--rule-review-checkpoint', type=Path, action='append')
     args = parser.parse_args()
     if args.describe:
         print(json.dumps(describe(),ensure_ascii=False))

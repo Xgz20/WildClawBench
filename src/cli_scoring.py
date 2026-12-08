@@ -26,7 +26,8 @@ def describe():
     return {'schema':'wildclawbench.cli-scoring-runner/v2',
             'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
                             'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
-                            'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1']}
+                            'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1',
+                            'cli-rule-review-checkpoint-chain-v1']}
 
 
 def workspace_inventory(root):
@@ -409,7 +410,8 @@ def _rule_review_checkpoints(previous, config, manifest):
         return {}
     # The exact review prompt is checked again at use. Preserve judge/model,
     # reasoning and template identity, while allowing scheduling and rule-runtime repairs.
-    runtime_fields = {'reader_revision', 'rule_image_id', 'docker_context', 'concurrency', 'timeout_seconds'}
+    runtime_fields = {'reader_revision', 'rule_image_id', 'docker_context', 'concurrency', 'timeout_seconds',
+                      'selected_scoring_template'}
     if not isinstance(prior_config, dict):
         return {}
     prior_judge = {key: value for key, value in prior_config.items() if key not in runtime_fields}
@@ -443,7 +445,11 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
     if task.get('managed_scoring') or config.get('judge_instructions'):
         from .managed_cases.scoring import score as managed_score
         return managed_score(source,output,config,agentcube_config)
-    checkpoints = _rule_review_checkpoints(rule_review_checkpoint, config, manifest)
+    previous_attempts = (rule_review_checkpoint,) if isinstance(rule_review_checkpoint, Path) else rule_review_checkpoint or ()
+    checkpoints = {}
+    for previous in previous_attempts:
+        for request_digest, (response, audit_path) in _rule_review_checkpoints(previous, config, manifest).items():
+            checkpoints.setdefault(request_digest, (response, audit_path, previous))
     from .cli_scoring_inputs import read_scoring_transcript
     # A missing directory/file is an evaluator evidence fault, never a valid
     # zero for an apparently empty candidate response.
@@ -539,9 +545,9 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
                         if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
                         request = read_json(request_file)
                         if checkpoint := checkpoints.get(digest(request)):
-                            response, audit_path = checkpoint
+                            response, audit_path, previous = checkpoint
                             atomic_json(output / 'rule-review-reused' / (judge_call + '.json'),
-                                        {'previous': str(rule_review_checkpoint), 'audit': audit_path,
+                                        {'previous': str(previous), 'audit': audit_path,
                                          'request_sha256': digest(request)})
                             atomic_json(channel / (judge_call + '.response.json'),
                                         {'text': response, 'model': config['model']})

@@ -19,17 +19,23 @@ class CliScoringTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, output, previous = root / 'source', root / 'score', root / 'prior'
+            later, other_template = root / 'later', root / 'other-template'
             (source / 'workspace').mkdir(parents=True)
             atomic_json(source / 'task.json', {'task_id': 'review-fixture'})
             (source / 'transcript.jsonl').write_text('{"role":"assistant","content":"done"}\n')
             manifest = {'image': 'fixture', 'files': inventory(source)}
             atomic_json(source / 'manifest.json', manifest)
             config = {'transport': 'agentcube-desktop', 'harness': 'astudio', 'model': 'fixture',
-                      'reasoning_effort': 'high', 'template': 'windows-fixture', 'timeout_seconds': 10}
+                      'reasoning_effort': 'high', 'template': 'windows-fixture', 'timeout_seconds': 10,
+                      'selected_scoring_template': True}
+            old_config = {key: value for key, value in config.items() if key != 'selected_scoring_template'}
             atomic_json(previous / 'result.json', {
                 'schema': 'wildclawbench.cli-score/v1', 'source_manifest_sha256': digest(manifest),
-                'config': {**config, 'timeout_seconds': 5},
+                'config': {**old_config, 'timeout_seconds': 5},
             })
+            for path, profile in ((later, config), (other_template, {**config, 'template': 'different'})):
+                atomic_json(path / 'result.json', {'schema': 'wildclawbench.cli-score/v1',
+                    'source_manifest_sha256': digest(manifest), 'config': profile})
             review = {'profile': declared_rule_review.HR_PROFILE, 'contexts': {'one': {}}}
             message = {'role': 'user', 'content': '复核\n' + json.dumps(review)}
             response = json.dumps({'decisions': [
@@ -46,23 +52,33 @@ class CliScoringTests(unittest.TestCase):
                 'envelope': {**envelope, 'request': {'model': 'fixture', 'messages': [next_message]},
                              'candidate_text': '{"decisions":[]}'}, 'error': '',
             })
+            later_message = {**message, 'content': '后续复核\n' + json.dumps(review)}
+            for path, scoped_message in ((later, later_message), (other_template, next_message)):
+                atomic_json(path / 'rule-review/attempt/judge-envelope-0001.json', {
+                    'envelope': {**envelope, 'request': {'model': 'fixture', 'messages': [scoped_message]}}, 'error': '',
+                })
 
             def grader(**_kwargs):
                 with patch.dict('os.environ', {'WCB_JUDGE_CHANNEL': str(output / 'channel')}):
                     judge = judge_shim.OpenAI().chat.completions
                     first = judge.create(model='fixture', messages=[message])
                     second = judge.create(model='fixture', messages=[next_message])
+                    third = judge.create(model='fixture', messages=[later_message])
                 self.assertEqual(first.choices[0].message.content, response)
                 self.assertEqual(second.choices[0].message.content, '{"fresh":true}')
+                self.assertEqual(third.choices[0].message.content, response)
                 return {'overall_score': 1.0}
 
             with patch.dict('os.environ', {}), patch('src.cli_scoring.docker'), \
                     patch('src.utils.grading.run_grading', side_effect=grader), \
                     patch('src.cli_scoring.desktop_judge', return_value='{"fresh":true}') as fresh:
-                score(source, output, config, rule_review_checkpoint=previous)
+                score(source, output, config, rule_review_checkpoint=[other_template, later, previous])
             fresh.assert_called_once()
             receipt = json.loads((output / 'result.json').read_text())['scoring']
-            self.assertEqual((receipt['judge_call_count'], receipt['rule_review_reused_count']), (1, 1))
+            self.assertEqual((receipt['judge_call_count'], receipt['rule_review_reused_count']), (1, 2))
+            self.assertEqual({json.loads(path.read_text())['previous']
+                              for path in (output / 'rule-review-reused').glob('*.json')},
+                             {str(previous), str(later)})
 
     def test_rule_review_batches_share_one_scoring_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
