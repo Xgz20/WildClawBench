@@ -50,6 +50,9 @@ class CaseLibraryTests(unittest.TestCase):
         frozen = index(REPO, "general-work", "general-custom70-v7")["datasets"][0]
         self.assertGreater(working["task_count"], len(frozen["cases"]))
         self.assertEqual(len(frozen["cases"]), 70)
+        for catalog in (working, frozen):
+            data_analysis = [row for row in catalog["cases"] if row["category"] == "data-analysis"]
+            self.assertEqual({row["category_display_name"] for row in data_analysis}, {"数据分析"})
         selection = {"task_ids": [frozen["cases"][0]["task_id"]]}
         web = canonical_script(REPO, "web-e2e", "prepare-web-e2e-workspaces", "prepare_web_e2e_workspaces.py")
         _, _, manifest = _current_general(REPO, "general-work", selection, web)

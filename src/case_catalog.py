@@ -40,6 +40,7 @@ _CATEGORY_NAMES = {
     "01_Information_Search_Organization": "信息检索与整理",
     "02_Office": "办公",
     "03_Data_Analysis": "数据分析",
+    "data-analysis": "数据分析",
 }
 
 
