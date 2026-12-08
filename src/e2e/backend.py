@@ -770,7 +770,7 @@ finally{$g.Dispose();$b.Dispose()}
         except Exception as error:
             atomic_json(self.staging / "metadata/failure-screen.json", {"status": "unavailable", "error": str(redact(str(error), self.config.auth_token))[:1000]})
 
-    def salvage(self):
+    def salvage(self, *, include_workspace=True):
         row = self.store.get(self.key)
         sid = row.get("session_id")
         if not sid:
@@ -810,6 +810,10 @@ finally{$g.Dispose();$b.Dispose()}
         except Exception as error:
             results["native"] = False
             atomic_json(self.staging / "metadata/native-salvage-error.json", {"error": str(error)})
+        if not include_workspace:
+            result = {"complete": all(results.values()), "components": results, "captured_at": utc_now()}
+            atomic_json(self.staging / "metadata/failure-salvage.json", result)
+            return result
         try:
             collect_name = "failure-quiesced-collect" if quiesced else "collect"
             job_name = "failure-quiesced-task-collect" if quiesced else "failure-task-collect"

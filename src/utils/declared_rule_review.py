@@ -114,6 +114,32 @@ def validate_decisions(request,response):
         values[row['context_id']]=row['passed']
     return values
 
+
+def read_checkpoints(root):
+    """Return only successful rule-review responses that still pass their original scope."""
+    checkpoints = {}
+    for path in sorted(Path(root).glob('*/judge-envelope-*.json')):
+        if path.is_symlink() or path.parent.is_symlink():
+            continue
+        try:
+            record = json.loads(path.read_text(encoding='utf-8'))
+            envelope = record['envelope']
+            if record['error'] or envelope['response']['finish_reason'] not in {'stop', 'end_turn'}:
+                continue
+            request = envelope['request']
+            message, = request['messages']
+            if message['role'] != 'user':
+                continue
+            review = json.loads(message['content'].split('\n', 1)[1])
+            if review['profile'] not in {PROFILE, HR_PROFILE, ESCROW_PROFILE}:
+                continue
+            response = envelope['candidate_text']
+            validate_decisions(review, json.loads(response))
+        except (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError):
+            continue
+        checkpoints[digest(request)] = (response, path.relative_to(root).as_posix())
+    return checkpoints
+
 def reviewer_code(request,model,max_tokens):
     scope = {
         PROFILE: '只复核原规则声明的不发起追偿原因类别；读取完整候选原行、表头和适用的共享说明。',

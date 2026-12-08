@@ -9,12 +9,61 @@ from unittest.mock import patch
 from src.utils import judge_shim
 from src.cli_scoring import score, desktop_judge, scoring_transcript, verify_desktop_candidate
 from src.e2e.artifacts import inventory
-from src.e2e.common import atomic_json
+from src.e2e.common import atomic_json, digest
 from src.utils import declared_rule_review
 from src.utils.scoring_deadline import limit_scoring_timeout
 
 
 class CliScoringTests(unittest.TestCase):
+    def test_desktop_rule_review_checkpoint_skips_only_the_matching_valid_batch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output, previous = root / 'source', root / 'score', root / 'prior'
+            (source / 'workspace').mkdir(parents=True)
+            atomic_json(source / 'task.json', {'task_id': 'review-fixture'})
+            (source / 'transcript.jsonl').write_text('{"role":"assistant","content":"done"}\n')
+            manifest = {'image': 'fixture', 'files': inventory(source)}
+            atomic_json(source / 'manifest.json', manifest)
+            config = {'transport': 'agentcube-desktop', 'harness': 'astudio', 'model': 'fixture',
+                      'reasoning_effort': 'high', 'template': 'windows-fixture', 'timeout_seconds': 10}
+            atomic_json(previous / 'result.json', {
+                'schema': 'wildclawbench.cli-score/v1', 'source_manifest_sha256': digest(manifest),
+                'config': {**config, 'timeout_seconds': 5},
+            })
+            review = {'profile': declared_rule_review.HR_PROFILE, 'contexts': {'one': {}}}
+            message = {'role': 'user', 'content': '复核\n' + json.dumps(review)}
+            response = json.dumps({'decisions': [
+                {'context_id': 'one', 'status': 'judged', 'passed': True,
+                 'reason': '符合证据', 'evidence_locations': ['表 A1']},
+            ]})
+            audit = previous / 'rule-review/attempt'
+            envelope = {'request': {'model': 'fixture', 'messages': [message]},
+                        'candidate_text': response, 'response': {'finish_reason': 'stop'}}
+            atomic_json(audit / 'judge-envelope-0001.json', {'envelope': envelope, 'error': ''})
+            # Even an exact request must be called again if its old response does not validate.
+            next_message = {**message, 'content': '另一批\n' + json.dumps(review)}
+            atomic_json(audit / 'judge-envelope-0002.json', {
+                'envelope': {**envelope, 'request': {'model': 'fixture', 'messages': [next_message]},
+                             'candidate_text': '{"decisions":[]}'}, 'error': '',
+            })
+
+            def grader(**_kwargs):
+                with patch.dict('os.environ', {'WCB_JUDGE_CHANNEL': str(output / 'channel')}):
+                    judge = judge_shim.OpenAI().chat.completions
+                    first = judge.create(model='fixture', messages=[message])
+                    second = judge.create(model='fixture', messages=[next_message])
+                self.assertEqual(first.choices[0].message.content, response)
+                self.assertEqual(second.choices[0].message.content, '{"fresh":true}')
+                return {'overall_score': 1.0}
+
+            with patch.dict('os.environ', {}), patch('src.cli_scoring.docker'), \
+                    patch('src.utils.grading.run_grading', side_effect=grader), \
+                    patch('src.cli_scoring.desktop_judge', return_value='{"fresh":true}') as fresh:
+                score(source, output, config, rule_review_checkpoint=previous)
+            fresh.assert_called_once()
+            receipt = json.loads((output / 'result.json').read_text())['scoring']
+            self.assertEqual((receipt['judge_call_count'], receipt['rule_review_reused_count']), (1, 1))
+
     def test_rule_review_batches_share_one_scoring_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -146,6 +195,8 @@ class CliScoringTests(unittest.TestCase):
         class ProbeDriver(AStudioSandboxDriver):
             def execute(self):
                 self.preflight()  # Previously failed on missing definition_inventory.
+                assert self.config.create_timeout_seconds <= 60
+                self._upload_workspace('fixture', self.batch / 'input/execution')
                 self.staging.mkdir(parents=True, exist_ok=True)
                 (self.staging / 'native.jsonl').write_text('fixture native trace')
                 returned = self.staging / 'returned'
@@ -167,14 +218,81 @@ class CliScoringTests(unittest.TestCase):
             atomic_json(work / 'judge-request.json', {'messages': []})
             (work / 'PROMPT.md').write_text('Original scoring instructions')
             with patch('src.e2e.backend.AStudioSandboxDriver', ProbeDriver), \
-                    patch.object(AgentCubeConfig, 'load', return_value=AgentCubeConfig(user_id='fixture')):
+                    patch.object(AgentCubeConfig, 'load', return_value=AgentCubeConfig(user_id='fixture')), \
+                    patch('src.e2e.scoring_workspace.upload') as upload:
                 response = desktop_judge(work, {'harness': 'astudio', 'model': 'spark-x2.6', 'template': 'fixture',
                     'timeout_seconds': 60, 'reasoning_effort': 'high'}, None, full_evidence=evidence)
+            self.assertTrue(upload.call_args.args[0].capture_complete_workspace)
+            self.assertEqual(upload.call_args.args[2], work / 'input/execution/workspace')
             self.assertEqual(json.loads(response)['scores']['C1'], 1)
             self.assertTrue((work / 'judge-native.jsonl').is_file())
             self.assertTrue((work / 'input/execution/workspace/candidate/nested/answer-link').is_symlink())
             self.assertTrue(json.loads((work / 'candidate-integrity.json').read_text())['valid'])
             self.assertTrue(json.loads((work / 'evidence-integrity.json').read_text())['valid'])
+
+    def test_astudio_product_failure_retries_only_after_preservation_and_release(self):
+        import shutil
+        from types import SimpleNamespace
+        from src.e2e.agentcube import AgentCubeConfig
+        from src.e2e.backend import AStudioSandboxDriver
+        from src.e2e.common import E2EError
+        from src.e2e.desktop_scoring import ScoringWorkspace
+
+        for release_confirmed in (True, False):
+            with self.subTest(release_confirmed=release_confirmed), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                (work / 'candidate').mkdir()
+                (work / 'candidate/answer.txt').write_text('original answer')
+                atomic_json(work / 'judge-request.json', {'messages': []})
+                (work / 'PROMPT.md').write_text('Frozen rubric')
+                events, sessions = [], []
+                class ProbeDriver(AStudioSandboxDriver):
+                    def execute(self):
+                        session = f'session-{len(sessions) + 1}'
+                        sessions.append(session)
+                        events.append(('start', session))
+                        def delete(sid):
+                            events.append(('release', sid))
+                            return {'confirmed': release_confirmed}
+                        self.client = SimpleNamespace(delete_session=delete, close=lambda: None)
+                        self._phase('COLLECTING', session_id=session, resource_held=True)
+                        if len(sessions) == 1:
+                            self._phase('COLLECTING', report={'status': 'product_error',
+                                        'completion_signal': 'product_state:driver.error'})
+                            raise E2EError('CONTROLLER_EXECUTION_INCOMPLETE: product_error')
+                        shutil.copytree(self.batch / 'candidate', self.staging / 'returned/candidate')
+                        (self.staging / 'native.jsonl').write_text('bound native evidence')
+                        return {'binding': {'events': [], 'final_response': '{"scores":{"C1":1}}'},
+                                'workspace': 'returned', 'native_path': 'native.jsonl'}
+
+                    def capture_failure_scene(self):
+                        events.append(('screen', self.store.get(self.key)['session_id']))
+
+                    def salvage(self, *, include_workspace):
+                        assert not include_workspace
+                        events.append(('native', self.store.get(self.key)['session_id']))
+
+                def archive(driver, _work):
+                    events.append(('archive', driver.store.get(driver.key)['session_id']))
+                    return {}
+
+                config = {'harness': 'astudio', 'model': 'fixture', 'template': 'fixture', 'timeout_seconds': 60}
+                with patch('src.e2e.backend.AStudioSandboxDriver', ProbeDriver), \
+                        patch.object(ScoringWorkspace, 'archive_incomplete_run', archive):
+                    if release_confirmed:
+                        response = desktop_judge(work, config, AgentCubeConfig(user_id='fixture'))
+                        self.assertEqual(json.loads(response)['scores'], {'C1': 1})
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'SANDBOX_RELEASE_UNCONFIRMED'):
+                            desktop_judge(work, config, AgentCubeConfig(user_id='fixture'))
+                expected = [(step, 'session-1') for step in ('start', 'archive', 'screen', 'native', 'release')]
+                if release_confirmed:
+                    expected.extend([('start', 'session-2'), ('release', 'session-2')])
+                    original = json.loads((work / 'desktop/attempt-state.json').read_text())
+                    self.assertFalse(original['resource_held'])
+                self.assertEqual(events, expected)
+                active = json.loads((work / 'control/state.json').read_text())
+                self.assertEqual(active['resource_held'], not release_confirmed)
 
     def test_desktop_candidate_integrity_still_rejects_content_and_file_set_changes(self):
         import shutil

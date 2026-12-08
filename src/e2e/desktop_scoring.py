@@ -287,7 +287,9 @@ class ScoringWorkspace:
         sid = self.store.get(self.key)["session_id"]
         diagnostic = self.staging / "metadata/wgui-failure.json"
         try:
-            diagnostic.write_bytes(self.client.download(sid, "/logs/artifacts/wgui/diagnostics.json"))
+            diagnostic.write_bytes(self.client.download(
+                sid, "/logs/artifacts/wgui/diagnostics.json", timeout=min(30, self.stop.remaining())
+            ))
         except (E2EError, OSError):
             pass
         native = None

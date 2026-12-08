@@ -287,8 +287,9 @@ class AgentCubeClient:
             raise PlatformError("AGENTCUBE_PRIVATE_UPLOAD_FAILED",
                                 uncertain=response.status_code >= 500)
 
-    def download(self, sid: str, remote: str) -> bytes:
-        response = self._request("GET", self.picod + "/files/" + quote(remote.lstrip("/"), safe="/"), sid=sid)
+    def download(self, sid: str, remote: str, *, timeout=60) -> bytes:
+        response = self._request("GET", self.picod + "/files/" + quote(remote.lstrip("/"), safe="/"),
+                                 sid=sid, timeout=timeout)
         if response.status_code == 404:
             raise FileNotFoundError(remote)
         if response.status_code != 200:

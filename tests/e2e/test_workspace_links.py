@@ -145,6 +145,28 @@ class WorkspaceLinkTests(unittest.TestCase):
             self.assertEqual(grader()(workspace_path=collect / 'workspace')['overall_score'], 1)
             restore_collection(SimpleNamespace(staging=root / 'staging'), collect)
 
+    def test_scoring_observes_empty_guest_directories_even_without_input_links(self):
+        from src.e2e import windows_workspace
+        with temporary() as root:
+            guest = root / 'guest'
+            (guest / 'temporary/search').mkdir(parents=True)
+            (guest / 'answer.txt').write_text('exact captured bytes')
+            collected = root / 'staging/collect'
+            (collected / 'workspace').mkdir(parents=True)
+            (collected / 'workspace/answer.txt').write_text('exact captured bytes')
+            (collected / 'manifest.json').write_text('{}')
+            snapshot = root / 'staging/metadata/workspace-links-snapshot.json'
+            driver = SimpleNamespace(staging=root / 'staging', capture_complete_workspace=True)
+            receipt = links.snapshot(guest, root / 'portable', snapshot, {'attempt_id': 'test'})
+            with patch.object(windows_workspace, 'specs', return_value=[]), \
+                    patch.object(windows_workspace, '_run', return_value=(receipt, 'guest-snapshot')) as capture:
+                from unittest.mock import Mock
+                driver.client = Mock()
+                windows_workspace.prepare_collection(driver, 'owned-session', lambda script: script)
+            self.assertEqual(capture.call_args.args[2], 'snapshot')
+            windows_workspace.restore_collection(driver, collected)
+            self.assertEqual(links.entries(collected / 'workspace'), receipt['entries'])
+
     def test_changed_deleted_and_replaced_links_are_not_recreated_from_input(self):
         for action in ['changed', 'deleted', 'regular-file', 'sentinel-changed']:
             with self.subTest(action=action), temporary() as root:

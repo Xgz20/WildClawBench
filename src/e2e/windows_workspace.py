@@ -56,7 +56,7 @@ def install(driver, sid, powershell):
 
 
 def prepare_collection(driver, sid, powershell):
-    if not specs(driver):
+    if not getattr(driver, 'capture_complete_workspace', False) and not specs(driver):
         return None
     receipt, destination = _run(driver, sid, 'snapshot', powershell)
     request = {'schema_version': 2, 'workspace': {'guest': destination}}

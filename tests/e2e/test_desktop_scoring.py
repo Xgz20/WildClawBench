@@ -385,6 +385,26 @@ class DesktopScoringTests(unittest.TestCase):
             driver.execute.assert_called_once()
             self.assertEqual(driver.client.delete_session.call_count, 2)
 
+    def test_incomplete_run_downloads_diagnostic_with_remaining_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            driver = scoring.ScoringWorkspace()
+            driver.key = "judge"
+            driver.staging = work / "desktop/staging"
+            (driver.staging / "metadata").mkdir(parents=True)
+            driver.store = {driver.key: {"session_id": "fixture"}}
+            driver.stop = Mock()
+            driver.stop.remaining.return_value = 17
+            driver.client = AgentCubeClient(AgentCubeConfig())
+            self.addCleanup(driver.client.close)
+            driver._download_tree = Mock(side_effect=FileNotFoundError())
+            response = Mock(status_code=200, headers={}, content=b'{"status":"product_error"}')
+            with patch.object(driver.client, "_request", return_value=response) as request:
+                artifacts = driver.archive_incomplete_run(work)
+            diagnostic = work / artifacts["log"]["path"]
+            self.assertEqual(diagnostic.read_bytes(), response.content)
+            self.assertEqual(request.call_args.kwargs, {"sid": "fixture", "timeout": 17})
+
     def test_incomplete_desktop_run_archives_diagnostics_before_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

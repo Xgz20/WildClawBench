@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -25,7 +26,7 @@ def describe():
     return {'schema':'wildclawbench.cli-scoring-runner/v2',
             'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
                             'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
-                            'reviewed-reference-supplements-v1']}
+                            'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1']}
 
 
 def workspace_inventory(root):
@@ -258,9 +259,25 @@ def verify_desktop_candidate(original, returned, receipt):
 
 
 def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
-    from .e2e.agentcube import AgentCubeConfig
-    from .e2e.backend import AStudioSandboxDriver
-    from .e2e.desktop_scoring import ChatGPTScoringDriver, JobState, Stop
+    from .e2e.agentcube import AgentCubeConfig, PlatformError
+    from .e2e.backend import AStudioSandboxDriver, GUEST_WORKSPACE, WGUI, powershell
+    from .e2e.common import E2EError
+    from .e2e.desktop_scoring import ChatGPTScoringDriver, JobState, ScoringWorkspace, Stop
+    from .e2e import scoring_workspace
+
+    class CliAStudioDriver(ScoringWorkspace, AStudioSandboxDriver):
+        capture_complete_workspace = True
+
+        def _upload(self, sid):
+            AStudioSandboxDriver._upload(self, sid)
+
+        def _upload_workspace(self, sid, public):
+            scoring_workspace.upload(self, sid, public / 'workspace', GUEST_WORKSPACE, WGUI, powershell)
+
+    class CliChatGPTDriver(ChatGPTScoringDriver):
+        def _upload(self, sid):
+            AStudioSandboxDriver._upload(self, sid)
+
     task_root = work / 'input/execution'
     task_root.mkdir(parents=True)
     copy_workspace(work / 'candidate', task_root / 'workspace/candidate')
@@ -270,47 +287,93 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
     if (work/'scoring-context.json').is_file():shutil.copyfile(work/'scoring-context.json',task_root/'workspace/scoring-context.json')
     if (work/'media-evidence').is_dir():shutil.copytree(work/'media-evidence',task_root/'workspace/media-evidence')
     shutil.copyfile(work / 'PROMPT.md', task_root / 'PROMPT.md')
-    state = JobState(work / 'control/state.json')
-    item = {'key': 'judge', 'task_id': 'judge', 'unit_id': 'judge', 'run_index': 1,
-            'attempt_id': 'judge-' + uuid.uuid4().hex, 'execution_root': 'desktop'}
-    state.update(None, 'PENDING', **item)
     timeout = limit_scoring_timeout(config['timeout_seconds'])
-    unit = {**config, 'unit_id': 'judge', 'timeout_override': max(1, int(timeout))}
-    class CliChatGPTDriver(ChatGPTScoringDriver):
-        def _upload(self, sid):
-            AStudioSandboxDriver._upload(self, sid)
-
-    driver_type = CliChatGPTDriver if config['harness'] == 'chatgpt-desktop' else AStudioSandboxDriver
-    # AStudio uses the regular native driver. No General-E2E grading contract is substituted.
-    driver = driver_type(batch_root=work, store=state, item=item,
-        task={'task_id': 'judge', 'input_root': 'input', 'scene': 'general', 'requirements': {},
-              'prompt_sha256': file_sha256(task_root / 'PROMPT.md'),
-              'definition_inventory': workspace_inventory(work / 'input')}, unit=unit,
-        config=agentcube_config if isinstance(agentcube_config,AgentCubeConfig) else AgentCubeConfig.load(agentcube_config),
-        stop_event=Stop(work.parent.parent / 'cancel.json', time.time() + timeout))
-    try:
-        response = driver.execute()
+    cancel_root = work.parent.parent if work.parent.name == 'judge-calls' else work.parent
+    stop = Stop(cancel_root / 'cancel.json', time.time() + timeout)
+    driver_type = CliChatGPTDriver if config['harness'] == 'chatgpt-desktop' else CliAStudioDriver
+    runtime = agentcube_config if isinstance(agentcube_config, AgentCubeConfig) else AgentCubeConfig.load(agentcube_config)
+    task = {'task_id': 'judge', 'input_root': 'input', 'scene': 'general', 'requirements': {},
+            'prompt_sha256': file_sha256(task_root / 'PROMPT.md'),
+            'definition_inventory': workspace_inventory(work / 'input')}
+    state_path = work / 'control/state.json'
+    for attempt in range(2):
         limit_scoring_timeout()
-        atomic_json(work / 'native-binding.json', {k: v for k, v in response['binding'].items() if k != 'events'})
-        shutil.copyfile(driver.staging / response['native_path'], work / 'judge-native.jsonl')
-        atomic_json(work / 'scorer-trace.json', response['binding']['events'])
-        returned = driver.staging / response['workspace'] / 'candidate'
-        verify_desktop_candidate(work / 'candidate', returned, work / 'candidate-integrity.json')
-        if full_evidence is not None:
-            verify_desktop_candidate(full_evidence, returned.parent / 'evidence', work / 'evidence-integrity.json')
-        if (work/'media-evidence').is_dir():verify_desktop_candidate(work/'media-evidence',driver.staging/response['workspace']/'media-evidence',work/'media-integrity.json')
-        result_file=driver.staging/response['workspace']/'judge-response.json'
-        if result_file.is_file():
-            shutil.copyfile(result_file,work/'judge-response.json')
-            return result_file.read_text(encoding='utf-8-sig')
-        return response['binding']['final_response']
-    finally:
-        sid = state.data.get('session_id')
-        if sid and state.data.get('resource_held'):
-            if not driver.client.delete_session(sid).get('confirmed'):
-                raise RuntimeError('CLI_JUDGE_SANDBOX_RELEASE_UNCONFIRMED')
-        state.update(None,state.data.get('phase','PENDING'),resource_held=False)
-        driver.client.close()
+        if stop.is_set():
+            raise E2EError('SCORING_CANCELLED' if stop.cancel.exists() else 'SCORING_AGENT_TIMEOUT')
+        item = {'key': 'judge', 'task_id': 'judge', 'unit_id': 'judge', 'run_index': 1,
+                'attempt_id': 'judge-' + uuid.uuid4().hex,
+                'execution_root': 'desktop' if attempt == 0 else 'desktop-retry'}
+        # The active receipt stays at the path used by cancellation and recovery.
+        # The first attempt's receipt is archived before a fresh session is opened.
+        atomic_json(state_path, {**item, 'phase': 'PENDING'})
+        state = JobState(state_path)
+        attempt_timeout = stop.remaining() if attempt else max(1, int(timeout))
+        unit = {**config, 'unit_id': 'judge', 'timeout_override': attempt_timeout}
+        attempt_runtime = replace(runtime, create_timeout_seconds=min(runtime.create_timeout_seconds, attempt_timeout))
+        driver = driver_type(batch_root=work, store=state, item=item, task=task, unit=unit,
+                             config=attempt_runtime, stop_event=stop)
+        retry = False
+        try:
+            try:
+                response = driver.execute()
+            except E2EError as exc:
+                if (isinstance(exc, PlatformError) and not exc.uncertain
+                        and state.data['phase'] == 'CREATING' and not state.data.get('session_id')):
+                    state.update(None, 'CREATING', resource_held=False)
+                report = state.data.get('report') or {}
+                incomplete = str(exc).startswith('CONTROLLER_EXECUTION_INCOMPLETE:')
+                if incomplete and state.data.get('session_id'):
+                    diagnostics = {'status': report.get('status'),
+                                   'completion_signal': report.get('completion_signal')}
+                    try:
+                        artifacts = driver.archive_incomplete_run(work)
+                        diagnostics['artifacts'] = artifacts
+                        if (config['harness'] == 'astudio' and not artifacts.get('native_trace')
+                                and not stop.is_set()):
+                            driver.capture_failure_scene()
+                            diagnostics['native_salvage'] = driver.salvage(include_workspace=False)
+                    except Exception as diagnostics_error:
+                        diagnostics['error_type'] = type(diagnostics_error).__name__
+                    atomic_json(driver.root / 'incomplete-run.json', diagnostics)
+                retry = (
+                    incomplete and attempt == 0 and config['harness'] == 'astudio'
+                    and report.get('status') == 'product_error'
+                    and report.get('completion_signal') == 'product_state:driver.error'
+                    and bool(state.data.get('session_id')) and not stop.is_set()
+                )
+                if not retry:
+                    raise
+            if not retry:
+                limit_scoring_timeout()
+                return _desktop_judge_response(work, driver, response, full_evidence)
+        finally:
+            try:
+                sid = state.data.get('session_id')
+                if sid and state.data.get('resource_held'):
+                    if not driver.client.delete_session(sid).get('confirmed'):
+                        raise RuntimeError('CLI_JUDGE_SANDBOX_RELEASE_UNCONFIRMED')
+                    state.update(None, state.data['phase'], resource_held=False)
+            finally:
+                driver.client.close()
+        atomic_json(driver.root / 'attempt-state.json', state.data)
+    raise E2EError('CLI_DESKTOP_JUDGE_RETRY_EXHAUSTED')
+
+
+def _desktop_judge_response(work, driver, response, full_evidence):
+    atomic_json(work / 'native-binding.json', {k: v for k, v in response['binding'].items() if k != 'events'})
+    shutil.copyfile(driver.staging / response['native_path'], work / 'judge-native.jsonl')
+    atomic_json(work / 'scorer-trace.json', response['binding']['events'])
+    returned = driver.staging / response['workspace']
+    verify_desktop_candidate(work / 'candidate', returned / 'candidate', work / 'candidate-integrity.json')
+    if full_evidence is not None:
+        verify_desktop_candidate(full_evidence, returned / 'evidence', work / 'evidence-integrity.json')
+    if (work / 'media-evidence').is_dir():
+        verify_desktop_candidate(work / 'media-evidence', returned / 'media-evidence', work / 'media-integrity.json')
+    result_file = returned / 'judge-response.json'
+    if result_file.is_file():
+        shutil.copyfile(result_file, work / 'judge-response.json')
+        return result_file.read_text(encoding='utf-8-sig')
+    return response['binding']['final_response']
 
 
 def _confirmed_missing_report_pair(task, manifest):
@@ -332,7 +395,32 @@ def _confirmed_missing_report_pair(task, manifest):
     return reports if all("workspace/" + path not in paths for path in reports) else ()
 
 
-def _score(input_root, output, config, agentcube_config=None):
+def _rule_review_checkpoints(previous, config, manifest):
+    from .utils.declared_rule_review import read_checkpoints
+    if previous is None or previous.is_symlink() or (previous / 'result.json').is_symlink():
+        return {}
+    try:
+        receipt = read_json(previous / 'result.json')
+        prior_config = receipt['config']
+        if (receipt['schema'] != 'wildclawbench.cli-score/v1'
+                or receipt['source_manifest_sha256'] != digest(manifest)):
+            return {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    # The exact review prompt is checked again at use. Preserve judge/model,
+    # reasoning and template identity, while allowing scheduling and rule-runtime repairs.
+    runtime_fields = {'reader_revision', 'rule_image_id', 'docker_context', 'concurrency', 'timeout_seconds'}
+    if not isinstance(prior_config, dict):
+        return {}
+    prior_judge = {key: value for key, value in prior_config.items() if key not in runtime_fields}
+    current_judge = {key: value for key, value in config.items() if key not in runtime_fields}
+    if prior_judge != current_judge:
+        return {}
+    audit = previous / 'rule-review'
+    return {} if audit.is_symlink() else read_checkpoints(audit)
+
+
+def _score(input_root, output, config, agentcube_config=None, *, rule_review_checkpoint=None):
     from .utils.grading import run_grading
     from .utils.judge_shim import parse_json_candidate
     source, output = Path(input_root).resolve(), Path(output).resolve()
@@ -355,6 +443,7 @@ def _score(input_root, output, config, agentcube_config=None):
     if task.get('managed_scoring') or config.get('judge_instructions'):
         from .managed_cases.scoring import score as managed_score
         return managed_score(source,output,config,agentcube_config)
+    checkpoints = _rule_review_checkpoints(rule_review_checkpoint, config, manifest)
     from .cli_scoring_inputs import read_scoring_transcript
     # A missing directory/file is an evaluator evidence fault, never a valid
     # zero for an apparently empty candidate response.
@@ -429,6 +518,7 @@ def _score(input_root, output, config, agentcube_config=None):
                       rule_python=rule_python, cli_evidence_pages=cli_evidence_pages,
                       missing_report_pair=_confirmed_missing_report_pair(task, manifest))
         handled = set()
+        reused_reviews = 0
         mark_scoring_stage('grading')
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(copy_context().run, run_grading, **kwargs)
@@ -448,6 +538,16 @@ def _score(input_root, output, config, agentcube_config=None):
                     try:
                         if (output/'cancel.json').exists():raise ValueError('SCORING_CANCELLED')
                         request = read_json(request_file)
+                        if checkpoint := checkpoints.get(digest(request)):
+                            response, audit_path = checkpoint
+                            atomic_json(output / 'rule-review-reused' / (judge_call + '.json'),
+                                        {'previous': str(rule_review_checkpoint), 'audit': audit_path,
+                                         'request_sha256': digest(request)})
+                            atomic_json(channel / (judge_call + '.response.json'),
+                                        {'text': response, 'model': config['model']})
+                            reused_reviews += 1
+                            deadline.last_judge_call = {'id': judge_call, 'status': 'reused'}
+                            continue
                         work = output / 'judge-calls' / request_file.stem
                         work.mkdir(parents=True)
                         copy_workspace(source / 'workspace', work / 'candidate')
@@ -480,7 +580,9 @@ def _score(input_root, output, config, agentcube_config=None):
         if isinstance(result,dict) and 'RULE_EVALUATOR_UNSUPPORTED:' in str(result.get('error') or ''):
             raise ValueError('RULE_EVALUATOR_UNSUPPORTED: '+str(result['error']))
         if config['transport'] != 'api':
-            scoring['judge_call_count'] = len(handled)
+            scoring['judge_call_count'] = len(handled) - reused_reviews
+        if reused_reviews:
+            scoring['rule_review_reused_count'] = reused_reviews
         if transcript.parent == output:
             scoring['transcript_replay'] = 'rule-transcript-replay.json'
         evidence_index = channel / 'full-evidence/index.json'
@@ -509,7 +611,7 @@ def _score(input_root, output, config, agentcube_config=None):
             cancelled.set();watcher.join(timeout=2)
 
 
-def score(input_root, output, config, agentcube_config=None):
+def score(input_root, output, config, agentcube_config=None, *, rule_review_checkpoint=None):
     from .e2e.store import controller_lock
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -517,7 +619,8 @@ def score(input_root, output, config, agentcube_config=None):
         deadline = ScoringDeadline(config.get('timeout_seconds', 3600))
         token = scoring_deadline.set(deadline)
         try:
-            return _score(input_root, output, config, agentcube_config)
+            return _score(input_root, output, config, agentcube_config,
+                          rule_review_checkpoint=rule_review_checkpoint)
         except (TimeoutError, subprocess.TimeoutExpired) as exc:
             if not isinstance(exc, ScoringRoundTimeout) and deadline.remaining() > 0:
                 raise
