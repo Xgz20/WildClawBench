@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 MAAS_MAX_TOKENS_ENV = "MAAS_MAX_TOKENS"
 MAAS_MAX_TOKENS_ENABLED_ENV = "WILDCLAW_MAAS_MAX_TOKENS_ENABLED"
 OPENCODE_CONTEXT_WINDOW_ENV = "OPENCODE_CONTEXT_WINDOW"
+CODEX_CONTEXT_WINDOWS_ENV = "CODEX_CONTEXT_WINDOWS"
 ASTRON_MODELS_API_KEY_ENV = "ASTRON_MODELS_API_KEY"
 ASTRON_MODELS_BASE_URL_ENV = "ASTRON_MODELS_BASE_URL"
 DEFAULT_ASTRON_MODELS_BASE_URL = (
@@ -424,6 +425,48 @@ def _complete_opencode_limits(
     return result
 
 
+def _codex_context_metadata(
+    model: str, base_url: str, env: Mapping[str, str]
+) -> dict[str, Any]:
+    bare_model = _bare_model_id(model)
+    raw = str(env.get(CODEX_CONTEXT_WINDOWS_ENV, "")).strip()
+    if raw:
+        try:
+            configured = json.loads(raw)
+        except ValueError as exc:
+            raise ValueError(f"{CODEX_CONTEXT_WINDOWS_ENV} must be a JSON object") from exc
+        if not isinstance(configured, dict) or any(
+            not key.strip() or type(window) is not int or window <= 0
+            for key, window in configured.items()
+        ):
+            raise ValueError(f"{CODEX_CONTEXT_WINDOWS_ENV} must map model IDs to positive integers")
+        context = {_bare_model_id(key): window for key, window in configured.items()}.get(bare_model)
+        if context is not None:
+            return {"codex_context_status": "resolved", "context_window": context,
+                    "context_source": "explicit_env"}
+    if not is_maas_model(model, base_url):
+        return {"codex_context_status": "not_maas"}
+    catalog = _fetch_model_catalog(env)
+    if catalog["status"] != "catalog_loaded":
+        return {"codex_context_status": catalog["status"]}
+    entry = next((item for item in catalog["models"]
+                  if _bare_model_id(item.get("slug", "")) == bare_model), None)
+    context = parse_positive_int((entry or {}).get("context_window"))
+    if context is None:
+        return {"codex_context_status": "context_window_missing" if entry else "model_not_found"}
+    return {"codex_context_status": "resolved", "context_window": context,
+            "context_source": "astron_model_catalog",
+            "context_catalog_sha256": catalog.get("catalog_sha256")}
+
+
+def resolve_codex_context_window(model: str, base_url: str) -> int | None:
+    with _cache_lock:
+        snapshot = _active_resolutions.get(_bare_model_id(model))
+    if snapshot is None or "codex_context_status" not in snapshot:
+        snapshot = _codex_context_metadata(model, base_url, os.environ)
+    return parse_positive_int(snapshot.get("context_window"))
+
+
 def resolve_opencode_model_limits(
     model: str, base_url: str = "", *, environ: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -461,6 +504,7 @@ def prepare_maas_max_tokens_resolution(
     respect_enabled_switch: bool = True,
     native_managed: bool = False,
     require_context_window: bool = False,
+    resolve_codex_context: bool = False,
 ) -> dict[str, Any]:
     """Resolve once for a run, persist provenance and prime all worker threads."""
 
@@ -508,6 +552,12 @@ def prepare_maas_max_tokens_resolution(
                 "use a new output directory to resolve complete model limits"
             )
         resolution = _complete_opencode_limits(resolution, env)
+
+    if resolve_codex_context and "codex_context_status" not in resolution:
+        if resolution.get("reused_from_snapshot"):
+            resolution["codex_context_status"] = "legacy_snapshot"
+        else:
+            resolution.update(_codex_context_metadata(model, base_url, env))
 
     resolution["enabled_switch_applies"] = respect_enabled_switch
     resolution["catalog_url"] = resolution.get("catalog_url") or _safe_url(

@@ -27,6 +27,21 @@ from src.agents.deepseek_harness.runner import (
 
 
 class DeepSeekHarnessConfigurationTests(unittest.TestCase):
+    def test_maas_chat_routes_budget_to_current_parameter_only_on_maas(self):
+        for base_url, configured_field in (
+            ("https://maas-api.cn-huabei-1.xf-yun.com/v2", True),
+            ("https://maas.example/v2", False),
+        ):
+            with self.subTest(base_url=base_url):
+                config = resolve_dsh_config(openrouter_base_url=base_url, api="openai-completions")
+                command = build_container_command(
+                    config, task_id="dsh-task", workspace_exec=Path("/tmp/fixture"),
+                    model="spark-x2.6",
+                    environ={"WILDCLAW_MAAS_MAX_TOKENS_ENABLED": "true", "MAAS_MAX_TOKENS": "262144"},
+                )
+                self.assertIn("DSH_MAX_TOKENS=262144", command)
+                self.assertEqual("DSH_MAX_TOKENS_FIELD=max_completion_tokens" in command, configured_field)
+
     def test_normalize_dsh_model_id_removes_only_openrouter_prefix(self) -> None:
         self.assertEqual(normalize_dsh_model_id("openrouter/xopglm52"), "xopglm52")
         self.assertEqual(

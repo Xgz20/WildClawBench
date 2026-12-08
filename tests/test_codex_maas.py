@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 import tomllib
@@ -11,6 +12,24 @@ from src.agents.codex.runner import CodexAgent
 
 
 class CodexMaasTests(unittest.TestCase):
+    def test_model_catalog_sets_both_windows_independently_of_output_override(self):
+        agent = CodexAgent(openrouter_base_url="https://maas-api.cn-huabei-1.xf-yun.com/v1")
+        with tempfile.TemporaryDirectory() as temp, patch.dict("os.environ", {
+            "CODEX_CONTEXT_WINDOWS": '{"spark-x2.6":1000000}',
+            "WILDCLAW_MAAS_MAX_TOKENS_ENABLED": "false",
+        }), patch("src.agents.codex.runner.subprocess.run",
+                  return_value=subprocess.CompletedProcess([], 0, "", "")) as docker:
+            output = Path(temp)
+            agent._write_codex_config("test", "openrouter/spark-x2.6", "high", None, output)
+            config = tomllib.loads((output / "config.toml").read_text())
+            model, = json.loads((output / "codex-model-catalog.json").read_text())["models"]
+            self.assertEqual(config["model_catalog_json"], "/root/.codex/wcb-model-catalog.json")
+            self.assertEqual(config["model_reasoning_effort"], "high")
+            self.assertEqual(model["slug"], "spark-x2.6")
+            self.assertEqual(model["context_window"], 1_000_000)
+            self.assertEqual(model["max_context_window"], 1_000_000)
+            self.assertIn(config["model_catalog_json"], docker.call_args.args[0][-1])
+
     def test_proxy_base_url_is_written_for_maas_candidate(self) -> None:
         agent = CodexAgent(
             openrouter_api_key="test-key",

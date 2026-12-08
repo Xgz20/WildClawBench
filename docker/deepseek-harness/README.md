@@ -31,6 +31,11 @@ required, but they must match the selected manifest entry. Set
 `--version v0.1` or `--version v0.0` to rebuild a preserved historical image. Omit `--skip-save`
 to export the selected image below `Images/`.
 
+`v0.4` overlays the `v0.3` execution image, which must be present on the
+build host. With MaaS budget injection enabled, the framework selects
+`max_completion_tokens` for the official MaaS Chat Completions endpoint.
+Other Chat Completions endpoints keep the wrapper's `max_tokens` fallback.
+
 ## Run Through WildClawBench
 
 Export credentials in the host environment. Do not put secret values in the

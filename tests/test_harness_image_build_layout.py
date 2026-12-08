@@ -171,6 +171,7 @@ class ImageVersionManifestTest(unittest.TestCase):
             "v0.1": ("v2", "0.1.1-rc.2"),
             "v0.2": ("v3", "0.1.2-rc.1"),
             "v0.3": ("v4", "0.2.2-rc.5"),
+            "v0.4": ("v5", "0.2.2-rc.5"),
         }
         self.assertEqual(set(expected), set(manifest["versions"]))
         for version, (context, dsh_version) in expected.items():
@@ -184,6 +185,7 @@ class ImageVersionManifestTest(unittest.TestCase):
                 self.assertEqual(f"{context}/Dockerfile", entry["dockerfile"])
                 self.assertEqual(dsh_version, entry["build_args"]["DSH_VERSION"])
                 self.assertEqual(
+                    "wildclawbench-deepseek-harness-ubuntu:v0.3" if version == "v0.4" else
                     "wildclawbench-codex-ubuntu:v0.0",
                     entry["build_args"]["EVAL_BASE_IMAGE"],
                 )

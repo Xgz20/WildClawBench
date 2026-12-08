@@ -395,6 +395,7 @@ def _prepare_model_limit_resolution(
         respect_enabled_switch=not is_astroncode,
         native_managed=native_managed,
         require_context_window=isinstance(backend, OpenCodeAgent),
+        resolve_codex_context=isinstance(backend, CodexAgent),
     )
     log_model_limit = (
         logger.warning

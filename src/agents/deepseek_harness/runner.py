@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+from urllib.parse import urlparse
 
 from src.agents.base import AgentExecution, AgentTaskSpec, BaseAgent
 from src.agents.deepseek_harness.skills import (
@@ -135,6 +136,13 @@ def build_container_command(
     proxy_http = str(env.get("HTTP_PROXY_INNER", "")).strip()
     proxy_https = str(env.get("HTTPS_PROXY_INNER", "")).strip()
     no_proxy = str(env.get("NO_PROXY_INNER", "")).strip() if proxy_http else ""
+    max_tokens = resolve_maas_max_tokens(model, config.openrouter_base_url, environ=env)
+    gateway_host = urlparse(config.openrouter_base_url).hostname or ""
+    maas_chat = (
+        config.api == "openai-completions"
+        and gateway_host.startswith("maas-")
+        and gateway_host.endswith(".xf-yun.com")
+    )
     values: list[tuple[str, str]] = [
         ("DSH_MODEL_ID", normalize_dsh_model_id(model)),
         ("DSH_API", config.api),
@@ -154,15 +162,8 @@ def build_container_command(
             str(env.get("DEEPSEEK_SEARCH_ENABLED", "")).strip(),
         ),
         ("DSH_REASONING", (thinking or "").strip()),
-        (
-            "DSH_MAX_TOKENS",
-            str(
-                resolve_maas_max_tokens(
-                    model, config.openrouter_base_url, environ=env
-                )
-                or ""
-            ),
-        ),
+        ("DSH_MAX_TOKENS", str(max_tokens or "")),
+        ("DSH_MAX_TOKENS_FIELD", "max_completion_tokens" if max_tokens and maas_chat else ""),
         ("http_proxy", proxy_http),
         ("https_proxy", proxy_https),
         ("HTTP_PROXY", proxy_http),

@@ -4,8 +4,11 @@ import json
 import subprocess
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from urllib.parse import urlsplit
 
 from src.utils.maas_proxy import (
     MAAS_PROXY_AUDIT_NAME,
@@ -13,10 +16,32 @@ from src.utils.maas_proxy import (
     collect_maas_request_audit,
     start_maas_request_proxy,
 )
-from src.utils.maas_request_proxy import inject_max_tokens
+from src.utils.maas_request_proxy import MaasProxyHandler, inject_max_tokens
 
 
 class MaasRequestProxyTests(unittest.TestCase):
+    def test_responses_output_budget_uses_protocol_field(self):
+        handler = object.__new__(MaasProxyHandler)
+        body = b'{"model":"spark-x2.6","input":"test","max_output_tokens":1024}'
+        handler.path, handler.command = "/responses?fixture=1", "POST"
+        handler.headers = {"Content-Length": str(len(body))}
+        handler.rfile, handler.wfile = BytesIO(body), BytesIO()
+        handler.server = SimpleNamespace(upstream=urlsplit("http://fixture.invalid/v1"),
+                                         max_tokens=4096, audit_log=Mock())
+        handler.send_response = handler.send_header = handler.end_headers = Mock()
+        with patch("src.utils.maas_request_proxy.http.client.HTTPConnection") as connect:
+            request = connect.return_value.request
+            response = connect.return_value.getresponse.return_value
+            response.getheaders.return_value = []
+            response.read1.return_value = b""
+            handler._forward()
+        self.assertEqual(request.call_args.args[:2], ("POST", "/v1/responses?fixture=1"))
+        self.assertEqual(json.loads(request.call_args.kwargs["body"]), {
+            "model": "spark-x2.6", "input": "test", "max_output_tokens": 4096,
+        })
+        self.assertEqual(handler.server.audit_log.write.call_args.args[0]["output_token_field"],
+                         "max_output_tokens")
+
     def test_inject_max_tokens_adds_and_overrides_field(self) -> None:
         for request, previous in (
             ({"model": "xopglm52", "input": []}, None),

@@ -40,6 +40,16 @@
         "EVAL_BASE_IMAGE": "wildclawbench-codex-ubuntu:v0.0",
         "NODE_RUNTIME_IMAGE": "node:24-bookworm-slim"
       }
+    },
+    "v0.4": {
+      "image": "wildclawbench-deepseek-harness-ubuntu:v0.4",
+      "context": "v5",
+      "dockerfile": "v5/Dockerfile",
+      "build_args": {
+        "DSH_VERSION": "0.2.2-rc.5",
+        "EVAL_BASE_IMAGE": "wildclawbench-deepseek-harness-ubuntu:v0.3",
+        "NODE_RUNTIME_IMAGE": "node:24-bookworm-slim"
+      }
     }
   }
 }

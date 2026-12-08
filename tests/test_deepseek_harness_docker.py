@@ -33,7 +33,12 @@ class DeepSeekHarnessDockerContractTests(unittest.TestCase):
         )
 
         self.assertEqual(manifest["default"], "v0.3")
-        self.assertEqual(set(manifest["versions"]), {"v0.0", "v0.1", "v0.2", "v0.3"})
+        self.assertEqual(set(manifest["versions"]), {"v0.0", "v0.1", "v0.2", "v0.3", "v0.4"})
+        current = manifest["versions"]["v0.4"]
+        self.assertEqual(current["build_args"]["EVAL_BASE_IMAGE"], manifest["versions"]["v0.3"]["image"])
+        wrapper = (DOCKER_ROOT / current["context"] / "wcb-dsh").read_text()
+        self.assertIn("max_tokens|max_completion_tokens", wrapper)
+        self.assertIn("maxTokensField: process.env.DSH_MAX_TOKENS_FIELD", wrapper)
         self.assertEqual(manifest["versions"]["v0.0"]["context"], "v1")
         self.assertEqual(
             manifest["versions"]["v0.0"]["build_args"]["DSH_VERSION"],

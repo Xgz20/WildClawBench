@@ -20,7 +20,7 @@ from src.agents.codex.backend import (
 )
 from src.utils.docker_utils import container_resource_args, run_warmup, setup_skills, snapshot_workspace_state
 from src.utils.endpoint_utils import normalize_openrouter_base_url_for_openclaw
-from src.utils.model_limits import resolve_maas_max_tokens
+from src.utils.model_limits import resolve_codex_context_window, resolve_maas_max_tokens
 from src.utils.maas_proxy import (
     collect_maas_request_audit,
     start_maas_request_proxy,
@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 CODEX_HOME = "/root/.codex"
 CODEX_SESSIONS_DIR = f"{CODEX_HOME}/sessions"
 CODEX_CONFIG_PATH = f"{CODEX_HOME}/config.toml"
+CODEX_MODEL_CATALOG_PATH = f"{CODEX_HOME}/wcb-model-catalog.json"
+CODEX_FALLBACK_PROMPT = Path(__file__).with_name("upstream_v0171") / "prompt.md"
 CODEX_SKILLS_DIR = f"{CODEX_HOME}/skills"
 OPENCLAW_TRANSCRIPT_DIR = "/root/.openclaw/agents/main/sessions"
 OPENCLAW_TRANSCRIPT_PATH = f"{OPENCLAW_TRANSCRIPT_DIR}/chat.jsonl"
@@ -522,6 +524,7 @@ class CodexAgent(BaseAgent):
         output_dir: Path,
     ) -> None:
         bare_model = model.split("/", 1)[1] if model.startswith("openrouter/") else model
+        context_window = resolve_codex_context_window(model, self.openrouter_base_url)
         maas_max_tokens = resolve_maas_max_tokens(model, self.openrouter_base_url)
         request_base_url = None
         if maas_max_tokens is not None:
@@ -535,17 +538,40 @@ class CodexAgent(BaseAgent):
             reasoning_effort=reasoning_effort,
             wire_api=wire_api,
             request_base_url=request_base_url,
+            model_catalog_path=CODEX_MODEL_CATALOG_PATH if context_window else None,
         )
 
         # Mirror the rendered config host-side so future debugging is trivial.
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "config.toml").write_text(config_toml, encoding="utf-8")
+        catalog_command = ""
+        if context_window:
+            # Preserve the synthetic model defaults and base prompt from upstream
+            # rust-v0.171.0 (ccf9be8), changing only its declared capacity.
+            catalog = {"models": [{
+                "slug": bare_model, "display_name": bare_model,
+                "supported_reasoning_levels": [], "shell_type": "unified_exec",
+                "visibility": "none", "supported_in_api": True, "priority": 99,
+                "base_instructions": CODEX_FALLBACK_PROMPT.read_text(encoding="utf-8"),
+                "include_apps_usage_instructions": False,
+                "support_verbosity": False,
+                "truncation_policy": {"mode": "bytes", "limit": 10_000},
+                "context_window": context_window, "max_context_window": context_window,
+                "effective_context_window_percent": 95, "experimental_supported_tools": [],
+            }]}
+            catalog_json = json.dumps(catalog, ensure_ascii=False, indent=2)
+            (output_dir / "codex-model-catalog.json").write_text(catalog_json, encoding="utf-8")
+            catalog_command = (
+                f"cat > {CODEX_MODEL_CATALOG_PATH} <<'CODEX_CATALOG_EOF'\n"
+                f"{catalog_json}\nCODEX_CATALOG_EOF\n"
+            )
 
         heredoc = (
-            f"mkdir -p {CODEX_HOME} && "
+            f"set -e\nmkdir -p {CODEX_HOME}\n"
             f"cat > {CODEX_CONFIG_PATH} <<'CODEX_EOF'\n"
             f"{config_toml}"
             f"CODEX_EOF\n"
+            f"{catalog_command}"
         )
         r = subprocess.run(
             ["docker", "exec", task_id, "/bin/bash", "-c", heredoc],
@@ -568,6 +594,7 @@ class CodexAgent(BaseAgent):
         reasoning_effort: str | None,
         wire_api: str | None,
         request_base_url: str | None = None,
+        model_catalog_path: str | None = None,
     ) -> str:
         bare_model = model.split("/", 1)[1] if model.startswith("openrouter/") else model
         safe_base_url = (request_base_url or self.openrouter_base_url).replace('"', '\\"')
@@ -577,9 +604,11 @@ class CodexAgent(BaseAgent):
             else ""
         )
         provider_wire_api_line = f'wire_api = "{wire_api}"\n' if wire_api else ""
+        catalog_line = f'model_catalog_json = "{model_catalog_path}"\n' if model_catalog_path else ""
         return (
             f'model_provider = "openrouter"\n'
             f"{reasoning_line}"
+            f"{catalog_line}"
             f'model_reasoning_summary = "none"\n'
             f'model_supports_reasoning_summaries = false\n'
             f'hide_agent_reasoning = true\n'

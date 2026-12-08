@@ -32,14 +32,14 @@ HOP_BY_HOP_HEADERS = {
 }
 
 
-def inject_max_tokens(body: bytes, max_tokens: int) -> tuple[bytes, object]:
+def inject_max_tokens(body: bytes, max_tokens: int, field: str = "max_tokens") -> tuple[bytes, object]:
     """Return a JSON request body with the configured MaaS limit."""
 
     payload = json.loads(body)
     if not isinstance(payload, dict):
         raise ValueError("MaaS request body must be a JSON object")
-    previous = payload.get("max_tokens")
-    payload["max_tokens"] = max_tokens
+    previous = payload.get(field)
+    payload[field] = max_tokens
     return (
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
         previous,
@@ -97,9 +97,11 @@ class MaasProxyHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(content_length) if content_length else b""
         previous_limit: object = None
         injected = False
+        endpoint = urlsplit(self.path).path.rstrip("/").rsplit("/", 1)[-1]
+        token_field = "max_output_tokens" if endpoint == "responses" else "max_tokens"
         if self.command == "POST" and body:
             try:
-                body, previous_limit = inject_max_tokens(body, self.server.max_tokens)
+                body, previous_limit = inject_max_tokens(body, self.server.max_tokens, token_field)
                 injected = True
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 self.server.audit_log.write(
@@ -157,6 +159,7 @@ class MaasProxyHandler(BaseHTTPRequestHandler):
                     "injected": injected,
                     "previous_max_tokens": previous_limit,
                     "effective_max_tokens": self.server.max_tokens if injected else None,
+                    "output_token_field": token_field if injected else None,
                     "status": response.status,
                 }
             )
@@ -169,6 +172,7 @@ class MaasProxyHandler(BaseHTTPRequestHandler):
                     "injected": injected,
                     "previous_max_tokens": previous_limit,
                     "effective_max_tokens": self.server.max_tokens if injected else None,
+                    "output_token_field": token_field if injected else None,
                     "error": type(exc).__name__,
                 }
             )
