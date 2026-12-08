@@ -34,6 +34,28 @@ def browser_event(server, name, call, output, arguments=None):
 
 
 class DesktopScoringTests(unittest.TestCase):
+    def test_execution_rerun_overrides_do_not_change_the_scoring_runtime(self):
+        item = {**ITEM, "scene": "general", "run_options": {"timeout_seconds": 240},
+                "sandbox_template_override": {**CONFIG["template_binding"], "harness": "astronstudio",
+                                              "template": "execution-rerun-template", "policy_version": 1}}
+        config = scoring._config(CONFIG)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(scoring, "_prepare", return_value={}) as prepare, \
+                    patch.object(scoring.ScoringDriver, "execute", autospec=True) as execute, \
+                    patch.object(scoring, "_record_agent_response") as record:
+                result = scoring._job(root, item, config, AgentCubeConfig(), root / "job",
+                                      "desk-test", root / "cancel.json")
+
+        prepare.assert_called_once_with(root, item, root / "job/work", "desk-test", config)
+        execute.assert_called_once()
+        record.assert_called_once()
+        driver = execute.call_args.args[0]
+        self.assertEqual(driver.config.template, CONFIG["template"])
+        self.assertEqual(driver.config.namespace, CONFIG["template_binding"]["namespace"])
+        self.assertEqual(driver.unit["timeout_override"], CONFIG["timeout_seconds"])
+        self.assertEqual(result["execution_attempt_id"], ITEM["attempt_id"])
+
     def test_only_the_exact_template_creation_rejection_has_the_typed_error(self):
         config = AgentCubeConfig(template=CONFIG["template"], namespace=CONFIG["template_binding"]["namespace"])
         client = AgentCubeClient(config)

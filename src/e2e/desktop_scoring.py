@@ -839,7 +839,9 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
         if previous and any(previous.get(key) != getattr(agentcube, key) for key in ("user_id", "app_id", "workload_manager_url", "router_url")):
             raise E2EError("DESKTOP_SCORING_RUNTIME_IDENTITY_DRIFT")
         driver_type = ChatGPTScoringDriver if config["harness"] == "chatgpt-desktop" else ScoringDriver
-        driver = driver_type(batch_root=work, store=state, item={**item, "execution_root": "desktop"},
+        # Execution rerun overrides belong to the frozen source, not the scorer runtime.
+        driver_item = {"key": item["key"], "execution_root": "desktop"}
+        driver = driver_type(batch_root=work, store=state, item=driver_item,
                                task=task, unit=unit, config=agentcube,
                                stop_event=Stop(cancel, state.data["deadline"]))
         if "result" not in state.data:
