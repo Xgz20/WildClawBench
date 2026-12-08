@@ -86,6 +86,51 @@ echo true
         self.assertEqual(data['rounds'][0]['total_score'], 0)
         self.assertEqual(data['presentation']['tables']['用例对比']['rows'][0], ['task1', 50, 50, 0])
 
+    def test_confirmed_failure_counts_as_zero_for_cli_and_e2e(self):
+        from src import confirmed_candidate_failure
+
+        for unit in self.sources:
+            item = unit['rows'][0]
+            outcome = self.root / (unit['kind'] + '-failure.json')
+            atomic_json(outcome, {
+                'schema': confirmed_candidate_failure.SCHEMA, 'task_id': item['task_id'],
+                'execution_attempt_id': item['execution_attempt_id'], 'execution_version': 1,
+                'reason': '已核验原生失败', 'confirmed_by': 123, 'confirmed_at': '2026-12-08T12:00:00Z',
+                'scores': {'overall_score': 0, '_grading': {'protocol': confirmed_candidate_failure.METHOD}},
+            })
+            item.update(score_file={'path': str(outcome), 'sha256': file_sha256(outcome)}, execution_status='failed')
+            if unit['kind'] == 'cli':
+                item.update(task_file=None, input_manifest=None, provenance_file=None)
+            else:
+                score_set = self.root / 'e2e-score-set.json'
+                atomic_json(score_set, {'executions': [{'execution_key': 'exec-key',
+                    'execution_attempt_id': item['execution_attempt_id'],
+                    'candidate_failure': {'sha256': file_sha256(outcome)}}]})
+                item.update(execution_key='exec-key', score_set_file={'path': str(score_set), 'sha256': file_sha256(score_set)})
+        snapshot = reports.prepare(self.spec)
+        data = reports.build(snapshot)
+        for unit in data['units']:
+            self.assertEqual(unit['score']['mean_score'], .5)
+        self.assertEqual([row['judge']['protocol'] for row in data['rounds'] if row['execution_status'] == 'failed'],
+                         [confirmed_candidate_failure.METHOD] * 2)
+
+    def test_legacy_cli_report_keeps_only_the_identity_bound_failure_zero(self):
+        from tools.report.lib.eval_dataset.result_files import discover_results
+
+        root = self.root / 'legacy-input'
+        for task, attempt in [('confirmed', 'cli-12-result-2-v1'), ('unconfirmed', 'other-attempt')]:
+            folder = root / 'model/codex/category' / task / 'run-1'
+            folder.mkdir(parents=True)
+            atomic_json(folder / 'execution_status.json', {'status': 'error', 'exit_code': 1, 'task_id': task})
+            atomic_json(folder / 'score.json', {'overall_score': 0,
+                '_platform_source': {'task_run_id': 12, 'result_id': 2, 'execution_version': 1},
+                'candidate_failure': {'schema': 'wildclawbench.confirmed-candidate-failure/v1',
+                    'task_id': task, 'execution_version': 1, 'execution_attempt_id': attempt,
+                    'confirmed_by': 123, 'reason': '核验原生失败'}})
+        records = {row.task_id: row for row in discover_results([root]).records}
+        self.assertTrue(records['confirmed'].usable)
+        self.assertFalse(records['unconfirmed'].usable)
+
     def test_unit_names_use_frozen_configured_model_and_harness_only(self):
         model = {'requested_id': 'spark-x2.6', 'display_name': 'Spark-X2.6-1f109c1f',
                  'actual_id': None, 'verification_status': 'unavailable'}

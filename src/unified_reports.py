@@ -256,32 +256,57 @@ def _conditions(source,item,receipt,files):
 
 
 def _row(source, item, core):
+    from . import confirmed_candidate_failure
+
     roots = source['roots']
-    task_path = checked(item['task_file'], roots)
-    task = document(item['task_file'], roots) if item['task_format'] == 'cli-json' else parse_task_md(task_path, raw=content(item['task_file'], roots))
+    state = item['score_status']
+    receipt = document(item['score_file'], roots) if state == 'valid' else {}
+    confirmed = receipt.get('schema') == confirmed_candidate_failure.SCHEMA
+    task_ref = item.get('task_file')
+    if task_ref:
+        task_path = checked(task_ref, roots)
+        task = document(task_ref, roots) if item['task_format'] == 'cli-json' else parse_task_md(task_path, raw=content(task_ref, roots))
+    elif confirmed and source['kind'] == 'cli':
+        task = {}
+    else:
+        raise ValueError('REPORT_FROZEN_TASK_MISSING')
     is_web=str(task.get('metric_profile','')).startswith(('web-','artifactsbench')) or 'web-site-gen' in task.get('tags',[])
     scene=source.get('scene','general')
-    if (scene=='web')!=is_web:raise ValueError('REPORT_SCENARIO_MISMATCH')
-    definition = contract(task)
-    if definition['task_id'] != item['task_id']:
+    if task_ref and (scene=='web')!=is_web:raise ValueError('REPORT_SCENARIO_MISMATCH')
+    definition = contract(task) if task_ref else {}
+    if task_ref and definition['task_id'] != item['task_id']:
         raise ValueError('REPORT_TASK_IDENTITY_MISMATCH')
-    material_hashes, original_task = materials(source, item, task)
-    files = [item['task_file'], *item.get('files', [])]
+    definition_available = bool(task_ref and (not confirmed or source['kind'] == 'e2e' or item.get('input_manifest')))
+    material_hashes, original_task = materials(source, item, task) if definition_available else ({}, None)
+    files = ([task_ref] if task_ref else []) + item.get('files', [])
     if item.get('provenance_file'):
         files.append(item['provenance_file'])
     for ref in files:
         checked(ref, roots)
-    state, score, judge = item['score_status'], None, None
-    receipt={}
+    score, judge, native_web = None, None, False
     checkpoint_values = {'values':{},'sources':[]}
     web_metrics={}
     frozen_web_profile = task.get('metric_profile')
     if scene == 'web' and frozen_web_profile == report_web.WEB_3D:
         web_metrics['profile'] = frozen_web_profile
     if state == 'valid':
-        receipt = document(item['score_file'], roots)
         native_web=scene=='web' and receipt.get('schema_version')=='wildclawbench.web-e2e-task-score/v1'
-        if native_web:
+        if confirmed:
+            if item['execution_status'] not in {'failed', 'timeout'}:
+                raise ValueError('REPORT_CANDIDATE_FAILURE_EXECUTION_NOT_CLOSED')
+            score = confirmed_candidate_failure.verify(receipt, task_id=item['task_id'],
+                attempt_id=item['execution_attempt_id'], version=item.get('execution_version', 1))
+            if source['kind'] == 'e2e':
+                bound = document(item['score_set_file'], roots)
+                if not any(entry.get('execution_key') == item['execution_key']
+                           and entry.get('execution_attempt_id') == item['execution_attempt_id']
+                           and (entry.get('candidate_failure') or {}).get('sha256') == item['score_file']['sha256']
+                           for entry in bound.get('executions', [])):
+                    raise ValueError('REPORT_E2E_SCORE_IDENTITY_MISMATCH')
+            judge = {'protocol': confirmed_candidate_failure.METHOD}
+            if scene == 'web':
+                web_metrics.update(profile=frozen_web_profile, score=0, raw_score=0)
+        elif native_web:
             if source['kind']!='e2e':raise ValueError('REPORT_WEB_PROFILE_MISSING')
             if receipt.get('identity',{}).get('task_id')!=item['task_id']:raise ValueError('REPORT_TASK_IDENTITY_MISMATCH')
             if source['kind']=='e2e':
@@ -356,7 +381,7 @@ def _row(source, item, core):
         if type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 1 or (not native_web and score != item['total_score']):
             raise ValueError('REPORT_SCORE_VALUE_MISMATCH')
         files.append(item['score_file'])
-        if scene=='general' and (definition['grading_type'] == 'automated' or receipt.get('scoring', {}).get('method') == 'rules'):
+        if not confirmed and scene=='general' and (definition['grading_type'] == 'automated' or receipt.get('scoring', {}).get('method') == 'rules'):
             judge = {'protocol': 'not-required', 'model': None, 'reasoning_effort': None}
     elif state not in {'unscored', 'evaluation_error'} or item.get('total_score') is not None:
         raise ValueError('REPORT_SCORE_STATE_INVALID')
@@ -411,14 +436,15 @@ def _row(source, item, core):
         'timing_clock_comparable': False, 'evidence_completeness': item.get('evidence_completeness', 'partial'),
         'score_status': state, 'scoring_attempt_id': item.get('scoring_attempt_id'), 'judge': judge,
         'components': receipt.get('components') if state=='valid' else None,
-        'evaluation': receipt.get('evaluation') if state=='valid' else None, 'total_score': score, 'invalid_reason': item.get('error'),
+        'evaluation': {'status': 'completed', 'candidate_failure': receipt} if confirmed else receipt.get('evaluation') if state=='valid' else None,
+        'total_score': score, 'invalid_reason': item.get('error'),
         'resource_collection_status': 'partial' if any(value['complete'] for value in resource.values()) else 'unavailable',
         'resource': resource, 'checkpoints': checkpoint_values,
         'tool_calls': tools,
-        'task_definition': {'task_id': item['task_id'], 'status': 'complete', 'prompt': definition['prompt'],
-            'task_sha256': item['task_file']['sha256'], 'source_task_sha256': original_task,
+        'task_definition': {'task_id': item['task_id'], 'status': 'complete' if definition_available else 'unavailable',
+            'prompt': definition.get('prompt'), 'task_sha256': (task_ref or {}).get('sha256'), 'source_task_sha256': original_task,
             'contract_sha256': digest(definition), 'materials': material_hashes,
-            'rubric': definition['llm_judge_rubric'], 'automated_checks': definition['automated_checks']},
+            'rubric': definition.get('llm_judge_rubric'), 'automated_checks': definition.get('automated_checks')},
         'run_index': item['run_index'], 'execution_version': item.get('execution_version', 1),
         'score_version': item.get('score_version'),
         'conditions':_conditions(source,item,receipt,files),
@@ -455,9 +481,10 @@ def prepare(spec):
             if len(scenes)>1:raise ValueError('REPORT_SCENARIO_MISMATCH')
             fingerprint = digest({'definition': row['task_definition']['source_task_sha256'],
                 'contract': row['task_definition']['contract_sha256'], 'materials': row['task_definition']['materials']})
-            if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
-                raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH: ' + row['task_id'])
-            definitions[row['task_id']] = fingerprint
+            if row['task_definition']['status'] == 'complete':
+                if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
+                    raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH: ' + row['task_id'])
+                definitions[row['task_id']] = fingerprint
             rows.append(row)
         tasks = sorted({row['task_id'] for row in rows})
         if not tasks or (expected_tasks is not None and expected_tasks != tasks):
@@ -501,9 +528,16 @@ def validate_snapshot(snapshot):
             definition = row['task_definition']
             fingerprint = digest({'definition': definition['source_task_sha256'],
                 'contract': definition['contract_sha256'], 'materials': definition['materials']})
-            if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
-                raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH')
-            definitions[row['task_id']] = fingerprint
+            if definition['status'] == 'complete':
+                if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
+                    raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH')
+                definitions[row['task_id']] = fingerprint
+            else:
+                from . import confirmed_candidate_failure
+                receipt = (row.get('evaluation') or {}).get('candidate_failure') or {}
+                if row['score_status'] != 'valid' or row['total_score'] != confirmed_candidate_failure.verify(
+                        receipt, task_id=row['task_id'], attempt_id=row['execution_attempt_id'], version=row['execution_version']):
+                    raise ValueError('REPORT_FROZEN_TASK_MISSING')
             if row['score_status'] == 'valid':
                 number = row['total_score']
                 if type(number) not in (int, float) or not math.isfinite(number) or not 0 <= number <= 1:

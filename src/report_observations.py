@@ -30,12 +30,13 @@ def transcript_tools(path):
 def enrich(source,item,core,resource,files,checked,observation):
     tools={'status':'unavailable','total':None,'by_tool':{}}
     if source['kind']=='cli':
-        original=Path(item['provenance_file']['path']).parent
-        timing=read_task_timing(original,source['harness']['id'])
-        if timing['status']=='observed':
-            resource['agent_duration_seconds']=observation(timing['seconds'],'原执行原生轨迹：'+timing['method'])
-            for ref in timing.get('sources',[]):
-                entry={'path':str(original/ref['path']),'sha256':ref['sha256']};checked(entry,source['roots']);files.append(entry)
+        if provenance := item.get('provenance_file'):
+            original=Path(provenance['path']).parent
+            timing=read_task_timing(original,source['harness']['id'])
+            if timing['status']=='observed':
+                resource['agent_duration_seconds']=observation(timing['seconds'],'原执行原生轨迹：'+timing['method'])
+                for ref in timing.get('sources',[]):
+                    entry={'path':str(original/ref['path']),'sha256':ref['sha256']};checked(entry,source['roots']);files.append(entry)
         if item.get('transcript_file'):
             path=checked(item['transcript_file'],source['roots']);tools=transcript_tools(path)
             if tools['total'] is not None:

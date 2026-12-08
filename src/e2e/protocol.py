@@ -143,6 +143,7 @@ def describe(repo: Path) -> dict:
             "agentcube-chatgpt-subscription-scoring-v1",
             "canonical-general-reports",
             "canonical-general-round-reports",
+            "confirmed-candidate-failure-zero-v1",
         ],
         "scenarios": [
             {"id": "general", "display_name": "通用场景", "dataset_required": True},

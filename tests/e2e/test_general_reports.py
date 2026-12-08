@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from src.e2e.general_reports import markdown, standalone_html, xlsx, score_column, cell_text, _unavailable_row, _source_row
+from src.e2e.common import atomic_json, file_sha256
 
 
 def report():
@@ -13,6 +14,25 @@ def report():
 
 
 class GeneralReportExportTests(unittest.TestCase):
+    def test_confirmed_failure_zero_does_not_require_a_grader_attempt(self):
+        core = SimpleNamespace(RESOURCE_FIELDS=[], resolve_file=None, sha256_file=None,
+                               report_views=SimpleNamespace(checkpoints=lambda *args: {}))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            batch = root / 'batches' / 'batch'
+            receipt_path = root / 'platform-control/batch/failure.json'
+            atomic_json(receipt_path, {
+                'schema': 'wildclawbench.confirmed-candidate-failure/v1',
+                'execution_attempt_id': 'exec-1', 'execution_version': 1, 'task_id': 'task',
+                'confirmed_by': 1, 'confirmed_at': '2026-12-08T12:00:00Z', 'reason': '核验原生失败',
+                'scores': {'overall_score': 0, '_grading': {'protocol': 'confirmed_candidate_failure'}},
+            })
+            result = {'source_batch_root': str(batch), 'executions': [{'execution_key': 'key',
+                'status': 'valid', 'candidate_failure': {'path': 'failure.json', 'sha256': file_sha256(receipt_path)}}]}
+            row = _source_row(core, {}, {'key': 'key', 'attempt_id': 'exec-1', 'task_id': 'task', 'phase': 'FAILED'},
+                              {'task_id': 'task'}, {'unit_id': 'unit', 'harness': 'astudio', 'model': 'spark'}, result, root)
+            self.assertEqual((row['execution_status'], row['score_status'], row['total_score']), ('failed', 'valid', 0))
+
     def test_final_attempt_excludes_old_score_and_accepts_failed_score_without_work_root(self):
         core=SimpleNamespace(RESOURCE_FIELDS=[],resolve_file=None,sha256_file=None,
              report_views=SimpleNamespace(checkpoints=lambda *args:{}))

@@ -237,6 +237,17 @@ def discover_results(result_roots: Iterable[str | Path]) -> ResultDiscovery:
                 and not score_reliability.startswith("unreliable")
             )
             anomaly_validity_failure = bool(anomalies.get("has_validity_failure"))
+            confirmation = score_data.get("candidate_failure") or {}
+            source = score_data.get("_platform_source") or {}
+            version = source.get("execution_version")
+            confirmed_failure = (
+                score == 0 and not usable_execution and usable_grading
+                and confirmation.get("schema") == "wildclawbench.confirmed-candidate-failure/v1"
+                and confirmation.get("task_id") == task_id and confirmation.get("execution_version") == version
+                and all(type(source.get(key)) is int for key in ("task_run_id", "result_id", "execution_version"))
+                and confirmation.get("execution_attempt_id") == f"cli-{source['task_run_id']}-result-{source['result_id']}-v{version}"
+                and type(confirmation.get("confirmed_by")) is int and confirmation.get("reason")
+            )
             capability_outcome = (
                 score is not None
                 and usable_grading
@@ -244,11 +255,13 @@ def discover_results(result_roots: Iterable[str | Path]) -> ResultDiscovery:
                 and not usable_execution
                 and _is_capability_outcome(anomalies)
             )
-            usable = score is not None and usable_grading and not anomaly_validity_failure and (
+            usable = bool(confirmed_failure) or score is not None and usable_grading and not anomaly_validity_failure and (
                 usable_execution or capability_outcome
             )
             validity = (
-                "evaluator_error"
+                "capability_outcome"
+                if confirmed_failure
+                else "evaluator_error"
                 if not usable_grading
                 else "validity_failure"
                 if anomaly_validity_failure
@@ -291,7 +304,7 @@ def discover_results(result_roots: Iterable[str | Path]) -> ResultDiscovery:
                         "partial_overall_score": grading.get("partial_overall_score"),
                     },
                 ))
-            elif anomaly_validity_failure and not anomaly_refresh_failure:
+            elif anomaly_validity_failure and not anomaly_refresh_failure and not confirmed_failure:
                 anomaly_ids = [
                     str(item.get("id") or item.get("code"))
                     for item in anomalies.get("items", [])
@@ -309,7 +322,7 @@ def discover_results(result_roots: Iterable[str | Path]) -> ResultDiscovery:
                         "anomaly_ids": anomaly_ids,
                     },
                 ))
-            elif not usable_execution and not capability_outcome:
+            elif not usable_execution and not capability_outcome and not confirmed_failure:
                 discovery.issues.append(Issue(FAIL, "RESULT_EXECUTION_INVALID", f"结果执行状态不可用于能力比较: {run_dir}", task_id=task_id, location=str(run_dir), evidence={"status": execution_status, "exit_code": exit_code}))
     return discovery
 

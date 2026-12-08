@@ -18,6 +18,7 @@ from .handoff import export_scoring_context
 from .headless import _check_files
 from .store import BatchStore, controller_lock
 from .trace import normalize_rollout, resource_metrics, ADAPTER
+from .. import confirmed_candidate_failure
 
 REPORT_SCHEMA = 'wildclawbench.platform-general-report/v1'
 SCORE_TABLES = {'总览', '分类对比', '难度对比', 'Agent能力对比', '模态对比'}
@@ -37,6 +38,22 @@ def _copy(source, destination):
 
 def _source_row(core, source, item, task, original_unit, result, target):
     row_result = next((row for row in result['executions'] if row['execution_key'] == item['key']), None)
+    if row_result and (confirmation := row_result.get('candidate_failure')):
+        if item['phase'] != 'FAILED' or item.get('resource_held'):
+            raise E2EError('REPORT_CANDIDATE_FAILURE_EXECUTION_NOT_CLOSED')
+        batch = Path(result['source_batch_root'])
+        base = batch.parent.parent / 'platform-control' / batch.name
+        path = inside(base, confirmation['path'])
+        if file_sha256(path) != confirmation['sha256']:
+            raise E2EError('REPORT_CANDIDATE_FAILURE_RECEIPT_DRIFT')
+        receipt = read_json(path)
+        score = confirmed_candidate_failure.verify(receipt, task_id=item['task_id'], attempt_id=item['attempt_id'],
+                                                   version=item.get('execution_version', 1))
+        row = _unavailable_row(core, item, task, original_unit, row_result)
+        row.update(execution_status='failed', score_status='valid', total_score=score, invalid_reason=None,
+                   judge={'protocol': confirmed_candidate_failure.METHOD},
+                   evaluation={'status': 'completed', 'candidate_failure': receipt})
+        return row
     if result.get('protocol')=='managed-case-score/v1':
         return _managed_row(core,source,item,task,original_unit,result,row_result)
     if row_result and (row_result.get('execution_attempt_id') or item.get('execution_version', 1) > 1):
