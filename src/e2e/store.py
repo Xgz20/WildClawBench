@@ -207,11 +207,17 @@ class BatchStore:
                  "is_final": active.get(row["key"]) == row["attempt_id"]}
                 for row in [*history, *current] if key is None or row["key"] == key]
 
-    def history_counts(self):
+    def history_summary(self):
         with self.transaction() as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_history'").fetchone():
                 return {}
-            return {row[0]: row[1] for row in db.execute("SELECT key,COUNT(*) FROM execution_history GROUP BY key")}
+            records = db.execute("""SELECT key, COUNT(*),
+                MIN(CASE WHEN json_extract(data, '$.phase') = 'COMPLETED' THEN version END)
+                FROM execution_history GROUP BY key""")
+            return {key: (count, first_completed) for key, count, first_completed in records}
+
+    def history_counts(self):
+        return {key: count for key, (count, _) in self.history_summary().items()}
 
     def scoring_for_version(self, key, attempt_id):
         with self.transaction() as db:

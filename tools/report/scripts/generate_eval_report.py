@@ -295,6 +295,8 @@ class TaskRecord:
                        'execution_status': 'failed' if receipt else 'completed', 'total_score': score.get('overall_score'),
                        'score_status': 'valid' if score.get('overall_score') is not None else 'unscored',
                        'evaluation': {'candidate_failure': receipt}}
+                if 'candidate_retry_limit' in source:
+                    row['candidate_retry_limit'] = source['candidate_retry_limit']
                 report_retries.validate(row)
                 self.retry_rounds.append(row)
         if self.retry_rounds and len(self.retry_rounds) != len(all_run_dirs):
@@ -3085,7 +3087,7 @@ def platform_retry_summary(units):
         metrics.append({'unit_id': unit.unit, 'score': {'mean_score': sum(scores) / len(scores) if scores else None,
                                                         'valid_score_count': len(scores)}})
     experience, effect, details = report_retries.overview_tables({'units': metrics, 'tasks': cases}, labels)
-    return {'retry_overview': {**effect, 'render_blocks': [
+    return {'retry_policy': report_retries.POLICY, 'retry_overview': {**effect, 'render_blocks': [
                 {'title': '原生执行体验对比', 'view': experience}, {'title': '任务效果对比', 'view': effect}]},
             'retry_details': details, 'retry_cases': cases, 'retry_units': metrics}
 

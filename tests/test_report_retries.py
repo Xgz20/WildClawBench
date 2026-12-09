@@ -67,3 +67,23 @@ class RetryViews(unittest.TestCase):
         self.assertEqual(row['total_score'], 0)
         retries.validate(row)
         self.assertEqual(len(retries.effective_attempts(row['retry_attempts'])), 4)
+
+    def test_comparison_uses_each_units_frozen_limit(self):
+        tasks, units = [], []
+        for limit in [1, 2, 3]:
+            unit = str(limit)
+            row = chain(*(['candidate_failure'] * 3), 'completed')
+            history = row['retry_attempts']
+            result = retries.effective_attempts(history, limit)[-1]
+            score = 0 if result.get('confirmation') else .8
+            row.update(candidate_retry_limit=limit, run_index=1, execution_version=result['version'],
+                       execution_attempt_id=result['attempt_id'], execution_status='failed' if score == 0 else 'completed',
+                       evaluation={'candidate_failure': result.get('confirmation')}, total_score=score)
+            retries.validate(row)
+            tasks.append({'unit_id': unit, 'task_id': 'task', 'rounds': [row], 'total_score': score})
+            units.append({'unit_id': unit, 'score': {'valid_score_count': 1, 'mean_score': score}})
+        experience, effect, _ = retries.overview_tables({'tasks': tasks, 'units': units}, {u['unit_id']: u['unit_id'] for u in units})
+        self.assertEqual([u['retry_summary']['exhausted_rounds'] for u in units], [1, 1, 0])
+        self.assertEqual([len(u['retry_summary']['slots']) for u in units], [2, 3, 4])
+        self.assertEqual([r[1] for r in effect['rows']], [0, 0, 80])
+        self.assertIn('第 3 次重跑被测异常率', experience['headers'])

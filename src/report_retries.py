@@ -3,17 +3,25 @@ from statistics import mean
 
 from . import confirmed_candidate_failure
 
-POLICY = 'wildclawbench.candidate-retries/v1'
-SLOTS = ('首跑', '第 1 次重跑', '第 2 次重跑', '第 3 次重跑')
+POLICY = 'wildclawbench.candidate-retries/v2'
+# V1 snapshots used three retries and did not store a limit.
+LEGACY_LIMIT = 3
 
 
-def effective_attempts(history):
+def row_limit(row):
+    limit = row.get('candidate_retry_limit', LEGACY_LIMIT)
+    if type(limit) is not int or not 1 <= limit <= 3:
+        raise ValueError('REPORT_RETRY_LIMIT_INVALID')
+    return limit
+
+
+def effective_attempts(history, limit=LEGACY_LIMIT):
     attempts = []
     for entry in history:
         if entry['outcome'] == 'unconfirmed':
             continue
         attempts.append(entry)
-        if entry['outcome'] == 'completed' or len(attempts) == len(SLOTS):
+        if entry['outcome'] == 'completed' or len(attempts) == 1 + limit:
             break
     return attempts
 
@@ -30,12 +38,13 @@ def validate(row):
                 attempt_id=entry['attempt_id'], version=entry['version'])
         elif outcome not in {'completed', 'unconfirmed'} or entry.get('confirmation'):
             raise ValueError('REPORT_RETRY_HISTORY_INVALID')
-    attempts = effective_attempts(history)
+    limit = row_limit(row)
+    attempts = effective_attempts(history, limit)
     if not attempts:
         raise ValueError('REPORT_EXECUTION_RETRY_REQUIRED')
     chosen = attempts[-1]
     if (chosen['attempt_id'] != row['execution_attempt_id'] or chosen['version'] != row['execution_version']
-            or (chosen['outcome'] == 'candidate_failure' and len(attempts) < len(SLOTS) and chosen != history[-1])):
+            or (chosen['outcome'] == 'candidate_failure' and len(attempts) < 1 + limit and chosen != history[-1])):
         raise ValueError('REPORT_RETRY_HISTORY_INVALID')
     receipt = (row.get('evaluation') or {}).get('candidate_failure')
     if chosen['outcome'] == 'candidate_failure':
@@ -46,17 +55,24 @@ def validate(row):
 
 
 def overview_tables(data, labels):
+    largest_limit = max(row_limit(row) for case in data['tasks'] for row in case.get('rounds', [case]))
+    slots = ['首跑', *[f'第 {i} 次重跑' for i in range(1, largest_limit + 1)]]
     headers = ['比较对象', '体验均分 / 100', '有效用例', '用例数', '人工计零用例', '被测异常用例占比', '未完成用例',
-               *[name + '被测异常率' for name in SLOTS], '第 1 / 2 / 3 次有效重跑恢复轮数', '三次重跑耗尽轮数']
+               '重跑上限', *[name + '被测异常率' for name in slots],
+               '第 ' + ' / '.join(str(i) for i in range(1, largest_limit + 1)) + ' 次有效重跑恢复轮数', '重跑额度耗尽轮数']
     rows = []
     details = []
     for unit in data['units']:
         cases = [case for case in data['tasks'] if case['unit_id'] == unit['unit_id']]
+        limits = {row_limit(row) for case in cases for row in case.get('rounds', [case])}
+        if len(limits) != 1:
+            raise ValueError('REPORT_RETRY_LIMIT_INVALID')
+        limit = limits.pop()
         scores = []
         failures = unfinished = 0
-        totals = [0] * len(SLOTS)
-        failed = [0] * len(SLOTS)
-        recovered = [0, 0, 0]
+        totals = [0] * (limit + 1)
+        failed = [0] * (limit + 1)
+        recovered = [0] * limit
         exhausted = 0
         for case in cases:
             marked = False
@@ -64,7 +80,7 @@ def overview_tables(data, labels):
             for row in case.get('rounds', [case]):
                 history = row['retry_attempts']
                 marked |= any(a['outcome'] == 'candidate_failure' for a in history)
-                attempts = effective_attempts(history)
+                attempts = effective_attempts(history, limit)
                 incomplete |= attempts[-1]['outcome'] != 'completed'
                 for slot, attempt in enumerate(attempts):
                     totals[slot] += 1
@@ -72,7 +88,7 @@ def overview_tables(data, labels):
                 retry_count = len(attempts) - 1
                 if retry_count and attempts[-1]['outcome'] == 'completed':
                     recovered[retry_count - 1] += 1
-                exhausted += retry_count == 3 and attempts[-1]['outcome'] == 'candidate_failure'
+                exhausted += retry_count == limit and attempts[-1]['outcome'] == 'candidate_failure'
                 details.append([labels[unit['unit_id']], case['task_id'], row['run_index'], row['execution_version'],
                                 retry_count, ', '.join('v' + str(a['version']) for a in history if a['outcome'] == 'candidate_failure'),
                                 ', '.join('v' + str(a['version']) for a in history if a['outcome'] == 'unconfirmed')])
@@ -83,13 +99,15 @@ def overview_tables(data, labels):
                 scores.append(case['experience_score'])
         average = mean(scores) if scores else None
         unit['retry_summary'] = {'experience_mean': average, 'experience_valid_cases': len(scores),
-            'affected_cases': failures, 'unfinished_cases': unfinished, 'recovered_on_retry': recovered,
+            'candidate_retry_limit': limit, 'affected_cases': failures, 'unfinished_cases': unfinished, 'recovered_on_retry': recovered,
             'exhausted_rounds': exhausted,
             'slots': [{'attempted': n, 'failed': f, 'rate': f / n if n else None} for n, f in zip(totals, failed)]}
         rates = [f'{f}/{n}（{f/n:.1%}）' if n else '—' for n, f in zip(totals, failed)]
+        unavailable = ['—'] * (largest_limit - limit)
+        recovery_counts = [str(n) for n in recovered] + unavailable
         rows.append([labels[unit['unit_id']], average * 100 if scores else None, len(scores), len(cases), failures,
                      failures / len(cases) if cases else None, unfinished,
-                     *rates, ' / '.join(str(n) for n in recovered), exhausted])
+                     limit, *rates, *unavailable, ' / '.join(recovery_counts), exhausted])
     rows.sort(key=lambda r: (r[1] is None, -(r[1] or 0), r[0]))
     experience = {'headers': headers, 'rows': rows, 'formats': {'1': '0.00', '5': '0.00%'}, 'score_columns': [1],
         'notes': ['所选轮次的任一执行版本有人工确认的被测失败，该用例体验分计 0。各阶段异常率为该阶段已确认被测失败数除以实际有效执行数，按原始用例轮次计。']}

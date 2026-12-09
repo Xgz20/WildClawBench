@@ -458,6 +458,8 @@ def _row(source, item, core):
             'source_batch_id': source['id'].split('-s')[0], 'source_unit_id': source['id'],
             'score_operation_id': source['id'], 'contract_sha256': digest(definition), 'materials': material_hashes, 'files': files}}
     if 'retry_attempts' in item:
+        if 'candidate_retry_limit' in item:
+            row['candidate_retry_limit'] = item['candidate_retry_limit']
         row['retry_attempts'] = item['retry_attempts']
         report_retries.validate(row)
     return row

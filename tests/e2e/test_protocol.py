@@ -45,6 +45,12 @@ class ProtocolTests(unittest.TestCase):
         )
         self.assertNotIn("scoring", result)
         self.assertNotIn("scoring_concurrency", result["plan"])
+        self.assertTrue(all(row["first_completed_version"] == 1 for row in result["executions"]))
+        first = result["executions"][0]
+        BatchStore(self.fixture.root).rerun_selected([first["execution_key"]], 'retry-history',
+            expected_attempts={first["execution_key"]: first["attempt_id"]})
+        new = next(r for r in snapshot(self.fixture.root)["executions"] if r["execution_key"] == first["execution_key"])
+        self.assertEqual((new["execution_version"], new["first_completed_version"]), (2, 1))
 
     def test_snapshot_flow_duration_is_additive_and_unknown_is_not_zero(self):
         run_batch(self.fixture.root, self.fixture.config, driver_factory=self.fixture.factory)

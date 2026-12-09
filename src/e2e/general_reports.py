@@ -367,6 +367,8 @@ def build_report(definition: dict, staging: Path):
                 row = _source_row(core, source, item, task, original_unit, result, target)
             if history:
                 row.update(retry_attempts=history, run_index=item['run_index'], execution_version=item.get('execution_version', 1))
+                if 'candidate_retry_limit' in outcome:
+                    row['candidate_retry_limit'] = outcome['candidate_retry_limit']
                 report_retries.validate(row)
             if (target / 'unit/manifest.json').exists():
                 frozen_unit = read_json(target / 'unit/manifest.json')

@@ -144,7 +144,7 @@ def describe(repo: Path) -> dict:
             "canonical-general-reports",
             "canonical-general-round-reports",
             "confirmed-candidate-failure-zero-v1",
-            "candidate-retry-report-v1",
+            "candidate-retry-report-v1", "candidate-retry-report-v2",
         ],
         "scenarios": [
             {"id": "general", "display_name": "通用场景", "dataset_required": True},
@@ -517,7 +517,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
     units = {unit["unit_id"]: unit for unit in manifest["units"]}
     tasks = {task["task_id"]: task for task in manifest["tasks"]}
     executions = []
-    history_counts = BatchStore(batch).history_counts()
+    history = BatchStore(batch).history_summary()
     for row in raw["executions"] if execution_rows is None else execution_rows:
         execution = inside(batch, row["execution_root"])
         source = execution / "original"
@@ -588,6 +588,10 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                     duration = seconds
         except (TypeError, ValueError):
             pass
+        history_count, first_completed = history.get(row["key"], (0, None))
+        version = row.get("execution_version", 1)
+        if first_completed is not None and first_completed > version:
+            first_completed = None
         executions.append(
             {
                 "execution_key": row["key"],
@@ -597,7 +601,8 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "run_index": row["run_index"],
                 "attempt_id": row["attempt_id"],
                 "execution_version": row.get("execution_version", 1),
-                "history_count": history_counts.get(row["key"], 0),
+                "history_count": history_count,
+                "first_completed_version": first_completed or (version if row["phase"] == "COMPLETED" else None),
                 "is_final": row.get("is_final", True),
                 "executor_revision": row.get("executor_revision") or manifest.get("source_revision"),
                 **({"collector_revision": row["collector_revision"], "recovery_id": row["recovery_id"]}
