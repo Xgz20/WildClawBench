@@ -281,7 +281,25 @@ class TaskRecord:
         self.registry = registry
         self.pricing_date = pricing_date
         all_run_dirs = sorted(p for p in task_dir.iterdir() if p.is_dir())
-        run_dirs = select_effective_run_dirs(all_run_dirs, scan_run_dir)
+        # Platform inputs already contain one selected attempt per original round.
+        scores_by_dir = {p: _load_json(p / "score.json") for p in all_run_dirs}
+        self.retry_rounds = []
+        for score in scores_by_dir.values():
+            source = score.get('_platform_source') or {}
+            if 'retry_attempts' in source:
+                from src import report_retries
+                version = source['execution_version']
+                receipt = score.get('candidate_failure')
+                row = {'task_id': self.task_id, 'run_index': source['run_index'], 'retry_attempts': source['retry_attempts'],
+                       'execution_version': version, 'execution_attempt_id': f"cli-{source['task_run_id']}-result-{source['result_id']}-v{version}",
+                       'execution_status': 'failed' if receipt else 'completed', 'total_score': score.get('overall_score'),
+                       'score_status': 'valid' if score.get('overall_score') is not None else 'unscored',
+                       'evaluation': {'candidate_failure': receipt}}
+                report_retries.validate(row)
+                self.retry_rounds.append(row)
+        if self.retry_rounds and len(self.retry_rounds) != len(all_run_dirs):
+            raise ValueError('REPORT_RETRY_HISTORY_INVALID')
+        run_dirs = all_run_dirs if self.retry_rounds else select_effective_run_dirs(all_run_dirs, scan_run_dir)
         self.effective_run_dirs = run_dirs
         self.run_provenance = []
         for run_dir in run_dirs:
@@ -303,7 +321,7 @@ class TaskRecord:
         # 多轮支持：收集全部 run 的 overall_score，取 mean 作为代表分
         all_scores = []
         for rd in run_dirs:
-            s = _load_json(rd / "score.json")
+            s = scores_by_dir[rd]
             ov = s.get("overall_score") if s else None
             if isinstance(ov, (int, float)):
                 all_scores.append(float(ov))
@@ -322,6 +340,15 @@ class TaskRecord:
             k: v for k, v in score.items()
             if k != "overall_score" and isinstance(v, (int, float))
         }
+        if self.retry_rounds:
+            points = {}
+            for scored in scores_by_dir.values():
+                if scored.get('overall_score') is None:
+                    continue
+                for key, value in scored.items():
+                    if key != 'overall_score' and type(value) in (int, float):
+                        points.setdefault(key, []).append(value)
+            self.checkpoints = {key: sum(values) / len(values) for key, values in points.items()}
         raw_dimensions = score.get("_dimensions", {})
         self.metric_dimensions = (
             raw_dimensions if isinstance(raw_dimensions, dict) else {}
@@ -404,9 +431,9 @@ class TaskRecord:
         )
 
     @property
-    def effective_score(self) -> float:
-        """聚合口径：无有效得分按 0 计（与 summary global_avg 口径一致）。"""
-        return self.score if self.score is not None else 0.0
+    def effective_score(self) -> float | None:
+        """Platform reports preserve unscored observations; legacy file inputs retain their scoring convention."""
+        return self.score if self.score is not None or getattr(self, 'retry_rounds', ()) else 0.0
 
 
 def _estimate_run_cost(
@@ -492,16 +519,12 @@ class UnitResult:
         return _load_json(files[0]) if files else {}
 
     @property
-    def total_pct(self) -> float:
-        if not self.tasks:
-            return 0.0
-        return sum(t.effective_score for t in self.tasks) / len(self.tasks) * 100
+    def total_pct(self) -> float | None:
+        return self.avg_pct(set(self.task_map)) if self.tasks else 0.0
 
     def avg_pct(self, task_ids: set[str]) -> float | None:
-        hit = [t for t in self.tasks if t.task_id in task_ids]
-        if not hit:
-            return None
-        return sum(t.effective_score for t in hit) / len(hit) * 100
+        scores = [score for task in self.tasks if task.task_id in task_ids and (score := task.effective_score) is not None]
+        return sum(scores) / len(scores) * 100 if scores else None
 
     def usage_total(self, key: str) -> float:
         return sum((t.usage or {}).get(key, 0) or 0 for t in self.tasks)
@@ -1213,7 +1236,7 @@ def write_overview_sheet(wb, units: list[UnitResult], suites: list[str],
         n_evaluation_anomaly = sum(1 for t in u.tasks if t.outcome == "evaluation_anomaly")
         finish_rate = round(n_finished / n_total * 100, 1) if n_total else 0.0
         row = [
-            u.model_display, u.harness_label, round(u.total_pct, 1), n_total,
+            u.model_display, u.harness_label, round(u.total_pct, 1) if u.total_pct is not None else None, n_total,
             n_finished, n_error, n_timeout, n_evaluation_anomaly, finish_rate,
         ]
         if has_multirun:
@@ -1262,7 +1285,7 @@ def write_overview_sheet(wb, units: list[UnitResult], suites: list[str],
                          ("格式准确率", "执行成功率", "不确定占比")]
         apply_pct_format(ws, ws.max_row, pct_cols)
         g_avg = u.summary.get("global_avg")
-        if g_avg is not None and abs(u.total_pct / 100 - g_avg) > 0.005:
+        if g_avg is not None and u.total_pct is not None and abs(u.total_pct / 100 - g_avg) > 0.005:
             print(f"[警告] {u.unit} 重算均分 {u.total_pct / 100:.4f} 与 summary "
                   f"global_avg {g_avg:.4f} 偏差过大", file=sys.stderr)
     style_header_row(ws)
@@ -1286,11 +1309,11 @@ def write_matrix_sheet(wb, units: list[UnitResult]) -> None:
     lookup = {(u.model, u.harness): u.total_pct for u in units}
     # 行（模型）按该模型各 harness 的最高总均分降序；列（harness）按列均分降序
     models = sorted({u.model for u in units},
-                    key=lambda m: max(v for (mm, _), v in lookup.items() if mm == m),
+                    key=lambda m: max((v for (mm, _), v in lookup.items() if mm == m and v is not None), default=-1),
                     reverse=True)
     harnesses = sorted({u.harness for u in units},
-                       key=lambda h: (sum(v for (_, hh), v in lookup.items() if hh == h)
-                                      / max(1, sum(1 for (_, hh) in lookup if hh == h))),
+                       key=lambda h: (sum(v for (_, hh), v in lookup.items() if hh == h and v is not None)
+                                      / max(1, sum(1 for (_, hh), v in lookup.items() if hh == h and v is not None))),
                        reverse=True)
     model_displays = {u.model: u.model_display for u in units}
     harness_displays = {u.harness: u.harness_display for u in units}
@@ -1468,7 +1491,7 @@ def write_capability_sheet(wb, units: list[UnitResult], cap_map: dict,
     view_values: dict[str, list] = {}
     for u in units:
         scores = unit_scores[u.unit]
-        row = [u.unit_display, round(u.total_pct, 1)]
+        row = [u.unit_display, round(u.total_pct, 1) if u.total_pct is not None else None]
         row += [round(scores[d][0], 1) if scores[d][0] is not None else "-" for d in CAP7_ORDER]
         ranked = sorted((d for d in CAP7_ORDER
                          if scores[d][0] is not None and scores[d][1] >= CAP_RANK_MIN_COUNT),
@@ -1500,7 +1523,7 @@ def write_capability_sheet(wb, units: list[UnitResult], cap_map: dict,
     decon_view_values: dict[str, list] = {}
     for u in units:
         decon = unit_decon[u.unit]
-        row = [u.unit_display, round(u.total_pct, 1)]
+        row = [u.unit_display, round(u.total_pct, 1) if u.total_pct is not None else None]
         row += [round(decon[d][0], 1) if decon[d][0] is not None else "-" for d in CAP7_DECON]
         decon_view_values[u.unit] = row[1:]
         ws2.append(row)
@@ -2244,7 +2267,7 @@ def write_dimension_sheet_transposed(wb, title: str, units: list[UnitResult],
     ws.append(header)
     view_values: dict[str, list] = {}
     for u in units:  # units 已按总平均分降序
-        row = [u.unit_display, round(u.total_pct, 1)]
+        row = [u.unit_display, round(u.total_pct, 1) if u.total_pct is not None else None]
         for _, ids in groups:
             v = u.avg_pct(ids)
             row.append(round(v, 1) if v is not None else "-")
@@ -2369,7 +2392,7 @@ def write_diff_matrix_sheet(wb, units: list[UnitResult]) -> None:
     for a in units:
         row = [a.unit_display]
         for b in units:
-            row.append(0 if a is b else round(a.total_pct - b.total_pct, 1))
+            row.append(round(a.total_pct - b.total_pct, 1) if a.total_pct is not None and b.total_pct is not None else None)
         ws.append(row)
         for col in range(2, 2 + len(units)):
             ws.cell(row=ws.max_row, column=col).number_format = PCT_SIGNED_FMT
@@ -2827,7 +2850,7 @@ def build_summary(
             "harness": u.harness,
             "model_display": u.model_display,
             "harness_display": u.harness_display,
-            "average_score": round(u.total_pct / 100, 4),  # 前端期望 0-1 范围
+            "average_score": round(u.total_pct / 100, 4) if u.total_pct is not None else None,  # 前端期望 0-1 范围
             "category_scores": {
                 suite_zh.get(suite, suite): round(score / 100, 4) if score is not None else None
                 for suite, scores in category_scores.items()
@@ -2932,12 +2955,12 @@ def build_summary(
     }
 
     # score_matrix 和 diff_matrix（对应「模型×Harness 矩阵」和「分差矩阵」Sheet）
-    score_matrix = [[round(u.total_pct, 1) for u in units] for _ in units]
+    score_matrix = [[round(u.total_pct, 1) if u.total_pct is not None else None for u in units] for _ in units]
     diff_matrix = []
     for i, u_a in enumerate(units):
         row = []
         for u_b in units:
-            row.append(0.0 if u_a is u_b else round(u_a.total_pct - u_b.total_pct, 1))
+            row.append(round(u_a.total_pct - u_b.total_pct, 1) if u_a.total_pct is not None and u_b.total_pct is not None else None)
         diff_matrix.append(row)
 
     # root_cause_summary（前端期望 {completed_count, items[]}）+ recommendations 汇总。
@@ -3000,12 +3023,13 @@ def build_summary(
     intersection = set.intersection(*case_sets) if case_sets else set()
     aligned = all(len(s) == len(intersection) for s in case_sets) if case_sets else True
 
+    valid_means = [u.total_pct for u in units if u.total_pct is not None]
     return {
         "units": [u.unit for u in units],  # 位置数组基准
         "overview": {
             "unit_count": len(units),
             "total_tasks": len(task_order),
-            "average_score": round(sum(u.total_pct for u in units) / len(units) / 100, 4) if units else 0.0,
+            "average_score": round(sum(valid_means) / len(valid_means) / 100, 4) if valid_means else None,
             "pass_threshold": PASS_THRESHOLD_DISPLAY,
         },
         "run_summaries": run_summaries,
@@ -3044,6 +3068,56 @@ def _format_cost_usd(value) -> str:
 
 
 
+def platform_retry_summary(units):
+    if not any(task.retry_rounds for unit in units for task in unit.tasks):
+        return {}
+    from src import report_retries
+    cases, metrics, labels = [], [], {}
+    for unit in units:
+        scores = []
+        for task in unit.tasks:
+            if not task.retry_rounds:
+                raise ValueError('REPORT_RETRY_HISTORY_INVALID')
+            cases.append({'unit_id': unit.unit, 'task_id': task.task_id, 'total_score': task.score, 'rounds': task.retry_rounds})
+            if task.score is not None:
+                scores.append(task.score)
+        labels[unit.unit] = unit.unit_display
+        metrics.append({'unit_id': unit.unit, 'score': {'mean_score': sum(scores) / len(scores) if scores else None,
+                                                        'valid_score_count': len(scores)}})
+    experience, effect, details = report_retries.overview_tables({'units': metrics, 'tasks': cases}, labels)
+    return {'retry_overview': {**effect, 'render_blocks': [
+                {'title': '原生执行体验对比', 'view': experience}, {'title': '任务效果对比', 'view': effect}]},
+            'retry_details': details, 'retry_cases': cases, 'retry_units': metrics}
+
+
+def retry_display_rows(view):
+    for row in view['rows']:
+        yield [('—' if value is None else f'{value:.2%}' if '%' in view.get('formats', {}).get(str(i), '')
+                else f'{value:.2f}' if isinstance(value, float) else str(value)) for i, value in enumerate(row)]
+
+
+def write_retry_overview(wb, overview):
+    wb['总览'].title = '执行与资源汇总'
+    ws = wb.create_sheet('总览', 0)
+    for block in overview['render_blocks']:
+        view = block['view']
+        ws.append([block['title']])
+        ws.append(view['headers'])
+        style_header_row_at(ws, ws.max_row)
+        for row in view['rows']:
+            ws.append(row)
+            for col, fmt in view['formats'].items():
+                ws.cell(ws.max_row, int(col) + 1).number_format = fmt
+        for note in view['notes']:
+            ws.append([note])
+        ws.append([])
+    set_widths(ws, {1: 36}, default=22, ncols=ws.max_column)
+
+
+def display_score(value):
+    return f'{value*100:.1f}%' if value is not None else '—'
+
+
 def render_markdown(summary: dict) -> str:
     """从 summary JSON 渲染 Markdown 报告。"""
     lines = []
@@ -3051,17 +3125,21 @@ def render_markdown(summary: dict) -> str:
     lines.append("")
     lines.append(f"**单元数**: {summary['overview']['unit_count']}  ")
     lines.append(f"**总任务数**: {summary['overview']['total_tasks']}  ")
-    lines.append(f"**平均分**: {summary['overview']['average_score']*100:.1f}%")
+    lines.append(f"**平均分**: {display_score(summary['overview']['average_score'])}")
     lines.append("")
 
     # 单元汇总
+    for block in summary.get('retry_overview', {}).get('render_blocks', []):
+        view = block['view']
+        lines.extend(['## ' + block['title'], '', _md_table(view['headers'], list(retry_display_rows(view))), '',
+                      *view['notes'], ''])
     lines.append("## 单元汇总")
     lines.append("")
     lines.append("| 单元 | 平均分 | Tokens | 成本($) | 执行错误 | 超时 | 评测异常 |")
     lines.append("|------|--------|--------|---------|----------|------|----------|")
     for item in summary["run_summaries"]:
         lines.append(
-            f"| {item['run_label']} | {item['average_score']*100:.1f}% | "
+            f"| {item['run_label']} | {display_score(item['average_score'])} | "
             f"{item['total_tokens']:,} | {_format_cost_usd(item['cost_usd'])} | "
             f"{item['error_count']} | {item['timeout_count']} | "
             f"{item['evaluation_anomaly_count']} |"
@@ -3306,6 +3384,15 @@ def render_html(summary: dict) -> str:
 <li>一致：{counts.get('consistent', 0)}</li>
 </ul>"""
 
+    from html import escape as escape_retry
+    retry_tables = []
+    for block in summary.get('retry_overview', {}).get('render_blocks', []):
+        view = block['view']
+        head = ''.join('<th>' + escape_retry(h) + '</th>' for h in view['headers'])
+        body = ''.join('<tr>' + ''.join('<td>' + escape_retry(v) + '</td>' for v in row) + '</tr>'
+                       for row in retry_display_rows(view))
+        retry_tables.append(f"<h2>{escape_retry(block['title'])}</h2><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+        retry_tables.extend('<p>' + escape_retry(note) + '</p>' for note in view['notes'])
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><title>WildClawBench 评测报告</title>
@@ -3321,7 +3408,8 @@ th{{background:#f3f4f6;font-weight:600}}
 <h1>WildClawBench 评测报告</h1>
 <p><strong>单元数</strong>: {summary['overview']['unit_count']} |
 <strong>总任务数</strong>: {summary['overview']['total_tasks']} |
-<strong>平均分</strong>: {summary['overview']['average_score']*100:.1f}%</p>
+<strong>平均分</strong>: {display_score(summary['overview']['average_score'])}</p>
+{''.join(retry_tables)}
 <h2>单元汇总</h2>
 <table><thead><tr><th>单元</th><th>平均分</th><th>Tokens</th><th>成本($)</th><th>执行错误</th><th>超时</th><th>评测异常</th></tr></thead>
 <tbody>{unit_rows}</tbody></table>
@@ -3404,10 +3492,10 @@ def main() -> None:
     units = []
     for model, harness, unit_dir in unit_specs:
         u = UnitResult(model, harness, unit_dir, registry, args.pricing_date)
-        print(f"已加载 {u.unit}：{len(u.tasks)} 个任务，总均分 {u.total_pct:.1f}%")
+        print(f"已加载 {u.unit}：{len(u.tasks)} 个任务，总均分 {display_score(u.total_pct / 100 if u.total_pct is not None else None)}")
         units.append(u)
     # 全局按总平均分降序：决定总览行序与各对比 Sheet 的 unit 列序（最高分在前）
-    units.sort(key=lambda u: u.total_pct, reverse=True)
+    units.sort(key=lambda u: (u.total_pct is None, -(u.total_pct or 0)))
 
     tasks_dir = find_tasks_dir(args.tasks_dir)
     if tasks_dir is None:
@@ -3483,6 +3571,9 @@ def main() -> None:
         args.target_model, args.target_harness,
     )
     reorder_report_sheets(wb)
+    retry_summary = platform_retry_summary(units)
+    if retry_summary:
+        write_retry_overview(wb, retry_summary['retry_overview'])
 
     # 即使 --result-root 传入 model 或 unit，报告仍集中到 round 工作区。
     # 若 --result-root 本身就是 round 根（非 unit 目录、下辖多 unit），直接用它，
@@ -3513,6 +3604,7 @@ def main() -> None:
     if args.emit:
         emit_set = set(args.emit.split(","))
         summary = build_summary(units, task_meta, cap_map or {}, suite_zh, analysis, order)
+        summary.update(retry_summary)
 
         if "summary_json" in emit_set:
             summary_path = out_dir / f"report_{len(units)}units_{ts}.summary.json"

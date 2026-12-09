@@ -144,6 +144,7 @@ def describe(repo: Path) -> dict:
             "canonical-general-reports",
             "canonical-general-round-reports",
             "confirmed-candidate-failure-zero-v1",
+            "candidate-retry-report-v1",
         ],
         "scenarios": [
             {"id": "general", "display_name": "通用场景", "dataset_required": True},

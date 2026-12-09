@@ -18,7 +18,7 @@ from .handoff import export_scoring_context
 from .headless import _check_files
 from .store import BatchStore, controller_lock
 from .trace import normalize_rollout, resource_metrics, ADAPTER
-from .. import confirmed_candidate_failure
+from .. import confirmed_candidate_failure, report_retries
 
 REPORT_SCHEMA = 'wildclawbench.platform-general-report/v1'
 SCORE_TABLES = {'总览', '分类对比', '难度对比', 'Agent能力对比', '模态对比'}
@@ -79,6 +79,8 @@ def _source_row(core, source, item, task, original_unit, result, target):
     unit = unit_manifest['unit']
     record_file = target / 'unit' / record_relative
     record = read_json(record_file)
+    if record['identity']['attempt_id'] != item['attempt_id'] or record['identity']['task_id'] != item['task_id']:
+        raise E2EError('REPORT_EXECUTION_VERSION_CHANGED')
     execution_dir = target / 'scoring/execution-records'
     execution_dir.mkdir(parents=True)
     shutil.copyfile(record_file, execution_dir / (item['task_id'] + '.json'))
@@ -336,7 +338,14 @@ def build_report(definition: dict, staging: Path):
         report_unit_id = 's' + str(source['id']) + '-r' + str(source['run_index']) + '-' + digest(source['unit_id'])[:16]
         rows = []
         unit = None
+        outcomes = {outcome['execution_key']: outcome for outcome in result['executions']}
         for item in items:
+            outcome = outcomes.get(item['key'], {})
+            history = outcome.get('retry_attempts')
+            if source.get('retry_policy') and not history:
+                raise E2EError('REPORT_RETRY_HISTORY_INVALID')
+            if history and outcome['execution_attempt_id'] != item['attempt_id']:
+                item = BatchStore(batch).get_version(item['key'], outcome['execution_attempt_id'])
             target = staging / '.sources' / report_unit_id / item['task_id']
             target.mkdir(parents=True)
             task = next(task for task in manifest['tasks'] if task['task_id'] == item['task_id'])
@@ -351,7 +360,14 @@ def build_report(definition: dict, staging: Path):
                 raise E2EError('REPORT_DATASET_VERSION_MISMATCH')
             if item['phase'] == 'COMPLETED':
                 verify_ready(batch, item, manifest)
-            row = _source_row(core, source, item, task, original_unit, result, target)
+            if history and item['phase'] == 'COMPLETED' and not item.get('is_final', True) and not outcome.get('work_root'):
+                row = _unavailable_row(core, item, task, original_unit, outcome)
+                row.update(execution_status='completed', invalid_reason='定稿的历史执行尚无所选评分记录')
+            else:
+                row = _source_row(core, source, item, task, original_unit, result, target)
+            if history:
+                row.update(retry_attempts=history, run_index=item['run_index'], execution_version=item.get('execution_version', 1))
+                report_retries.validate(row)
             if (target / 'unit/manifest.json').exists():
                 frozen_unit = read_json(target / 'unit/manifest.json')
                 if dataset is None:
@@ -439,6 +455,8 @@ def build_report(definition: dict, staging: Path):
             'formats': {'5': '0.00'}, 'notes': ['原逐轮证据与分数独立保留；主比较表按用例汇总有效轮次，不覆盖冻结评分。']}
         data['presentation']['sheet_order'].append('分轮明细')
     normalize_presentation(data)
+    if all(source.get('retry_policy') for source in sources):
+        report_retries.add_overview(data, '总览')
     data['presentation']['sheet_order'].append('评分配置')
     _relative_lineage(data, staging)
     return data
@@ -623,6 +641,9 @@ def _managed_row(core,source,item,task,unit,result,outcome):
     from src.unified_reports import _row
     from src.managed_cases.scoring import verify_entry
     batch=Path(result['source_batch_root']);roots=[str(batch.resolve()),str(Path(source['result_file']).parent.resolve())]
+    if source.get('retry_policy') and outcome:
+        score_id = int(outcome.get('score_operation_id') or source['id'])
+        roots.append(str((batch.parent.parent / 'platform-control' / batch.name / 'operations' / str(score_id) / 'score-work').resolve()))
     def ref(path):return {'path':str(Path(path).resolve()),'sha256':file_sha256(Path(path))}
     state=outcome.get('status','unscored') if outcome and outcome.get('execution_attempt_id')==item['attempt_id'] else 'unscored'
     if state=='valid':verify_entry(outcome['work_root'],outcome)

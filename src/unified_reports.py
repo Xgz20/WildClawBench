@@ -20,7 +20,7 @@ from .e2e.store import controller_lock
 from .utils.task_parser import parse_task_md
 from .utils.eval_provenance import _path_tree_sha256
 from .e2e.artifacts import inventory
-from . import report_layouts, report_observations, report_web
+from . import report_layouts, report_observations, report_web, report_retries
 from . import comparison_validity
 
 SPEC = 'wildclawbench.unified-report-spec/v1'
@@ -34,6 +34,7 @@ CONTRACT_FIELDS = ('task_id', 'prompt', 'automated_checks', 'llm_judge_rubric',
 def describe():
     core, script = general.report_module()
     return {'schema': SPEC, 'snapshot_schema': SNAPSHOT, 'report_schema': REPORT,
+            'retry_policy': report_retries.POLICY, 'retry_policy_sha256': file_sha256(Path(report_retries.__file__)),
             'preflight_schema':PREFLIGHT,
             'adapter_sha256': file_sha256(Path(__file__)), 'report_skill_sha256': file_sha256(script),
             'renderer_sha256': file_sha256(Path(general.__file__)),
@@ -296,7 +297,12 @@ def _row(source, item, core):
                 raise ValueError('REPORT_CANDIDATE_FAILURE_EXECUTION_NOT_CLOSED')
             score = confirmed_candidate_failure.verify(receipt, task_id=item['task_id'],
                 attempt_id=item['execution_attempt_id'], version=item.get('execution_version', 1))
-            if source['kind'] == 'e2e':
+            if 'retry_attempts' in item:
+                matching = [a for a in item['retry_attempts'] if a['attempt_id'] == item['execution_attempt_id']]
+                if (len(matching) != 1 or matching[0].get('confirmation') != receipt
+                        or matching[0].get('receipt_sha256') != item['score_file']['sha256']):
+                    raise ValueError('REPORT_RETRY_HISTORY_INVALID')
+            elif source['kind'] == 'e2e':
                 bound = document(item['score_set_file'], roots)
                 if not any(entry.get('execution_key') == item['execution_key']
                            and entry.get('execution_attempt_id') == item['execution_attempt_id']
@@ -451,6 +457,9 @@ def _row(source, item, core):
         'lineage': {**item.get('lineage', {}), 'source_kind': source['kind'], 'source_id': source['id'],
             'source_batch_id': source['id'].split('-s')[0], 'source_unit_id': source['id'],
             'score_operation_id': source['id'], 'contract_sha256': digest(definition), 'materials': material_hashes, 'files': files}}
+    if 'retry_attempts' in item:
+        row['retry_attempts'] = item['retry_attempts']
+        report_retries.validate(row)
     return row
 
 
@@ -521,6 +530,8 @@ def validate_snapshot(snapshot):
             raise ValueError('REPORT_TASK_SCOPE_MISMATCH')
         seen = set()
         for row in unit['rows']:
+            if 'retry_attempts' in row:
+                report_retries.validate(row)
             key = row['task_id'], row['run_index']
             if key in seen or type(row['run_index']) is not int or row['run_index'] < 1 or row['unit_id'] != unit['id']:
                 raise ValueError('REPORT_ROUND_DUPLICATE_OR_INVALID')
@@ -644,6 +655,7 @@ def build(snapshot):
     data['overall'].update(resources=core.resource_summary(unique_resource_rows),judge_groups=core.judge_groups(tasks))
     data['semantics']['global_resources']='按原执行去重复用的评分组；冲突指标保持未知，各单元原资源记录保留。'
     data['comparison']['resource_conflicts']=resource_conflicts
+    retry_views = all('retry_attempts' in row for row in rounds)
     if frozen.get('scene')=='web':
         data['presentation']=report_web.build(data)
         for unit in units:
@@ -655,6 +667,8 @@ def build(snapshot):
         condition_view['render_blocks']=report_layouts.blocks(condition_view)
         data['presentation']['tables']['比较条件']=condition_view
         data['presentation']['sheet_order'].append('比较条件')
+        if retry_views:
+            report_retries.add_overview(data, '站点评测指标')
         return data
     presentation=report_layouts.general(data,core)
     display=presentation['unit_labels']
@@ -674,6 +688,8 @@ def build(snapshot):
         presentation['tables'][name]['render_blocks']=report_layouts.blocks(views[name])
         presentation['sheet_order'].append(name)
     data['presentation']=presentation
+    if retry_views:
+        report_retries.add_overview(data, '总览')
     return data
 
 

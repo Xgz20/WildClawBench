@@ -35,3 +35,40 @@ class ReportScopeTests(unittest.TestCase):
             self.assertEqual(score['mean_score'],0.0)
             self.assertEqual(score['unscored_count'],2)
             self.assertEqual(score['score_denominator'],1)
+
+    def test_standalone_report_uses_experience_and_effect_scores_in_both_round_modes(self):
+        from src.confirmed_candidate_failure import SCHEMA, METHOD
+        from src.e2e import general_reports
+
+        task = {'task_id': 'case', 'name': 'case', 'scene': 'general', 'category': 'office',
+                'difficulty': 'L1', 'modality': 'pure-text', 'dataset': {'id': 'd', 'digest': 'same'}}
+        unit = {'unit_id': 'u', 'scene': 'general', 'harness': 'astudio', 'model': 'sut', 'task_ids': ['case']}
+        manifest = {'units': [unit], 'tasks': [task]}
+        receipt = {'schema': SCHEMA, 'task_id': 'case', 'execution_attempt_id': 'old', 'execution_version': 1,
+                   'confirmed_by': 7, 'confirmed_at': '2026-12-09', 'reason': '核验中断',
+                   'scores': {'overall_score': 0, '_grading': {'protocol': METHOD}}}
+        history = [{'version': 1, 'attempt_id': 'old', 'outcome': 'candidate_failure', 'confirmation': receipt},
+                   {'version': 2, 'attempt_id': 'fixed', 'outcome': 'completed'}]
+        item = {'key': 'k', 'task_id': 'case', 'unit_id': 'u', 'run_index': 1, 'phase': 'COMPLETED',
+                'attempt_id': 'fixed', 'execution_version': 2}
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            file = root / 'scores.json'
+            file.write_text(json.dumps({'schema': 'wildclawbench.headless-score-set/v1', 'batch_id': 'b',
+                'source_batch_root': str(root), 'batch_manifest_sha256': digest(manifest), 'config': {},
+                'summary': {'containers_held': 0}, 'executions': [{'execution_key': 'k', 'unit_id': 'u',
+                    'run_index': 1, 'execution_attempt_id': 'fixed', 'retry_attempts': history}]}))
+            source = {'id': '1', 'unit_id': 'u', 'run_index': 1, 'result_file': str(file),
+                      'result_sha256': file_sha256(file), 'retry_policy': 'wildclawbench.candidate-retries/v1'}
+            with patch.object(general_reports, 'load_batch', return_value=manifest), patch.object(general_reports, 'BatchStore') as store, patch.object(general_reports, 'verify_ready'), patch.object(general_reports, '_source_row') as get_row:
+                store.return_value.rows.return_value = [item]
+                for grouped in [False, True]:
+                    row = _unavailable_row(report_module()[0], item, task, unit, None)
+                    row.update(execution_status='completed', score_status='valid', total_score=.8)
+                    get_row.return_value = row
+                    data = build_report({'id': 'r', 'sources': [source], 'group_rounds': grouped}, root / str(grouped))
+                    self.assertEqual(data['units'][0]['score']['mean_score'], .8)
+                    self.assertEqual(data['units'][0]['retry_summary']['experience_mean'], 0)
+                    self.assertIn('原生执行体验对比', general_reports.markdown(data))
+                    self.assertIn('任务效果对比', general_reports.standalone_html(data))
+                    general_reports.xlsx(data, root / 'report.xlsx')
