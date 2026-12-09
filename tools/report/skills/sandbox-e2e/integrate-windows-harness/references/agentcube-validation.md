@@ -1,6 +1,14 @@
 # AIO 发布、模板绑定和验收
 
+## AStudio 评测模板命名
+
+- 执行模板沿用项目现行命名。已有发布流程使用短名时，保留 `winarena-pc-YYYYMMDD-<递增字母>`。使用带标签的注册流程时，沿用 `winarena-pc-YYYYMMDD-HHMMSS-<标签>-<WAA SHA 前 8 位>-vN`。历史模板保留原名。
+- 新评分模板使用 `winarena-pc-YYYYMMDD-HHMMSS-score-<标签>-<WAA SHA 前 8 位>-vN`。例如 `winarena-pc-20261209-143000-score-wps-a04e71be-v1`。把 `score` 放在时间戳后的标签段开头，便于按用途筛选，并保留时间排序、提交 SHA 和版本的原有位置。
+- 时间用北京时间，标签使用小写字母、数字及短横线，完整名称不超过 63 个字符，版本从 `v1` 起。先检查目标 checkout 的注册脚本。支持自动命名时用 `--template-label score-<标签> --waa-commit <完整提交 SHA>`，需要更高版本时传 `--template-version N`。仅支持 `--name` 时，传入按上述格式生成的完整名称。用 `--print-spec` 核对实际注册名，台账文件沿用同名。
+
 ## 发布镜像与 AgentCube 模板
+
+公司 CICD 的 AIO 发布仓库为 `artifacts.iflytek.com/docker-private/aiaas/astroneval-bench/winarena-aio`。通过 [CICD 私有镜像仓库](http://console.devops.iflytek.com/ipackage/packageRepo/packageRepo?repo=docker-private%2Faiaas%2Fastroneval-bench%2Fwinarena-aio) 核对镜像标签与 digest，并按目标 AgentCube 环境确认消费侧镜像引用。
 
 1. 依照目标 WAA 的 `docs/Aio-Image-Guide.md` 构建。先验证本地镜像的启动、wgui 代码、母盘与元数据，再向用户指定或项目已配置的仓库发布新标签。若同一镜像已发布，校验已知 digest 并复用制品。
 2. 在 `waa-agentcube` 查 `README.md`、`templates/README.md`、`createWindowsCR_private_auth_a.py` 和基线模板记录。确认 AgentCube 节点能拉取的镜像引用，固定 `tag@sha256:digest`。公司内库与消费仓库通过同步分发时，核验消费侧 digest 或实际模板拉起和内容证据。使用当前脚本支持的 `--print-spec` 预览并核对名称、命名空间、资源和镜像。AIO 省略宿主盘挂载参数；挂载式镜像依托实际宿主存储。
@@ -11,7 +19,7 @@
 
 在 `waa-agentcube/templates/<模板名>.yaml` 中参照正式模板 `winarena-pc-20261204-a.yaml` 整理两个顶层字段。
 
-- `message` 说明使用了哪份基线母盘、此次制作或更新的主要内容，以及模板用途。
+- `message` 说明使用了哪份基线母盘、此次制作或更新的主要内容，以及模板用于用例执行还是沙箱评分。
 - `environment` 下的 `software` 和 `harness` 分别列出镜像内的软件和评测客户端。每项填写 `name`，版本和安装路径经核实后填写 `version` 和 `install_dir`。复用母盘时沿用已核实且适用于该镜像的清单，并更新实际发生变更的条目。
 
 注册脚本可能重写台账。新建或更新模板的 YAML 生成后，复核并补齐这两个字段。台账中的 `cr` 原样记录 API 实际提交的注册参数，其中 `cr.spec.template.environment` 记录沙箱运行时环境变量。

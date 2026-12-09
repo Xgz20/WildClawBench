@@ -1,5 +1,17 @@
 # 从现有 Windows 母盘派生新 Harness
 
+## AStudio 评测沙箱制作环境
+
+- 默认构建服务器使用 `ssh -p 22 root@172.29.232.34`，服务器上的 WindowsAgentArena 仓库位于 `/data1/xiangxu16/WindowsAgentArena`。通过获准的 SSH 凭据登录。开工时回读仓库提交和基线资产路径。
+- AStudio 评测沙箱制作总目录为 `/data2/xgzhu6/astudio_eval_sandbox`。按本次模板用途选择制作根目录。
+
+| 用途 | 制作根目录 |
+| --- | --- |
+| 用例执行 | `/data2/xgzhu6/astudio_eval_sandbox/execute` |
+| 沙箱评分 | `/data2/xgzhu6/astudio_eval_sandbox/score` |
+
+在对应根目录下为本次构建创建独立子目录，存放工作盘、固化母盘、AIO 构建上下文和验收回执。若同时制作执行与评分版本，分别在两个根目录下构建；可以共享经校验的只读基线。
+
 ## 找到实际运行资产
 
 在 WindowsAgentArena 的构建 checkout 阅读 `docs/Golden-Image-Guide.md`、`docs/Aio-Image-Guide.md` 及对应的构建脚本。结合模板台账、镜像 manifest 和实际配置选定制品。检查构建宿主可用的 KVM、存储空间、读取权限及专用 staging 目录。
