@@ -168,7 +168,10 @@ def test_doubao_native_reasoning_checks_readback_instead_of_click_success():
     assert not menu.stages
 
 
-def test_doubao_runtime_preserves_exact_prompt_at_both_send_sites(monkeypatch):
+@pytest.mark.parametrize(("driver_hash", "ui_hash"), [
+    ("DRIVER_SHA", "UI_SHA"), ("DRIVER_20261203_SHA", "UI_20261205_SHA"),
+])
+def test_doubao_runtime_preserves_exact_prompt_at_both_send_sites(monkeypatch, driver_hash, ui_hash):
     from src.e2e import doubao_runtime as runtime
     source = b'''class DoubaoWorkUiDriver:
     def run(self):
@@ -180,14 +183,16 @@ def test_doubao_runtime_preserves_exact_prompt_at_both_send_sites(monkeypatch):
                 accepted = instruction + _CHAT_DELIVERY_HINT
 '''
     ui = b'class DoubaoWorkUiAutomation: pass\n'
-    monkeypatch.setattr(runtime, "DRIVER_SHA", hashlib.sha256(source).hexdigest())
-    monkeypatch.setattr(runtime, "UI_SHA", hashlib.sha256(ui).hexdigest())
+    monkeypatch.setattr(runtime, driver_hash, hashlib.sha256(source).hexdigest())
+    monkeypatch.setattr(runtime, ui_hash, hashlib.sha256(ui).hexdigest())
     changed = runtime.adapt_sources(source, ui, "high")["ui_driver.py"].decode()
     assert changed.count('automation.set_prompt(instruction)') == 2
     assert 'accepted = instruction + _CHAT_DELIVERY_HINT' in changed
     assert "self._wcb_reasoning = 'high'" in changed
     with pytest.raises(E2EError, match="SOURCE_UNSUPPORTED"):
         runtime.adapt_sources(source + b'\n# drift', ui, 'high')
+    with pytest.raises(E2EError, match="SOURCE_UNSUPPORTED"):
+        runtime.adapt_sources(source, ui + b'\n# drift', 'high')
 
 
 def test_prompt_clipboard_is_restored_after_exact_composer_readback(monkeypatch):

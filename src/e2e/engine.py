@@ -331,7 +331,8 @@ def _failure(root, store, item, driver, error, *, final_phase="FAILED"):
         seal_execution(driver.root, {"batch_id": root.name + f"-r{item['run_index']:04d}", "unit_id": item["unit_id"],
                                      "task_id": item["task_id"], "attempt_id": item["attempt_id"]})
         screenshot = driver.root / "original/evidence/failure-screen.png"
-        if final_phase == "FAILED" and preserve_failure(store, item["key"], driver.config.public(),
+        # Before dispatch there may be diagnostic files but no run output to retain.
+        if final_phase == "FAILED" and preservation.get("complete") and preserve_failure(store, item["key"], driver.config.public(),
                 retention, failure=failure, preservation=preservation,
                 screenshot=screenshot.relative_to(root).as_posix() if screenshot.is_file() else None):
             return

@@ -54,6 +54,28 @@ def test_failure_is_terminal_with_retained_vm_and_no_delete(fixture):
     assert store.summary()["resource_held"] == 1
 
 
+@pytest.mark.parametrize('confirmed', [True, False])
+def test_pre_dispatch_failure_seals_diagnostics_and_releases_without_run_output(fixture, confirmed):
+    store = BatchStore(fixture.root)
+    row = store.rows()[0]
+    store.update(row['key'], 'PREPARING', resource_held=True, session_id='prepare-session',
+                 runtime=fixture.config.public())
+    driver = Mock(unit=fixture.manifest['units'][0], config=fixture.config)
+    driver.root = fixture.root / row['execution_root']
+    driver.staging = driver.root / 'staging'
+    driver.salvage.return_value = {'complete': False, 'components': {'run': False}}
+    driver.client.delete_session.return_value = {'confirmed': confirmed}
+
+    _failure(fixture.root, store, row, driver, E2EError('DOUBAOWORK_RUNTIME_SOURCE_UNSUPPORTED'))
+
+    driver.client.delete_session.assert_called_once_with('prepare-session')
+    current = store.get(row['key'])
+    assert current['phase'] == 'FAILED' and current['resource_held'] is not confirmed
+    assert current['preservation_error'] is None and not store.retentions()
+    assert (driver.root / 'backups/backup-receipt.json').is_file()
+    assert not (driver.root / 'execution-ready.json').exists()
+
+
 def test_retained_failure_does_not_block_other_execution_slots(fixture):
     fixture.manifest["plan"]["execution_concurrency"] = 2
     fixture.manifest["units"][0]["max_concurrency"] = 2
