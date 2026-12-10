@@ -1,0 +1,26 @@
+id: "layers_batch_conv"
+title: "BatchNormalization and Convolutional Layers"
+category: machine-learning
+requirement: |-
+  Part of a NumPy-based neural network library (`mlp` package) at `/workspace/mlp/`. Multiple core modules are unimplemented and must be completed so that all tests pass.
+
+  BatchNormalizationLayer (constructor, parameter interface, zero penalty, learnable per-dimension scale/shift, and full bprop through batch mean and variance) and ConvolutionalLayer (constructor, parameter interface, optional penalty aggregation, valid-padding 2D convolution, and kernel/bias gradient computation). Both extend pre-existing base classes; no dependency on other layer implementations.
+
+  Convolution input shape: `(batch, C_in, H, W)`. Output shape: `(batch, C_out, H - kH + 1, W - kW + 1)`.
+
+  Work in these files:
+  mlp/layers.py
+
+  The implementation should satisfy:
+  `BatchNormalizationLayer.__init__(self, input_dim, rng=None)`
+  `BatchNormalizationLayer.fprop(self, inputs, stochastic=True)`
+  `BatchNormalizationLayer.bprop(self, inputs, outputs, grads_wrt_outputs)`
+  `BatchNormalizationLayer.grads_wrt_params(self, inputs, grads_wrt_outputs)`
+  `BatchNormalizationLayer.params_penalty(self)`
+  `BatchNormalizationLayer.params`
+  `ConvolutionalLayer.__init__(self, num_input_channels, num_output_channels, input_dim_1, input_dim_2, kernel_dim_1, kernel_dim_2, kernels_init=..., biases_init=..., kernels_penalty=None, biases_penalty=None)`
+  `ConvolutionalLayer.fprop(self, inputs)`
+  `ConvolutionalLayer.bprop(self, inputs, outputs, grads_wrt_outputs)`
+  `ConvolutionalLayer.grads_wrt_params(self, inputs, grads_wrt_outputs)`
+  `ConvolutionalLayer.params_penalty(self)`
+  `ConvolutionalLayer.params`

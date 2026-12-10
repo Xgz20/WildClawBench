@@ -1,0 +1,75 @@
+id: mosa
+title: Many-Objective Sorting Algorithm for Test Generation
+category: test_generation
+requirement: |-
+  MOSA (Many-Objective Sorting Algorithm) is the precursor to DynaMOSA that treats
+  each coverage target as a separate objective in a many-objective optimization problem.
+  Unlike DynaMOSA, MOSA considers ALL coverage targets simultaneously (no dynamic
+  selection via control dependency graph). It uses a preference criterion to identify
+  the best test per uncovered target and Pareto non-dominated sorting for ranking.
+
+  Reference: Panichella et al., "Reformulating Branch Coverage as a Many-Objective
+  Optimization Problem", ICST 2015.
+
+  Implement the following modules:
+
+  `src/algorithms/mosa.py` — MOSAFitness, ParetoFront, PreferenceCriterion, MOSASearchAlgorithm
+  `src/experiments/mosa_exp.py` — MOSAExperiment
+
+  Requirements:
+
+  Step 1: Implement `MOSAFitness` class in `src/algorithms/mosa.py`:
+     `__init__(self, program: Program)`: store program reference, extract all branch IDs
+     `compute(self, test: TestCase) -> Dict[int, float]`: execute test, return per-target
+       fitness as `approach_level + normalized_branch_distance` for each branch
+     `is_covered(self, fitness_value: float) -> bool`: return True if fitness == 0.0
+     `get_target_count(self) -> int`: return number of branches
+
+  Step 2: Implement `ParetoFront` class:
+     `__init__(self)`: initialize storage for non-dominated solutions
+     `non_dominated_sort(self, population: List[TestCase], targets: Set[int]) -> List[List[int]]`:
+       perform full non-dominated sorting returning fronts as index lists
+     `crowding_distance(self, population: List[TestCase], front: List[int], targets: Set[int]) -> Dict[int, float]`:
+       compute crowding distance for a front
+     `is_dominated(self, fitness_a: Dict, fitness_b: Dict, targets: Set) -> bool`:
+       True if A is dominated by B on the target set
+
+  Step 3: Implement `PreferenceCriterion` class:
+     `__init__(self, archive: Dict[int, TestCase])`: store reference to archive
+     `select_best_per_target(self, population: List[TestCase], targets: Set[int]) -> Set[int]`:
+       for each uncovered target, find the test with minimum fitness; return set of
+       indices that are "preferred" (best for at least one target)
+     `update_archive(self, population: List[TestCase], targets: Set[int])`:
+       for each target, if a test achieves fitness 0, store it in archive
+
+  Step 4: Implement `MOSASearchAlgorithm` class:
+     `__init__(self, program: Program, seed: int = 42)`: set up RNG, fitness evaluator,
+       Pareto front, preference criterion, archive dict, population
+     `initialize_population(self) -> List[TestCase]`: create POPULATION_SIZE random tests
+     `evaluate_population(self) -> None`: compute fitness for all tests, update archive
+     `select_next_generation(self) -> List[TestCase]`: use preference criterion for F0,
+       non-dominated sorting for remaining fronts, crowding distance for tie-breaking
+     `generate_offspring(self, parents: List[TestCase]) -> List[TestCase]`:
+       binary tournament on rank+crowding, crossover with CROSSOVER_PROB, mutation
+     `run(self) -> dict`: main loop for MAX_GENERATIONS, return results dict with:
+       'best_coverage', 'covered_targets', 'total_targets', 'generations',
+       'pareto_front_size', 'convergence_generation', 'test_suite_size'
+
+  Step 5: Implement `MOSAExperiment` class in `src/experiments/mosa_exp.py`:
+     `__init__(self, programs: List[Program], seed: int = 42)`: store programs
+     `run_all(self) -> Dict[str, Any]`: run MOSA on each program, aggregate results
+     Output metrics as METRIC: VALUE lines:
+       MOSA_BRANCH_COVERAGE: mean branch coverage across programs
+       MOSA_TARGETS_COVERED: total targets covered
+       MOSA_PARETO_FRONT_SIZE: mean final pareto front size
+       MOSA_CONVERGENCE_GENERATION: mean generation at which coverage stabilizes
+       MOSA_TEST_SUITE_SIZE: mean archive size (one test per covered target)
+
+  The implementation should satisfy:
+
+  MOSAFitness correctly computes per-target branch distance
+  ParetoFront correctly identifies dominated/non-dominated solutions
+  PreferenceCriterion selects exactly one best test per uncovered target
+  MOSASearchAlgorithm converges to non-zero coverage on all benchmarks
+  Deterministic results with fixed random seed (seed=42)
+  Experiment outputs all 5 required METRIC: VALUE lines

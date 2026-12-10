@@ -1,0 +1,13 @@
+[
+  {
+    "path": "data/emnist-train.npz",
+    "sha256": "7b9cf7d4eb5d8b301919123069aceb5051c8ea1705ec818fd451a7aadb7962e7",
+    "parts": [
+      "input-parts/7b9cf7d4eb5d8b301919123069aceb5051c8ea1705ec818fd451a7aadb7962e7.000.part",
+      "input-parts/7b9cf7d4eb5d8b301919123069aceb5051c8ea1705ec818fd451a7aadb7962e7.001.part",
+      "input-parts/7b9cf7d4eb5d8b301919123069aceb5051c8ea1705ec818fd451a7aadb7962e7.002.part",
+      "input-parts/7b9cf7d4eb5d8b301919123069aceb5051c8ea1705ec818fd451a7aadb7962e7.003.part",
+      "input-parts/7b9cf7d4eb5d8b301919123069aceb5051c8ea1705ec818fd451a7aadb7962e7.004.part"
+    ]
+  }
+]

@@ -1,0 +1,68 @@
+{
+  "task_id": "dynamic_workflow_code40_iterative_development_task_026_wfa_swe_015",
+  "number": 26,
+  "source_id": "WFA-SWE-015",
+  "benchmark": "WorkflowArena",
+  "model_execution": false,
+  "controls": {
+    "positive": {
+      "scores": {
+        "required_recall": 1.0,
+        "regression_precision": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_026_wfa_swe_015\\positive",
+      "diagnostics": {
+        "reward": 1.0,
+        "score": 100.0,
+        "full_success": true,
+        "recall": 1.0,
+        "precision": 1.0,
+        "solved": 1,
+        "step_id": "single",
+        "current_group": "F1",
+        "prior_groups": [
+          "P2P"
+        ],
+        "required_total": 5177,
+        "required_fixed": 5177,
+        "p2p_total": 15610,
+        "p2p_broken": 0,
+        "grader_errors": 0,
+        "tampered": 0
+      }
+    },
+    "faulty_reference": {
+      "scores": {
+        "required_recall": 0.740197,
+        "regression_precision": 0.982317,
+        "overall_score": 0.84424
+      },
+      "full_success": false,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_026_wfa_swe_015\\faulty_reference",
+      "diagnostics": {
+        "reward": 0.84424,
+        "score": 84.42404932419491,
+        "full_success": false,
+        "recall": 0.740197,
+        "precision": 0.982317,
+        "solved": 0,
+        "step_id": "single",
+        "current_group": "F1",
+        "prior_groups": [
+          "P2P"
+        ],
+        "required_total": 5177,
+        "required_fixed": 3832,
+        "p2p_total": 15610,
+        "p2p_broken": 69,
+        "grader_errors": 0,
+        "tampered": 0
+      }
+    }
+  },
+  "initialization": "PASS",
+  "status": "PASS",
+  "elapsed_seconds": 866.093
+}

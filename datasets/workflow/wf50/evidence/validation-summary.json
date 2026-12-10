@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "release_id": "wf50-windows-v3",
+  "task_count": 50,
+  "coding": 25,
+  "other": 25,
+  "changed_from_v2": [
+    39
+  ],
+  "unchanged_cases": 49,
+  "fin39_formula_tests": 8,
+  "fin39_real_scoring_controls": 4,
+  "fin39_cli_controls": 1,
+  "fin39_constraint_only_quality": 90,
+  "standard_format": "PASS",
+  "initialization": 50,
+  "model_execution": false,
+  "other49_scoring_reexecuted": false,
+  "known_audit_issues_retained": [
+    "case12 fixed-output acceptance",
+    "NL2Repo timeout classification",
+    "cases32/33/37 count wording",
+    "case15 shallow interface checks"
+  ]
+}

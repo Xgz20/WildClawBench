@@ -1,0 +1,830 @@
+diff --git a/fuzzsim/fairfuzz_rare.py b/fuzzsim/fairfuzz_rare.py
+new file mode 100644
+index 0000000..298a2e5
+--- /dev/null
++++ b/fuzzsim/fairfuzz_rare.py
+@@ -0,0 +1,310 @@
++"""FairFuzz rare branch identification and targeting.
++
++Paper: "FairFuzz: A Targeted Mutation Strategy for Increasing Greybox
++Fuzz Testing Coverage" (Lemieux & Sen, ASE 2018)
++
++Key Insight: Standard greybox fuzzers waste mutations on already well-covered
++branches. FairFuzz identifies RARE branches (hit by few seeds) and targets
++mutations to PRESERVE and INCREASE coverage of those branches.
++
++Definitions:
++  - Branch: An edge in the CFG (in our model, an edge_id)
++  - Rare branch: An edge hit by fewer than rarity_cutoff seeds
++  - Hit count: Number of seeds in the corpus that exercise a given branch
++  - Dynamic threshold: The rarity cutoff can be set relative to corpus stats
++    (e.g., median hit count, or fixed absolute value)
++
++Algorithm:
++  1. Maintain hit count for each edge across all corpus seeds
++  2. Identify rare branches: edges with hit_count < threshold
++  3. For each seed being fuzzed, select a target rare branch
++  4. Compute mutation mask (which bytes influence the target branch)
++  5. Apply mutations only to non-influential bytes (preserve branch hit)
++
++Branch Selection Strategy:
++  - Prefer rare branches that the current seed ALREADY hits
++    (we know the seed reaches it, so preserving those bytes is meaningful)
++  - Among seed's rare branches, pick the rarest (lowest hit count)
++  - If seed doesn't hit any rare branch, target any rare branch
++    (hope that mutation leads toward it)
++
++Implementation:
++  - identify_rare_branches(): find under-covered edges
++  - compute_edge_frequencies(): count seeds per edge
++  - update_rarity(): incremental update when new seed added
++  - select_target_branch(): choose mutation target
++  - RareBranchTracker: stateful tracker with dynamic threshold
++"""
++
++from typing import Dict, List, Set, Optional, Tuple
++from fuzzsim.seed import TestCase
++import numpy as np
++
++
++# =============================================================================
++# Constants
++# =============================================================================
++
++DEFAULT_RARITY_CUTOFF = 3         # Maximum hits for an edge to be "rare"
++DYNAMIC_THRESHOLD_PERCENTILE = 25  # Use 25th percentile as dynamic threshold
++MIN_RARE_BRANCHES = 1             # Minimum number of rare branches to maintain
++MAX_RARE_BRANCHES = 100           # Cap on tracked rare branches (performance)
++
++
++def identify_rare_branches(queue: List[TestCase],
++                           rarity_cutoff: int = DEFAULT_RARITY_CUTOFF) -> Set[int]:
++    """Identify rare branches in the corpus.
++
++    A branch (edge) is rare if it is hit by fewer than rarity_cutoff seeds.
++    This is the core of FairFuzz's targeting mechanism.
++
++    In the original paper, rarity is defined as:
++      "an input exercises a branch b if b is in the set of branches
++       hit during execution of that input"
++    A branch is rare if "the number of inputs in the current input set
++    that exercise b is below a threshold."
++
++    Args:
++        queue: The fuzzing queue with all test cases.
++        rarity_cutoff: Maximum number of seeds hitting an edge for it to be rare.
++
++    Returns:
++        Set of edge IDs that are rare.
++    """
++    edge_hit_counts = compute_edge_frequencies(queue)
++
++    rare_branches = set()
++    for edge_id, count in edge_hit_counts.items():
++        if count <= rarity_cutoff:
++            rare_branches.add(edge_id)
++
++    return rare_branches
++
++
++def compute_edge_frequencies(queue: List[TestCase]) -> Dict[int, int]:
++    """Compute how many seeds hit each edge.
++
++    This is the fundamental statistic for FairFuzz: for each edge in the
++    program, how many corpus seeds exercise it? Edges hit by few seeds
++    are under-covered and should be targeted.
++
++    Args:
++        queue: The fuzzing queue.
++
++    Returns:
++        Dict mapping edge_id to number of seeds hitting it.
++    """
++    edge_counts: Dict[int, int] = {}
++    for tc in queue:
++        for edge_id in tc.coverage:
++            edge_counts[edge_id] = edge_counts.get(edge_id, 0) + 1
++    return edge_counts
++
++
++def update_rarity(edge_hit_counts: Dict[int, int],
++                  new_testcase: TestCase) -> Dict[int, int]:
++    """Update edge frequency counts with a new test case.
++
++    Called whenever a new seed is added to the corpus. Incrementally
++    updates hit counts without recomputing from scratch.
++
++    Args:
++        edge_hit_counts: Current edge frequency counts.
++        new_testcase: Newly added test case.
++
++    Returns:
++        Updated edge frequency counts.
++    """
++    for edge_id in new_testcase.coverage:
++        edge_hit_counts[edge_id] = edge_hit_counts.get(edge_id, 0) + 1
++    return edge_hit_counts
++
++
++def select_target_branch(rare_branches: Set[int], seed: TestCase,
++                         rng: np.random.RandomState) -> Optional[int]:
++    """Select which rare branch to target for mutation of this seed.
++
++    Strategy (from the paper):
++    1. Find rare branches that the seed currently hits
++    2. If any exist: target one (preserving it during mutation is key)
++    3. If none: target any rare branch (hope mutation reaches it)
++
++    When multiple candidates exist, select randomly (could also pick
++    the rarest among them for maximum impact).
++
++    Args:
++        rare_branches: Set of rare edge IDs.
++        seed: The seed being mutated.
++        rng: Random state for determinism.
++
++    Returns:
++        Target edge ID, or None if no rare branches exist.
++    """
++    if not rare_branches:
++        return None
++
++    # Prefer rare branches the seed already hits (we can preserve them)
++    seed_rare = rare_branches.intersection(seed.coverage)
++
++    if seed_rare:
++        # Pick randomly from seed's rare branches
++        target = list(seed_rare)[rng.randint(0, len(seed_rare))]
++    else:
++        # Pick any rare branch as a target to reach
++        targets = list(rare_branches)
++        target = targets[rng.randint(0, len(targets))]
++
++    return target
++
++
++class RareBranchTracker:
++    """Stateful tracker for rare branch identification.
++
++    Maintains edge frequencies and rare branch set incrementally.
++    Supports both fixed and dynamic thresholds.
++
++    Dynamic threshold: instead of a fixed cutoff, use a percentile of
++    the hit count distribution. This adapts as the corpus grows -
++    initially all branches are "rare" but as fuzzing progresses, only
++    the truly hard-to-reach branches remain rare.
++    """
++
++    def __init__(self, rarity_cutoff: int = DEFAULT_RARITY_CUTOFF,
++                 use_dynamic_threshold: bool = False):
++        """Initialize tracker.
++
++        Args:
++            rarity_cutoff: Fixed rarity threshold.
++            use_dynamic_threshold: If True, compute threshold dynamically.
++        """
++        self.fixed_cutoff = rarity_cutoff
++        self.use_dynamic = use_dynamic_threshold
++        self.edge_frequencies: Dict[int, int] = {}
++        self.rare_branches: Set[int] = set()
++        self.history: List[int] = []  # rare branch count over time
++
++    def update(self, queue: List[TestCase]):
++        """Recompute rare branches from scratch.
++
++        Called periodically (not every iteration for performance).
++
++        Args:
++            queue: Current fuzzing queue.
++        """
++        self.edge_frequencies = compute_edge_frequencies(queue)
++        threshold = self._get_threshold()
++        self.rare_branches = set()
++        for edge_id, count in self.edge_frequencies.items():
++            if count <= threshold:
++                self.rare_branches.add(edge_id)
++        self.history.append(len(self.rare_branches))
++
++    def add_seed(self, tc: TestCase):
++        """Incrementally update when a new seed is added.
++
++        Args:
++            tc: Newly added test case.
++        """
++        for edge_id in tc.coverage:
++            self.edge_frequencies[edge_id] = (
++                self.edge_frequencies.get(edge_id, 0) + 1
++            )
++        # Check if any rare branches became non-rare
++        threshold = self._get_threshold()
++        self.rare_branches = {
++            eid for eid, count in self.edge_frequencies.items()
++            if count <= threshold
++        }
++
++    def _get_threshold(self) -> int:
++        """Compute the rarity threshold.
++
++        Returns:
++            Threshold value (edges with hit_count <= threshold are rare).
++        """
++        if not self.use_dynamic or not self.edge_frequencies:
++            return self.fixed_cutoff
++
++        # Dynamic: use percentile of hit count distribution
++        counts = list(self.edge_frequencies.values())
++        if not counts:
++            return self.fixed_cutoff
++
++        threshold = int(np.percentile(counts, DYNAMIC_THRESHOLD_PERCENTILE))
++        return max(1, threshold)  # At least 1
++
++    def get_rare_for_seed(self, seed: TestCase) -> Set[int]:
++        """Get rare branches that a specific seed hits.
++
++        Args:
++            seed: Test case to check.
++
++        Returns:
++            Set of rare edge IDs that this seed covers.
++        """
++        return self.rare_branches.intersection(seed.coverage)
++
++    def get_rarest_branch(self, candidates: Set[int]) -> Optional[int]:
++        """Get the rarest branch among candidates.
++
++        Args:
++            candidates: Set of candidate edge IDs.
++
++        Returns:
++            Edge ID with lowest frequency, or None if empty.
++        """
++        if not candidates:
++            return None
++
++        min_freq = float('inf')
++        rarest = None
++        for eid in candidates:
++            freq = self.edge_frequencies.get(eid, 0)
++            if freq < min_freq:
++                min_freq = freq
++                rarest = eid
++        return rarest
++
++    def get_statistics(self) -> dict:
++        """Return tracker statistics."""
++        if not self.edge_frequencies:
++            return {'total_edges': 0, 'rare_count': 0}
++
++        counts = list(self.edge_frequencies.values())
++        return {
++            'total_edges': len(self.edge_frequencies),
++            'rare_count': len(self.rare_branches),
++            'mean_frequency': np.mean(counts),
++            'median_frequency': np.median(counts),
++            'threshold': self._get_threshold(),
++            'rare_ratio': len(self.rare_branches) / max(1, len(self.edge_frequencies)),
++        }
++
++
++def compute_branch_rarity_scores(queue: List[TestCase]) -> Dict[int, float]:
++    """Compute normalized rarity scores for all branches.
++
++    Maps each edge to a score in [0, 1] where:
++    - 0 = maximally common (hit by all seeds)
++    - 1 = maximally rare (hit by only 1 seed)
++
++    Useful for weighted targeting (preferring rarer branches more strongly).
++
++    Args:
++        queue: Fuzzing queue.
++
++    Returns:
++        Dict mapping edge_id to rarity score.
++    """
++    if not queue:
++        return {}
++
++    frequencies = compute_edge_frequencies(queue)
++    n_seeds = len(queue)
++
++    scores: Dict[int, float] = {}
++    for edge_id, count in frequencies.items():
++        # Rarity = 1 - (hit_count / total_seeds)
++        scores[edge_id] = 1.0 - (count / n_seeds)
++
++    return scores
+diff --git a/fuzzsim/fairfuzz_mask.py b/fuzzsim/fairfuzz_mask.py
+new file mode 100644
+index 0000000..4e00c6f
+--- /dev/null
++++ b/fuzzsim/fairfuzz_mask.py
+@@ -0,0 +1,369 @@
++"""FairFuzz mutation masking for targeted rare branch coverage.
++
++Paper: "FairFuzz: A Targeted Mutation Strategy for Increasing Greybox
++Fuzz Testing Coverage" (Lemieux & Sen, ASE 2018)
++
++Key Mechanism - Mutation Masking:
++  The core innovation of FairFuzz is determining which input bytes
++  INFLUENCE a target rare branch, and then restricting mutations to
++  non-influential bytes.
++
++  Intuition: If byte i is critical for reaching branch B, then mutating
++  byte i would likely destroy coverage of B. By only mutating OTHER bytes,
++  we preserve B's coverage while still exploring new paths reachable from B.
++
++Influence Detection:
++  For each byte position in the seed:
++  1. Try multiple random replacements
++  2. Execute each modified input
++  3. If the target branch is NOT hit in most trials, this byte is "influential"
++  4. Mark influential bytes as protected (True in mask)
++
++  The detection uses a statistical threshold: if > 60% of random replacements
++  destroy target coverage, the byte is considered influential.
++
++Mutation Masking:
++  Given the mask (list of booleans):
++  - True positions: CRITICAL bytes, do NOT mutate
++  - False positions: SAFE bytes, can mutate freely
++
++  targeted_havoc() applies random mutations only to safe positions,
++  preserving the critical bytes that maintain rare branch coverage.
++
++Implementation:
++  - compute_mutation_mask(): probe-based influence detection
++  - masked_mutation(): apply any mutation with mask preservation
++  - targeted_havoc(): havoc-like random mutations respecting mask
++  - InfluenceDetector: full influence analysis with caching
++"""
++
++import numpy as np
++from typing import Callable, List, Set, Optional, Dict, Tuple
++from fuzzsim.seed import TestCase
++
++
++# =============================================================================
++# Constants
++# =============================================================================
++
++DEFAULT_NUM_PROBES = 10       # Random replacements per byte position
++INFLUENCE_THRESHOLD = 0.6    # Fraction of probes that must destroy coverage
++MAX_MASK_COMPUTE_SIZE = 256  # Maximum input size for full mask computation
++MASK_CACHE_SIZE = 128        # Maximum cached masks
++
++
++def compute_mutation_mask(seed_data: bytes, target_branch: int,
++                          program, rng: np.random.RandomState,
++                          num_probes: int = DEFAULT_NUM_PROBES) -> List[bool]:
++    """Compute a mutation mask for the seed with respect to a target branch.
++
++    For each byte position, we probe whether modifying that byte destroys
++    the target branch hit.
++
++    Algorithm:
++      1. Verify seed hits target branch
++      2. For each byte position i in [0, len(seed)):
++         a. For probe in [0, num_probes):
++            - Replace byte i with random value
++            - Execute modified input
++            - Check if target branch still hit
++         b. If > INFLUENCE_THRESHOLD fraction lost target:
++            - Mark position i as INFLUENTIAL (True)
++         c. Otherwise: position is SAFE (False)
++
++    Args:
++        seed_data: The seed's input data.
++        target_branch: Edge ID of the target rare branch.
++        program: The simulated program with execute() method.
++        rng: Random state for deterministic probing.
++        num_probes: Number of random values to try per position.
++
++    Returns:
++        List of booleans, length = len(seed_data).
++        True = position is critical (don't mutate).
++        False = position is safe to mutate.
++    """
++    mask = [False] * len(seed_data)
++
++    # First check if original input hits the target
++    orig_edges, _, _ = program.execute(seed_data)
++    if target_branch not in orig_edges:
++        # Seed doesn't hit target; all positions are safe
++        return mask
++
++    # For each byte position, test if modifications destroy target coverage
++    for pos in range(len(seed_data)):
++        destroys_count = 0
++
++        for _ in range(num_probes):
++            # Try a random value at this position
++            buf = bytearray(seed_data)
++            buf[pos] = rng.randint(0, 256)
++            test_edges, _, _ = program.execute(bytes(buf))
++
++            if target_branch not in test_edges:
++                destroys_count += 1
++
++        # If most probes destroy coverage, this position is critical
++        if destroys_count > num_probes * INFLUENCE_THRESHOLD:
++            mask[pos] = True
++
++    return mask
++
++
++def compute_mutation_mask_fast(seed_data: bytes, target_branch: int,
++                               program, rng: np.random.RandomState,
++                               num_probes: int = 3) -> List[bool]:
++    """Fast version of mask computation with fewer probes.
++
++    Uses early termination: if the first probe destroys coverage,
++    immediately check one more. If both destroy, mark as influential.
++
++    Args:
++        seed_data: The seed's input data.
++        target_branch: Edge ID of the target rare branch.
++        program: The simulated program.
++        rng: Random state.
++        num_probes: Reduced number of probes (default 3).
++
++    Returns:
++        Mask list (True = critical, False = safe).
++    """
++    mask = [False] * len(seed_data)
++
++    orig_edges, _, _ = program.execute(seed_data)
++    if target_branch not in orig_edges:
++        return mask
++
++    for pos in range(len(seed_data)):
++        destroys = 0
++        for _ in range(num_probes):
++            buf = bytearray(seed_data)
++            buf[pos] = rng.randint(0, 256)
++            test_edges, _, _ = program.execute(bytes(buf))
++            if target_branch not in test_edges:
++                destroys += 1
++                # Early termination for clearly influential bytes
++                if destroys >= 2 and num_probes <= 3:
++                    break
++
++        if destroys > num_probes * INFLUENCE_THRESHOLD:
++            mask[pos] = True
++
++    return mask
++
++
++def masked_mutation(seed_data: bytes, mask: List[bool],
++                    mutation_fn: Callable, rng: np.random.RandomState) -> bytes:
++    """Apply mutation only to positions where mask is False (safe positions).
++
++    This is the core mutation wrapper: takes any mutation function and
++    ensures critical positions are restored after mutation.
++
++    Algorithm:
++      1. Apply mutation function to get mutated data
++      2. For each critical position (mask[i] = True):
++         - Restore original byte value
++      3. Return combined result
++
++    This means the mutation can change input length (e.g., insert/delete)
++    but critical positions will be restored to original values wherever
++    they still exist in the output.
++
++    Args:
++        seed_data: Original seed data.
++        mask: Boolean mask (True = critical, don't mutate).
++        mutation_fn: Mutation function to apply (takes data, rng).
++        rng: Random state.
++
++    Returns:
++        Mutated input with critical positions preserved.
++    """
++    # Get safe positions
++    safe_positions = [i for i, is_critical in enumerate(mask) if not is_critical]
++
++    if not safe_positions:
++        # All positions critical - apply mutation anyway with small probability
++        return mutation_fn(seed_data, rng)
++
++    # Apply mutation
++    mutated = mutation_fn(seed_data, rng)
++
++    # Restore critical positions
++    buf = bytearray(mutated)
++    # Ensure buf is at least as long as seed_data for restoration
++    while len(buf) < len(seed_data):
++        buf.append(0)
++
++    for pos, is_critical in enumerate(mask):
++        if is_critical and pos < len(buf) and pos < len(seed_data):
++            buf[pos] = seed_data[pos]
++
++    return bytes(buf[:max(len(mutated), len(seed_data))])
++
++
++def targeted_havoc(seed_data: bytes, mask: List[bool],
++                   rng: np.random.RandomState,
++                   num_mutations: int = 3) -> bytes:
++    """Apply havoc-like mutations respecting the mask.
++
++    Only mutates safe positions (mask[pos] == False). Applies multiple
++    stacked mutations to safe bytes.
++
++    Available mutation operations:
++      0: Single bit flip at safe position
++      1: Random byte replacement at safe position
++      2: Arithmetic add (1-35) at safe position
++      3: Arithmetic sub (1-35) at safe position
++      4: Byte XOR 0xFF at safe position
++
++    Args:
++        seed_data: Original seed data.
++        mask: Critical position mask.
++        rng: Random state.
++        num_mutations: Number of mutations to stack.
++
++    Returns:
++        Mutated input with critical bytes preserved.
++    """
++    safe_positions = [i for i, is_critical in enumerate(mask) if not is_critical]
++
++    if not safe_positions:
++        safe_positions = list(range(len(seed_data)))
++
++    buf = bytearray(seed_data)
++
++    for _ in range(num_mutations):
++        pos = safe_positions[rng.randint(0, len(safe_positions))]
++        if pos >= len(buf):
++            continue
++
++        op = rng.randint(0, 5)
++        if op == 0:
++            buf[pos] ^= (1 << rng.randint(0, 8))
++        elif op == 1:
++            buf[pos] = rng.randint(0, 256)
++        elif op == 2:
++            buf[pos] = (buf[pos] + rng.randint(1, 36)) & 0xFF
++        elif op == 3:
++            buf[pos] = (buf[pos] - rng.randint(1, 36)) & 0xFF
++        elif op == 4:
++            buf[pos] ^= 0xFF
++
++    return bytes(buf)
++
++
++class InfluenceDetector:
++    """Full influence analysis with caching and statistics.
++
++    Manages mask computation across multiple seeds and target branches.
++    Caches masks to avoid redundant computation. Tracks which bytes are
++    most commonly influential across different targets.
++
++    Usage:
++        detector = InfluenceDetector(program, rng)
++        mask = detector.get_mask(seed_data, target_branch)
++        # or
++        influential_bytes = detector.get_influential_positions(seed_data, target)
++    """
++
++    def __init__(self, program, rng: np.random.RandomState,
++                 num_probes: int = DEFAULT_NUM_PROBES):
++        """Initialize influence detector.
++
++        Args:
++            program: Target program.
++            rng: Random state.
++            num_probes: Probes per position for mask computation.
++        """
++        self.program = program
++        self.rng = rng
++        self.num_probes = num_probes
++        self.mask_cache: Dict[Tuple[int, int], List[bool]] = {}
++        self.total_computations = 0
++        self.cache_hits = 0
++
++    def get_mask(self, seed_data: bytes, target_branch: int) -> List[bool]:
++        """Get or compute mutation mask for a seed and target.
++
++        Uses caching based on (seed_data_hash, target_branch) key.
++
++        Args:
++            seed_data: Input bytes.
++            target_branch: Target edge ID.
++
++        Returns:
++            Mask list (True = critical).
++        """
++        cache_key = (hash(seed_data), target_branch)
++
++        if cache_key in self.mask_cache:
++            self.cache_hits += 1
++            return self.mask_cache[cache_key]
++
++        self.total_computations += 1
++        mask = compute_mutation_mask(
++            seed_data, target_branch, self.program, self.rng, self.num_probes)
++
++        # Cache management: evict oldest if full
++        if len(self.mask_cache) >= MASK_CACHE_SIZE:
++            oldest_key = next(iter(self.mask_cache))
++            del self.mask_cache[oldest_key]
++
++        self.mask_cache[cache_key] = mask
++        return mask
++
++    def get_influential_positions(self, seed_data: bytes,
++                                  target_branch: int) -> List[int]:
++        """Get list of influential byte positions for a target.
++
++        Args:
++            seed_data: Input bytes.
++            target_branch: Target edge ID.
++
++        Returns:
++            List of byte positions that influence the target branch.
++        """
++        mask = self.get_mask(seed_data, target_branch)
++        return [i for i, is_critical in enumerate(mask) if is_critical]
++
++    def get_safe_positions(self, seed_data: bytes,
++                           target_branch: int) -> List[int]:
++        """Get list of safe (non-influential) byte positions.
++
++        Args:
++            seed_data: Input bytes.
++            target_branch: Target edge ID.
++
++        Returns:
++            List of byte positions safe to mutate.
++        """
++        mask = self.get_mask(seed_data, target_branch)
++        return [i for i, is_critical in enumerate(mask) if not is_critical]
++
++    def get_influence_ratio(self, seed_data: bytes,
++                            target_branch: int) -> float:
++        """Get the ratio of influential to total bytes.
++
++        Higher ratio = more constrained mutation (fewer safe positions).
++
++        Args:
++            seed_data: Input bytes.
++            target_branch: Target edge ID.
++
++        Returns:
++            Ratio in [0, 1] of influential bytes.
++        """
++        mask = self.get_mask(seed_data, target_branch)
++        if not mask:
++            return 0.0
++        return sum(mask) / len(mask)
++
++    def get_statistics(self) -> dict:
++        """Return detector statistics."""
++        return {
++            'total_computations': self.total_computations,
++            'cache_hits': self.cache_hits,
++            'cache_size': len(self.mask_cache),
++            'hit_rate': self.cache_hits / max(1, self.cache_hits + self.total_computations),
++        }
+diff --git a/fuzzsim/experiments/fairfuzz_experiment.py b/fuzzsim/experiments/fairfuzz_experiment.py
+new file mode 100644
+index 0000000..b282c8f
+--- /dev/null
++++ b/fuzzsim/experiments/fairfuzz_experiment.py
+@@ -0,0 +1,120 @@
++"""FairFuzz experiment: test rare branch targeting on crashme.
++
++Measures improvement in rare branch coverage compared to baseline AFL.
++"""
++
++import sys
++import os
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
++    os.path.abspath(__file__)))))
++
++import numpy as np
++from fuzzsim.afl_fuzzer import AFLFuzzer
++from fuzzsim.fairfuzz_rare import (identify_rare_branches, compute_edge_frequencies,
++                                    update_rarity, select_target_branch)
++from fuzzsim.fairfuzz_mask import compute_mutation_mask, targeted_havoc
++from fuzzsim.targets.crashme import CrashmeProgram
++from fuzzsim.seed import TestCase
++from fuzzsim.bitmap import CoverageBitmap
++
++
++class FairFuzzer(AFLFuzzer):
++    """AFL fuzzer enhanced with FairFuzz rare branch targeting."""
++
++    def __init__(self, program, seed: int = 42, rarity_cutoff: int = 3):
++        super().__init__(program, seed=seed)
++        self.rarity_cutoff = rarity_cutoff
++        self.edge_frequencies: dict = {}
++        self.rare_branches: set = set()
++        self.rare_branches_covered: set = set()
++        self.mask_cache: dict = {}  # cache masks for seeds
++
++    def fuzz_one(self, seed_tc: TestCase, energy: int):
++        """Override to use targeted mutation for rare branches."""
++        # Update rare branch info
++        self.edge_frequencies = compute_edge_frequencies(self.queue)
++        self.rare_branches = identify_rare_branches(
++            self.queue, self.rarity_cutoff)
++
++        # Select target branch
++        target = select_target_branch(
++            self.rare_branches, seed_tc, self.rng)
++
++        if target is not None and len(seed_tc.data) > 0:
++            # Compute or retrieve mask
++            tc_id = id(seed_tc)
++            cache_key = (tc_id, target)
++            if cache_key not in self.mask_cache:
++                mask = compute_mutation_mask(
++                    seed_tc.data, target, self.program,
++                    self.rng, num_probes=5)
++                self.mask_cache[cache_key] = mask
++            else:
++                mask = self.mask_cache[cache_key]
++
++            # Use targeted havoc with mask
++            for _ in range(energy):
++                mutated = targeted_havoc(seed_tc.data, mask, self.rng)
++                tc = self._execute_and_check(mutated, seed_tc.depth + 1)
++                if tc and tc.coverage:
++                    # Track rare branch coverage
++                    covered_rare = tc.coverage.intersection(self.rare_branches)
++                    self.rare_branches_covered.update(covered_rare)
++        else:
++            # Fallback to standard havoc
++            super().fuzz_one(seed_tc, energy)
++
++        # Also track rare coverage from standard mutations
++        for tc in self.queue:
++            covered = tc.coverage.intersection(
++                self.program.get_rare_edges())
++            self.rare_branches_covered.update(covered)
++
++    def calculate_score(self, tc: TestCase) -> int:
++        """Give more energy to seeds that hit rare branches."""
++        base = super().calculate_score(tc)
++
++        # Bonus for seeds hitting rare branches
++        rare_in_seed = tc.coverage.intersection(self.rare_branches)
++        if rare_in_seed:
++            base = int(base * 2.0)
++
++        return max(1, base)
++
++
++def run_fairfuzz_experiment():
++    """Run FairFuzz experiment on crashme target."""
++    # Run FairFuzz
++    program1 = CrashmeProgram()
++    fair_fuzzer = FairFuzzer(program1, seed=42, rarity_cutoff=3)
++    fair_fuzzer.add_initial_seed(b'\x00' * 8)
++    fair_fuzzer.add_initial_seed(b'\x01' * 8)
++    fair_fuzzer.add_initial_seed(b'\x02' * 8)
++    fair_results = fair_fuzzer.run(max_iters=5000)
++
++    # Get rare branch stats
++    all_rare = program1.get_rare_edges()
++    rare_covered = fair_fuzzer.rare_branches_covered.intersection(all_rare)
++    rare_coverage_pct = len(rare_covered) / max(1, len(all_rare)) * 100.0
++
++    # Run baseline AFL for comparison
++    program2 = CrashmeProgram()
++    afl_fuzzer = AFLFuzzer(program2, seed=42)
++    afl_fuzzer.add_initial_seed(b'\x00' * 8)
++    afl_fuzzer.add_initial_seed(b'\x01' * 8)
++    afl_fuzzer.add_initial_seed(b'\x02' * 8)
++    afl_results = afl_fuzzer.run(max_iters=5000)
++
++    # Compute improvement
++    fair_coverage = fair_results['edge_coverage']
++    afl_coverage = afl_results['edge_coverage']
++    improvement = fair_coverage - afl_coverage
++
++    print(f"FAIRFUZZ_RARE_BRANCHES: {len(all_rare)}")
++    print(f"FAIRFUZZ_RARE_COVERAGE: {rare_coverage_pct:.1f}")
++    print(f"FAIRFUZZ_TOTAL_COVERAGE: {fair_coverage:.1f}")
++    print(f"FAIRFUZZ_IMPROVEMENT: {improvement:.1f}")
++
++
++if __name__ == "__main__":
++    run_fairfuzz_experiment()
+diff --git a/run.sh b/run.sh
+index f148cfe..05703e9 100755
+--- a/run.sh
++++ b/run.sh
+@@ -20,3 +20,8 @@ echo ""
+ echo "--- AFLGo Directed Fuzzing ---"
+ python3 -m fuzzsim.experiments.aflgo_experiment
+ echo ""
++
++# FairFuzz experiment
++echo "--- FairFuzz Rare Branch Targeting ---"
++python3 -m fuzzsim.experiments.fairfuzz_experiment
++echo ""

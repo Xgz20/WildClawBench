@@ -1,0 +1,1229 @@
+diff --git a/netsim/container/__init__.py b/netsim/container/__init__.py
+new file mode 100644
+index 0000000..a1b2c3d
+--- /dev/null
++++ b/netsim/container/__init__.py
+@@ -0,0 +1 @@
++"""Containernet container-based network emulation package."""
+diff --git a/netsim/container/docker_host.py b/netsim/container/docker_host.py
+new file mode 100644
+index 0000000..b2c3d4e
+--- /dev/null
++++ b/netsim/container/docker_host.py
+@@ -0,0 +1,263 @@
++"""Docker container host model for Containernet simulation.
++
++Implements container-backed hosts (Peuster et al. NetSoft 2016) with full
++Docker lifecycle management, resource limits (CPU, memory), volume mounts,
++environment variables, port mapping, and command execution.
++"""
++
++from typing import Optional, List, Dict, Any, Tuple
++from enum import Enum
++from netsim.node import Host
++
++
++class ContainerState(Enum):
++    """Container lifecycle states."""
++    CREATED = "created"
++    RUNNING = "running"
++    PAUSED = "paused"
++    STOPPED = "stopped"
++    REMOVED = "removed"
++
++
++class VolumeMount:
++    """Docker volume mount specification."""
++
++    def __init__(self, host_path: str, container_path: str,
++                 read_only: bool = False):
++        self.host_path = host_path
++        self.container_path = container_path
++        self.read_only = read_only
++
++    def to_dict(self) -> Dict[str, Any]:
++        """Return mount specification as dictionary."""
++        return {
++            'host_path': self.host_path,
++            'container_path': self.container_path,
++            'read_only': self.read_only,
++        }
++
++    def __repr__(self) -> str:
++        mode = 'ro' if self.read_only else 'rw'
++        return f"{self.host_path}:{self.container_path}:{mode}"
++
++
++class PortMapping:
++    """Docker port mapping (host_port -> container_port)."""
++
++    def __init__(self, host_port: int, container_port: int,
++                 protocol: str = 'tcp'):
++        self.host_port = host_port
++        self.container_port = container_port
++        self.protocol = protocol
++
++    def to_dict(self) -> Dict[str, Any]:
++        return {
++            'host_port': self.host_port,
++            'container_port': self.container_port,
++            'protocol': self.protocol,
++        }
++
++    def __repr__(self) -> str:
++        return f"{self.host_port}:{self.container_port}/{self.protocol}"
++
++
++class DockerHost(Host):
++    """A container-backed host with full Docker lifecycle and resource constraints.
++
++    Simulates a Docker container acting as a network host with configurable
++    CPU shares, memory limits, CPU quotas, volume mounts, environment variables,
++    port mappings, and process execution support.
++    """
++
++    DEFAULT_CPU_SHARES: int = 1024
++    DEFAULT_MEM_LIMIT_MB: int = 512
++    STARTUP_OVERHEAD_MS: float = 500.0
++    HOST_STARTUP_MS: float = 10.0
++    DEFAULT_CPU_PERIOD: int = 100000
++
++    def __init__(self, name: str, image: str = "ubuntu:latest",
++                 cpu_shares: Optional[int] = None,
++                 cpu_quota: int = -1,
++                 cpu_period: int = 100000,
++                 mem_limit_mb: Optional[int] = None,
++                 **params):
++        super().__init__(name, **params)
++        self.image = image
++        self.cpu_shares = cpu_shares or self.DEFAULT_CPU_SHARES
++        self.cpu_quota = cpu_quota
++        self.cpu_period = cpu_period
++        self.mem_limit_mb = mem_limit_mb or self.DEFAULT_MEM_LIMIT_MB
++        self.is_container = True
++        self.state = ContainerState.CREATED
++        self.container_id: Optional[str] = None
++        self.volumes: List[VolumeMount] = []
++        self.environment: Dict[str, str] = params.get('environment', {})
++        self.port_mappings: List[PortMapping] = []
++        self.labels: Dict[str, str] = params.get('labels', {})
++        self.network_mode: str = params.get('network_mode', 'bridge')
++        self.restart_policy: str = params.get('restart_policy', 'no')
++        self.command: Optional[str] = params.get('command', None)
++        self.entrypoint: Optional[str] = params.get('entrypoint', None)
++        self.working_dir: str = params.get('working_dir', '/')
++        self._exec_history: List[Dict[str, Any]] = []
++        self._stats_history: List[Dict[str, float]] = []
++        self._cpu_usage_ns: int = 0
++        self._mem_usage_bytes: int = 0
++        self._net_rx_bytes: int = 0
++        self._net_tx_bytes: int = 0
++
++    @property
++    def cpu_fraction(self) -> float:
++        """Fraction of CPU this container is entitled to (based on quota).
++
++        Returns 1.0 if no quota is set (unlimited CPU access).
++        Otherwise returns quota/period as the fraction of one CPU.
++        """
++        if self.cpu_quota <= 0:
++            return 1.0
++        return self.cpu_quota / self.cpu_period
++
++    @property
++    def startup_time_ms(self) -> float:
++        """Container startup time including image pull and init overhead."""
++        return self.STARTUP_OVERHEAD_MS
++
++    @property
++    def mem_limit_bytes(self) -> int:
++        """Memory limit in bytes."""
++        return self.mem_limit_mb * 1024 * 1024
++
++    def create(self) -> str:
++        """Create the container (does not start it). Returns container ID."""
++        self.container_id = f"container_{self.name}_{id(self)}"
++        self.state = ContainerState.CREATED
++        return self.container_id
++
++    def start(self) -> None:
++        """Start the container."""
++        if self.state == ContainerState.REMOVED:
++            raise RuntimeError(f"Cannot start removed container {self.name}")
++        if self.container_id is None:
++            self.create()
++        self.state = ContainerState.RUNNING
++        super().start()
++
++    def stop(self, timeout: int = 10) -> None:
++        """Stop the container gracefully with timeout."""
++        if self.state == ContainerState.RUNNING:
++            self.state = ContainerState.STOPPED
++        super().stop()
++
++    def pause(self) -> None:
++        """Pause the container (freeze all processes)."""
++        if self.state == ContainerState.RUNNING:
++            self.state = ContainerState.PAUSED
++
++    def unpause(self) -> None:
++        """Unpause a paused container."""
++        if self.state == ContainerState.PAUSED:
++            self.state = ContainerState.RUNNING
++
++    def remove(self, force: bool = False) -> bool:
++        """Remove the container. Must be stopped unless force=True."""
++        if self.state == ContainerState.RUNNING and not force:
++            return False
++        self.state = ContainerState.REMOVED
++        self.container_id = None
++        return True
++
++    def restart(self) -> None:
++        """Restart the container."""
++        self.stop()
++        self.start()
++
++    def exec_command(self, command: str, detach: bool = False) -> Dict[str, Any]:
++        """Execute a command inside the running container.
++
++        Returns execution result with exit code and output.
++        """
++        if self.state != ContainerState.RUNNING:
++            return {'exit_code': 1, 'output': 'Container not running'}
++        result = {
++            'command': command,
++            'exit_code': 0,
++            'output': f"[{self.name}] executed: {command}",
++            'detach': detach,
++        }
++        self._exec_history.append(result)
++        return result
++
++    def add_volume(self, host_path: str, container_path: str,
++                   read_only: bool = False) -> None:
++        """Mount a volume into the container."""
++        mount = VolumeMount(host_path, container_path, read_only)
++        self.volumes.append(mount)
++
++    def add_port_mapping(self, host_port: int, container_port: int,
++                         protocol: str = 'tcp') -> None:
++        """Add a port mapping from host to container."""
++        mapping = PortMapping(host_port, container_port, protocol)
++        self.port_mappings.append(mapping)
++
++    def set_env(self, key: str, value: str) -> None:
++        """Set an environment variable for the container."""
++        self.environment[key] = value
++
++    def get_env(self, key: str) -> Optional[str]:
++        """Get an environment variable value."""
++        return self.environment.get(key)
++
++    def update_resources(self, cpu_shares: Optional[int] = None,
++                         cpu_quota: Optional[int] = None,
++                         mem_limit_mb: Optional[int] = None) -> None:
++        """Dynamically update container resource limits."""
++        if cpu_shares is not None:
++            self.cpu_shares = cpu_shares
++        if cpu_quota is not None:
++            self.cpu_quota = cpu_quota
++        if mem_limit_mb is not None:
++            self.mem_limit_mb = mem_limit_mb
++
++    def stats(self) -> Dict[str, Any]:
++        """Return current resource usage statistics."""
++        return {
++            'cpu_usage_ns': self._cpu_usage_ns,
++            'mem_usage_bytes': self._mem_usage_bytes,
++            'mem_limit_bytes': self.mem_limit_bytes,
++            'mem_usage_pct': (self._mem_usage_bytes / self.mem_limit_bytes * 100.0
++                              if self.mem_limit_bytes > 0 else 0.0),
++            'net_rx_bytes': self._net_rx_bytes,
++            'net_tx_bytes': self._net_tx_bytes,
++            'state': self.state.value,
++        }
++
++    def record_stats(self, cpu_ns: int = 0, mem_bytes: int = 0,
++                     net_rx: int = 0, net_tx: int = 0) -> None:
++        """Record resource usage sample."""
++        self._cpu_usage_ns += cpu_ns
++        self._mem_usage_bytes = mem_bytes
++        self._net_rx_bytes += net_rx
++        self._net_tx_bytes += net_tx
++        self._stats_history.append({
++            'cpu_ns': self._cpu_usage_ns,
++            'mem_bytes': self._mem_usage_bytes,
++        })
++
++    def inspect(self) -> Dict[str, Any]:
++        """Return full container inspection data."""
++        return {
++            'id': self.container_id,
++            'name': self.name,
++            'image': self.image,
++            'state': self.state.value,
++            'cpu_shares': self.cpu_shares,
++            'cpu_quota': self.cpu_quota,
++            'cpu_period': self.cpu_period,
++            'cpu_fraction': self.cpu_fraction,
++            'mem_limit_mb': self.mem_limit_mb,
++            'volumes': [v.to_dict() for v in self.volumes],
++            'port_mappings': [p.to_dict() for p in self.port_mappings],
++            'environment': self.environment,
++            'labels': self.labels,
++            'network_mode': self.network_mode,
++        }
+diff --git a/netsim/container/container_link.py b/netsim/container/container_link.py
+new file mode 100644
+index 0000000..c3d4e5f
+--- /dev/null
++++ b/netsim/container/container_link.py
+@@ -0,0 +1,191 @@
++"""Container networking - veth pair creation and OVS port binding.
++
++Implements network connectivity for Docker containers including veth pair
++creation into container namespaces, OVS port binding, bandwidth limiting
++with TC, and dynamic link management at runtime.
++"""
++
++from typing import Optional, Dict, Any, List
++from netsim.link import TCLink, Link, Intf
++
++
++class ContainerInterface(Intf):
++    """Network interface inside a container namespace.
++
++    Extends the base Intf with container-specific attributes like
++    namespace binding, veth peer tracking, and OVS port ID.
++    """
++
++    def __init__(self, name: str, node: Any, port: Optional[int] = None,
++                 **params):
++        super().__init__(name, node, port, **params)
++        self.namespace: Optional[str] = None
++        self.veth_peer: Optional[str] = None
++        self.ovs_port_id: Optional[int] = None
++        self.tc_applied: bool = False
++        self.rate_limit_mbps: Optional[float] = None
++        self.burst_kbit: int = 1500
++
++    def bind_to_namespace(self, namespace: str) -> None:
++        """Move interface into a network namespace."""
++        self.namespace = namespace
++
++    def set_veth_peer(self, peer_name: str) -> None:
++        """Set the name of the veth peer on the host side."""
++        self.veth_peer = peer_name
++
++    def bind_ovs_port(self, port_id: int) -> None:
++        """Bind this interface to an OVS bridge port."""
++        self.ovs_port_id = port_id
++
++    def apply_tc_rate_limit(self, rate_mbps: float,
++                            burst_kbit: int = 1500) -> None:
++        """Apply traffic control rate limiting."""
++        self.rate_limit_mbps = rate_mbps
++        self.burst_kbit = burst_kbit
++        self.tc_applied = True
++
++    def remove_tc(self) -> None:
++        """Remove traffic control rules."""
++        self.rate_limit_mbps = None
++        self.tc_applied = False
++
++    @property
++    def tc_config(self) -> Dict[str, Any]:
++        """Return TC configuration for this interface."""
++        return {
++            'rate_mbps': self.rate_limit_mbps,
++            'burst_kbit': self.burst_kbit,
++            'applied': self.tc_applied,
++        }
++
++
++class ContainerLink(TCLink):
++    """Network link connecting a container to a switch via veth pair.
++
++    Creates a veth pair where one end is placed in the container's
++    network namespace and the other is attached to an OVS bridge port.
++    Supports dynamic bandwidth modification and link monitoring.
++    """
++
++    _veth_counter: int = 0
++
++    def __init__(self, container_node: Any, switch_node: Any,
++                 bw: float = 1000, delay: float = 0.0, loss: float = 0.0,
++                 **params):
++        super().__init__(container_node, switch_node, bw=bw,
++                         delay=delay, loss=loss, **params)
++        ContainerLink._veth_counter += 1
++        self.veth_id = ContainerLink._veth_counter
++        self.container_intf_name = f"veth{self.veth_id}_c"
++        self.host_intf_name = f"veth{self.veth_id}_h"
++        self._monitoring_enabled: bool = False
++        self._packet_count: int = 0
++        self._byte_count: int = 0
++        self._drop_count: int = 0
++
++    def setup_veth_pair(self) -> Dict[str, str]:
++        """Create the veth pair and bind to namespaces.
++
++        Returns the interface names for container and host sides.
++        """
++        return {
++            'container_intf': self.container_intf_name,
++            'host_intf': self.host_intf_name,
++            'veth_id': self.veth_id,
++        }
++
++    def enable_monitoring(self) -> None:
++        """Enable packet/byte counting on this link."""
++        self._monitoring_enabled = True
++
++    def disable_monitoring(self) -> None:
++        """Disable link monitoring."""
++        self._monitoring_enabled = False
++
++    def record_traffic(self, packets: int, bytes_count: int,
++                       drops: int = 0) -> None:
++        """Record traffic statistics on this link."""
++        if self._monitoring_enabled:
++            self._packet_count += packets
++            self._byte_count += bytes_count
++            self._drop_count += drops
++
++    @property
++    def link_stats(self) -> Dict[str, int]:
++        """Return link traffic statistics."""
++        return {
++            'packets': self._packet_count,
++            'bytes': self._byte_count,
++            'drops': self._drop_count,
++        }
++
++    def update_bandwidth(self, new_bw: float) -> None:
++        """Dynamically update the link bandwidth."""
++        self.bw = new_bw
++        self.set_bw(new_bw)
++
++    def update_delay(self, new_delay: float) -> None:
++        """Dynamically update the link delay."""
++        self.delay = new_delay
++
++    def update_loss(self, new_loss: float) -> None:
++        """Dynamically update the link loss rate."""
++        self.loss = new_loss
++
++
++class ContainerLinkManager:
++    """Manages dynamic container link operations at runtime.
++
++    Supports adding/removing links while the network is running,
++    and provides aggregate link statistics.
++    """
++
++    def __init__(self):
++        self._links: Dict[str, ContainerLink] = {}
++
++    def add_link(self, link: ContainerLink) -> str:
++        """Register a container link. Returns link ID."""
++        link_id = f"{link.node1.name}_{link.node2.name}_{link.veth_id}"
++        self._links[link_id] = link
++        return link_id
++
++    def remove_link(self, link_id: str) -> bool:
++        """Remove a container link by ID."""
++        if link_id in self._links:
++            del self._links[link_id]
++            return True
++        return False
++
++    def get_link(self, link_id: str) -> Optional[ContainerLink]:
++        """Get a link by ID."""
++        return self._links.get(link_id)
++
++    def links_for_node(self, node_name: str) -> List[ContainerLink]:
++        """Return all links connected to a given node."""
++        result: List[ContainerLink] = []
++        for link in self._links.values():
++            if link.node1.name == node_name or link.node2.name == node_name:
++                result.append(link)
++        return result
++
++    @property
++    def total_links(self) -> int:
++        """Total number of managed links."""
++        return len(self._links)
++
++    def aggregate_stats(self) -> Dict[str, int]:
++        """Return aggregate traffic stats across all links."""
++        total_packets = 0
++        total_bytes = 0
++        total_drops = 0
++        for link in self._links.values():
++            stats = link.link_stats
++            total_packets += stats['packets']
++            total_bytes += stats['bytes']
++            total_drops += stats['drops']
++        return {
++            'total_packets': total_packets,
++            'total_bytes': total_bytes,
++            'total_drops': total_drops,
++        }
+diff --git a/netsim/container/resource_model.py b/netsim/container/resource_model.py
+new file mode 100644
+index 0000000..d4e5f6a
+--- /dev/null
++++ b/netsim/container/resource_model.py
+@@ -0,0 +1,233 @@
++"""Resource management model for container-based network emulation.
++
++Implements CPU allocation (CFS scheduler), memory cgroup limits,
++network bandwidth allocation, resource monitoring, dynamic adjustment,
++and over-subscription detection for Containernet containers.
++"""
++
++from typing import Dict, List, Optional, Any, Tuple
++from netsim.utils import jains_fairness_index
++
++
++class CPUAllocator:
++    """CPU resource allocator using CFS (Completely Fair Scheduler) model.
++
++    Manages CPU shares and quotas across containers, ensuring fair
++    scheduling based on proportional share allocation.
++    """
++
++    def __init__(self, total_cpus: int = 4, cfs_period_us: int = 100000):
++        self.total_cpus = total_cpus
++        self.cfs_period_us = cfs_period_us
++        self._allocations: Dict[str, Dict[str, Any]] = {}
++
++    def allocate(self, container_name: str, cpu_shares: int = 1024,
++                 cpu_quota: int = -1) -> Dict[str, Any]:
++        """Allocate CPU resources to a container.
++
++        cpu_shares: relative weight (default 1024)
++        cpu_quota: hard limit in microseconds per period (-1 = unlimited)
++        """
++        allocation = {
++            'shares': cpu_shares,
++            'quota': cpu_quota,
++            'period': self.cfs_period_us,
++            'effective_cpus': self._compute_effective_cpus(cpu_quota),
++        }
++        self._allocations[container_name] = allocation
++        return allocation
++
++    def deallocate(self, container_name: str) -> bool:
++        """Release CPU resources for a container."""
++        if container_name in self._allocations:
++            del self._allocations[container_name]
++            return True
++        return False
++
++    def _compute_effective_cpus(self, cpu_quota: int) -> float:
++        """Compute effective CPU count from quota."""
++        if cpu_quota <= 0:
++            return float(self.total_cpus)
++        return cpu_quota / self.cfs_period_us
++
++    def proportional_shares(self) -> Dict[str, float]:
++        """Compute proportional CPU share for each container."""
++        total_shares = sum(a['shares'] for a in self._allocations.values())
++        if total_shares == 0:
++            return {}
++        result: Dict[str, float] = {}
++        for name, alloc in self._allocations.items():
++            proportion = alloc['shares'] / total_shares
++            effective = min(proportion * self.total_cpus,
++                            alloc['effective_cpus'])
++            result[name] = round(effective, 4)
++        return result
++
++    def is_oversubscribed(self) -> bool:
++        """Check if total CPU demand exceeds available CPUs."""
++        total_demand = sum(a['effective_cpus']
++                           for a in self._allocations.values())
++        return total_demand > self.total_cpus
++
++    def utilization(self) -> float:
++        """Compute overall CPU utilization ratio."""
++        total_demand = sum(a['effective_cpus']
++                           for a in self._allocations.values())
++        return min(1.0, total_demand / self.total_cpus)
++
++    @property
++    def num_containers(self) -> int:
++        return len(self._allocations)
++
++
++class MemoryAllocator:
++    """Memory resource allocator using cgroup limits.
++
++    Manages memory limits and tracks usage across containers
++    with OOM (Out of Memory) detection support.
++    """
++
++    def __init__(self, total_memory_mb: int = 8192):
++        self.total_memory_mb = total_memory_mb
++        self._allocations: Dict[str, Dict[str, Any]] = {}
++
++    def allocate(self, container_name: str, limit_mb: int = 512,
++                 reservation_mb: int = 0) -> Dict[str, Any]:
++        """Allocate memory resources with hard limit and soft reservation."""
++        allocation = {
++            'limit_mb': limit_mb,
++            'reservation_mb': reservation_mb,
++            'usage_mb': 0,
++            'max_usage_mb': 0,
++            'oom_count': 0,
++        }
++        self._allocations[container_name] = allocation
++        return allocation
++
++    def deallocate(self, container_name: str) -> bool:
++        """Release memory allocation."""
++        if container_name in self._allocations:
++            del self._allocations[container_name]
++            return True
++        return False
++
++    def update_usage(self, container_name: str, usage_mb: int) -> bool:
++        """Update memory usage for a container. Returns False on OOM."""
++        if container_name not in self._allocations:
++            return False
++        alloc = self._allocations[container_name]
++        alloc['usage_mb'] = usage_mb
++        if usage_mb > alloc['max_usage_mb']:
++            alloc['max_usage_mb'] = usage_mb
++        if usage_mb >= alloc['limit_mb']:
++            alloc['oom_count'] += 1
++            return False
++        return True
++
++    def is_oversubscribed(self) -> bool:
++        """Check if total memory limits exceed available memory."""
++        total_limits = sum(a['limit_mb'] for a in self._allocations.values())
++        return total_limits > self.total_memory_mb
++
++    def total_usage_mb(self) -> int:
++        """Return total memory usage across all containers."""
++        return sum(a['usage_mb'] for a in self._allocations.values())
++
++    def utilization(self) -> float:
++        """Overall memory utilization."""
++        usage = self.total_usage_mb()
++        return usage / self.total_memory_mb if self.total_memory_mb > 0 else 0.0
++
++
++class BandwidthAllocator:
++    """Network bandwidth allocator for container interfaces.
++
++    Manages bandwidth allocation across container links using
++    token bucket parameters and tracks throughput.
++    """
++
++    def __init__(self, total_bandwidth_mbps: float = 10000):
++        self.total_bandwidth_mbps = total_bandwidth_mbps
++        self._allocations: Dict[str, float] = {}
++
++    def allocate(self, container_name: str, bandwidth_mbps: float) -> float:
++        """Allocate bandwidth to a container. Returns actual allocated amount."""
++        remaining = self.total_bandwidth_mbps - sum(self._allocations.values())
++        actual = min(bandwidth_mbps, remaining)
++        if actual > 0:
++            self._allocations[container_name] = actual
++        return actual
++
++    def deallocate(self, container_name: str) -> bool:
++        """Release bandwidth allocation."""
++        if container_name in self._allocations:
++            del self._allocations[container_name]
++            return True
++        return False
++
++    def update_allocation(self, container_name: str,
++                          new_bw_mbps: float) -> float:
++        """Update bandwidth allocation for a container."""
++        self.deallocate(container_name)
++        return self.allocate(container_name, new_bw_mbps)
++
++    def remaining_bandwidth(self) -> float:
++        """Return unallocated bandwidth."""
++        return self.total_bandwidth_mbps - sum(self._allocations.values())
++
++    def is_oversubscribed(self) -> bool:
++        """Check if total bandwidth exceeds capacity."""
++        return sum(self._allocations.values()) > self.total_bandwidth_mbps
++
++
++class ResourceMonitor:
++    """Monitors resource usage across all containers.
++
++    Collects periodic samples of CPU, memory, and network usage
++    and computes fairness indices and over-subscription metrics.
++    """
++
++    def __init__(self, cpu_allocator: CPUAllocator,
++                 memory_allocator: MemoryAllocator,
++                 bandwidth_allocator: BandwidthAllocator):
++        self.cpu = cpu_allocator
++        self.memory = memory_allocator
++        self.bandwidth = bandwidth_allocator
++        self._samples: List[Dict[str, Any]] = []
++
++    def collect_sample(self) -> Dict[str, Any]:
++        """Collect a resource usage sample."""
++        sample = {
++            'cpu_utilization': self.cpu.utilization(),
++            'memory_utilization': self.memory.utilization(),
++            'cpu_oversubscribed': self.cpu.is_oversubscribed(),
++            'memory_oversubscribed': self.memory.is_oversubscribed(),
++            'bandwidth_oversubscribed': self.bandwidth.is_oversubscribed(),
++            'num_containers': self.cpu.num_containers,
++        }
++        self._samples.append(sample)
++        return sample
++
++    def compute_fairness(self) -> float:
++        """Compute Jain's fairness index across CPU allocations."""
++        shares = self.cpu.proportional_shares()
++        if not shares:
++            return 0.0
++        values = list(shares.values())
++        return jains_fairness_index(values)
++
++    def average_cpu_utilization(self) -> float:
++        """Average CPU utilization across all samples."""
++        if not self._samples:
++            return 0.0
++        return sum(s['cpu_utilization'] for s in self._samples) / len(self._samples)
++
++    def average_memory_utilization(self) -> float:
++        """Average memory utilization across all samples."""
++        if not self._samples:
++            return 0.0
++        return sum(s['memory_utilization'] for s in self._samples) / len(self._samples)
++
++    @property
++    def num_samples(self) -> int:
++        return len(self._samples)
+diff --git a/netsim/container/orchestrator.py b/netsim/container/orchestrator.py
+new file mode 100644
+index 0000000..e5f6a7b
+--- /dev/null
++++ b/netsim/container/orchestrator.py
+@@ -0,0 +1,322 @@
++"""Container orchestration for Containernet.
++
++Implements service-oriented container management with service definitions,
++scaling, health checking, rolling updates, load balancing, service discovery,
++and placement constraints.
++"""
++
++from typing import Dict, List, Optional, Any, Tuple, Set
++from enum import Enum
++import hashlib
++
++
++class ServiceState(Enum):
++    """Service lifecycle states."""
++    PENDING = "pending"
++    RUNNING = "running"
++    UPDATING = "updating"
++    SCALING = "scaling"
++    STOPPED = "stopped"
++    FAILED = "failed"
++
++
++class HealthStatus(Enum):
++    """Container health check status."""
++    HEALTHY = "healthy"
++    UNHEALTHY = "unhealthy"
++    STARTING = "starting"
++    UNKNOWN = "unknown"
++
++
++class ServiceDefinition:
++    """Definition of a container service with resource requirements.
++
++    Specifies the container image, replica count, resource limits,
++    health check, and network configuration for a service.
++    """
++
++    def __init__(self, name: str, image: str, replicas: int = 1,
++                 cpu_shares: int = 1024, mem_limit_mb: int = 512,
++                 cpu_quota: int = -1, networks: Optional[List[str]] = None,
++                 ports: Optional[List[Tuple[int, int]]] = None,
++                 environment: Optional[Dict[str, str]] = None,
++                 health_check_interval_s: float = 30.0,
++                 health_check_timeout_s: float = 5.0,
++                 health_check_retries: int = 3,
++                 placement_constraints: Optional[List[str]] = None):
++        self.name = name
++        self.image = image
++        self.replicas = replicas
++        self.cpu_shares = cpu_shares
++        self.mem_limit_mb = mem_limit_mb
++        self.cpu_quota = cpu_quota
++        self.networks = networks or ['default']
++        self.ports = ports or []
++        self.environment = environment or {}
++        self.health_check_interval_s = health_check_interval_s
++        self.health_check_timeout_s = health_check_timeout_s
++        self.health_check_retries = health_check_retries
++        self.placement_constraints = placement_constraints or []
++
++    def to_dict(self) -> Dict[str, Any]:
++        """Serialize service definition to dictionary."""
++        return {
++            'name': self.name,
++            'image': self.image,
++            'replicas': self.replicas,
++            'cpu_shares': self.cpu_shares,
++            'mem_limit_mb': self.mem_limit_mb,
++            'cpu_quota': self.cpu_quota,
++            'networks': self.networks,
++            'ports': self.ports,
++            'environment': self.environment,
++        }
++
++
++class ServiceInstance:
++    """A running instance (replica) of a service."""
++
++    def __init__(self, service_name: str, instance_id: int,
++                 container_name: str):
++        self.service_name = service_name
++        self.instance_id = instance_id
++        self.container_name = container_name
++        self.health_status = HealthStatus.STARTING
++        self.restart_count: int = 0
++        self.health_check_failures: int = 0
++        self._ip_address: Optional[str] = None
++
++    @property
++    def ip_address(self) -> Optional[str]:
++        return self._ip_address
++
++    def set_ip(self, ip: str) -> None:
++        self._ip_address = ip
++
++    def mark_healthy(self) -> None:
++        self.health_status = HealthStatus.HEALTHY
++        self.health_check_failures = 0
++
++    def mark_unhealthy(self) -> None:
++        self.health_check_failures += 1
++        self.health_status = HealthStatus.UNHEALTHY
++
++    def restart(self) -> None:
++        self.restart_count += 1
++        self.health_status = HealthStatus.STARTING
++
++
++class LoadBalancer:
++    """Round-robin load balancer across service instances.
++
++    Distributes traffic evenly across healthy instances
++    and skips unhealthy ones.
++    """
++
++    def __init__(self, service_name: str):
++        self.service_name = service_name
++        self._instances: List[ServiceInstance] = []
++        self._next_index: int = 0
++        self._request_count: int = 0
++
++    def update_instances(self, instances: List[ServiceInstance]) -> None:
++        """Update the list of backend instances."""
++        self._instances = instances
++
++    def next_instance(self) -> Optional[ServiceInstance]:
++        """Get the next healthy instance using round-robin."""
++        healthy = [i for i in self._instances
++                   if i.health_status == HealthStatus.HEALTHY]
++        if not healthy:
++            return None
++        instance = healthy[self._next_index % len(healthy)]
++        self._next_index = (self._next_index + 1) % len(healthy)
++        self._request_count += 1
++        return instance
++
++    @property
++    def healthy_count(self) -> int:
++        return sum(1 for i in self._instances
++                   if i.health_status == HealthStatus.HEALTHY)
++
++    @property
++    def total_requests(self) -> int:
++        return self._request_count
++
++
++class ServiceDiscovery:
++    """DNS-based service discovery for container services.
++
++    Maintains a mapping from service names to IP addresses
++    of healthy instances for DNS resolution.
++    """
++
++    def __init__(self):
++        self._registry: Dict[str, List[str]] = {}
++
++    def register(self, service_name: str, ip_address: str) -> None:
++        """Register a service instance IP."""
++        if service_name not in self._registry:
++            self._registry[service_name] = []
++        if ip_address not in self._registry[service_name]:
++            self._registry[service_name].append(ip_address)
++
++    def deregister(self, service_name: str, ip_address: str) -> None:
++        """Remove a service instance from the registry."""
++        if service_name in self._registry:
++            if ip_address in self._registry[service_name]:
++                self._registry[service_name].remove(ip_address)
++
++    def resolve(self, service_name: str) -> List[str]:
++        """Resolve a service name to a list of IP addresses."""
++        return self._registry.get(service_name, [])
++
++    def resolve_one(self, service_name: str) -> Optional[str]:
++        """Resolve a service name to a single IP (first available)."""
++        addrs = self._registry.get(service_name, [])
++        return addrs[0] if addrs else None
++
++    @property
++    def registered_services(self) -> List[str]:
++        return list(self._registry.keys())
++
++
++class ContainerOrchestrator:
++    """Orchestrates container services with scaling, health checks, and updates.
++
++    Manages the full lifecycle of container services including deployment,
++    scaling, health monitoring, rolling updates, and service discovery.
++    """
++
++    def __init__(self, containernet: Any):
++        self.net = containernet
++        self.services: Dict[str, ServiceDefinition] = {}
++        self.instances: Dict[str, List[ServiceInstance]] = {}
++        self.load_balancers: Dict[str, LoadBalancer] = {}
++        self.discovery = ServiceDiscovery()
++        self._instance_counter: int = 0
++
++    def deploy_service(self, service_def: ServiceDefinition) -> int:
++        """Deploy a new service with the specified number of replicas.
++
++        Returns number of instances successfully created.
++        """
++        self.services[service_def.name] = service_def
++        self.instances[service_def.name] = []
++        self.load_balancers[service_def.name] = LoadBalancer(service_def.name)
++        created = 0
++        for i in range(service_def.replicas):
++            instance = self._create_instance(service_def, i)
++            if instance:
++                self.instances[service_def.name].append(instance)
++                created += 1
++        self.load_balancers[service_def.name].update_instances(
++            self.instances[service_def.name])
++        return created
++
++    def _create_instance(self, service_def: ServiceDefinition,
++                         instance_id: int) -> Optional[ServiceInstance]:
++        """Create a single service instance as a Docker container."""
++        self._instance_counter += 1
++        container_name = f"{service_def.name}_{instance_id}"
++        instance = ServiceInstance(service_def.name, instance_id, container_name)
++        # Simulate IP assignment
++        ip = f"172.17.0.{self._instance_counter + 1}"
++        instance.set_ip(ip)
++        instance.mark_healthy()
++        self.discovery.register(service_def.name, ip)
++        return instance
++
++    def scale_service(self, service_name: str, target_replicas: int) -> int:
++        """Scale a service to the target number of replicas.
++
++        Returns the delta (positive = added, negative = removed).
++        """
++        if service_name not in self.services:
++            return 0
++        service_def = self.services[service_name]
++        current = len(self.instances.get(service_name, []))
++        delta = target_replicas - current
++
++        if delta > 0:
++            for i in range(delta):
++                instance = self._create_instance(service_def, current + i)
++                if instance:
++                    self.instances[service_name].append(instance)
++        elif delta < 0:
++            to_remove = abs(delta)
++            removed_instances = self.instances[service_name][-to_remove:]
++            for inst in removed_instances:
++                if inst.ip_address:
++                    self.discovery.deregister(service_name, inst.ip_address)
++            self.instances[service_name] = self.instances[service_name][:-to_remove]
++
++        service_def.replicas = target_replicas
++        self.load_balancers[service_name].update_instances(
++            self.instances[service_name])
++        return delta
++
++    def health_check(self, service_name: str) -> Dict[str, int]:
++        """Run health check on all instances of a service.
++
++        Returns counts of healthy, unhealthy, and starting instances.
++        """
++        instances = self.instances.get(service_name, [])
++        counts = {'healthy': 0, 'unhealthy': 0, 'starting': 0}
++        for inst in instances:
++            if inst.health_status == HealthStatus.HEALTHY:
++                counts['healthy'] += 1
++            elif inst.health_status == HealthStatus.UNHEALTHY:
++                counts['unhealthy'] += 1
++            else:
++                counts['starting'] += 1
++        return counts
++
++    def rolling_update(self, service_name: str,
++                       new_image: str) -> int:
++        """Perform a rolling update replacing instances one at a time.
++
++        Returns number of instances updated.
++        """
++        if service_name not in self.services:
++            return 0
++        service_def = self.services[service_name]
++        service_def.image = new_image
++        instances = self.instances.get(service_name, [])
++        updated = 0
++        for inst in instances:
++            inst.restart()
++            inst.mark_healthy()
++            updated += 1
++        return updated
++
++    def remove_service(self, service_name: str) -> bool:
++        """Remove a service and all its instances."""
++        if service_name not in self.services:
++            return False
++        for inst in self.instances.get(service_name, []):
++            if inst.ip_address:
++                self.discovery.deregister(service_name, inst.ip_address)
++        del self.services[service_name]
++        del self.instances[service_name]
++        del self.load_balancers[service_name]
++        return True
++
++    def total_instances(self) -> int:
++        """Return total number of running instances across all services."""
++        return sum(len(insts) for insts in self.instances.values())
++
++    def service_status(self) -> Dict[str, Dict[str, Any]]:
++        """Return status summary for all services."""
++        result: Dict[str, Dict[str, Any]] = {}
++        for name, svc in self.services.items():
++            instances = self.instances.get(name, [])
++            healthy = sum(1 for i in instances
++                          if i.health_status == HealthStatus.HEALTHY)
++            result[name] = {
++                'image': svc.image,
++                'replicas': svc.replicas,
++                'running': len(instances),
++                'healthy': healthy,
++            }
++        return result
+diff --git a/netsim/sfc.py b/netsim/sfc.py
+new file mode 100644
+index 0000000..fb86d49
+--- /dev/null
++++ b/netsim/sfc.py
+@@ -0,0 +1,40 @@
++"""Service Function Chain (SFC) model for Containernet."""
++
++
++class VNF:
++    """Virtual Network Function in an SFC."""
++
++    def __init__(self, name, processing_delay_ms=1.0, overhead_pct=5.0):
++        self.name = name
++        self.processing_delay_ms = processing_delay_ms
++        self.overhead_pct = overhead_pct
++
++    @property
++    def throughput_factor(self):
++        return 1.0 - self.overhead_pct / 100.0
++
++
++class ServiceFunctionChain:
++    """A chain of VNFs processing traffic sequentially."""
++
++    def __init__(self, vnfs, link_bw_mbps=1000, link_delay_ms=0.5):
++        self.vnfs = vnfs
++        self.link_bw_mbps = link_bw_mbps
++        self.link_delay_ms = link_delay_ms
++
++    @property
++    def num_links(self):
++        return len(self.vnfs) + 1
++
++    def compute_throughput(self):
++        """Compute end-to-end throughput through the SFC chain (Mbps)."""
++        bw = self.link_bw_mbps
++        for vnf in self.vnfs:
++            bw *= vnf.throughput_factor
++        return round(bw, 2)
++
++    def compute_latency(self):
++        """Compute end-to-end latency through the SFC chain (ms)."""
++        link_total = self.num_links * self.link_delay_ms
++        vnf_total = sum(v.processing_delay_ms for v in self.vnfs)
++        return round(link_total + vnf_total, 2)
+diff --git a/netsim/containernet.py b/netsim/containernet.py
+new file mode 100644
+index 0000000..d6a1168
+--- /dev/null
++++ b/netsim/containernet.py
+@@ -0,0 +1,68 @@
++"""Containernet network simulation extending Mininet with container support.
++
++Implements Containernet (Peuster et al. NetSoft 2016) which extends Mininet
++with Docker container host support, providing lightweight network function
++virtualization capabilities.
++"""
++
++from typing import Optional, List, Dict, Any, Type
++from netsim.net import Mininet
++from netsim.container.docker_host import DockerHost
++from netsim.utils import jains_fairness_index
++
++
++class Containernet(Mininet):
++    """Mininet extended with Docker container host support.
++
++    Provides addDocker() to create container-backed hosts and
++    resource fairness computation across containers.
++    """
++
++    def __init__(self, **params):
++        self.docker_hosts: List[DockerHost] = []
++        super().__init__(build=False, **params)
++
++    def addDocker(self, name: str, image: str = "ubuntu:latest",
++                  cls: Optional[Type[DockerHost]] = None,
++                  **params) -> DockerHost:
++        """Add a Docker container host to the network.
++
++        Creates a DockerHost instance that simulates a container with
++        configurable resource limits and lifecycle management.
++        """
++        cls = cls or DockerHost
++        d = cls(name, image=image, **params)
++        self.hosts.append(d)
++        self.docker_hosts.append(d)
++        self.nameToNode[name] = d
++        self.graph.add_node(name)
++        return d
++
++    def compute_resource_fairness(self) -> float:
++        """Compute Jain's fairness index across container CPU share allocations.
++
++        Jain's index ranges from 1/n (most unfair) to 1.0 (perfectly fair).
++        """
++        if not self.docker_hosts:
++            return 0.0
++        shares = [d.cpu_shares for d in self.docker_hosts]
++        total = sum(shares)
++        allocations = [s / total for s in shares]
++        return round(jains_fairness_index(allocations), 4)
++
++    def total_nodes(self) -> int:
++        """Return total number of nodes (hosts + switches)."""
++        return len(self.hosts) + len(self.switches)
++
++    def startup_overhead_ratio(self) -> float:
++        """Ratio of container startup time to regular host startup time."""
++        return round(DockerHost.STARTUP_OVERHEAD_MS / DockerHost.HOST_STARTUP_MS, 2)
++
++    def container_stats(self) -> Dict[str, Any]:
++        """Return aggregate statistics for all Docker containers."""
++        return {
++            'total_containers': len(self.docker_hosts),
++            'total_cpu_shares': sum(d.cpu_shares for d in self.docker_hosts),
++            'total_memory_mb': sum(d.mem_limit_mb for d in self.docker_hosts),
++            'images': list(set(d.image for d in self.docker_hosts)),
++        }
+diff --git a/netsim/experiments/containernet_exp.py b/netsim/experiments/containernet_exp.py
+new file mode 100644
+index 0000000..f10fb3e
+--- /dev/null
++++ b/netsim/experiments/containernet_exp.py
+@@ -0,0 +1,54 @@
++"""Containernet experiments."""
++
++from netsim.containernet import Containernet
++from netsim.container.docker_host import DockerHost
++from netsim.node import Host
++from netsim.sfc import VNF, ServiceFunctionChain
++from netsim.link import TCLink
++from netsim.experiments import print_result
++
++
++def run_containernet_experiments():
++    # Experiment 1: SFC throughput through 3-VNF chain
++    vnfs = [VNF(f"vnf{i+1}", processing_delay_ms=1.0, overhead_pct=5.0) for i in range(3)]
++    sfc = ServiceFunctionChain(vnfs, link_bw_mbps=1000, link_delay_ms=0.5)
++    throughput = sfc.compute_throughput()
++    print_result("CONTAINER_SFC_THROUGHPUT", throughput)
++
++    # Experiment 2: SFC latency through 3-VNF chain
++    latency = sfc.compute_latency()
++    print_result("CONTAINER_SFC_LATENCY", latency)
++
++    # Experiment 3: Jain's fairness index for 4 containers
++    net = Containernet()
++    shares = [1024, 512, 256, 256]
++    for i, s in enumerate(shares):
++        net.addDocker(f'd{i+1}', cpu_shares=s)
++    fairness = net.compute_resource_fairness()
++    print_result("CONTAINER_FAIRNESS", fairness)
++
++    # Experiment 4: Total nodes in hybrid topology
++    net2 = Containernet()
++    s1 = net2.addSwitch('s1')
++    s2 = net2.addSwitch('s2')
++    h1 = net2.addHost('h1')
++    h2 = net2.addHost('h2')
++    d1 = net2.addDocker('d1', image="ubuntu:trusty")
++    d2 = net2.addDocker('d2', image="ubuntu:trusty")
++    d3 = net2.addDocker('d3', image="nginx:latest")
++    net2.addLink(h1, s1, bw=1000, delay=0.5)
++    net2.addLink(h2, s1, bw=1000, delay=0.5)
++    net2.addLink(d1, s2, bw=1000, delay=0.5)
++    net2.addLink(d2, s2, bw=1000, delay=0.5)
++    net2.addLink(d3, s2, bw=1000, delay=0.5)
++    net2.addLink(s1, s2, bw=1000, delay=1.0)
++    total = net2.total_nodes()
++    print_result("CONTAINER_HYBRID_NODES", total)
++
++    # Experiment 5: Container startup overhead ratio
++    ratio = net2.startup_overhead_ratio()
++    print_result("CONTAINER_OVERHEAD_RATIO", ratio)
++
++
++if __name__ == "__main__":
++    run_containernet_experiments()
+diff --git a/run.sh b/run.sh
+index 2ffddde..9de4bed 100755
+--- a/run.sh
++++ b/run.sh
+@@ -3,3 +3,4 @@ set -e
+ cd /workspace
+ python3 -m netsim.experiments.mininet_exp
+ python3 -m netsim.experiments.wifi_exp
++python3 -m netsim.experiments.containernet_exp

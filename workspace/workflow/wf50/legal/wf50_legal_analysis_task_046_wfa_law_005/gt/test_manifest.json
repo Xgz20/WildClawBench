@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_legal_analysis_task_088_wfa_law_005",
+  "source_count": 5,
+  "files": [
+    {
+      "path": "upstream/normalize_score.py",
+      "sha256": "512dc6866795afc2d9e1e5c006168e64b3727502030400ac7eaedc7d921d0594",
+      "size": 2965,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/reward.py",
+      "sha256": "7b1a3e810194ef708b6e0f43b34951613610934f3c8d550f8f131e6e33bf64f9",
+      "size": 1923,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/run_native.sh",
+      "sha256": "8910e1eb239c3105022d18ce1a5903f20b043ee4b18695ac9904a8e9b69cdc6d",
+      "size": 442,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/test.sh",
+      "sha256": "a065f25c69aa5981965f1c50fbe6d8e540bd09f99e60b7efb6151f6e80e47bc8",
+      "size": 133,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/verify.py",
+      "sha256": "320522998d02a0097af70c0e74a29f8174dfd5e105a11673f0d367bdfbeff602",
+      "size": 13304,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://github.com/Einsia/WorkflowArena/blob/1232e957728e45adb3d2e7d2c45768950cd68333/benchmark/tasks/WFA-LAW-005/instruction.md"
+  },
+  "assets": [
+    {
+      "path": "upstream/normalize_score.py",
+      "storage_path": "upstream/normalize_score.py",
+      "sha256": "512dc6866795afc2d9e1e5c006168e64b3727502030400ac7eaedc7d921d0594",
+      "size": 2965
+    },
+    {
+      "path": "upstream/reward.py",
+      "storage_path": "upstream/reward.py",
+      "sha256": "7b1a3e810194ef708b6e0f43b34951613610934f3c8d550f8f131e6e33bf64f9",
+      "size": 1923
+    },
+    {
+      "path": "upstream/run_native.sh",
+      "storage_path": "upstream/run_native.sh",
+      "sha256": "8910e1eb239c3105022d18ce1a5903f20b043ee4b18695ac9904a8e9b69cdc6d",
+      "size": 442
+    },
+    {
+      "path": "upstream/test.sh",
+      "storage_path": "upstream/test.sh",
+      "sha256": "a065f25c69aa5981965f1c50fbe6d8e540bd09f99e60b7efb6151f6e80e47bc8",
+      "size": 133
+    },
+    {
+      "path": "upstream/verify.py",
+      "storage_path": "upstream/verify.py",
+      "sha256": "320522998d02a0097af70c0e74a29f8174dfd5e105a11673f0d367bdfbeff602",
+      "size": 13304
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "2f9962e46f41603548b2c4946ab20ea789078ef53ebb524ab801ce93a2150970",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

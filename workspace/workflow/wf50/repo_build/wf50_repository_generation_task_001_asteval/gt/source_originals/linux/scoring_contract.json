@@ -1,0 +1,21 @@
+{
+  "schema_version": "dynamic-workflow-private-test-binding/v1",
+  "task_id": "dynamic_workflow_repository_generation_task_002_asteval",
+  "grading_type": "automated",
+  "hidden_asset_count": 2,
+  "path_aliases": {},
+  "private_sha256": {
+    "grader.py": "34752972b3c1bbafc704e8701a03afb58f69547cdf86467e9726264affbe48fd",
+    "hidden_test_bootstrap.py": "26c7983b6cdd0b6a16d7e1aa9f1c7a20759d11626dce09ff70da2dd3e5f4260e",
+    "run_tests.py": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+    "source_originals/grader.py": "05064499a17718885d2a2084f2499701b4f47de04ceac4a64faedd1bbd5aed5d",
+    "native.py": "d980f0e7ac1ef0d1d0673e800553955d200b8e7a6aefebacbc9cea44d2f0513f",
+    "score-contract.json": "0bfc5cc9734b4ba9cda6a6cd36730e5d31abf2abc9109771311a172ee7b3a000",
+    "hidden_tests/tests/test_asteval.py": "be4bd83a98898c7ce38e010d0f97dbf62c00bddf27168082dc7c96d882b97373",
+    "hidden_tests/tests/test_asteval_orig.py": "6353fb3f09933c7abf57612488bb238ccb06e0523c25a99ecebd8c2985c308d8",
+    "upstream/test_case_count.txt": "dfe62e836a0a6f2633422230c81287700a56e2639652c73f264e6562220c207a",
+    "upstream/test_commands.json": "f902e9c2b50ea1dfc8e683b73b62149293bfb08f66db0bbe958e1ad987e671c6",
+    "upstream/test_files.json": "af7f0b2bd342822f2fa8e6a9fda610570f911f30d3108379ea4184c0866727c3"
+  },
+  "original_scoring_formula_preserved": true
+}

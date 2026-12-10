@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-SWE-014",
+  "family": "WorkflowArenaSWE",
+  "score_family": "WFA-SWE-CHAIN",
+  "score_keys": [
+    "required_recall",
+    "regression_precision"
+  ],
+  "test_timeout_seconds": 5200,
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "runtime_backend": "windows-native"
+}

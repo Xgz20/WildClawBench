@@ -30,7 +30,7 @@ def maintained_releases(repo: Path, *, scenario: str | None = None,
                         include_archived_documents: bool = False) -> dict[str, dict]:
     result = {}
     for entry in library(repo)["datasets"].values():
-        if (entry["scene"] in {"general", "legal"} and "e2e" in entry["modes"]
+        if (entry["scene"] in {"general", "legal", "workflow"} and "e2e" in entry["modes"]
                 and (scenario is None or entry["scene"] == scenario)):
             for release in releases(repo, entry, include_archived_documents=include_archived_documents):
                 result[release["id"]] = release["manifest"]

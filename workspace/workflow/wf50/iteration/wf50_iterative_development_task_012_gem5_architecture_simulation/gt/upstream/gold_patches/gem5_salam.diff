@@ -1,0 +1,1401 @@
+diff --git a/hw_accelerator.py b/hw_accelerator.py
+new file mode 100644
+index 0000000..35650b0
+--- /dev/null
++++ b/hw_accelerator.py
+@@ -0,0 +1,392 @@
++"""Hardware accelerator cluster for gem5-SALAM.
++
++Provides:
++- HWAccelerator: SPM + DMA + Compute engine cluster
++- MMIOInterface: Memory-mapped I/O for CPU-accelerator communication
++- CycleSimulator: Clock-by-clock execution of scheduled operations
++- Runs GEMM kernel by executing IR basic blocks with proper loop counts
++- Reports total cycles, scheduling efficiency, and FU utilization
++"""
++
++from llvm_interface import IRParser, Instruction
++from scheduler import ListScheduler, compute_ideal_schedule_length
++from sim_engine import EventQueue, Stats
++
++
++class MMIOInterface:
++    """Memory-Mapped I/O interface for CPU-accelerator communication.
++
++    Register map:
++    - 0x00: CONTROL (write 1=start, read: 0=idle/1=busy/2=done)
++    - 0x04: STATUS  (0=idle, 1=running, 2=complete, 3=error)
++    - 0x08: ARG0    (first argument / input address)
++    - 0x0C: ARG1    (second argument / output address)
++    - 0x10: ARG2    (third argument / size)
++    - 0x14: ARG3    (fourth argument / config)
++    - 0x18: RESULT0 (first result value)
++    - 0x1C: RESULT1 (second result value)
++    - 0x20: DMA_SRC (DMA source address)
++    - 0x24: DMA_DST (DMA destination address)
++    - 0x28: DMA_LEN (DMA transfer length)
++    - 0x2C: DMA_CTL (DMA control: 1=start transfer)
++    """
++
++    # Register offsets
++    REG_CONTROL = 0x00
++    REG_STATUS = 0x04
++    REG_ARG0 = 0x08
++    REG_ARG1 = 0x0C
++    REG_ARG2 = 0x10
++    REG_ARG3 = 0x14
++    REG_RESULT0 = 0x18
++    REG_RESULT1 = 0x1C
++    REG_DMA_SRC = 0x20
++    REG_DMA_DST = 0x24
++    REG_DMA_LEN = 0x28
++    REG_DMA_CTL = 0x2C
++
++    STATUS_IDLE = 0
++    STATUS_RUNNING = 1
++    STATUS_COMPLETE = 2
++    STATUS_ERROR = 3
++
++    def __init__(self):
++        self.registers = {
++            self.REG_CONTROL: 0,
++            self.REG_STATUS: self.STATUS_IDLE,
++            self.REG_ARG0: 0,
++            self.REG_ARG1: 0,
++            self.REG_ARG2: 0,
++            self.REG_ARG3: 0,
++            self.REG_RESULT0: 0,
++            self.REG_RESULT1: 0,
++            self.REG_DMA_SRC: 0,
++            self.REG_DMA_DST: 0,
++            self.REG_DMA_LEN: 0,
++            self.REG_DMA_CTL: 0,
++        }
++        self.start_triggered = False
++        self.dma_triggered = False
++
++    def write(self, offset, value):
++        """CPU writes to MMIO register."""
++        if offset in self.registers:
++            self.registers[offset] = value
++            if offset == self.REG_CONTROL and value == 1:
++                self.start_triggered = True
++                self.registers[self.REG_STATUS] = self.STATUS_RUNNING
++            elif offset == self.REG_DMA_CTL and value == 1:
++                self.dma_triggered = True
++
++    def read(self, offset):
++        """CPU reads from MMIO register."""
++        return self.registers.get(offset, 0)
++
++    def is_start_triggered(self):
++        """Check and clear start trigger."""
++        if self.start_triggered:
++            self.start_triggered = False
++            return True
++        return False
++
++    def set_complete(self, result0=0, result1=0):
++        """Mark accelerator as complete with results."""
++        self.registers[self.REG_STATUS] = self.STATUS_COMPLETE
++        self.registers[self.REG_RESULT0] = result0
++        self.registers[self.REG_RESULT1] = result1
++
++    def poll_done(self):
++        """Check if accelerator is done (for CPU polling)."""
++        return self.registers[self.REG_STATUS] == self.STATUS_COMPLETE
++
++
++class CycleSimulator:
++    """Clock-by-clock cycle simulator for scheduled operations.
++
++    Executes a pre-computed schedule cycle by cycle:
++    - Tracks FU occupation per cycle
++    - Models result forwarding between operations
++    - Validates resource constraints
++    - Reports per-cycle utilization
++    """
++
++    def __init__(self, alu_count=2, mul_count=1, mem_count=1):
++        self.alu_count = alu_count
++        self.mul_count = mul_count
++        self.mem_count = mem_count
++
++    def simulate(self, block, schedule):
++        """Simulate schedule execution cycle by cycle.
++
++        schedule: list of (inst_idx, start_cycle, end_cycle)
++        Returns detailed per-cycle utilization report.
++        """
++        if not schedule:
++            return {"total_cycles": 0, "utilization": {}}
++
++        total_cycles = max(end for _, _, end in schedule)
++
++        # Track per-cycle FU usage
++        alu_usage = [0] * (total_cycles + 1)
++        mul_usage = [0] * (total_cycles + 1)
++        mem_usage = [0] * (total_cycles + 1)
++
++        for inst_idx, start, end in schedule:
++            inst = block.instructions[inst_idx]
++            for cycle in range(start, end):
++                if cycle < len(alu_usage):
++                    if inst.inst_type in ("alu", "phi", "branch"):
++                        alu_usage[cycle] += 1
++                    elif inst.inst_type == "mul":
++                        mul_usage[cycle] += 1
++                    elif inst.inst_type in ("mem_load", "mem_store"):
++                        mem_usage[cycle] += 1
++
++        # Compute utilization
++        alu_busy = sum(1 for u in alu_usage if u > 0)
++        mul_busy = sum(1 for u in mul_usage if u > 0)
++        mem_busy = sum(1 for u in mem_usage if u > 0)
++
++        return {
++            "total_cycles": total_cycles,
++            "alu_busy_cycles": alu_busy,
++            "mul_busy_cycles": mul_busy,
++            "mem_busy_cycles": mem_busy,
++            "alu_utilization": alu_busy / total_cycles * 100 if total_cycles > 0 else 0,
++            "mul_utilization": mul_busy / total_cycles * 100 if total_cycles > 0 else 0,
++            "mem_utilization": mem_busy / total_cycles * 100 if total_cycles > 0 else 0,
++        }
++
++
++class SPM:
++    """Scratchpad Memory for SALAM accelerator.
++
++    Single-cycle access, configurable size.
++    """
++
++    def __init__(self, size_bytes=8192):
++        self.size_bytes = size_bytes
++        self.latency = 1  # cycles
++        self.reads = 0
++        self.writes = 0
++
++    def read(self, size):
++        self.reads += 1
++        return self.latency
++
++    def write(self, size):
++        self.writes += 1
++        return self.latency
++
++    def get_bandwidth_util(self, total_cycles):
++        """Return bandwidth utilization as percentage."""
++        total_accesses = self.reads + self.writes
++        if total_cycles == 0:
++            return 0.0
++        return (total_accesses / total_cycles) * 100.0
++
++
++class DMAUnit:
++    """DMA unit for SALAM accelerator cluster."""
++
++    SETUP_CYCLES = 10
++    BANDWIDTH = 16  # bytes per cycle
++
++    def __init__(self):
++        self.transfers = 0
++
++    def transfer(self, size_bytes):
++        """Transfer data. Returns cycles."""
++        self.transfers += 1
++        return self.SETUP_CYCLES + (size_bytes + self.BANDWIDTH - 1) // self.BANDWIDTH
++
++
++class HWAccelerator:
++    """SALAM hardware accelerator cluster.
++
++    Components:
++    - SPM: 8KB scratchpad (1-cycle access)
++    - DMA: 16 B/cycle bandwidth, 10-cycle setup
++    - Compute: Configurable functional units (ALU, MUL, MEM)
++    - MMIO: Control interface for CPU interaction
++    - CycleSimulator: Detailed execution modeling
++
++    Executes GEMM by:
++    1. DMA input matrices A, B into SPM
++    2. Execute IR basic blocks with proper loop iteration counts
++    3. DMA output matrix C from SPM
++    """
++
++    def __init__(self, alu_count=2, mul_count=1, mem_count=1,
++                 spm_size=8192, n=4):
++        self.spm = SPM(spm_size)
++        self.dma = DMAUnit()
++        self.scheduler = ListScheduler(alu_count=alu_count,
++                                        mul_count=mul_count,
++                                        mem_count=mem_count)
++        self.mmio = MMIOInterface()
++        self.cycle_sim = CycleSimulator(alu_count, mul_count, mem_count)
++        self.n = n  # Matrix dimension
++
++    def run_gemm(self, ir_blocks):
++        """Run GEMM on the accelerator.
++
++        Executes the IR blocks with proper loop iteration counts
++        for an NxN matrix multiply.
++
++        Returns dict with total_cycles, scheduling_efficiency,
++        and per-FU utilization.
++        """
++        N = self.n
++        blocks = IRParser.parse(ir_blocks)
++        block_map = {bb.name: bb for bb in blocks}
++
++        # Compute iteration counts for each basic block
++        iteration_counts = {
++            "entry": 1,
++            "outer_header": N + 1,
++            "middle_header": N * (N + 1),
++            "inner_body": N * N * N,
++            "inner_exit": N * N,
++            "outer_latch": N,
++            "exit": 1,
++        }
++
++        # Signal start via MMIO
++        self.mmio.write(MMIOInterface.REG_ARG0, N)
++        self.mmio.write(MMIOInterface.REG_CONTROL, 1)
++
++        # DMA load phase
++        a_size = N * N * 4
++        b_size = N * N * 4
++        dma_load_cycles = self.dma.transfer(a_size) + self.dma.transfer(b_size)
++
++        # Compute phase: schedule each block * iteration count
++        total_compute_cycles = 0
++        total_ideal_cycles = 0
++        total_alu_busy = 0
++        total_mul_busy = 0
++        total_mem_busy = 0
++
++        for bb in blocks:
++            count = iteration_counts.get(bb.name, 1)
++            if count == 0:
++                continue
++
++            # Schedule this block once to get per-invocation cycles
++            cycles_per, schedule = self.scheduler.schedule_block(bb)
++            ideal_per = compute_ideal_schedule_length(bb)
++
++            total_compute_cycles += cycles_per * count
++            total_ideal_cycles += ideal_per * count
++
++            # Accumulate FU utilization
++            for entry in schedule:
++                idx, start, end = entry
++                inst = bb.instructions[idx]
++                lat = inst.latency
++                if inst.inst_type in ("alu", "phi", "branch"):
++                    total_alu_busy += lat * count
++                elif inst.inst_type == "mul":
++                    total_mul_busy += lat * count
++                elif inst.inst_type in ("mem_load", "mem_store"):
++                    total_mem_busy += lat * count
++                    # Track SPM accesses
++                    if inst.inst_type == "mem_load":
++                        self.spm.reads += count
++                    else:
++                        self.spm.writes += count
++
++        # DMA store phase
++        c_size = N * N * 4
++        dma_store_cycles = self.dma.transfer(c_size)
++
++        # Total cycles
++        total_cycles = dma_load_cycles + total_compute_cycles + dma_store_cycles
++
++        # Scheduling efficiency
++        if total_compute_cycles > 0:
++            scheduling_efficiency = (total_ideal_cycles / total_compute_cycles) * 100.0
++        else:
++            scheduling_efficiency = 100.0
++
++        # FU utilization
++        alu_count = self.scheduler.units["alu"].count
++        mul_count = self.scheduler.units["mul"].count
++        mem_count = self.scheduler.units["mem"].count
++
++        alu_util = (total_alu_busy / (total_compute_cycles * alu_count) * 100.0
++                    if total_compute_cycles > 0 else 0.0)
++        mul_util = (total_mul_busy / (total_compute_cycles * mul_count) * 100.0
++                    if total_compute_cycles > 0 else 0.0)
++        mem_util = (total_mem_busy / (total_compute_cycles * mem_count) * 100.0
++                    if total_compute_cycles > 0 else 0.0)
++
++        # SPM bandwidth utilization
++        spm_bw = self.spm.get_bandwidth_util(total_compute_cycles)
++
++        # Signal completion via MMIO
++        self.mmio.set_complete(result0=total_cycles, result1=total_compute_cycles)
++
++        return {
++            "total_cycles": total_cycles,
++            "dma_load_cycles": dma_load_cycles,
++            "compute_cycles": total_compute_cycles,
++            "dma_store_cycles": dma_store_cycles,
++            "scheduling_efficiency": round(scheduling_efficiency, 4),
++            "alu_utilization": round(alu_util, 4),
++            "mul_utilization": round(mul_util, 4),
++            "mem_utilization": round(mem_util, 4),
++            "spm_bandwidth": round(spm_bw, 4),
++        }
++
++
++def run_salam_experiments():
++    """Run gem5-SALAM paper experiments."""
++    from workloads import gemm_ir_blocks
++
++    # Configure accelerator: 2 ALUs, 1 multiplier, 1 memory unit
++    accel = HWAccelerator(alu_count=2, mul_count=1, mem_count=1,
++                          spm_size=8192, n=4)
++
++    results = accel.run_gemm(gemm_ir_blocks)
++
++    print(f"total_cycles: {results['total_cycles']}")
++    print(f"scheduling_efficiency: {results['scheduling_efficiency']}")
++    print(f"alu_utilization: {results['alu_utilization']}")
++    print(f"mul_utilization: {results['mul_utilization']}")
++    print(f"mem_utilization: {results['mem_utilization']}")
++    print(f"spm_bandwidth: {results['spm_bandwidth']}")
++
++
++if __name__ == "__main__":
++    run_salam_experiments()
++
++    # Additional tests for MMIO and CycleSimulator
++    from workloads import gemm_ir_blocks
++    from llvm_interface import IRParser
++
++    # Test MMIO Interface
++    mmio = MMIOInterface()
++    mmio.write(MMIOInterface.REG_ARG0, 0x1000)
++    mmio.write(MMIOInterface.REG_ARG1, 0x2000)
++    mmio.write(MMIOInterface.REG_ARG2, 256)
++    assert mmio.read(MMIOInterface.REG_ARG0) == 0x1000
++    assert mmio.read(MMIOInterface.REG_STATUS) == MMIOInterface.STATUS_IDLE
++    mmio.write(MMIOInterface.REG_CONTROL, 1)
++    assert mmio.read(MMIOInterface.REG_STATUS) == MMIOInterface.STATUS_RUNNING
++    print("MMIO interface test passed")
++
++    # Test CycleSimulator
++    blocks = IRParser.parse(gemm_ir_blocks)
++    cs = CycleSimulator(alu_count=2, mul_count=1, mem_count=1)
++    ls = ListScheduler(alu_count=2, mul_count=1, mem_count=1)
++    inner_body = blocks[3]  # inner_body block
++    cycles, schedule = ls.schedule_block(inner_body)
++    sim_result = cs.simulate(inner_body, schedule)
++    print(f"CycleSimulator: {sim_result['total_cycles']} cycles")
++    print(f"  ALU util: {sim_result['alu_utilization']:.1f}%")
++    print(f"  MUL util: {sim_result['mul_utilization']:.1f}%")
++    print(f"  MEM util: {sim_result['mem_utilization']:.1f}%")
++
++    print("hw_accelerator full test passed.")
+diff --git a/llvm_interface.py b/llvm_interface.py
+new file mode 100644
+index 0000000..b11d648
+--- /dev/null
++++ b/llvm_interface.py
+@@ -0,0 +1,430 @@
++"""LLVM IR parser and instruction representation for gem5-SALAM.
++
++Provides complete LLVM IR processing:
++- Instruction: Represents a single LLVM IR instruction with dependencies
++- BasicBlock: Collection of instructions forming a basic block
++- IRParser: Parses simplified LLVM IR basic blocks from workload definitions
++- CDFGBuilder: Builds Control+Data Flow Graph from parsed IR
++- Dependency tracking in SSA form
++
++Supports instruction types:
++- Arithmetic: add, sub, mul, div (integer and float)
++- Comparison: icmp, fcmp
++- Memory: load, store, getelementptr
++- Control: br, phi, ret, call
++- Cast: sext, zext, trunc, bitcast
++"""
++
++
++class Instruction:
++    """Represents a single LLVM IR instruction.
++
++    Attributes:
++        op: Operation (add, mul, load, store, br, phi, icmp, ret, etc.)
++        dst: Destination register (SSA name, e.g., '%acc')
++        srcs: Source operands (list of SSA names)
++        inst_type: Functional unit type (alu, mul, mem_load, mem_store, branch, phi)
++        latency: Execution latency in cycles
++        scheduled_cycle: Cycle when scheduled (-1 if not yet)
++        completed_cycle: Cycle when result is available (-1 if not yet)
++    """
++
++    # Default latencies by functional unit type
++    LATENCIES = {
++        "alu": 1,
++        "mul": 3,
++        "mem_load": 1,   # SPM latency (1 cycle)
++        "mem_store": 1,  # SPM latency (1 cycle)
++        "branch": 1,
++        "phi": 0,        # PHI nodes resolve instantly
++    }
++
++    # Map opcodes to instruction types
++    TYPE_MAP = {
++        "add": "alu", "sub": "alu", "and": "alu", "or": "alu",
++        "xor": "alu", "shl": "alu", "lshr": "alu", "ashr": "alu",
++        "icmp": "alu", "fcmp": "alu",
++        "sext": "alu", "zext": "alu", "trunc": "alu", "bitcast": "alu",
++        "mul": "mul", "div": "mul", "sdiv": "mul", "udiv": "mul",
++        "fmul": "mul", "fdiv": "mul", "fadd": "alu", "fsub": "alu",
++        "load": "mem_load", "store": "mem_store",
++        "getelementptr": "alu",
++        "br": "branch", "ret": "branch", "switch": "branch",
++        "phi": "phi",
++        "call": "alu",
++    }
++
++    def __init__(self, op, dst, srcs, inst_type):
++        self.op = op
++        self.dst = dst
++        self.srcs = srcs
++        self.inst_type = inst_type
++        self.latency = self.LATENCIES.get(inst_type, 1)
++        self.scheduled_cycle = -1
++        self.completed_cycle = -1
++        self.bb_name = ""   # Parent basic block name
++        self.index = -1     # Index within basic block
++
++    def __repr__(self):
++        srcs_str = ", ".join(self.srcs) if self.srcs else ""
++        if self.dst:
++            return f"{self.dst} = {self.op} {srcs_str} [{self.inst_type}, lat={self.latency}]"
++        return f"{self.op} {srcs_str} [{self.inst_type}, lat={self.latency}]"
++
++
++class BasicBlock:
++    """A basic block containing a sequence of instructions.
++
++    Attributes:
++        name: Block label
++        instructions: List of Instruction objects
++        successors: List of successor block names
++        predecessors: List of predecessor block names (populated by CDFGBuilder)
++    """
++
++    def __init__(self, name, instructions, successors):
++        self.name = name
++        self.instructions = instructions
++        self.successors = successors
++        self.predecessors = []  # Filled in by CDFG construction
++
++        # Set parent info
++        for i, inst in enumerate(self.instructions):
++            inst.bb_name = name
++            inst.index = i
++
++    def get_memory_ops(self):
++        """Get all memory operations in this block."""
++        return [inst for inst in self.instructions
++                if inst.inst_type in ("mem_load", "mem_store")]
++
++    def get_compute_ops(self):
++        """Get all compute operations (non-memory, non-control)."""
++        return [inst for inst in self.instructions
++                if inst.inst_type in ("alu", "mul")]
++
++    def __repr__(self):
++        return f"BB({self.name}, {len(self.instructions)} insts, succ={self.successors})"
++
++
++class CDFGBuilder:
++    """Builds a Control+Data Flow Graph from parsed basic blocks.
++
++    The CDFG combines:
++    - Control flow: edges between basic blocks (branches)
++    - Data flow: def-use chains within and across blocks
++
++    Used for higher-level scheduling and optimization analysis.
++    """
++
++    def __init__(self):
++        self.blocks = {}  # name -> BasicBlock
++        self.control_edges = []  # (src_block, dst_block, type)
++        self.data_edges = []     # (def_block, def_inst, use_block, use_inst)
++
++    def build(self, blocks):
++        """Build CDFG from list of BasicBlock objects.
++
++        Populates predecessor lists and identifies control/data edges.
++        """
++        self.blocks = {bb.name: bb for bb in blocks}
++
++        # Build control edges (from successors lists)
++        for bb in blocks:
++            for succ_name in bb.successors:
++                if succ_name in self.blocks:
++                    self.control_edges.append((bb.name, succ_name, "branch"))
++                    self.blocks[succ_name].predecessors.append(bb.name)
++
++        # Build cross-block data edges (for phi nodes)
++        for bb in blocks:
++            for inst in bb.instructions:
++                if inst.op == "phi":
++                    # PHI sources come from predecessor blocks
++                    for src in inst.srcs:
++                        # Find which block defines this value
++                        for other_bb in blocks:
++                            for other_inst in other_bb.instructions:
++                                if other_inst.dst == src:
++                                    self.data_edges.append(
++                                        (other_bb.name, other_inst.index,
++                                         bb.name, inst.index))
++
++        return self.control_edges, self.data_edges
++
++    def get_loop_back_edges(self):
++        """Identify loop back-edges in the control flow graph.
++
++        A back-edge is a control edge where the destination dominates the source.
++        Simple heuristic: edge goes to a block that appears earlier in order.
++        """
++        block_order = {name: i for i, name in enumerate(self.blocks.keys())}
++        back_edges = []
++        for src, dst, etype in self.control_edges:
++            if dst in block_order and src in block_order:
++                if block_order[dst] <= block_order[src]:
++                    back_edges.append((src, dst))
++        return back_edges
++
++    def get_dominator_tree(self):
++        """Compute a simplified dominator tree.
++
++        Uses iterative algorithm to find immediate dominators.
++        Returns dict: block_name -> immediate_dominator_name.
++        """
++        block_names = list(self.blocks.keys())
++        if not block_names:
++            return {}
++
++        entry = block_names[0]
++        idom = {entry: entry}
++
++        changed = True
++        while changed:
++            changed = False
++            for name in block_names[1:]:
++                bb = self.blocks[name]
++                preds = bb.predecessors
++                if not preds:
++                    continue
++                # Find first processed predecessor
++                new_idom = None
++                for p in preds:
++                    if p in idom:
++                        new_idom = p
++                        break
++                if new_idom is None:
++                    continue
++                # Intersect with other predecessors
++                for p in preds:
++                    if p in idom and p != new_idom:
++                        # Simple: use earlier block as dominator
++                        p_idx = block_names.index(p) if p in block_names else 0
++                        n_idx = block_names.index(new_idom) if new_idom in block_names else 0
++                        if p_idx < n_idx:
++                            new_idom = p
++
++                if name not in idom or idom[name] != new_idom:
++                    idom[name] = new_idom
++                    changed = True
++
++        return idom
++
++
++class IRParser:
++    """Parses simplified LLVM IR basic blocks from workload definitions.
++
++    Input format: list of dicts with:
++        - name: block name
++        - instructions: list of {op, dst, srcs, type}
++        - successors: list of successor block names
++    """
++
++    @staticmethod
++    def parse(ir_blocks):
++        """Parse IR block definitions into BasicBlock objects."""
++        blocks = []
++        for block_def in ir_blocks:
++            instructions = []
++            for inst_def in block_def["instructions"]:
++                inst = Instruction(
++                    op=inst_def["op"],
++                    dst=inst_def.get("dst"),
++                    srcs=inst_def.get("srcs", []),
++                    inst_type=inst_def["type"],
++                )
++                instructions.append(inst)
++
++            bb = BasicBlock(
++                name=block_def["name"],
++                instructions=instructions,
++                successors=block_def.get("successors", []),
++            )
++            blocks.append(bb)
++
++        return blocks
++
++    @staticmethod
++    def build_dependency_graph(block):
++        """Build data dependency graph for a basic block.
++
++        Returns dict: instruction_index -> list of dependency instruction indices.
++        Uses SSA form: each dst is defined once, srcs reference prior defs.
++        """
++        deps = {i: [] for i in range(len(block.instructions))}
++        def_map = {}
++
++        for i, inst in enumerate(block.instructions):
++            for src in inst.srcs:
++                if src in def_map:
++                    deps[i].append(def_map[src])
++            if inst.dst:
++                def_map[inst.dst] = i
++
++        return deps
++
++    @staticmethod
++    def compute_priority(block, deps):
++        """Compute scheduling priority for each instruction.
++
++        Priority = longest path from instruction to block exit.
++        Higher priority = should be scheduled earlier.
++        """
++        n = len(block.instructions)
++        priority = [0] * n
++
++        # Build reverse dependency graph
++        rdeps = {i: [] for i in range(n)}
++        for i, dep_list in deps.items():
++            for d in dep_list:
++                rdeps[d].append(i)
++
++        # Compute longest path from each instruction to exit
++        for i in range(n - 1, -1, -1):
++            inst = block.instructions[i]
++            max_succ = 0
++            for s in rdeps[i]:
++                max_succ = max(max_succ, priority[s])
++            priority[i] = inst.latency + max_succ
++
++        return priority
++
++
++if __name__ == "__main__":
++    from workloads import gemm_ir_blocks
++
++    blocks = IRParser.parse(gemm_ir_blocks)
++    print(f"Parsed {len(blocks)} basic blocks:")
++    for bb in blocks:
++        print(f"  {bb}")
++        deps = IRParser.build_dependency_graph(bb)
++        priority = IRParser.compute_priority(bb, deps)
++        for i, inst in enumerate(bb.instructions):
++            dep_str = f" deps={deps[i]}" if deps[i] else ""
++            print(f"    [{i}] {inst} (pri={priority[i]}{dep_str})")
++
++    # Test CDFGBuilder
++    cdfg = CDFGBuilder()
++    ctrl_edges, data_edges = cdfg.build(blocks)
++    back_edges = cdfg.get_loop_back_edges()
++    dom_tree = cdfg.get_dominator_tree()
++    print(f"\nCDFG: {len(ctrl_edges)} control edges, {len(data_edges)} data edges")
++    print(f"Back edges (loops): {back_edges}")
++    print(f"Dominator tree: {dom_tree}")
++
++    # Test LivenessAnalysis
++    la = LivenessAnalysis()
++    la.analyze(blocks)
++    for bb in blocks[:3]:
++        live_in = la.get_live_in(bb.name)
++        live_out = la.get_live_out(bb.name)
++        print(f"BB {bb.name}: live_in={len(live_in)}, live_out={len(live_out)}")
++
++    print("llvm_interface self-test passed.")
++
++
++# ---------------------------------------------------------------------------
++# Liveness Analysis
++# ---------------------------------------------------------------------------
++
++class LivenessAnalysis:
++    """Liveness analysis for register allocation support.
++
++    Computes live-in and live-out sets for each basic block.
++    A variable is live at a point if its value may be used in the future.
++
++    Used for:
++    - Register allocation (interference graph)
++    - Dead code elimination
++    - Scheduling (register pressure awareness)
++
++    Algorithm: iterative dataflow analysis
++    - live_out(B) = union of live_in(S) for all successors S of B
++    - live_in(B) = use(B) union (live_out(B) - def(B))
++    - Iterate until fixed point
++    """
++
++    def __init__(self):
++        self.live_in = {}   # block_name -> set of live variables
++        self.live_out = {}  # block_name -> set of live variables
++        self.use_sets = {}  # block_name -> set of used variables
++        self.def_sets = {}  # block_name -> set of defined variables
++
++    def _compute_use_def(self, block):
++        """Compute use and def sets for a basic block.
++
++        use(B) = variables used in B before being defined in B
++        def(B) = variables defined in B
++        """
++        use_set = set()
++        def_set = set()
++
++        for inst in block.instructions:
++            # Sources that aren't defined yet in this block are uses
++            for src in inst.srcs:
++                if src and src not in def_set:
++                    use_set.add(src)
++            # Destinations are definitions
++            if inst.dst:
++                def_set.add(inst.dst)
++
++        return use_set, def_set
++
++    def analyze(self, blocks):
++        """Run iterative liveness analysis on all blocks.
++
++        Computes live_in and live_out for each block until convergence.
++        """
++        block_map = {bb.name: bb for bb in blocks}
++
++        # Compute use/def sets
++        for bb in blocks:
++            use_set, def_set = self._compute_use_def(bb)
++            self.use_sets[bb.name] = use_set
++            self.def_sets[bb.name] = def_set
++            self.live_in[bb.name] = set()
++            self.live_out[bb.name] = set()
++
++        # Iterative fixed-point computation
++        changed = True
++        iterations = 0
++        while changed:
++            changed = False
++            iterations += 1
++
++            for bb in reversed(blocks):
++                # live_out = union of live_in of successors
++                new_live_out = set()
++                for succ_name in bb.successors:
++                    if succ_name in self.live_in:
++                        new_live_out |= self.live_in[succ_name]
++
++                # live_in = use union (live_out - def)
++                new_live_in = self.use_sets[bb.name] | (new_live_out - self.def_sets[bb.name])
++
++                if new_live_in != self.live_in[bb.name] or new_live_out != self.live_out[bb.name]:
++                    changed = True
++                    self.live_in[bb.name] = new_live_in
++                    self.live_out[bb.name] = new_live_out
++
++            # Safety: prevent infinite loop
++            if iterations > 100:
++                break
++
++    def get_live_in(self, block_name):
++        """Get live-in set for a block."""
++        return self.live_in.get(block_name, set())
++
++    def get_live_out(self, block_name):
++        """Get live-out set for a block."""
++        return self.live_out.get(block_name, set())
++
++    def get_register_pressure(self, block_name):
++        """Estimate register pressure (max simultaneous live values).
++
++        Returns the maximum number of simultaneously live variables
++        at any point within the block.
++        """
++        live_in = self.live_in.get(block_name, set())
++        # Approximate: live_in size + definitions before last use
++        return len(live_in) + len(self.def_sets.get(block_name, set()))
+diff --git a/run.sh b/run.sh
+index 79e840a..ce646a1 100644
+--- a/run.sh
++++ b/run.sh
+@@ -11,3 +11,6 @@ python3 cache_hierarchy.py
+
+ echo "=== gem5-Aladdin Paper Experiments ==="
+ python3 accel_runner.py
++
++echo "=== gem5-SALAM Paper Experiments ==="
++python3 hw_accelerator.py
+diff --git a/scheduler.py b/scheduler.py
+new file mode 100644
+index 0000000..ec14fa6
+--- /dev/null
++++ b/scheduler.py
+@@ -0,0 +1,550 @@
++"""Instruction scheduler for gem5-SALAM accelerator.
++
++Provides comprehensive scheduling algorithms:
++- FunctionalUnit: Models ALU, multiplier, and memory unit resources
++- ResourceLibrary: Configurable FU types with latency/count/area/power
++- ASAPScheduler: As-Soon-As-Possible scheduling pass
++- ALAPScheduler: As-Late-As-Possible scheduling pass
++- ListScheduler: Greedy list scheduling with priority-based instruction selection
++- Respects data dependencies and functional unit availability
++"""
++
++from llvm_interface import IRParser, BasicBlock
++
++
++# ---------------------------------------------------------------------------
++# Resource Library
++# ---------------------------------------------------------------------------
++
++class FUType:
++    """Functional Unit type specification.
++
++    Defines the characteristics of a functional unit type including
++    latency, count, area, and power consumption.
++    """
++
++    def __init__(self, name, fu_type, latency=1, count=1, area_um2=0, power_mw=0):
++        """
++        Args:
++            name: Human-readable name (e.g., 'integer_alu')
++            fu_type: Type key (e.g., 'alu', 'mul', 'mem')
++            latency: Execution latency in cycles
++            count: Number of instances
++            area_um2: Area in square micrometers
++            power_mw: Active power in milliwatts
++        """
++        self.name = name
++        self.fu_type = fu_type
++        self.latency = latency
++        self.count = count
++        self.area_um2 = area_um2
++        self.power_mw = power_mw
++
++
++class ResourceLibrary:
++    """Library of available functional unit types for HLS.
++
++    Provides a configurable set of FU types with their characteristics.
++    Used by the scheduler to determine resource constraints and costs.
++
++    Default library (typical ASIC at 45nm):
++    - ALU: 1-cycle, minimal area
++    - Multiplier: 3-cycle, moderate area
++    - Divider: 6-cycle, large area
++    - FPU: 4-cycle floating point
++    - Memory Port: 1-cycle SPM access
++    """
++
++    def __init__(self):
++        self.fu_types = {}
++        self._init_default_library()
++
++    def _init_default_library(self):
++        """Initialize with default FU types."""
++        self.fu_types = {
++            "alu": FUType("integer_alu", "alu", latency=1, count=2,
++                         area_um2=500, power_mw=0.5),
++            "mul": FUType("multiplier", "mul", latency=3, count=1,
++                         area_um2=3000, power_mw=2.0),
++            "div": FUType("divider", "div", latency=6, count=1,
++                         area_um2=5000, power_mw=3.0),
++            "fpu": FUType("floating_point", "fpu", latency=4, count=1,
++                         area_um2=8000, power_mw=5.0),
++            "mem": FUType("memory_port", "mem", latency=1, count=1,
++                         area_um2=1000, power_mw=1.0),
++        }
++
++    def get_fu_type(self, inst_type):
++        """Get FU type for an instruction type."""
++        mapping = {
++            "alu": "alu", "phi": "alu", "branch": "alu",
++            "mul": "mul",
++            "mem_load": "mem", "mem_store": "mem",
++        }
++        return mapping.get(inst_type, "alu")
++
++    def get_total_area(self):
++        """Get total area of all configured FUs."""
++        return sum(fu.area_um2 * fu.count for fu in self.fu_types.values())
++
++    def get_total_power(self):
++        """Get total active power."""
++        return sum(fu.power_mw * fu.count for fu in self.fu_types.values())
++
++
++# ---------------------------------------------------------------------------
++# ASAP and ALAP Schedulers
++# ---------------------------------------------------------------------------
++
++class ASAPScheduler:
++    """ASAP (As Soon As Possible) scheduler.
++
++    Computes the earliest possible start cycle for each instruction
++    based only on data dependencies (ignoring resource constraints).
++    Provides a lower bound on schedule length.
++    """
++
++    @staticmethod
++    def schedule(block):
++        """Compute ASAP schedule for a basic block.
++
++        Returns list of start cycles (one per instruction).
++        """
++        deps = IRParser.build_dependency_graph(block)
++        n = len(block.instructions)
++        asap = [0] * n
++
++        for i in range(n):
++            for d in deps[i]:
++                dep_end = asap[d] + block.instructions[d].latency
++                asap[i] = max(asap[i], dep_end)
++
++        return asap
++
++
++class ALAPScheduler:
++    """ALAP (As Late As Possible) scheduler.
++
++    Computes the latest possible start cycle for each instruction
++    without increasing the total schedule length.
++    Used to compute mobility (slack) for priority assignment.
++    """
++
++    @staticmethod
++    def schedule(block, total_length=None):
++        """Compute ALAP schedule for a basic block.
++
++        Returns list of start cycles (one per instruction).
++        """
++        deps = IRParser.build_dependency_graph(block)
++        n = len(block.instructions)
++
++        if total_length is None:
++            asap = ASAPScheduler.schedule(block)
++            total_length = max(asap[i] + block.instructions[i].latency
++                             for i in range(n)) if n > 0 else 0
++
++        alap = [total_length - block.instructions[i].latency for i in range(n)]
++
++        # Build successor map
++        rdeps = {i: [] for i in range(n)}
++        for i, dep_list in deps.items():
++            for d in dep_list:
++                rdeps[d].append(i)
++
++        # Process in reverse
++        for i in range(n - 1, -1, -1):
++            for s in rdeps[i]:
++                alap[i] = min(alap[i], alap[s] - block.instructions[i].latency)
++
++        return alap
++
++    @staticmethod
++    def compute_mobility(block):
++        """Compute mobility (ALAP - ASAP) for each instruction.
++
++        Mobility indicates scheduling freedom: higher = more flexible.
++        """
++        asap = ASAPScheduler.schedule(block)
++        alap = ALAPScheduler.schedule(block)
++        return [alap[i] - asap[i] for i in range(len(block.instructions))]
++
++
++# ---------------------------------------------------------------------------
++# Functional Unit (Runtime)
++# ---------------------------------------------------------------------------
++
++class FunctionalUnit:
++    """A functional unit that can execute specific instruction types.
++
++    Tracks busy/idle state and utilization statistics.
++    """
++
++    def __init__(self, name, fu_type, count=1):
++        self.name = name
++        self.fu_type = fu_type
++        self.count = count
++        self.slots = [0] * count
++        self.busy_cycles = 0
++        self.total_ops = 0
++
++    def available_at(self, cycle):
++        """Return earliest cycle >= cycle when a slot is available."""
++        earliest_free = min(self.slots)
++        return max(cycle, earliest_free)
++
++    def reserve(self, cycle, latency):
++        """Reserve a slot starting at cycle for latency cycles."""
++        best_slot = -1
++        best_free = float('inf')
++        for i, free_at in enumerate(self.slots):
++            if free_at <= cycle and free_at < best_free:
++                best_slot = i
++                best_free = free_at
++
++        if best_slot == -1:
++            best_slot = min(range(self.count), key=lambda i: self.slots[i])
++
++        self.slots[best_slot] = cycle + latency
++        self.busy_cycles += latency
++        self.total_ops += 1
++        return best_slot
++
++    def get_utilization(self, total_cycles):
++        """Return utilization as percentage."""
++        if total_cycles == 0:
++            return 0.0
++        max_busy = total_cycles * self.count
++        return (self.busy_cycles / max_busy) * 100.0
++
++
++# ---------------------------------------------------------------------------
++# List Scheduler
++# ---------------------------------------------------------------------------
++
++class ListScheduler:
++    """Resource-constrained list scheduler.
++
++    Uses priority (longest path to exit) to order ready instructions.
++    Respects data dependencies and functional unit availability.
++
++    Functional unit mapping:
++        alu, phi, branch -> ALU
++        mul -> Multiplier
++        mem_load, mem_store -> Memory Unit
++    """
++
++    FU_MAP = {
++        "alu": "alu",
++        "phi": "alu",
++        "branch": "alu",
++        "mul": "mul",
++        "mem_load": "mem",
++        "mem_store": "mem",
++    }
++
++    def __init__(self, alu_count=2, mul_count=1, mem_count=1):
++        """Initialize scheduler with functional unit configuration."""
++        self.units = {
++            "alu": FunctionalUnit("alu", "alu", count=alu_count),
++            "mul": FunctionalUnit("mul", "mul", count=mul_count),
++            "mem": FunctionalUnit("mem", "mem", count=mem_count),
++        }
++        self.resource_library = ResourceLibrary()
++
++    def schedule_block(self, block):
++        """Schedule all instructions in a basic block.
++
++        Returns (total_cycles, schedule) where schedule is a list of
++        (instruction_index, scheduled_cycle, completed_cycle).
++        """
++        deps = IRParser.build_dependency_graph(block)
++        priority = IRParser.compute_priority(block, deps)
++        n = len(block.instructions)
++
++        completed = [-1] * n
++        scheduled = [False] * n
++        schedule = []
++
++        # Reset functional units
++        for fu in self.units.values():
++            fu.slots = [0] * fu.count
++            fu.busy_cycles = 0
++            fu.total_ops = 0
++
++        remaining = n
++        cycle = 0
++        max_cycle = 0
++
++        while remaining > 0:
++            # Find ready instructions
++            ready = []
++            for i in range(n):
++                if scheduled[i]:
++                    continue
++                all_deps_done = True
++                earliest_start = cycle
++                for d in deps[i]:
++                    if completed[d] < 0:
++                        all_deps_done = False
++                        break
++                    earliest_start = max(earliest_start, completed[d])
++
++                if all_deps_done:
++                    ready.append((i, earliest_start))
++
++            if not ready:
++                next_complete = float('inf')
++                for i in range(n):
++                    if not scheduled[i]:
++                        for d in deps[i]:
++                            if completed[d] < 0:
++                                pass
++                cycle += 1
++                continue
++
++            # Sort by priority (highest first), then by earliest start
++            ready.sort(key=lambda x: (-priority[x[0]], x[1]))
++
++            # Try to schedule each ready instruction
++            scheduled_this_cycle = False
++            for idx, earliest_start in ready:
++                inst = block.instructions[idx]
++                fu_type = self.FU_MAP.get(inst.inst_type, "alu")
++                fu = self.units[fu_type]
++
++                fu_available = fu.available_at(earliest_start)
++                start_cycle = max(earliest_start, fu_available)
++
++                fu.reserve(start_cycle, inst.latency)
++                inst.scheduled_cycle = start_cycle
++                inst.completed_cycle = start_cycle + inst.latency
++                completed[idx] = inst.completed_cycle
++                scheduled[idx] = True
++                remaining -= 1
++                scheduled_this_cycle = True
++
++                schedule.append((idx, start_cycle, inst.completed_cycle))
++                max_cycle = max(max_cycle, inst.completed_cycle)
++
++            if not scheduled_this_cycle:
++                cycle += 1
++
++        return max_cycle, schedule
++
++    def get_utilization(self, total_cycles):
++        """Return utilization for each functional unit type."""
++        result = {}
++        for fu_type, fu in self.units.items():
++            result[fu_type] = fu.get_utilization(total_cycles)
++        return result
++
++
++def compute_ideal_schedule_length(block):
++    """Compute the ideal (lower bound) schedule length.
++
++    The ideal length is determined by the critical path (longest
++    dependency chain) through the basic block.
++    """
++    deps = IRParser.build_dependency_graph(block)
++    n = len(block.instructions)
++
++    longest_to = [0] * n
++
++    for i in range(n):
++        inst = block.instructions[i]
++        for d in deps[i]:
++            longest_to[i] = max(longest_to[i], longest_to[d] + block.instructions[d].latency)
++
++    critical_path = 0
++    for i in range(n):
++        critical_path = max(critical_path, longest_to[i] + block.instructions[i].latency)
++
++    return critical_path
++
++
++if __name__ == "__main__":
++    from workloads import gemm_ir_blocks
++    from llvm_interface import IRParser
++
++    blocks = IRParser.parse(gemm_ir_blocks)
++
++    # Test ASAP/ALAP
++    for bb in blocks[:3]:
++        asap = ASAPScheduler.schedule(bb)
++        alap = ALAPScheduler.schedule(bb)
++        mobility = ALAPScheduler.compute_mobility(bb)
++        print(f"BB {bb.name}: ASAP max={max(asap) if asap else 0}, "
++              f"mobility={mobility}")
++
++    # Test ResourceLibrary
++    lib = ResourceLibrary()
++    print(f"Resource library: area={lib.get_total_area()}um2, "
++          f"power={lib.get_total_power()}mW")
++
++    # Test ListScheduler
++    scheduler = ListScheduler(alu_count=2, mul_count=1, mem_count=1)
++
++    total_all = 0
++    for bb in blocks:
++        cycles, schedule = scheduler.schedule_block(bb)
++        ideal = compute_ideal_schedule_length(bb)
++        efficiency = (ideal / cycles * 100) if cycles > 0 else 100.0
++        print(f"BB {bb.name}: {cycles} cycles (ideal={ideal}, efficiency={efficiency:.1f}%)")
++        total_all += cycles
++
++    print(f"Total: {total_all} cycles")
++    util = scheduler.get_utilization(total_all)
++    for fu, pct in util.items():
++        print(f"  {fu} utilization: {pct:.1f}%")
++
++    print("scheduler self-test passed.")
++
++
++# ---------------------------------------------------------------------------
++# Pipeline Scheduler (Extension for pipelined loop execution)
++# ---------------------------------------------------------------------------
++
++class PipelineScheduler:
++    """Pipeline (modulo) scheduler for loop bodies.
++
++    Implements software pipelining for loop acceleration:
++    - Computes Minimum Initiation Interval (MII)
++    - Resource-constrained MII (ResMII)
++    - Recurrence-constrained MII (RecMII)
++    - Modulo reservation tables for FU allocation
++
++    The pipeline scheduler overlaps iterations of a loop body,
++    starting a new iteration every II cycles for higher throughput.
++    """
++
++    def __init__(self, alu_count=2, mul_count=1, mem_count=1):
++        self.alu_count = alu_count
++        self.mul_count = mul_count
++        self.mem_count = mem_count
++
++    def compute_res_mii(self, block):
++        """Compute Resource-bound Minimum Initiation Interval.
++
++        ResMII = max over all resource types of:
++            ceil(uses_of_resource / count_of_resource)
++        """
++        alu_ops = 0
++        mul_ops = 0
++        mem_ops = 0
++
++        for inst in block.instructions:
++            if inst.inst_type in ("alu", "phi", "branch"):
++                alu_ops += 1
++            elif inst.inst_type == "mul":
++                mul_ops += 1
++            elif inst.inst_type in ("mem_load", "mem_store"):
++                mem_ops += 1
++
++        res_mii_alu = (alu_ops + self.alu_count - 1) // self.alu_count
++        res_mii_mul = (mul_ops + self.mul_count - 1) // self.mul_count
++        res_mii_mem = (mem_ops + self.mem_count - 1) // self.mem_count
++
++        return max(res_mii_alu, res_mii_mul, res_mii_mem, 1)
++
++    def compute_rec_mii(self, block):
++        """Compute Recurrence-bound Minimum Initiation Interval.
++
++        RecMII = max over all recurrence cycles of:
++            sum_of_latencies_in_cycle / distance_of_back_edge
++
++        For simple loops, this is the latency of the longest
++        loop-carried dependency chain.
++        """
++        # Identify loop-carried dependencies (phi nodes)
++        deps = IRParser.build_dependency_graph(block)
++        n = len(block.instructions)
++
++        # Find phi nodes (indicate loop-carried deps)
++        max_rec_latency = 1
++        for i in range(n):
++            inst = block.instructions[i]
++            if inst.inst_type == "phi":
++                # Trace the dependency chain from phi back to phi
++                # through the loop body
++                chain_latency = self._trace_recurrence(block, deps, i)
++                max_rec_latency = max(max_rec_latency, chain_latency)
++
++        return max_rec_latency
++
++    def _trace_recurrence(self, block, deps, phi_idx):
++        """Trace recurrence chain starting from a phi node.
++
++        Returns the total latency of the recurrence cycle.
++        """
++        n = len(block.instructions)
++        # Build successor map
++        succs = {i: [] for i in range(n)}
++        for i, dep_list in deps.items():
++            for d in dep_list:
++                succs[d].append(i)
++
++        # BFS from phi's successors back to phi's sources
++        visited = set()
++        queue = [(phi_idx, 0)]
++        max_latency = 0
++
++        while queue:
++            node, path_lat = queue.pop(0)
++            if node in visited:
++                continue
++            visited.add(node)
++
++            inst = block.instructions[node]
++            new_lat = path_lat + inst.latency
++
++            for succ in succs[node]:
++                if succ == phi_idx:
++                    # Found a recurrence cycle
++                    max_latency = max(max_latency, new_lat)
++                elif succ not in visited:
++                    queue.append((succ, new_lat))
++
++        return max(max_latency, 1)
++
++    def compute_mii(self, block):
++        """Compute Minimum Initiation Interval.
++
++        MII = max(ResMII, RecMII)
++        """
++        res_mii = self.compute_res_mii(block)
++        rec_mii = self.compute_rec_mii(block)
++        return max(res_mii, rec_mii)
++
++    def schedule_pipeline(self, block, num_iterations):
++        """Schedule a pipelined loop execution.
++
++        Returns (total_cycles, ii, prologue_cycles, kernel_cycles, epilogue_cycles).
++        """
++        ii = self.compute_mii(block)
++
++        # Schedule one iteration using list scheduling
++        ls = ListScheduler(alu_count=self.alu_count,
++                          mul_count=self.mul_count,
++                          mem_count=self.mem_count)
++        iter_cycles, _ = ls.schedule_block(block)
++
++        # Pipelined execution:
++        # Prologue: first iteration starts
++        # Kernel: steady state, new iteration every II cycles
++        # Epilogue: last iteration finishes
++        prologue_cycles = ii  # Time until pipeline is full
++        kernel_cycles = (num_iterations - 1) * ii
++        epilogue_cycles = iter_cycles - ii  # Drain the pipeline
++
++        total_cycles = prologue_cycles + kernel_cycles + epilogue_cycles
++
++        return {
++            "total_cycles": total_cycles,
++            "ii": ii,
++            "iter_cycles": iter_cycles,
++            "prologue": prologue_cycles,
++            "kernel": kernel_cycles,
++            "epilogue": epilogue_cycles,
++            "throughput": num_iterations / total_cycles if total_cycles > 0 else 0,
++        }

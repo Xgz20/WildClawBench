@@ -1,0 +1,33 @@
+{
+  "source_id": "WFA-SWE-014",
+  "score_version": "windows-native-code40-v1",
+  "original_expected_sha256": "16b5c612f038d277b350242d883523c8ca2b49c246cfda2a59293f15b6bbbb88",
+  "changes": [
+    {
+      "group": "F1",
+      "original_id": "test_json.test_path_encoding",
+      "windows_id": null,
+      "reason": "Original test is explicitly skipped on the Windows reference run"
+    },
+    {
+      "group": "P2P",
+      "original_id": "test_types.test_socket_exists",
+      "windows_id": null,
+      "reason": "Original test is explicitly skipped on the Windows reference run"
+    },
+    {
+      "group": "P2P",
+      "original_id": "test_types.test_string_import_any[os.path-posixpath-json]",
+      "windows_id": "test_types.test_string_import_any[os.path-ntpath-json]",
+      "reason": "One-to-one Windows stdlib os.path module identity"
+    },
+    {
+      "group": "P2P",
+      "original_id": "test_types.test_string_import_any[os.path-posixpath-python]",
+      "windows_id": "test_types.test_string_import_any[os.path-ntpath-python]",
+      "reason": "One-to-one Windows stdlib os.path module identity"
+    }
+  ],
+  "original_test_assertions_changed": false,
+  "formula_changed": false
+}

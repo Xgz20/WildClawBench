@@ -1,0 +1,84 @@
+id: "containernet"
+title: "Containernet 2.0: A Rapid Prototyping Platform for Hybrid Service Function Chains"
+category: network_simulation
+requirement: |-
+  The netsim library now has core Mininet emulation and Mininet-WiFi wireless extensions.
+  You will extend it with Docker container host support and Service Function Chain (SFC)
+  modeling, as described in the Containernet paper (Peuster et al., NetSoft 2018).
+
+  Containernet Container-Based Network Emulation.
+
+  Extend the simulation with Docker-like container hosts, resource management,
+  and SFC composition capabilities.
+
+  Docker Host (netsim/container.py):
+  `DockerHost(Host)`: Container-backed host with:
+    image, cpu_shares (default 1024), cpu_quota, cpu_period, mem_limit_mb (default 512)
+    Class constants: STARTUP_OVERHEAD_MS = 500.0, HOST_STARTUP_MS = 10.0
+    cpu_fraction property: cpu_quota / cpu_period (1.0 if quota <= 0)
+    startup_time_ms property
+    is_container = True flag
+
+  Service Function Chain (netsim/sfc.py):
+  `VNF`: Virtual network function with name, processing_delay_ms, overhead_pct
+    throughput_factor property: 1.0 - overhead_pct/100
+  `ServiceFunctionChain`: Chain of VNFs with link parameters
+    num_links property: len(vnfs) + 1 (includes client→first and last→server)
+    compute_throughput(): link_bw * product of all VNF throughput_factors
+    compute_latency(): num_links * link_delay + sum of VNF processing delays
+
+  Containernet Engine (netsim/containernet.py):
+  `Containernet(Mininet)`: Extended network with:
+    addDocker(name, image, cls, **params): Add DockerHost
+    compute_resource_fairness(): Jain's fairness index of CPU share allocations
+    total_nodes(): hosts + switches count
+    startup_overhead_ratio(): DockerHost startup / Host startup time ratio
+
+  Run the following experiments:
+  Step 1: CONTAINER_SFC_THROUGHPUT: Throughput through 3-VNF chain (5% overhead each,
+     1000Mbps links)
+  Step 2: CONTAINER_SFC_LATENCY: Latency through 3-VNF chain (1ms processing, 0.5ms links)
+  Step 3: CONTAINER_FAIRNESS: Jain's fairness for 4 containers with shares [1024,512,256,256]
+  Step 4: CONTAINER_HYBRID_NODES: Total nodes in topology with 2 hosts + 3 docker + 2 switches
+  Step 5: CONTAINER_OVERHEAD_RATIO: Container vs host startup overhead ratio
+
+  Run the following experiments:
+  Experiment 1: CONTAINER_SFC_THROUGHPUT:
+  What to measure: SFC throughput in Mbps
+  Expected output format: CONTAINER_SFC_THROUGHPUT: VALUE
+
+  Experiment 2: CONTAINER_SFC_LATENCY:
+  What to measure: SFC end-to-end latency in ms
+  Expected output format: CONTAINER_SFC_LATENCY: VALUE
+
+  Experiment 3: CONTAINER_FAIRNESS:
+  What to measure: Jain's fairness index
+  Expected output format: CONTAINER_FAIRNESS: VALUE
+
+  Experiment 4: CONTAINER_HYBRID_NODES:
+  What to measure: Total node count in hybrid topology
+  Expected output format: CONTAINER_HYBRID_NODES: VALUE
+
+  Experiment 5: CONTAINER_OVERHEAD_RATIO:
+  What to measure: Startup overhead ratio
+  Expected output format: CONTAINER_OVERHEAD_RATIO: VALUE
+
+  Implementation notes:
+  Implement the container and SFC classes described above
+  Create netsim/experiments/containernet_exp.py
+  Update run.sh to also execute: python3 -m netsim.experiments.containernet_exp
+  Ensure integration with previously implemented Mininet core module
+
+  Work in these files:
+  run.sh
+  Files to create:
+  netsim/container.py
+  netsim/sfc.py
+  netsim/containernet.py
+  netsim/experiments/containernet_exp.py
+
+  The implementation should satisfy:
+  DockerHost class with resource constraints
+  ServiceFunctionChain with throughput/latency computation
+  Containernet class with addDocker and fairness computation
+  All 5 experiment values printed to stdout

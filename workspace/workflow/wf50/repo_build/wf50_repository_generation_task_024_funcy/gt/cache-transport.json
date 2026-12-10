@@ -1,0 +1,96 @@
+{
+  "reason": "Do not distribute generated upstream Python/pytest caches",
+  "omitted_assets": [
+    {
+      "path": "tests/__pycache__/__init__.cpython-313.pyc",
+      "storage_path": "tests/__pycache__/__init__.cpython-313.pyc",
+      "sha256": "cc17f69ce573e41bc4cd397c30b648ef043eef5fec7cae1e83805841b805fefd",
+      "size": 125
+    },
+    {
+      "path": "tests/__pycache__/test_calc.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_calc.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "e5ee9577f0b5dffd3e5a5cde1148d51ebf3967b638d5894b6abe5485c69946ab",
+      "size": 43472
+    },
+    {
+      "path": "tests/__pycache__/test_colls.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_colls.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "e9623a5d65fe55f94c04bc69452c5b45f9eaa0797322d8e73104c85e17e8bf08",
+      "size": 138917
+    },
+    {
+      "path": "tests/__pycache__/test_debug.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_debug.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "f18ee01c6fe074bd8eed229201332ca3ef3bbe1176de63cd081b141834e1dd2b",
+      "size": 25454
+    },
+    {
+      "path": "tests/__pycache__/test_decorators.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_decorators.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "98e6082662b90d793189cead3e2b8d0ec21e053cde15fa5a0827ff2b3f5a18a1",
+      "size": 32201
+    },
+    {
+      "path": "tests/__pycache__/test_flow.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_flow.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "c9f73ffb26bcc52201b9b945b92db45351ec6bb03089cbb468ae68db2212e83a",
+      "size": 40954
+    },
+    {
+      "path": "tests/__pycache__/test_funcmakers.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_funcmakers.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "e731def776ce6a7f2da2263c89d99007c4fe5c6cf3606aa67081fee8a785d84d",
+      "size": 14422
+    },
+    {
+      "path": "tests/__pycache__/test_funcolls.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_funcolls.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "bf6c840c70473130d27aa449f93d28fee0fb80b498f223051a1d62f7a77480fe",
+      "size": 13565
+    },
+    {
+      "path": "tests/__pycache__/test_funcs.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_funcs.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "dc2499dc841710694fc8ce9930ffc0361adb804f3ecf5a7eaa9cccc91f777413",
+      "size": 99240
+    },
+    {
+      "path": "tests/__pycache__/test_interface.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_interface.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "d6232ab14eeb6858ab305f7fe76e9c406124a4c5c0050d3ebbb3a77cac9bfff4",
+      "size": 1862
+    },
+    {
+      "path": "tests/__pycache__/test_objects.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_objects.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "3aac0e6bb22055f113a7c28f30caa0561b28395add8f9211a90d822bad28de06",
+      "size": 21007
+    },
+    {
+      "path": "tests/__pycache__/test_seqs.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_seqs.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "01f237f81382c9ad9f9556e57ffc9ec3c44a246a368083cf1b85c0830e7dd56e",
+      "size": 102983
+    },
+    {
+      "path": "tests/__pycache__/test_strings.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_strings.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "17970f54879face1311f50a878182d03d26b523e85ceb385b447f5c0ac4222e7",
+      "size": 11796
+    },
+    {
+      "path": "tests/__pycache__/test_tree.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_tree.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "6aa60214b4240b983074ddb197e4cff7647f868781af60d2b7ea9f4dffa0b510",
+      "size": 7403
+    },
+    {
+      "path": "tests/__pycache__/test_types.cpython-313-pytest-7.4.3.pyc",
+      "storage_path": "tests/__pycache__/test_types.cpython-313-pytest-7.4.3.pyc",
+      "sha256": "059c4b074f5d99c53491e66ca02ae2a42683aaeb533d7223ce8f990c82ae7787",
+      "size": 7599
+    }
+  ],
+  "test_source_or_assertions_changed": false
+}

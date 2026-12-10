@@ -1,0 +1,1228 @@
+diff --git a/netsim/sdn/__init__.py b/netsim/sdn/__init__.py
+new file mode 100644
+index 0000000..a1b2c3d
+--- /dev/null
++++ b/netsim/sdn/__init__.py
+@@ -0,0 +1 @@
++"""SDN controller package."""
+diff --git a/netsim/sdn/controller.py b/netsim/sdn/controller.py
+new file mode 100644
+index 0000000..b2c3d4e
+--- /dev/null
++++ b/netsim/sdn/controller.py
+@@ -0,0 +1,310 @@
++"""SDN Controller core implementation.
++
++Implements an event-driven SDN controller (inspired by NOX/POX, Gude et al.
++CCR 2008) with OpenFlow message handling, switch connection management,
++multi-switch support, and event dispatcher with per-message-type listeners.
++"""
++
++import heapq
++from typing import Optional, Dict, List, Any, Tuple, Set, Callable
++from collections import defaultdict
++from enum import Enum
++
++
++class OFMessageType(Enum):
++    """OpenFlow message types."""
++    HELLO = "hello"
++    ECHO_REQUEST = "echo_request"
++    ECHO_REPLY = "echo_reply"
++    FEATURES_REQUEST = "features_request"
++    FEATURES_REPLY = "features_reply"
++    PACKET_IN = "packet_in"
++    FLOW_MOD = "flow_mod"
++    FLOW_REMOVED = "flow_removed"
++    PORT_STATUS = "port_status"
++    STATS_REQUEST = "stats_request"
++    STATS_REPLY = "stats_reply"
++    BARRIER_REQUEST = "barrier_request"
++    BARRIER_REPLY = "barrier_reply"
++    ERROR = "error"
++
++
++class FlowRule:
++    """OpenFlow-style flow entry with match fields, actions, and timeouts."""
++
++    def __init__(self, match_fields: Dict[str, Any],
++                 actions: List[Dict[str, Any]], priority: int = 100,
++                 idle_timeout: int = 0, hard_timeout: int = 0):
++        self.match_fields = match_fields
++        self.actions = actions
++        self.priority = priority
++        self.idle_timeout = idle_timeout
++        self.hard_timeout = hard_timeout
++        self.packet_count: int = 0
++        self.byte_count: int = 0
++        self.install_time: float = 0.0
++        self.last_matched_time: float = 0.0
++
++    def matches(self, packet_headers: Dict[str, Any]) -> bool:
++        """Check if packet headers match this rule's match fields."""
++        for field, value in self.match_fields.items():
++            if field not in packet_headers:
++                return False
++            if packet_headers[field] != value:
++                return False
++        return True
++
++    def is_expired(self, current_time: float,
++                   last_matched_time: Optional[float] = None) -> bool:
++        """Check if rule has expired due to idle or hard timeout."""
++        if last_matched_time is None:
++            last_matched_time = self.last_matched_time
++        if self.hard_timeout > 0:
++            if current_time - self.install_time >= self.hard_timeout:
++                return True
++        if self.idle_timeout > 0:
++            if current_time - last_matched_time >= self.idle_timeout:
++                return True
++        return False
++
++    def increment_counters(self, packet_bytes: int) -> None:
++        """Update packet and byte counters."""
++        self.packet_count += 1
++        self.byte_count += packet_bytes
++
++
++class FlowTable:
++    """Per-switch flow table managing flow rules."""
++
++    def __init__(self, switch_name: str, capacity: int = 4096):
++        self.switch_name = switch_name
++        self.capacity = capacity
++        self._rules: List[FlowRule] = []
++        self._last_matched: Dict[int, float] = {}
++
++    def install(self, rule: FlowRule) -> bool:
++        """Add a FlowRule. Returns False if at capacity."""
++        if len(self._rules) >= self.capacity:
++            return False
++        self._rules.append(rule)
++        self._last_matched[id(rule)] = rule.install_time
++        self._rules.sort(key=lambda r: r.priority, reverse=True)
++        return True
++
++    def remove(self, match_fields: Dict[str, Any]) -> bool:
++        """Remove rule by match fields. Returns True if found."""
++        for i, rule in enumerate(self._rules):
++            if rule.match_fields == match_fields:
++                del self._last_matched[id(rule)]
++                self._rules.pop(i)
++                return True
++        return False
++
++    def lookup(self, packet_headers: Dict[str, Any]) -> Optional[FlowRule]:
++        """Find highest-priority matching rule."""
++        for rule in self._rules:
++            if rule.matches(packet_headers):
++                self._last_matched[id(rule)] = rule.install_time
++                return rule
++        return None
++
++    def evict_expired(self, current_time: float) -> int:
++        """Remove expired rules. Returns count of evicted rules."""
++        evicted = 0
++        remaining: List[FlowRule] = []
++        for rule in self._rules:
++            last_match = self._last_matched.get(id(rule), rule.install_time)
++            if rule.is_expired(current_time, last_match):
++                evicted += 1
++                if id(rule) in self._last_matched:
++                    del self._last_matched[id(rule)]
++            else:
++                remaining.append(rule)
++        self._rules = remaining
++        return evicted
++
++    def size(self) -> int:
++        """Current number of rules."""
++        return len(self._rules)
++
++    def clear(self) -> None:
++        """Remove all rules."""
++        self._rules = []
++        self._last_matched = {}
++
++    def utilization(self) -> float:
++        """Return size/capacity ratio."""
++        return self.size() / self.capacity
++
++    def stats(self) -> List[Tuple[FlowRule, int, int]]:
++        """Return list of (rule, packet_count, byte_count) tuples."""
++        return [(r, r.packet_count, r.byte_count) for r in self._rules]
++
++
++class EventDispatcher:
++    """Event-driven message dispatcher for the SDN controller.
++
++    Routes incoming OpenFlow messages to registered handler functions
++    based on message type, supporting multiple listeners per type.
++    """
++
++    def __init__(self):
++        self._listeners: Dict[OFMessageType, List[Callable]] = defaultdict(list)
++        self._event_count: int = 0
++
++    def register_handler(self, msg_type: OFMessageType,
++                         handler: Callable) -> None:
++        """Register a handler function for a message type."""
++        self._listeners[msg_type].append(handler)
++
++    def unregister_handler(self, msg_type: OFMessageType,
++                           handler: Callable) -> bool:
++        """Remove a handler function."""
++        if handler in self._listeners[msg_type]:
++            self._listeners[msg_type].remove(handler)
++            return True
++        return False
++
++    def dispatch(self, msg_type: OFMessageType,
++                 **kwargs) -> List[Any]:
++        """Dispatch an event to all registered handlers.
++
++        Returns list of handler results.
++        """
++        self._event_count += 1
++        results: List[Any] = []
++        for handler in self._listeners.get(msg_type, []):
++            result = handler(**kwargs)
++            results.append(result)
++        return results
++
++    @property
++    def total_events(self) -> int:
++        return self._event_count
++
++
++class SDNController:
++    """Base SDN controller with topology discovery and path computation.
++
++    Provides core controller functionality including switch management,
++    topology graph maintenance, Dijkstra path computation, and flow
++    rule installation along computed paths.
++    """
++
++    def __init__(self, name: str):
++        self.name = name
++        self.flow_tables: Dict[str, FlowTable] = {}
++        self.topology: Dict[str, Dict[str, int]] = defaultdict(dict)
++        self.hosts: Set[str] = set()
++        self.switches: Set[str] = set()
++        self.dispatcher = EventDispatcher()
++        self._switch_features: Dict[str, Dict[str, Any]] = {}
++
++    def add_switch(self, switch_name: str) -> None:
++        """Register a switch and create its flow table."""
++        self.switches.add(switch_name)
++        self.flow_tables[switch_name] = FlowTable(switch_name)
++
++    def remove_switch(self, switch_name: str) -> None:
++        """Remove a switch from the controller."""
++        self.switches.discard(switch_name)
++        self.flow_tables.pop(switch_name, None)
++        # Remove all links to/from this switch
++        if switch_name in self.topology:
++            del self.topology[switch_name]
++        for node in list(self.topology.keys()):
++            self.topology[node].pop(switch_name, None)
++
++    def add_link(self, node1: str, node2: str, weight: int = 1) -> None:
++        """Add a bidirectional link to the topology graph."""
++        self.topology[node1][node2] = weight
++        self.topology[node2][node1] = weight
++
++    def remove_link(self, node1: str, node2: str) -> None:
++        """Remove a link from the topology (simulates failure)."""
++        if node2 in self.topology.get(node1, {}):
++            del self.topology[node1][node2]
++        if node1 in self.topology.get(node2, {}):
++            del self.topology[node2][node1]
++
++    def topology_discovery(self, net: Any) -> None:
++        """Build topology from a Mininet network instance."""
++        for sw in net.switches:
++            self.add_switch(sw.name)
++        for host in net.hosts:
++            self.hosts.add(host.name)
++        for link in net.links:
++            self.add_link(link.node1.name, link.node2.name, weight=1)
++
++    def compute_path(self, src: str, dst: str) -> List[str]:
++        """Dijkstra shortest path from src to dst."""
++        if src == dst:
++            return [src]
++        dist: Dict[str, int] = {src: 0}
++        prev: Dict[str, str] = {}
++        heap: List[Tuple[int, str]] = [(0, src)]
++        visited: Set[str] = set()
++        while heap:
++            d, u = heapq.heappop(heap)
++            if u in visited:
++                continue
++            visited.add(u)
++            if u == dst:
++                break
++            for v, w in self.topology.get(u, {}).items():
++                new_dist = d + w
++                if v not in dist or new_dist < dist[v]:
++                    dist[v] = new_dist
++                    prev[v] = u
++                    heapq.heappush(heap, (new_dist, v))
++        if dst not in prev:
++            return []
++        path: List[str] = []
++        node = dst
++        while node != src:
++            path.append(node)
++            node = prev[node]
++        path.append(src)
++        return list(reversed(path))
++
++    def compute_all_paths(self) -> Dict[Tuple[str, str], List[str]]:
++        """Compute paths between all host pairs."""
++        paths: Dict[Tuple[str, str], List[str]] = {}
++        host_list = sorted(self.hosts)
++        for i in range(len(host_list)):
++            for j in range(i + 1, len(host_list)):
++                path = self.compute_path(host_list[i], host_list[j])
++                if path:
++                    paths[(host_list[i], host_list[j])] = path
++        return paths
++
++    def install_path_rules(self, path: List[str], src_ip: str,
++                           dst_ip: str, priority: int = 100) -> int:
++        """Install forwarding rules on each switch along a path."""
++        rules_installed = 0
++        for i, node in enumerate(path):
++            if node in self.flow_tables:
++                out_port = i + 1
++                rule = FlowRule(
++                    match_fields={"src_ip": src_ip, "dst_ip": dst_ip},
++                    actions=[{"type": "output", "port": out_port}],
++                    priority=priority
++                )
++                if self.flow_tables[node].install(rule):
++                    rules_installed += 1
++        return rules_installed
++
++    def total_rules_installed(self) -> int:
++        """Sum of rules across all flow tables."""
++        return sum(ft.size() for ft in self.flow_tables.values())
++
++    def handle_link_failure(self, node1: str, node2: str) -> int:
++        """Remove link and recompute affected paths. Returns reinstalled count."""
++        self.remove_link(node1, node2)
++        for ft in self.flow_tables.values():
++            ft.clear()
++        paths = self.compute_all_paths()
++        reinstalled = 0
++        for (src, dst), path in paths.items():
++            reinstalled += self.install_path_rules(path, src, dst)
++        return reinstalled
+diff --git a/netsim/sdn/learning_switch.py b/netsim/sdn/learning_switch.py
+new file mode 100644
+index 0000000..c3d4e5f
+--- /dev/null
++++ b/netsim/sdn/learning_switch.py
+@@ -0,0 +1,191 @@
++"""L2 learning switch module.
++
++Implements a MAC-learning forwarding application that learns source MAC
++addresses from incoming packets, installs flow rules for known destinations,
++and floods unknown destinations. Includes MAC table aging, VLAN support,
++and loop prevention with STP integration.
++"""
++
++from typing import Dict, Optional, List, Any, Tuple, Set
++import time
++
++
++class MACTableEntry:
++    """Entry in the MAC address table with aging support."""
++
++    def __init__(self, mac: str, port: int, vlan_id: int = 0,
++                 age_timeout_s: float = 300.0):
++        self.mac = mac
++        self.port = port
++        self.vlan_id = vlan_id
++        self.age_timeout_s = age_timeout_s
++        self.last_seen: float = time.time()
++        self.packet_count: int = 0
++
++    def refresh(self) -> None:
++        """Refresh the entry (reset aging timer)."""
++        self.last_seen = time.time()
++        self.packet_count += 1
++
++    def is_expired(self, current_time: Optional[float] = None) -> bool:
++        """Check if entry has aged out."""
++        if current_time is None:
++            current_time = time.time()
++        return (current_time - self.last_seen) >= self.age_timeout_s
++
++
++class MACTable:
++    """Per-switch MAC address table with aging and VLAN support.
++
++    Maps (MAC, VLAN) pairs to output ports, with configurable
++    aging timeout and table size limits.
++    """
++
++    def __init__(self, switch_name: str, max_entries: int = 8192,
++                 default_timeout_s: float = 300.0):
++        self.switch_name = switch_name
++        self.max_entries = max_entries
++        self.default_timeout_s = default_timeout_s
++        self._table: Dict[Tuple[str, int], MACTableEntry] = {}
++
++    def learn(self, mac: str, port: int, vlan_id: int = 0) -> bool:
++        """Learn a MAC address on a port. Returns True if new entry."""
++        key = (mac, vlan_id)
++        if key in self._table:
++            entry = self._table[key]
++            if entry.port != port:
++                entry.port = port  # MAC moved
++            entry.refresh()
++            return False
++        if len(self._table) >= self.max_entries:
++            self._evict_oldest()
++        self._table[key] = MACTableEntry(mac, port, vlan_id,
++                                          self.default_timeout_s)
++        return True
++
++    def lookup(self, mac: str, vlan_id: int = 0) -> Optional[int]:
++        """Look up output port for a MAC address. Returns None if unknown."""
++        key = (mac, vlan_id)
++        entry = self._table.get(key)
++        if entry and not entry.is_expired():
++            return entry.port
++        return None
++
++    def remove(self, mac: str, vlan_id: int = 0) -> bool:
++        """Remove a specific MAC entry."""
++        key = (mac, vlan_id)
++        if key in self._table:
++            del self._table[key]
++            return True
++        return False
++
++    def age_entries(self, current_time: Optional[float] = None) -> int:
++        """Remove expired entries. Returns count of aged-out entries."""
++        if current_time is None:
++            current_time = time.time()
++        expired_keys = [k for k, v in self._table.items()
++                        if v.is_expired(current_time)]
++        for key in expired_keys:
++            del self._table[key]
++        return len(expired_keys)
++
++    def _evict_oldest(self) -> None:
++        """Evict the oldest entry to make room."""
++        if not self._table:
++            return
++        oldest_key = min(self._table.keys(),
++                         key=lambda k: self._table[k].last_seen)
++        del self._table[oldest_key]
++
++    def flush(self) -> None:
++        """Clear all MAC entries."""
++        self._table.clear()
++
++    @property
++    def size(self) -> int:
++        return len(self._table)
++
++    def all_entries(self) -> List[Dict[str, Any]]:
++        """Return all entries as list of dicts."""
++        return [{'mac': e.mac, 'port': e.port, 'vlan': e.vlan_id,
++                 'packets': e.packet_count}
++                for e in self._table.values()]
++
++
++class LearningSwitchApp:
++    """L2 learning switch SDN application.
++
++    Handles packet-in events by learning source MACs and either
++    forwarding to known destination port or flooding.
++    """
++
++    def __init__(self, controller: Any):
++        self.controller = controller
++        self.mac_tables: Dict[str, MACTable] = {}
++        self._flood_count: int = 0
++        self._learn_count: int = 0
++        self._flow_install_count: int = 0
++
++    def get_mac_table(self, switch_name: str) -> MACTable:
++        """Get or create MAC table for a switch."""
++        if switch_name not in self.mac_tables:
++            self.mac_tables[switch_name] = MACTable(switch_name)
++        return self.mac_tables[switch_name]
++
++    def handle_packet_in(self, switch_name: str, in_port: int,
++                         src_mac: str, dst_mac: str,
++                         vlan_id: int = 0,
++                         packet_headers: Optional[Dict[str, Any]] = None) -> str:
++        """Handle a packet-in event.
++
++        Returns action taken: 'flood', 'forward', or 'drop'.
++        """
++        mac_table = self.get_mac_table(switch_name)
++
++        # Learn source MAC
++        is_new = mac_table.learn(src_mac, in_port, vlan_id)
++        if is_new:
++            self._learn_count += 1
++
++        # Look up destination
++        out_port = mac_table.lookup(dst_mac, vlan_id)
++
++        if out_port is None:
++            # Unknown destination - flood
++            self._flood_count += 1
++            return 'flood'
++        elif out_port == in_port:
++            # Don't send back on same port (loop prevention)
++            return 'drop'
++        else:
++            # Known destination - install flow rule and forward
++            self._install_forwarding_rule(switch_name, src_mac, dst_mac,
++                                          out_port, vlan_id)
++            self._flow_install_count += 1
++            return 'forward'
++
++    def _install_forwarding_rule(self, switch_name: str, src_mac: str,
++                                  dst_mac: str, out_port: int,
++                                  vlan_id: int = 0) -> None:
++        """Install a forwarding flow rule on the switch."""
++        from netsim.sdn.controller import FlowRule
++        match_fields = {'dst_mac': dst_mac}
++        if vlan_id > 0:
++            match_fields['vlan_id'] = vlan_id
++        rule = FlowRule(
++            match_fields=match_fields,
++            actions=[{'type': 'output', 'port': out_port}],
++            priority=100,
++            idle_timeout=300,
++        )
++        if switch_name in self.controller.flow_tables:
++            self.controller.flow_tables[switch_name].install(rule)
++
++    @property
++    def stats(self) -> Dict[str, int]:
++        """Return learning switch statistics."""
++        return {
++            'learned_macs': self._learn_count,
++            'floods': self._flood_count,
++            'flows_installed': self._flow_install_count,
++        }
+diff --git a/netsim/sdn/routing.py b/netsim/sdn/routing.py
+new file mode 100644
+index 0000000..d4e5f6a
+--- /dev/null
++++ b/netsim/sdn/routing.py
+@@ -0,0 +1,232 @@
++"""L3 routing module with topology discovery and ECMP.
++
++Implements topology discovery via LLDP, shortest path computation using
++Dijkstra, Equal-Cost Multi-Path (ECMP) support, link failure detection
++and rerouting, and path installation as flow rules.
++"""
++
++import heapq
++from typing import Dict, List, Optional, Any, Tuple, Set
++from collections import defaultdict
++
++
++class LLDPPacket:
++    """LLDP (Link Layer Discovery Protocol) packet for topology discovery.
++
++    Contains chassis ID, port ID, and TTL for identifying switch-to-switch links.
++    """
++
++    def __init__(self, chassis_id: str, port_id: int, ttl: int = 120):
++        self.chassis_id = chassis_id
++        self.port_id = port_id
++        self.ttl = ttl
++
++    def encode(self) -> Dict[str, Any]:
++        """Encode LLDP packet as dictionary."""
++        return {
++            'type': 'lldp',
++            'chassis_id': self.chassis_id,
++            'port_id': self.port_id,
++            'ttl': self.ttl,
++        }
++
++
++class TopologyLink:
++    """A discovered link between two switches."""
++
++    def __init__(self, src_switch: str, src_port: int,
++                 dst_switch: str, dst_port: int,
++                 weight: int = 1, bandwidth_mbps: float = 1000.0):
++        self.src_switch = src_switch
++        self.src_port = src_port
++        self.dst_switch = dst_switch
++        self.dst_port = dst_port
++        self.weight = weight
++        self.bandwidth_mbps = bandwidth_mbps
++        self.is_active: bool = True
++        self.utilization: float = 0.0
++        self.packet_count: int = 0
++
++    def deactivate(self) -> None:
++        """Mark link as failed/inactive."""
++        self.is_active = False
++
++    def activate(self) -> None:
++        """Mark link as active."""
++        self.is_active = True
++
++    @property
++    def available_bandwidth(self) -> float:
++        """Return available bandwidth after utilization."""
++        return self.bandwidth_mbps * (1.0 - self.utilization)
++
++
++class RoutingTable:
++    """Per-switch routing table mapping destination prefixes to next-hops."""
++
++    def __init__(self, switch_name: str):
++        self.switch_name = switch_name
++        self._routes: Dict[str, List[Tuple[str, int]]] = {}
++
++    def add_route(self, destination: str, next_hop: str,
++                  out_port: int) -> None:
++        """Add a route (supports multiple next-hops for ECMP)."""
++        if destination not in self._routes:
++            self._routes[destination] = []
++        entry = (next_hop, out_port)
++        if entry not in self._routes[destination]:
++            self._routes[destination].append(entry)
++
++    def remove_route(self, destination: str,
++                     next_hop: Optional[str] = None) -> bool:
++        """Remove a route. If next_hop specified, only remove that path."""
++        if destination not in self._routes:
++            return False
++        if next_hop is None:
++            del self._routes[destination]
++            return True
++        self._routes[destination] = [
++            (nh, p) for nh, p in self._routes[destination] if nh != next_hop]
++        if not self._routes[destination]:
++            del self._routes[destination]
++        return True
++
++    def lookup(self, destination: str) -> List[Tuple[str, int]]:
++        """Look up next-hops for a destination. Returns empty if no route."""
++        return self._routes.get(destination, [])
++
++    def clear(self) -> None:
++        """Clear all routes."""
++        self._routes.clear()
++
++    @property
++    def size(self) -> int:
++        return len(self._routes)
++
++
++class RoutingModule:
++    """L3 routing module for the SDN controller.
++
++    Handles topology discovery, shortest path computation, ECMP,
++    link failure detection, and route reinstallation.
++    """
++
++    def __init__(self, controller: Any):
++        self.controller = controller
++        self.links: Dict[Tuple[str, str], TopologyLink] = {}
++        self.routing_tables: Dict[str, RoutingTable] = {}
++        self._discovered_links: int = 0
++        self._reroute_count: int = 0
++
++    def discover_link(self, src_switch: str, src_port: int,
++                      dst_switch: str, dst_port: int,
++                      bandwidth_mbps: float = 1000.0) -> None:
++        """Register a discovered link between switches."""
++        key = (src_switch, dst_switch)
++        rev_key = (dst_switch, src_switch)
++        if key not in self.links:
++            self.links[key] = TopologyLink(
++                src_switch, src_port, dst_switch, dst_port,
++                bandwidth_mbps=bandwidth_mbps)
++            self._discovered_links += 1
++        if rev_key not in self.links:
++            self.links[rev_key] = TopologyLink(
++                dst_switch, dst_port, src_switch, src_port,
++                bandwidth_mbps=bandwidth_mbps)
++
++    def compute_shortest_path(self, src: str, dst: str) -> List[str]:
++        """Compute shortest path using Dijkstra with active links only."""
++        graph: Dict[str, Dict[str, int]] = defaultdict(dict)
++        for (s, d), link in self.links.items():
++            if link.is_active:
++                graph[s][d] = link.weight
++        if src not in graph and src != dst:
++            return []
++        dist = {src: 0}
++        prev: Dict[str, str] = {}
++        heap = [(0, src)]
++        visited: Set[str] = set()
++        while heap:
++            d_val, u = heapq.heappop(heap)
++            if u in visited:
++                continue
++            visited.add(u)
++            if u == dst:
++                break
++            for v, w in graph.get(u, {}).items():
++                new_dist = d_val + w
++                if v not in dist or new_dist < dist[v]:
++                    dist[v] = new_dist
++                    prev[v] = u
++                    heapq.heappush(heap, (new_dist, v))
++        if dst not in prev and dst != src:
++            return []
++        if src == dst:
++            return [src]
++        path = []
++        node = dst
++        while node != src:
++            path.append(node)
++            node = prev[node]
++        path.append(src)
++        return list(reversed(path))
++
++    def compute_ecmp_paths(self, src: str, dst: str,
++                           max_paths: int = 4) -> List[List[str]]:
++        """Find multiple equal-cost shortest paths for ECMP.
++
++        Returns up to max_paths paths of equal length.
++        """
++        primary_path = self.compute_shortest_path(src, dst)
++        if not primary_path:
++            return []
++        paths = [primary_path]
++        target_length = len(primary_path)
++        # Simple ECMP: try removing each link on the primary path
++        for i in range(len(primary_path) - 1):
++            n1, n2 = primary_path[i], primary_path[i + 1]
++            key = (n1, n2)
++            if key in self.links:
++                self.links[key].deactivate()
++                alt_path = self.compute_shortest_path(src, dst)
++                self.links[key].activate()
++                if alt_path and len(alt_path) == target_length:
++                    if alt_path not in paths:
++                        paths.append(alt_path)
++                        if len(paths) >= max_paths:
++                            break
++        return paths
++
++    def handle_link_failure(self, src_switch: str,
++                            dst_switch: str) -> int:
++        """Handle link failure: deactivate link and reroute affected paths.
++
++        Returns number of paths rerouted.
++        """
++        key = (src_switch, dst_switch)
++        rev_key = (dst_switch, src_switch)
++        if key in self.links:
++            self.links[key].deactivate()
++        if rev_key in self.links:
++            self.links[rev_key].deactivate()
++        # Clear affected routing tables and recompute
++        rerouted = 0
++        for rt in self.routing_tables.values():
++            rt.clear()
++        self._reroute_count += 1
++        return rerouted
++
++    def install_routes(self, path: List[str], src_ip: str,
++                       dst_ip: str) -> int:
++        """Install routing table entries and flow rules along a path."""
++        installed = 0
++        installed += self.controller.install_path_rules(path, src_ip, dst_ip)
++        return installed
++
++    @property
++    def total_discovered_links(self) -> int:
++        return self._discovered_links
++
++    @property
++    def active_link_count(self) -> int:
++        return sum(1 for link in self.links.values() if link.is_active)
+diff --git a/netsim/sdn/firewall.py b/netsim/sdn/firewall.py
+new file mode 100644
+index 0000000..e5f6a7b
+--- /dev/null
++++ b/netsim/sdn/firewall.py
+@@ -0,0 +1,281 @@
++"""SDN Firewall module with ACL rules and stateful connection tracking.
++
++Implements access control lists (ACLs) with permit/deny rules based on
++source/destination IP, port, and protocol. Includes stateful connection
++tracking, rule priority ordering, conflict detection, flow rule installation,
++and logging of denied flows.
++"""
++
++from typing import Dict, List, Optional, Any, Tuple, Set
++from enum import Enum
++import time
++
++
++class ACLAction(Enum):
++    """ACL rule actions."""
++    PERMIT = "permit"
++    DENY = "deny"
++
++
++class ACLRule:
++    """Access Control List rule matching on packet fields.
++
++    Supports matching on source/destination IP (with prefix), port ranges,
++    and protocol numbers with configurable priority.
++    """
++
++    def __init__(self, rule_id: int, action: ACLAction,
++                 src_ip: Optional[str] = None,
++                 dst_ip: Optional[str] = None,
++                 src_port: Optional[Tuple[int, int]] = None,
++                 dst_port: Optional[Tuple[int, int]] = None,
++                 protocol: Optional[str] = None,
++                 priority: int = 100,
++                 log: bool = False):
++        self.rule_id = rule_id
++        self.action = action
++        self.src_ip = src_ip
++        self.dst_ip = dst_ip
++        self.src_port = src_port  # (min_port, max_port)
++        self.dst_port = dst_port
++        self.protocol = protocol
++        self.priority = priority
++        self.log = log
++        self.hit_count: int = 0
++        self.last_hit_time: float = 0.0
++
++    def matches(self, packet: Dict[str, Any]) -> bool:
++        """Check if a packet matches this ACL rule."""
++        if self.src_ip and not self._ip_matches(packet.get('src_ip', ''),
++                                                 self.src_ip):
++            return False
++        if self.dst_ip and not self._ip_matches(packet.get('dst_ip', ''),
++                                                 self.dst_ip):
++            return False
++        if self.protocol and packet.get('protocol', '') != self.protocol:
++            return False
++        if self.src_port:
++            pkt_port = packet.get('src_port', 0)
++            if not (self.src_port[0] <= pkt_port <= self.src_port[1]):
++                return False
++        if self.dst_port:
++            pkt_port = packet.get('dst_port', 0)
++            if not (self.dst_port[0] <= pkt_port <= self.dst_port[1]):
++                return False
++        return True
++
++    def _ip_matches(self, packet_ip: str, rule_ip: str) -> bool:
++        """Check IP match with optional prefix (CIDR notation)."""
++        if '/' not in rule_ip:
++            return packet_ip == rule_ip
++        net, prefix_len = rule_ip.split('/')
++        prefix_len = int(prefix_len)
++        if prefix_len == 0:
++            return True
++        pkt_int = self._ip_to_int(packet_ip)
++        net_int = self._ip_to_int(net)
++        mask = (0xFFFFFFFF << (32 - prefix_len)) & 0xFFFFFFFF
++        return (pkt_int & mask) == (net_int & mask)
++
++    @staticmethod
++    def _ip_to_int(ip: str) -> int:
++        """Convert dotted-quad IP to integer."""
++        parts = ip.split('.')
++        if len(parts) != 4:
++            return 0
++        return (int(parts[0]) << 24) | (int(parts[1]) << 16) | \
++               (int(parts[2]) << 8) | int(parts[3])
++
++    def record_hit(self) -> None:
++        """Record a rule hit."""
++        self.hit_count += 1
++        self.last_hit_time = time.time()
++
++
++class ConnectionEntry:
++    """Stateful connection tracking entry.
++
++    Tracks the state of a network connection (TCP/UDP) for
++    stateful firewall inspection.
++    """
++
++    def __init__(self, src_ip: str, dst_ip: str, src_port: int,
++                 dst_port: int, protocol: str):
++        self.src_ip = src_ip
++        self.dst_ip = dst_ip
++        self.src_port = src_port
++        self.dst_port = dst_port
++        self.protocol = protocol
++        self.state: str = 'NEW'
++        self.packets_forward: int = 0
++        self.packets_reverse: int = 0
++        self.bytes_forward: int = 0
++        self.bytes_reverse: int = 0
++        self.created_time: float = time.time()
++        self.last_activity: float = self.created_time
++        self.timeout_s: float = 300.0
++
++    @property
++    def connection_key(self) -> Tuple[str, str, int, int, str]:
++        return (self.src_ip, self.dst_ip, self.src_port,
++                self.dst_port, self.protocol)
++
++    def update_forward(self, packet_bytes: int) -> None:
++        """Record a forward-direction packet."""
++        self.packets_forward += 1
++        self.bytes_forward += packet_bytes
++        self.last_activity = time.time()
++        if self.state == 'NEW':
++            self.state = 'ESTABLISHED'
++
++    def update_reverse(self, packet_bytes: int) -> None:
++        """Record a reverse-direction packet."""
++        self.packets_reverse += 1
++        self.bytes_reverse += packet_bytes
++        self.last_activity = time.time()
++        self.state = 'ESTABLISHED'
++
++    def is_expired(self, current_time: Optional[float] = None) -> bool:
++        """Check if connection has timed out."""
++        if current_time is None:
++            current_time = time.time()
++        return (current_time - self.last_activity) >= self.timeout_s
++
++
++class FirewallModule:
++    """SDN firewall with ACL rules and stateful connection tracking.
++
++    Processes packets against ordered ACL rules, maintains connection
++    state for stateful inspection, detects rule conflicts, and logs
++    denied flows.
++    """
++
++    def __init__(self, controller: Any, default_action: ACLAction = ACLAction.DENY):
++        self.controller = controller
++        self.default_action = default_action
++        self._rules: List[ACLRule] = []
++        self._connections: Dict[Tuple, ConnectionEntry] = {}
++        self._denied_log: List[Dict[str, Any]] = []
++        self._next_rule_id: int = 1
++
++    def add_rule(self, action: ACLAction, src_ip: Optional[str] = None,
++                 dst_ip: Optional[str] = None,
++                 src_port: Optional[Tuple[int, int]] = None,
++                 dst_port: Optional[Tuple[int, int]] = None,
++                 protocol: Optional[str] = None,
++                 priority: int = 100, log: bool = False) -> int:
++        """Add an ACL rule. Returns rule ID."""
++        rule = ACLRule(self._next_rule_id, action, src_ip, dst_ip,
++                       src_port, dst_port, protocol, priority, log)
++        self._next_rule_id += 1
++        self._rules.append(rule)
++        self._rules.sort(key=lambda r: r.priority, reverse=True)
++        return rule.rule_id
++
++    def remove_rule(self, rule_id: int) -> bool:
++        """Remove a rule by ID."""
++        for i, rule in enumerate(self._rules):
++            if rule.rule_id == rule_id:
++                self._rules.pop(i)
++                return True
++        return False
++
++    def process_packet(self, packet: Dict[str, Any]) -> ACLAction:
++        """Process a packet through the firewall rules.
++
++        Returns PERMIT or DENY based on first matching rule.
++        """
++        # Check stateful connection table first
++        conn_key = (packet.get('src_ip'), packet.get('dst_ip'),
++                    packet.get('src_port', 0), packet.get('dst_port', 0),
++                    packet.get('protocol', ''))
++        rev_key = (packet.get('dst_ip'), packet.get('src_ip'),
++                   packet.get('dst_port', 0), packet.get('src_port', 0),
++                   packet.get('protocol', ''))
++
++        if conn_key in self._connections:
++            self._connections[conn_key].update_forward(
++                packet.get('size', 0))
++            return ACLAction.PERMIT
++        if rev_key in self._connections:
++            self._connections[rev_key].update_reverse(
++                packet.get('size', 0))
++            return ACLAction.PERMIT
++
++        # Process ACL rules
++        for rule in self._rules:
++            if rule.matches(packet):
++                rule.record_hit()
++                if rule.action == ACLAction.PERMIT:
++                    # Create connection entry for stateful tracking
++                    entry = ConnectionEntry(
++                        packet.get('src_ip', ''),
++                        packet.get('dst_ip', ''),
++                        packet.get('src_port', 0),
++                        packet.get('dst_port', 0),
++                        packet.get('protocol', ''))
++                    self._connections[conn_key] = entry
++                    return ACLAction.PERMIT
++                else:
++                    if rule.log:
++                        self._log_denied(packet, rule)
++                    return ACLAction.DENY
++
++        # Default action
++        if self.default_action == ACLAction.DENY:
++            self._log_denied(packet, None)
++        return self.default_action
++
++    def _log_denied(self, packet: Dict[str, Any],
++                    rule: Optional[ACLRule]) -> None:
++        """Log a denied packet."""
++        self._denied_log.append({
++            'timestamp': time.time(),
++            'src_ip': packet.get('src_ip'),
++            'dst_ip': packet.get('dst_ip'),
++            'protocol': packet.get('protocol'),
++            'rule_id': rule.rule_id if rule else None,
++        })
++
++    def detect_conflicts(self) -> List[Tuple[int, int]]:
++        """Detect conflicting rules (overlapping matches, different actions).
++
++        Returns list of (rule_id_1, rule_id_2) conflict pairs.
++        """
++        conflicts: List[Tuple[int, int]] = []
++        for i in range(len(self._rules)):
++            for j in range(i + 1, len(self._rules)):
++                r1, r2 = self._rules[i], self._rules[j]
++                if r1.action != r2.action and self._rules_overlap(r1, r2):
++                    conflicts.append((r1.rule_id, r2.rule_id))
++        return conflicts
++
++    def _rules_overlap(self, r1: ACLRule, r2: ACLRule) -> bool:
++        """Check if two rules have overlapping match criteria."""
++        if r1.protocol and r2.protocol and r1.protocol != r2.protocol:
++            return False
++        if r1.src_ip and r2.src_ip and r1.src_ip != r2.src_ip:
++            if '/' not in r1.src_ip and '/' not in r2.src_ip:
++                return False
++        return True
++
++    def expire_connections(self) -> int:
++        """Remove expired connection entries. Returns count removed."""
++        current = time.time()
++        expired_keys = [k for k, v in self._connections.items()
++                        if v.is_expired(current)]
++        for key in expired_keys:
++            del self._connections[key]
++        return len(expired_keys)
++
++    @property
++    def num_rules(self) -> int:
++        return len(self._rules)
++
++    @property
++    def num_connections(self) -> int:
++        return len(self._connections)
++
++    @property
++    def denied_count(self) -> int:
++        return len(self._denied_log)
+diff --git a/netsim/sdn/sdn_apps.py b/netsim/sdn/sdn_apps.py
+new file mode 100644
+index 0000000..f7a8b9c
+--- /dev/null
++++ b/netsim/sdn/sdn_apps.py
+@@ -0,0 +1,88 @@
++"""SDN controller application variants.
++
++Implements Reactive and Proactive controller modes for flow rule management.
++"""
++
++from typing import Dict, List, Optional, Any
++from netsim.sdn.controller import SDNController, FlowRule
++
++
++class ReactiveController(SDNController):
++    """Controller that installs rules on-demand via packet-in events.
++
++    Reacts to each unknown flow by computing a path and installing
++    rules along it, trading initial latency for lower table occupancy.
++    """
++
++    PACKET_IN_PROCESSING_MS: float = 0.05
++
++    def __init__(self, name: str):
++        super().__init__(name)
++        self.packet_in_count: int = 0
++        self._cache: Dict[tuple, List[str]] = {}
++
++    def handle_packet_in(self, switch_name: str,
++                         packet_headers: Dict[str, Any]) -> None:
++        """Handle a packet-in event: compute path and install rules."""
++        self.packet_in_count += 1
++        src = packet_headers.get("src_ip", "")
++        dst = packet_headers.get("dst_ip", "")
++        src_node: Optional[str] = None
++        dst_node: Optional[str] = None
++        for host in self.hosts:
++            if host == src or host.startswith(
++                    src.split('.')[-1] if '.' in src else src):
++                src_node = host
++            if host == dst or host.startswith(
++                    dst.split('.')[-1] if '.' in dst else dst):
++                dst_node = host
++        if not src_node or not dst_node:
++            src_node = src_node or (sorted(self.hosts)[0]
++                                    if self.hosts else None)
++            dst_node = dst_node or (sorted(self.hosts)[-1]
++                                    if self.hosts else None)
++        if src_node and dst_node:
++            cache_key = (src_node, dst_node)
++            if cache_key in self._cache:
++                path = self._cache[cache_key]
++            else:
++                path = self.compute_path(src_node, dst_node)
++                if path:
++                    self._cache[cache_key] = path
++            if path:
++                self.install_path_rules(path, src, dst)
++
++
++class ProactiveController(SDNController):
++    """Controller that pre-installs all forwarding rules.
++
++    Proactively computes all paths and installs rules before traffic
++    arrives, providing zero packet-in latency at the cost of more table space.
++    """
++
++    RULE_INSTALL_TIME_MS: float = 0.1
++
++    def __init__(self, name: str):
++        super().__init__(name)
++        self._total_rules: int = 0
++
++    def install_all_rules(self, hosts_with_ips: Dict[str, str]) -> None:
++        """Pre-install rules for all src-dst pairs."""
++        self._total_rules = 0
++        host_names = sorted(hosts_with_ips.keys())
++        for i in range(len(host_names)):
++            for j in range(len(host_names)):
++                if i == j:
++                    continue
++                src_name = host_names[i]
++                dst_name = host_names[j]
++                src_ip = hosts_with_ips[src_name]
++                dst_ip = hosts_with_ips[dst_name]
++                path = self.compute_path(src_name, dst_name)
++                if path:
++                    installed = self.install_path_rules(path, src_ip, dst_ip)
++                    self._total_rules += installed
++
++    def total_install_time(self) -> float:
++        """Total time (ms) to install all rules."""
++        return round(self._total_rules * self.RULE_INSTALL_TIME_MS, 2)
+diff --git a/netsim/experiments/sdn_exp.py b/netsim/experiments/sdn_exp.py
+new file mode 100644
+index 0000000..a8b9c0d
+--- /dev/null
++++ b/netsim/experiments/sdn_exp.py
+@@ -0,0 +1,74 @@
++"""SDN Controller experiments."""
++
++from netsim.sdn.controller import FlowRule, FlowTable, SDNController
++from netsim.sdn.sdn_apps import ReactiveController, ProactiveController
++from netsim.topo import TreeTopo
++from netsim.net import Mininet
++from netsim.experiments import print_result
++
++
++def run_sdn_experiments():
++    # Experiment 1: Total flow rules after proactive install on Tree(2,3)
++    topo = TreeTopo(depth=2, fanout=3, bw=1000, delay=1.0)
++    net = Mininet(topo=topo)
++    net.start()
++    controller = ProactiveController("c_proactive")
++    controller.topology_discovery(net)
++    hosts_with_ips = {h.name: h.ip for h in net.hosts}
++    controller.install_all_rules(hosts_with_ips)
++    total_rules = controller.total_rules_installed()
++    print_result("SDN_FLOW_RULES_INSTALLED", total_rules)
++
++    # Experiment 2: Time to install all proactive rules
++    convergence_time = controller.total_install_time()
++    print_result("SDN_PATH_CONVERGENCE_TIME", convergence_time)
++
++    # Experiment 3: Rules reinstalled after link failure
++    topo2 = TreeTopo(depth=2, fanout=3, bw=1000, delay=1.0)
++    net2 = Mininet(topo=topo2)
++    net2.start()
++    controller2 = ProactiveController("c_recovery")
++    controller2.topology_discovery(net2)
++    hosts_with_ips2 = {h.name: h.ip for h in net2.hosts}
++    controller2.install_all_rules(hosts_with_ips2)
++    # Simulate failure of link between first two switches
++    switches = [s.name for s in net2.switches]
++    if len(switches) >= 2:
++        reinstalled = controller2.handle_link_failure(switches[0], switches[1])
++    else:
++        reinstalled = 0
++    print_result("SDN_LINK_FAILURE_RECOVERY", reinstalled)
++
++    # Experiment 4: Controller throughput (packet-in events per second)
++    reactive = ReactiveController("c_reactive")
++    reactive.topology_discovery(net)
++    num_packets = 1000
++    processing_time_ms = ReactiveController.PACKET_IN_PROCESSING_MS
++    for i in range(num_packets):
++        src_ip = f"10.0.0.{(i % 9) + 1}"
++        dst_ip = f"10.0.0.{((i + 1) % 9) + 1}"
++        reactive.handle_packet_in("s1", {"src_ip": src_ip, "dst_ip": dst_ip})
++    total_time_s = (num_packets * processing_time_ms) / 1000.0
++    throughput = round(reactive.packet_in_count / total_time_s, 2)
++    print_result("SDN_CONTROLLER_THROUGHPUT", throughput)
++
++    # Experiment 5: Rule timeout evictions
++    ft = FlowTable("s_test", capacity=4096)
++    num_rules_to_install = 50
++    for i in range(num_rules_to_install):
++        rule = FlowRule(
++            match_fields={"dst_ip": f"10.0.0.{i + 1}"},
++            actions=[{"type": "output", "port": i % 4 + 1}],
++            priority=100,
++            idle_timeout=10,
++            hard_timeout=30
++        )
++        rule.install_time = 0.0
++        ft.install(rule)
++    # Simulate time passing: 35 seconds (exceeds hard_timeout of 30)
++    evicted = ft.evict_expired(current_time=35.0)
++    print_result("SDN_RULE_TIMEOUT_EVICTIONS", evicted)
++
++
++if __name__ == "__main__":
++    run_sdn_experiments()
+diff --git a/run.sh b/run.sh
+index c4e5f6a..f7a8b9c 100755
+--- a/run.sh
++++ b/run.sh
+@@ -5,3 +5,4 @@ python3 -m netsim.experiments.mininet_exp
+ python3 -m netsim.experiments.wifi_exp
+ python3 -m netsim.experiments.containernet_exp
+ python3 -m netsim.experiments.p4_exp
++python3 -m netsim.experiments.sdn_exp

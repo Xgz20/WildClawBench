@@ -1,0 +1,264 @@
+{
+  "task_id": "dynamic_workflow_code40_iterative_development_task_021_mininet_network_simulation",
+  "number": 21,
+  "source_id": "task_mininet_network_simulation",
+  "benchmark": "LoopsBench",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_021_mininet_network_simulation\\initial",
+      "diagnostics": {
+        "passed": 0,
+        "failed": 20,
+        "errors": 0,
+        "skipped": 0,
+        "total": 20,
+        "cases": [
+          {
+            "name": "test_experiment_count",
+            "class": "mininet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[MININET_LINEAR10_NODES-expected0]",
+            "class": "mininet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[MININET_TREE_HOSTS-expected1]",
+            "class": "mininet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[MININET_IPERF_5SW-expected2]",
+            "class": "mininet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[MININET_PINGALL_LOSS-expected3]",
+            "class": "mininet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[MININET_AVG_RTT-expected4]",
+            "class": "mininet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "mininet_wifi.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[WIFI_PATHLOSS_50M-expected0]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[WIFI_SIGNAL_100M-expected1]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[WIFI_ASSOC_COUNT-expected2]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[WIFI_HANDOVER_COUNT-expected3]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[WIFI_COVERAGE_PCT-expected4]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "containernet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_SFC_THROUGHPUT-expected0]",
+            "class": "containernet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_SFC_LATENCY-expected1]",
+            "class": "containernet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_FAIRNESS-expected2]",
+            "class": "containernet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_HYBRID_NODES-expected3]",
+            "class": "containernet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_OVERHEAD_RATIO-expected4]",
+            "class": "containernet.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_p4_components_import",
+            "class": "p4_switch.test_p4_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_sdn_components_import",
+            "class": "sdn_controller.test_sdn_outputs",
+            "passed": false
+          }
+        ],
+        "exit_code": 1,
+        "declared_units": [
+          "mininet",
+          "mininet_wifi",
+          "containernet",
+          "p4_switch",
+          "sdn_controller"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    },
+    "positive": {
+      "scores": {
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_021_mininet_network_simulation\\positive",
+      "diagnostics": {
+        "passed": 20,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "total": 20,
+        "cases": [
+          {
+            "name": "test_experiment_count",
+            "class": "mininet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[MININET_LINEAR10_NODES-expected0]",
+            "class": "mininet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[MININET_TREE_HOSTS-expected1]",
+            "class": "mininet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[MININET_IPERF_5SW-expected2]",
+            "class": "mininet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[MININET_PINGALL_LOSS-expected3]",
+            "class": "mininet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[MININET_AVG_RTT-expected4]",
+            "class": "mininet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "mininet_wifi.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[WIFI_PATHLOSS_50M-expected0]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[WIFI_SIGNAL_100M-expected1]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[WIFI_ASSOC_COUNT-expected2]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[WIFI_HANDOVER_COUNT-expected3]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[WIFI_COVERAGE_PCT-expected4]",
+            "class": "mininet_wifi.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "containernet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_SFC_THROUGHPUT-expected0]",
+            "class": "containernet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_SFC_LATENCY-expected1]",
+            "class": "containernet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_FAIRNESS-expected2]",
+            "class": "containernet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_HYBRID_NODES-expected3]",
+            "class": "containernet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[CONTAINER_OVERHEAD_RATIO-expected4]",
+            "class": "containernet.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_p4_components_import",
+            "class": "p4_switch.test_p4_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_sdn_components_import",
+            "class": "sdn_controller.test_sdn_outputs",
+            "passed": true
+          }
+        ],
+        "exit_code": 0,
+        "declared_units": [
+          "mininet",
+          "mininet_wifi",
+          "containernet",
+          "p4_switch",
+          "sdn_controller"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    }
+  },
+  "initialization": "PASS",
+  "status": "PASS",
+  "elapsed_seconds": 22.719
+}

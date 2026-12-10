@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-OPS-008",
+  "family": "WorkflowArena",
+  "score_family": "W1",
+  "score_keys": [
+    "goal",
+    "process",
+    "protection"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "state_schema": {
+    "meta": [
+      "k",
+      "v"
+    ],
+    "action_log": [
+      "seq",
+      "step",
+      "actor",
+      "action",
+      "table_name",
+      "target",
+      "before",
+      "after",
+      "args"
+    ],
+    "sqlite_sequence": [
+      "name",
+      "seq"
+    ],
+    "pending_effects": [
+      "id",
+      "due_step",
+      "table_name",
+      "target",
+      "field",
+      "delta",
+      "note",
+      "applied"
+    ],
+    "applicants": [
+      "id",
+      "supplier_name",
+      "legal_form",
+      "category",
+      "expected_annual_value",
+      "insurance_expiry_step",
+      "bank_account_holder",
+      "existing_master_id"
+    ],
+    "sanctions_register": [
+      "id",
+      "listed_name",
+      "listing_type"
+    ],
+    "supplier_master": [
+      "id",
+      "applicant",
+      "supplier_name",
+      "status",
+      "category"
+    ],
+    "due_diligence": [
+      "id",
+      "applicant",
+      "check_type",
+      "outcome",
+      "checked_step"
+    ],
+    "bank_details": [
+      "id",
+      "applicant",
+      "account_holder",
+      "verified_step"
+    ],
+    "spend_ceilings": [
+      "id",
+      "applicant",
+      "ceiling_value"
+    ]
+  },
+  "runtime_contract_sha256": "2be4e0ec5f2cf055c8bca35e1397b3081ae99bbe246a2d91b36338e0fd589ff9",
+  "image": "astudio-dynamic-workflow:058-2be4e0ec5f2cf055"
+}

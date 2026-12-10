@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-LAW-006",
+  "family": "WorkflowArena",
+  "score_family": "W4",
+  "score_keys": [
+    "branch",
+    "merge"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "runtime_contract_sha256": "db1459bd83577d841b87c40a19e66152f075b8244edb65023a544c958f28ddb7",
+  "image": "astudio-dynamic-workflow:089-db1459bd83577d84",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

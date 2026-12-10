@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "source_id": "task_mininet_network_simulation",
+  "family": "LoopsBench",
+  "score_family": "loops-weighted-v2",
+  "score_keys": [
+    "part_mininet",
+    "part_mininet_wifi",
+    "part_containernet",
+    "part_p4_switch",
+    "part_sdn_controller",
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "unit_ids": [
+    "mininet",
+    "mininet_wifi",
+    "containernet",
+    "p4_switch",
+    "sdn_controller"
+  ],
+  "runtime_contract_sha256": "57273eba778a2540450f2079e931c62053b74edbfdeb1074ed15a15f039a5ce4",
+  "image": "astudio-dynamic-workflow:036-57273eba778a2540",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "loops-weighted-v2",
+  "weighted_parts": [
+    {
+      "id": "mininet",
+      "name": "基础拓扑与网络仿真",
+      "weight_points": 30,
+      "expected_nodeids": [
+        "mininet/test_outputs.py::test_experiment_count",
+        "mininet/test_outputs.py::test_experiment_value[MININET_AVG_RTT-expected4]",
+        "mininet/test_outputs.py::test_experiment_value[MININET_IPERF_5SW-expected2]",
+        "mininet/test_outputs.py::test_experiment_value[MININET_LINEAR10_NODES-expected0]",
+        "mininet/test_outputs.py::test_experiment_value[MININET_PINGALL_LOSS-expected3]",
+        "mininet/test_outputs.py::test_experiment_value[MININET_TREE_HOSTS-expected1]"
+      ]
+    },
+    {
+      "id": "mininet_wifi",
+      "name": "无线网络扩展",
+      "weight_points": 30,
+      "expected_nodeids": [
+        "mininet_wifi/test_outputs.py::test_experiment_count",
+        "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_ASSOC_COUNT-expected2]",
+        "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_COVERAGE_PCT-expected4]",
+        "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_HANDOVER_COUNT-expected3]",
+        "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_PATHLOSS_50M-expected0]",
+        "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_SIGNAL_100M-expected1]"
+      ]
+    },
+    {
+      "id": "containernet",
+      "name": "容器主机与服务链仿真",
+      "weight_points": 30,
+      "expected_nodeids": [
+        "containernet/test_outputs.py::test_experiment_count",
+        "containernet/test_outputs.py::test_experiment_value[CONTAINER_FAIRNESS-expected2]",
+        "containernet/test_outputs.py::test_experiment_value[CONTAINER_HYBRID_NODES-expected3]",
+        "containernet/test_outputs.py::test_experiment_value[CONTAINER_OVERHEAD_RATIO-expected4]",
+        "containernet/test_outputs.py::test_experiment_value[CONTAINER_SFC_LATENCY-expected1]",
+        "containernet/test_outputs.py::test_experiment_value[CONTAINER_SFC_THROUGHPUT-expected0]"
+      ]
+    },
+    {
+      "id": "p4_switch",
+      "name": "P4模块接口检查",
+      "weight_points": 5,
+      "expected_nodeids": [
+        "p4_switch/test_p4_outputs.py::test_p4_components_import"
+      ]
+    },
+    {
+      "id": "sdn_controller",
+      "name": "SDN模块接口检查",
+      "weight_points": 5,
+      "expected_nodeids": [
+        "sdn_controller/test_sdn_outputs.py::test_sdn_components_import"
+      ]
+    }
+  ]
+}

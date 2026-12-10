@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "source_id": "pyjwt",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/pyjwt@sha256:b9a14097413982736072aef5831c10df3370b0127477bc13d4f55a46161760de",
+  "declared_test_count": 299,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests/test_advisory.py",
+    "tests/test_algorithms.py",
+    "tests/test_api_jwk.py",
+    "tests/test_api_jws.py",
+    "tests/test_api_jwt.py",
+    "tests/test_compressed_jwt.py",
+    "tests/test_exceptions.py",
+    "tests/test_jwks_client.py",
+    "tests/test_jwt.py",
+    "tests/test_utils.py",
+    "tests/utils.py",
+    "tests/keys/"
+  ],
+  "official_image_digest": "sha256:b9a14097413982736072aef5831c10df3370b0127477bc13d4f55a46161760de",
+  "runtime_contract_sha256": "e88ef999221dc62fb4a33d81f8a4a0930d061672888274dd692175047ec0e6c5",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "source_id": "autopep8",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/autopep8@sha256:dbecf8fbccb83e9071ba33e16d127c2b0797c6f31372b9cbf40104b8ac9a66fe",
+  "declared_test_count": 564,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors test"
+  ],
+  "official_test_paths": [
+    "test"
+  ],
+  "official_image_digest": "sha256:dbecf8fbccb83e9071ba33e16d127c2b0797c6f31372b9cbf40104b8ac9a66fe",
+  "runtime_contract_sha256": "6a229c0e9762cfa43c56c5012c4aafd9f99cf6b467dd0758af1ee78f5db72278"
+}

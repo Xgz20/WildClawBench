@@ -1,0 +1,74 @@
+project: "gem5 Architecture Simulation Series"
+description: >
+  Implement a series of 4 papers advancing architecture simulation, building on
+  a Python-based event-driven simulation framework. The base gem5 simulator provides
+  CPU models and classic memory system, extended by gem5 v20+ (stdlib components,
+  multi-level caches, branch prediction), gem5-Aladdin (accelerator co-design with
+  DMA and cache interfaces), and gem5-SALAM (LLVM-based accelerator modeling with
+  instruction scheduling).
+
+nodes:
+  - id: gem5
+    label: "The gem5 Simulator"
+    path: "cpu_models.py"
+    description: >
+      Implements the core gem5 simulator: AtomicSimple, TimingSimple, and O3 (out-of-order)
+      CPU models with full pipeline stages (fetch/decode/rename/dispatch/issue/execute/commit),
+      ROB, LSQ, physical register file. Classic memory system with cache (MSHR, write buffer,
+      MOESI coherence protocol), detailed DRAM controller (ranks/banks/row buffers/timing),
+      address mapper, TLB, BTB, RAS, and SE-mode simulation runner.
+    files_count: 4
+    loc: 1210
+    impl_order: 1
+
+  - id: gem5_v20
+    label: "The gem5 Simulator: Version 20.0+"
+    path: "stdlib_components.py"
+    description: >
+      Adds v20+ improvements: component-based stdlib API (Board, Processor, CacheHierarchy),
+      multi-level L1/L2 cache hierarchy, TAGE branch predictor with loop predictor and
+      statistical corrector, perceptron predictor, HBM2 controller (pseudo-channels, bank groups),
+      NVM controller (read/write asymmetry, wear leveling), hierarchical statistics system,
+      checkpoint manager, full-system support (device tree, GIC interrupt controller).
+    files_count: 4
+    loc: 1050
+    impl_order: 2
+
+  - id: gem5_aladdin
+    label: "Co-Designing Accelerators and SoC Interfaces using gem5-Aladdin"
+    path: "accelerator.py"
+    description: >
+      Implements accelerator co-design: DDDG construction from execution traces,
+      dataflow scheduler (ASAP/ALAP/list scheduling), loop analyzer (unroll/pipeline II),
+      DMA engine with gather/scatter, pipelined DMA, DMA-triggered compute, scratchpad
+      with multi-port bandwidth model, cache-based accelerator, AcceleratorSimObject
+      with MMIO control registers, power model (per-op energy, leakage), SoC interconnect,
+      accelerator cluster, memory trace analyzer, and EDP analysis.
+    files_count: 4
+    loc: 1000
+    impl_order: 3
+
+  - id: gem5_salam
+    label: "gem5-SALAM: LLVM-based Accelerator Modeling"
+    path: "llvm_interface.py"
+    description: >
+      Adds LLVM-based accelerator modeling: full IR parser supporting all instruction types
+      (arithmetic/comparison/memory/control/cast), CDFG builder (control+data flow graph
+      with dominator tree and loop detection), liveness analysis, resource library
+      (FU types with latency/area/power), ASAP/ALAP/list schedulers, pipeline (modulo)
+      scheduler with MII computation, MMIO interface for CPU-accelerator communication,
+      cycle-accurate simulator with FU occupation tracking, and HW accelerator cluster.
+    files_count: 4
+    loc: 1150
+    impl_order: 4
+
+edges:
+  - from: gem5
+    to: gem5_v20
+    label: "v20+ builds on base gem5 simulator"
+  - from: gem5
+    to: gem5_aladdin
+    label: "Aladdin extends gem5 with accelerator co-design"
+  - from: gem5
+    to: gem5_salam
+    label: "SALAM extends gem5 with LLVM-based accelerator modeling"

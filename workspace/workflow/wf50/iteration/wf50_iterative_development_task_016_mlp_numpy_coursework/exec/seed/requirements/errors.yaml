@@ -1,0 +1,20 @@
+id: "errors"
+title: "Error / Loss Functions"
+category: machine-learning
+requirement: |-
+  Part of a NumPy-based neural network library (`mlp` package) at `/workspace/mlp/`. Multiple core modules are unimplemented and must be completed so that all tests pass.
+
+  Scalar loss functions (SumOfSquaredDiffs, BinaryCrossEntropy, BinaryCrossEntropySigmoid, CrossEntropy, CrossEntropySoftmax) each requiring a `__call__` forward evaluation and a `grad` method. Uses only NumPy; no dependencies on other mlp modules.
+
+  Work in these files:
+  mlp/errors.py
+
+  The implementation should satisfy:
+  `SumOfSquaredDiffsError.__call__(self, outputs, targets)`
+  `SumOfSquaredDiffsError.grad(self, outputs, targets)`
+  `CrossEntropyError.__call__(self, outputs, targets)`
+  `CrossEntropyError.grad(self, outputs, targets)`
+  `CrossEntropySoftmaxError.__call__(self, outputs, targets)`
+  `CrossEntropySoftmaxError.grad(self, outputs, targets)`
+  `BinaryCrossEntropySigmoidError.__call__(self, outputs, targets)`
+  `BinaryCrossEntropySigmoidError.grad(self, outputs, targets)`

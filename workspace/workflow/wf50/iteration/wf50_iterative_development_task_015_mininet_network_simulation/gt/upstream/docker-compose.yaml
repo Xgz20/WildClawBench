@@ -1,0 +1,30 @@
+services:
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${LOOPSBENCH_TASK_DOCKER_CLIENT_IMAGE_NAME:-mininet_network_simulation}
+    container_name: ${LOOPSBENCH_TASK_DOCKER_CLIENT_CONTAINER_NAME:-mininet_network_simulation_client}
+    command:
+    - sh
+    - -c
+    - sleep infinity
+    environment:
+    - TEST_DIR=${LOOPSBENCH_TEST_DIR:-/tests}
+    volumes:
+    - ${LOOPSBENCH_TASK_LOGS_PATH:-./logs}:${LOOPSBENCH_CONTAINER_LOGS_PATH:-/logs}
+    - ${LOOPSBENCH_TASK_AGENT_LOGS_PATH:-./agent_logs}:${LOOPSBENCH_CONTAINER_AGENT_LOGS_PATH:-/agent_logs}
+    - loopsbench_shared:/var/lib/loopsbench/.mirror
+  tester:
+    image: ${LOOPSBENCH_TASK_DOCKER_CLIENT_IMAGE_NAME:-mininet_network_simulation}
+    container_name: ${LOOPSBENCH_TASK_DOCKER_TESTER_CONTAINER_NAME:-mininet_network_simulation_tester}
+    command:
+    - sh
+    - -c
+    - sleep infinity
+    depends_on:
+    - client
+    volumes:
+    - loopsbench_shared:/shared
+volumes:
+  loopsbench_shared: {}

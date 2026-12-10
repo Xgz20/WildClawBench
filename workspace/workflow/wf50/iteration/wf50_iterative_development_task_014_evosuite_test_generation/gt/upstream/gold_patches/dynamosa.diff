@@ -1,0 +1,1328 @@
+diff --git a/src/algorithms/archive.py b/src/algorithms/archive.py
+index ca5b979..1372dfa 100644
+--- a/src/algorithms/archive.py
++++ b/src/algorithms/archive.py
+@@ -12,39 +12,30 @@ from src.test_case import TestCase
+
+
+ class CoverageArchive:
+-    """Archive that maintains one best test case per coverage target.
+-
+-    TODO: Implement the archive with these operations:
+-    - update(target_id, test, fitness): If this test has better fitness
+-      for the target than the current best, replace it. If no solution
+-      exists for this target, add it.
+-    - get_solution(target_id) -> Optional[TestCase]: Return the best
+-      test for the given target.
+-    - get_covered_targets() -> Set[int]: Return IDs of all targets
+-      that have been covered (fitness == 0).
+-    - get_uncovered_targets() -> Set[int]: Return IDs of targets
+-      that are registered but not yet covered.
+-    - register_target(target_id): Register a target to track.
+-    - size() -> int: Number of targets with solutions.
+-    """
+-
+     def __init__(self):
+-        raise NotImplementedError("CoverageArchive not implemented")
++        self._targets: Set[int] = set()
++        self._solutions: Dict[int, TestCase] = {}
++        self._fitness: Dict[int, float] = {}
+
+     def register_target(self, target_id: int):
+-        raise NotImplementedError
++        self._targets.add(target_id)
+
+     def update(self, target_id: int, test: TestCase, fitness: float):
+-        raise NotImplementedError
++        if target_id not in self._targets:
++            return
++        if target_id not in self._fitness or fitness < self._fitness[target_id]:
++            self._solutions[target_id] = test.clone()
++            self._fitness[target_id] = fitness
+
+     def get_solution(self, target_id: int) -> Optional[TestCase]:
+-        raise NotImplementedError
++        return self._solutions.get(target_id)
+
+     def get_covered_targets(self) -> Set[int]:
+-        raise NotImplementedError
++        return {tid for tid in self._targets
++                if tid in self._fitness and self._fitness[tid] == 0.0}
+
+     def get_uncovered_targets(self) -> Set[int]:
+-        raise NotImplementedError
++        return self._targets - self.get_covered_targets()
+
+     def size(self) -> int:
+-        raise NotImplementedError
++        return len(self._solutions)
+diff --git a/src/algorithms/preference_sorting.py b/src/algorithms/preference_sorting.py
+index 6f735a3..eefe85d 100644
+--- a/src/algorithms/preference_sorting.py
++++ b/src/algorithms/preference_sorting.py
+@@ -16,47 +16,94 @@ from src.test_case import TestCase
+
+ def dominates(fitness_a: Dict[int, float], fitness_b: Dict[int, float],
+               targets: Set[int]) -> bool:
+-    """Return True if solution A dominates solution B on the given targets.
+-
+-    TODO: Implement Pareto dominance:
+-    A dominates B iff:
+-      - For all targets in the set: fitness_a[t] <= fitness_b[t]
+-      - For at least one target: fitness_a[t] < fitness_b[t]
+-    Only consider targets in the provided set (uncovered targets).
+-    """
+-    raise NotImplementedError("dominates not implemented")
++    dominated_targets = targets & set(fitness_a.keys()) & set(fitness_b.keys())
++    if not dominated_targets:
++        return False
++    at_least_one_better = False
++    for t in dominated_targets:
++        if fitness_a[t] > fitness_b[t]:
++            return False
++        if fitness_a[t] < fitness_b[t]:
++            at_least_one_better = True
++    return at_least_one_better
+
+
+ def preference_sorting(population: List[TestCase],
+                        targets: Set[int]) -> List[List[int]]:
+-    """Rank population into non-dominated fronts using preference criterion.
++    if not population or not targets:
++        return [list(range(len(population)))] if population else []
++
++    f0_indices: Set[int] = set()
++    for t in targets:
++        best_idx = None
++        best_fit = float('inf')
++        for i, tc in enumerate(population):
++            fit = tc.fitness_values.get(t, float('inf'))
++            if fit < best_fit:
++                best_fit = fit
++                best_idx = i
++        if best_idx is not None:
++            f0_indices.add(best_idx)
++
++    fronts = [sorted(f0_indices)]
++    remaining = set(range(len(population))) - f0_indices
++    if not remaining:
++        return fronts
++
++    remaining_list = sorted(remaining)
+
+-    TODO: Implement preference-based sorting:
+-    1. Build F0 (zero-front) using the preference criterion:
+-       For each uncovered target, select the test with minimum fitness.
+-       These test indices form F0.
+-    2. For remaining tests, apply non-dominated sorting:
+-       Repeatedly find the set of non-dominated solutions, assign them
+-       to the next front, remove them, and repeat.
+-    3. Return a list of fronts, where each front is a list of indices
+-       into the population.
++    while remaining_list:
++        current_front = []
++        for i in remaining_list:
++            is_dominated = False
++            for j in remaining_list:
++                if i == j:
++                    continue
++                if dominates(population[j].fitness_values,
++                             population[i].fitness_values, targets):
++                    is_dominated = True
++                    break
++            if not is_dominated:
++                current_front.append(i)
+
+-    Use test.fitness_values[target_id] for fitness per target.
+-    """
+-    raise NotImplementedError("preference_sorting not implemented")
++        if not current_front:
++            fronts.append(remaining_list)
++            break
++
++        fronts.append(current_front)
++        remaining_set = set(remaining_list) - set(current_front)
++        remaining_list = sorted(remaining_set)
++
++    return fronts
+
+
+ def crowding_distance(population: List[TestCase],
+                       front_indices: List[int],
+                       targets: Set[int]) -> Dict[int, float]:
+-    """Compute crowding distance for tests in a front.
+-
+-    TODO: Implement crowding distance assignment:
+-    For each target dimension:
+-      - Sort the front by fitness on that target
+-      - Boundary solutions get infinite distance
+-      - Others get distance proportional to the range of neighbors
+-    Sum distances across all targets.
+-    Return a dict mapping population index -> crowding distance.
+-    """
+-    raise NotImplementedError("crowding_distance not implemented")
++    distances: Dict[int, float] = {i: 0.0 for i in front_indices}
++
++    if len(front_indices) <= 2:
++        for i in front_indices:
++            distances[i] = float('inf')
++        return distances
++
++    for t in targets:
++        sorted_front = sorted(front_indices,
++                              key=lambda i: population[i].fitness_values.get(t, float('inf')))
++
++        distances[sorted_front[0]] = float('inf')
++        distances[sorted_front[-1]] = float('inf')
++
++        f_max = population[sorted_front[-1]].fitness_values.get(t, 0)
++        f_min = population[sorted_front[0]].fitness_values.get(t, 0)
++        range_val = f_max - f_min
++
++        if range_val == 0:
++            continue
++
++        for k in range(1, len(sorted_front) - 1):
++            prev_f = population[sorted_front[k - 1]].fitness_values.get(t, 0)
++            next_f = population[sorted_front[k + 1]].fitness_values.get(t, 0)
++            distances[sorted_front[k]] += (next_f - prev_f) / range_val
++
++    return distances
+diff --git a/src/algorithms/dynamosa.py b/src/algorithms/dynamosa.py
+index 58eda0d..ea3437e 100644
+--- a/src/algorithms/dynamosa.py
++++ b/src/algorithms/dynamosa.py
+@@ -17,32 +17,102 @@ @@ from src.program import Program
+ from src.test_case import TestCase
+ from src.execution import execute_test, compute_branch_coverage, ExecutionResult
+ from src.benchmarks import get_method_names, get_param_counts
++from src.algorithms.archive import CoverageArchive
++from src.algorithms.preference_sorting import preference_sorting, crowding_distance
+ from src import config
+
+
+ def run_dynamosa(program: Program, seed: int = 42) -> dict:
+-    """Run DynaMOSA on the given program.
+-
+-    TODO: Implement the DynaMOSA algorithm:
+-    1. Build the control dependency graph from the program
+-    2. Initialize current_targets to root branches (no control dependencies)
+-    3. Initialize population of POPULATION_SIZE random test cases
+-    4. Create a CoverageArchive and register all branches
+-    5. For MAX_GENERATIONS generations:
+-       a. Execute each test case and compute fitness per target
+-       b. Update the archive with any improvements
+-       c. Update current_targets: when a branch is covered, add its
+-          structural children to current_targets
+-       d. Rank population using preference_sorting on current_targets
+-       e. Compute crowding_distance within each front
+-       f. Select next population using fronts + crowding distance
+-       g. Generate offspring via crossover + mutation
+-       h. If all targets covered, stop early
+-    6. Return dict with:
+-       - 'best_coverage': float (branch coverage ratio)
+-       - 'covered_branches': int
+-       - 'total_branches': int
+-       - 'generations': int
+-       - 'archive_size': int
+-    """
+-    raise NotImplementedError("run_dynamosa not implemented")
++    rng = random.Random(seed)
++    method_names = get_method_names(program)
++    param_counts = get_param_counts(program)
++    all_branches = set(program.get_all_branch_ids())
++
++    archive = CoverageArchive()
++    for bid in all_branches:
++        archive.register_target(bid)
++
++    current_targets = set(program.get_root_branches())
++
++    population: List[TestCase] = []
++    for _ in range(config.POPULATION_SIZE):
++        tc = TestCase.random(method_names, param_counts, rng)
++        population.append(tc)
++
++    gen = 0
++    for gen in range(config.MAX_GENERATIONS):
++        for tc in population:
++            result = execute_test(program, tc)
++            for bid in all_branches:
++                fit = float(result.approach_levels.get(bid, 999)) + \
++                      result.branch_distances.get(bid, 1.0)
++                tc.fitness_values[bid] = fit
++                archive.update(bid, tc, fit)
++
++        covered = archive.get_covered_targets()
++        newly_added = True
++        while newly_added:
++            newly_added = False
++            for bid in list(covered):
++                children = program.get_structural_children(bid)
++                for child in children:
++                    if child not in current_targets and child not in covered:
++                        current_targets.add(child)
++                        newly_added = True
++
++        uncovered_targets = current_targets - covered
++        if not uncovered_targets:
++            break
++
++        fronts = preference_sorting(population, uncovered_targets)
++
++        cd = {}
++        for front in fronts:
++            cd.update(crowding_distance(population, front, uncovered_targets))
++
++        next_pop: List[TestCase] = []
++        for front in fronts:
++            if len(next_pop) + len(front) <= config.POPULATION_SIZE:
++                next_pop.extend([population[i].clone() for i in front])
++            else:
++                remaining = config.POPULATION_SIZE - len(next_pop)
++                sorted_front = sorted(front, key=lambda i: cd.get(i, 0),
++                                      reverse=True)
++                for i in sorted_front[:remaining]:
++                    next_pop.append(population[i].clone())
++                break
++
++        while len(next_pop) < config.POPULATION_SIZE:
++            next_pop.append(TestCase.random(method_names, param_counts, rng))
++
++        from src.operators import test_crossover, mutate_test
++        offspring = []
++        for i in range(0, len(next_pop) - 1, 2):
++            p1, p2 = next_pop[i], next_pop[i + 1]
++            if rng.random() < config.CROSSOVER_PROB:
++                c1, c2 = test_crossover(p1, p2, rng)
++            else:
++                c1, c2 = p1.clone(), p2.clone()
++            c1 = mutate_test(c1, method_names, param_counts, rng,
++                             config.MUTATION_PROB)
++            c2 = mutate_test(c2, method_names, param_counts, rng,
++                             config.MUTATION_PROB)
++            offspring.append(c1)
++            offspring.append(c2)
++        if len(next_pop) % 2 == 1:
++            offspring.append(mutate_test(next_pop[-1].clone(), method_names,
++                                        param_counts, rng, config.MUTATION_PROB))
++
++        population = offspring[:config.POPULATION_SIZE]
++
++    covered = archive.get_covered_targets()
++    total = program.total_branches()
++    coverage = len(covered) / total if total > 0 else 1.0
++
++    return {
++        'best_coverage': coverage,
++        'covered_branches': len(covered),
++        'total_branches': total,
++        'generations': gen + 1,
++        'archive_size': archive.size(),
++    }
+diff --git a/src/algorithms/cdg.py b/src/algorithms/cdg.py
+new file mode 100644
+index 0000000..f1a2b3c
+--- /dev/null
++++ b/src/algorithms/cdg.py
+@@ -0,0 +1,271 @@
++"""Control Dependency Graph construction and analysis.
++
++Implements CDG construction from program CFG (Panichella et al., TSE 2017):
++- Build CDG from program branch structure
++- Identify structural dependencies between branches
++- Compute post-dominator tree
++- Identify entry-reachable branches
++- Target activation logic based on coverage state
++- Dependency depth computation for priority ordering
++"""
++from __future__ import annotations
++from typing import Dict, List, Set, Optional, Tuple
++from src.program import Program
++
++
++class CDGNode:
++    """Node in the Control Dependency Graph."""
++
++    def __init__(self, branch_id: int, method_name: str):
++        self.branch_id = branch_id
++        self.method_name = method_name
++        self.parent: Optional[int] = None
++        self.children: List[int] = []
++        self.depth: int = 0
++        self.is_root: bool = False
++        self.is_entry: bool = False
++        self.post_dominators: Set[int] = set()
++
++    def add_child(self, child_id: int) -> None:
++        if child_id not in self.children:
++            self.children.append(child_id)
++
++    def set_parent(self, parent_id: int) -> None:
++        self.parent = parent_id
++
++
++class ControlDependencyGraph:
++    """Full CDG with dependency analysis for DynaMOSA target selection."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._nodes: Dict[int, CDGNode] = {}
++        self._roots: List[int] = []
++        self._entry_branches: Set[int] = set()
++        self._post_dom_tree: Dict[int, Set[int]] = {}
++        self._build()
++
++    def _build(self) -> None:
++        """Build the CDG from program branch structure."""
++        for bid in self.program.get_all_branch_ids():
++            branch = self.program.branches[bid]
++            node = CDGNode(bid, branch.method_name)
++            self._nodes[bid] = node
++
++        for bid, node in self._nodes.items():
++            branch = self.program.branches[bid]
++            if branch.control_dependent_on is not None:
++                parent_id = branch.control_dependent_on
++                node.set_parent(parent_id)
++                if parent_id in self._nodes:
++                    self._nodes[parent_id].add_child(bid)
++            else:
++                node.is_root = True
++                node.is_entry = True
++                self._roots.append(bid)
++                self._entry_branches.add(bid)
++
++        self._compute_depths()
++        self._compute_post_dominators()
++
++    def _compute_depths(self) -> None:
++        """Compute depth of each node from root."""
++        for root in self._roots:
++            self._set_depth_recursive(root, 0)
++
++    def _set_depth_recursive(self, node_id: int, depth: int) -> None:
++        if node_id not in self._nodes:
++            return
++        self._nodes[node_id].depth = depth
++        for child in self._nodes[node_id].children:
++            self._set_depth_recursive(child, depth + 1)
++
++    def _compute_post_dominators(self) -> None:
++        """Compute post-dominator relationships."""
++        for bid in self._nodes:
++            self._post_dom_tree[bid] = set()
++            current = bid
++            while current is not None:
++                self._post_dom_tree[bid].add(current)
++                current = self._nodes[current].parent if current in self._nodes else None
++
++    def get_roots(self) -> List[int]:
++        """Get entry-point branches (no control dependencies)."""
++        return list(self._roots)
++
++    def get_children(self, branch_id: int) -> List[int]:
++        """Get branches directly dependent on given branch."""
++        if branch_id in self._nodes:
++            return list(self._nodes[branch_id].children)
++        return []
++
++    def get_parent(self, branch_id: int) -> Optional[int]:
++        """Get the branch this one is control-dependent on."""
++        if branch_id in self._nodes:
++            return self._nodes[branch_id].parent
++        return None
++
++    def get_depth(self, branch_id: int) -> int:
++        """Get dependency depth of branch."""
++        if branch_id in self._nodes:
++            return self._nodes[branch_id].depth
++        return 0
++
++    def get_ancestors(self, branch_id: int) -> List[int]:
++        """Get all ancestors (transitive parents) of a branch."""
++        ancestors: List[int] = []
++        current = self.get_parent(branch_id)
++        visited: Set[int] = set()
++        while current is not None and current not in visited:
++            visited.add(current)
++            ancestors.append(current)
++            current = self.get_parent(current)
++        return ancestors
++
++    def get_descendants(self, branch_id: int) -> Set[int]:
++        """Get all descendants (transitive children) of a branch."""
++        descendants: Set[int] = set()
++        stack = list(self.get_children(branch_id))
++        while stack:
++            current = stack.pop()
++            if current in descendants:
++                continue
++            descendants.add(current)
++            stack.extend(self.get_children(current))
++        return descendants
++
++    def is_reachable(self, branch_id: int, covered: Set[int]) -> bool:
++        """Check if branch is reachable given current coverage."""
++        if branch_id in self._entry_branches:
++            return True
++        parent = self.get_parent(branch_id)
++        if parent is None:
++            return True
++        return parent in covered
++
++    def get_reachable_targets(self, covered: Set[int]) -> Set[int]:
++        """Get all currently reachable (activatable) targets."""
++        reachable: Set[int] = set()
++        for bid in self._nodes:
++            if self.is_reachable(bid, covered):
++                reachable.add(bid)
++        return reachable
++
++    def get_structural_depth(self, branch_id: int) -> int:
++        """Max depth from this node to any leaf descendant."""
++        children = self.get_children(branch_id)
++        if not children:
++            return 0
++        return 1 + max(self.get_structural_depth(c) for c in children)
++
++    def topological_order(self) -> List[int]:
++        """Return branches in topological order (parents before children)."""
++        visited: Set[int] = set()
++        order: List[int] = []
++
++        def visit(node_id: int) -> None:
++            if node_id in visited:
++                return
++            visited.add(node_id)
++            for child in self.get_children(node_id):
++                visit(child)
++            order.append(node_id)
++
++        for root in self._roots:
++            visit(root)
++
++        remaining = set(self._nodes.keys()) - visited
++        for bid in remaining:
++            visit(bid)
++
++        return list(reversed(order))
++
++    def post_dominates(self, a: int, b: int) -> bool:
++        """Check if branch a post-dominates branch b."""
++        return a in self._post_dom_tree.get(b, set())
++
++    def total_nodes(self) -> int:
++        return len(self._nodes)
++
++    def max_depth(self) -> int:
++        if not self._nodes:
++            return 0
++        return max(node.depth for node in self._nodes.values())
++
++    def to_dict(self) -> Dict[str, any]:
++        """Serialize CDG structure for debugging."""
++        return {
++            'roots': self._roots,
++            'total_nodes': self.total_nodes(),
++            'max_depth': self.max_depth(),
++            'nodes': {
++                bid: {
++                    'parent': node.parent,
++                    'children': node.children,
++                    'depth': node.depth,
++                    'method': node.method_name,
++                }
++                for bid, node in self._nodes.items()
++            }
++        }
++
++
++class CDGTargetActivator:
++    """Manages target activation based on CDG and coverage state."""
++
++    def __init__(self, cdg: ControlDependencyGraph):
++        self.cdg = cdg
++        self._active_targets: Set[int] = set()
++        self._covered_targets: Set[int] = set()
++        self._activation_history: List[Tuple[int, int]] = []
++
++    def initialize(self) -> Set[int]:
++        """Initialize with entry-point targets."""
++        self._active_targets = set(self.cdg.get_roots())
++        return set(self._active_targets)
++
++    def update_coverage(self, newly_covered: Set[int],
++                        generation: int = 0) -> Set[int]:
++        """Update coverage and activate new targets."""
++        new_activations: Set[int] = set()
++        self._covered_targets |= newly_covered
++
++        for bid in newly_covered:
++            children = self.cdg.get_children(bid)
++            for child in children:
++                if child not in self._active_targets and child not in self._covered_targets:
++                    self._active_targets.add(child)
++                    new_activations.add(child)
++                    self._activation_history.append((child, generation))
++
++        self._active_targets -= self._covered_targets
++        return new_activations
++
++    def get_active_targets(self) -> Set[int]:
++        """Get currently active (uncovered, reachable) targets."""
++        return set(self._active_targets)
++
++    def get_covered_targets(self) -> Set[int]:
++        return set(self._covered_targets)
++
++    def is_active(self, branch_id: int) -> bool:
++        return branch_id in self._active_targets
++
++    def priority_order(self) -> List[int]:
++        """Return active targets ordered by priority (shallow first)."""
++        active = list(self._active_targets)
++        active.sort(key=lambda bid: self.cdg.get_depth(bid))
++        return active
++
++    def remaining_targets(self) -> int:
++        """Total targets not yet covered."""
++        all_nodes = set(self.cdg._nodes.keys())
++        return len(all_nodes - self._covered_targets)
++
++    def activation_ratio(self) -> float:
++        """Ratio of activated targets to total."""
++        total = self.cdg.total_nodes()
++        if total == 0:
++            return 1.0
++        activated = len(self._covered_targets) + len(self._active_targets)
++        return activated / total
+diff --git a/src/algorithms/target_manager.py b/src/algorithms/target_manager.py
+new file mode 100644
+index 0000000..a2b3c4d
+--- /dev/null
++++ b/src/algorithms/target_manager.py
+@@ -0,0 +1,723 @@
++"""Dynamic target management for DynaMOSA.
++
++Manages the dynamic selection and activation of coverage targets:
++- Initial targets (entry branches reachable without preconditions)
++- Target activation when parent covered
++- Target deactivation when covered
++- Coverage-based target priority ordering
++- Target difficulty estimation
++- Budget allocation per target
++"""
++from __future__ import annotations
++from typing import Dict, List, Set, Optional, Tuple
++from src.program import Program
++from src.test_case import TestCase
++
++
++class TargetState:
++    """State tracking for a single coverage target."""
++
++    def __init__(self, target_id: int):
++        self.target_id = target_id
++        self.is_active = False
++        self.is_covered = False
++        self.activation_generation = -1
++        self.coverage_generation = -1
++        self.best_fitness = float('inf')
++        self.attempts = 0
++        self.improvements = 0
++        self.difficulty_estimate = 0.5
++
++    def activate(self, generation: int) -> None:
++        self.is_active = True
++        self.activation_generation = generation
++
++    def cover(self, generation: int) -> None:
++        self.is_covered = True
++        self.is_active = False
++        self.coverage_generation = generation
++        self.best_fitness = 0.0
++
++    def update_fitness(self, fitness: float) -> bool:
++        self.attempts += 1
++        if fitness < self.best_fitness:
++            self.best_fitness = fitness
++            self.improvements += 1
++            if fitness == 0.0:
++                return True
++            return True
++        return False
++
++    def improvement_rate(self) -> float:
++        if self.attempts == 0:
++            return 0.0
++        return self.improvements / self.attempts
++
++    def generations_active(self, current_gen: int) -> int:
++        if not self.is_active or self.activation_generation < 0:
++            return 0
++        return current_gen - self.activation_generation
++
++
++class DynamicTargetManager:
++    """Manages dynamic target selection for DynaMOSA algorithm."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._targets: Dict[int, TargetState] = {}
++        self._generation = 0
++        self._initialize_targets()
++
++    def _initialize_targets(self) -> None:
++        """Create state objects for all branches."""
++        for bid in self.program.get_all_branch_ids():
++            self._targets[bid] = TargetState(bid)
++
++    def activate_initial_targets(self) -> Set[int]:
++        """Activate root/entry branches as initial targets."""
++        roots = set(self.program.get_root_branches())
++        for bid in roots:
++            self._targets[bid].activate(0)
++        return roots
++
++    def set_generation(self, gen: int) -> None:
++        self._generation = gen
++
++    def update_coverage(self, covered_branch: int) -> Set[int]:
++        """Mark branch as covered and activate its structural children."""
++        newly_activated: Set[int] = set()
++
++        if covered_branch in self._targets:
++            self._targets[covered_branch].cover(self._generation)
++
++        children = self.program.get_structural_children(covered_branch)
++        for child in children:
++            if child in self._targets:
++                state = self._targets[child]
++                if not state.is_active and not state.is_covered:
++                    state.activate(self._generation)
++                    newly_activated.add(child)
++
++        return newly_activated
++
++    def batch_update_coverage(self, covered_branches: Set[int]) -> Set[int]:
++        """Process multiple newly covered branches."""
++        all_activated: Set[int] = set()
++        for bid in covered_branches:
++            activated = self.update_coverage(bid)
++            all_activated |= activated
++        return all_activated
++
++    def update_fitness(self, target_id: int, fitness: float) -> bool:
++        """Update best fitness for a target."""
++        if target_id in self._targets:
++            return self._targets[target_id].update_fitness(fitness)
++        return False
++
++    def get_active_targets(self) -> Set[int]:
++        """Return set of currently active (not yet covered) targets."""
++        return {bid for bid, state in self._targets.items()
++                if state.is_active and not state.is_covered}
++
++    def get_covered_targets(self) -> Set[int]:
++        """Return set of covered targets."""
++        return {bid for bid, state in self._targets.items()
++                if state.is_covered}
++
++    def get_inactive_targets(self) -> Set[int]:
++        """Return targets not yet activated or covered."""
++        return {bid for bid, state in self._targets.items()
++                if not state.is_active and not state.is_covered}
++
++    def get_priority_ordering(self) -> List[int]:
++        """Get active targets ordered by priority."""
++        active = list(self.get_active_targets())
++        active.sort(key=lambda bid: (
++            self._targets[bid].difficulty_estimate,
++            -self._targets[bid].improvement_rate(),
++            self._targets[bid].best_fitness
++        ))
++        return active
++
++    def estimate_difficulty(self) -> None:
++        """Update difficulty estimates for all active targets."""
++        for bid, state in self._targets.items():
++            if state.is_active:
++                gens_active = state.generations_active(self._generation)
++                improvement_rate = state.improvement_rate()
++                if gens_active > 0 and improvement_rate > 0:
++                    state.difficulty_estimate = min(1.0,
++                        state.best_fitness / (1.0 + state.best_fitness) +
++                        0.1 * gens_active / max(1, improvement_rate * gens_active))
++                elif gens_active > 10:
++                    state.difficulty_estimate = 0.9
++                else:
++                    state.difficulty_estimate = 0.5
++
++    def coverage_ratio(self) -> float:
++        """Current coverage ratio."""
++        total = len(self._targets)
++        if total == 0:
++            return 1.0
++        covered = len(self.get_covered_targets())
++        return covered / total
++
++    def get_target_state(self, target_id: int) -> Optional[TargetState]:
++        return self._targets.get(target_id)
++
++    def total_targets(self) -> int:
++        return len(self._targets)
++
++    def is_all_covered(self) -> bool:
++        return all(s.is_covered for s in self._targets.values())
++
++
++class TargetBudgetAllocator:
++    """Allocate search budget across targets based on difficulty."""
++
++    def __init__(self, total_budget: int):
++        self._total_budget = total_budget
++        self._allocated: Dict[int, int] = {}
++        self._used: Dict[int, int] = {}
++
++    def allocate(self, targets: List[int],
++                 difficulties: Dict[int, float]) -> Dict[int, int]:
++        """Allocate budget proportional to difficulty."""
++        if not targets:
++            return {}
++        total_difficulty = sum(difficulties.get(t, 0.5) for t in targets)
++        if total_difficulty == 0:
++            per_target = self._total_budget // len(targets)
++            return {t: per_target for t in targets}
++        allocation: Dict[int, int] = {}
++        for t in targets:
++            diff = difficulties.get(t, 0.5)
++            budget = int(self._total_budget * diff / total_difficulty)
++            allocation[t] = max(1, budget)
++        self._allocated = allocation
++        return allocation
++
++    def record_usage(self, target_id: int, evaluations: int) -> None:
++        if target_id not in self._used:
++            self._used[target_id] = 0
++        self._used[target_id] += evaluations
++
++    def remaining_budget(self, target_id: int) -> int:
++        allocated = self._allocated.get(target_id, 0)
++        used = self._used.get(target_id, 0)
++        return max(0, allocated - used)
++
++    def is_budget_exhausted(self, target_id: int) -> bool:
++        return self.remaining_budget(target_id) <= 0
++
++    def total_remaining(self) -> int:
++        return sum(self.remaining_budget(t) for t in self._allocated)
++
++
++class TargetCoveragePredictor:
++    """Predict which targets are likely to be covered soon."""
++
++    def __init__(self, manager: DynamicTargetManager):
++        self.manager = manager
++        self._fitness_history: Dict[int, List[float]] = {}
++
++    def record_fitness(self, target_id: int, fitness: float) -> None:
++        if target_id not in self._fitness_history:
++            self._fitness_history[target_id] = []
++        self._fitness_history[target_id].append(fitness)
++
++    def predict_coverage_generation(self, target_id: int) -> Optional[int]:
++        """Predict generation when target will be covered based on trend."""
++        history = self._fitness_history.get(target_id, [])
++        if len(history) < 3:
++            return None
++        recent = history[-10:]
++        if len(recent) < 2:
++            return None
++        improvements = []
++        for i in range(1, len(recent)):
++            improvements.append(recent[i - 1] - recent[i])
++        avg_improvement = sum(improvements) / len(improvements)
++        if avg_improvement <= 0:
++            return None
++        current = recent[-1]
++        generations_needed = int(current / avg_improvement)
++        current_gen = self.manager._generation
++        return current_gen + generations_needed
++
++    def get_promising_targets(self, threshold: float = 0.3) -> Set[int]:
++        """Get targets with fitness below threshold (close to coverage)."""
++        promising: Set[int] = set()
++        for bid, state in self.manager._targets.items():
++            if state.is_active and state.best_fitness < threshold:
++                promising.add(bid)
++        return promising
++
++    def get_stagnant_targets(self, window: int = 5) -> Set[int]:
++        """Get targets with no improvement in recent generations."""
++        stagnant: Set[int] = set()
++        for tid, history in self._fitness_history.items():
++            if len(history) >= window:
++                recent = history[-window:]
++                if all(abs(recent[i] - recent[0]) < 0.001
++                       for i in range(1, len(recent))):
++                    stagnant.add(tid)
++        return stagnant
++
++    def improvement_velocity(self, target_id: int) -> float:
++        """Compute rate of fitness improvement for a target."""
++        history = self._fitness_history.get(target_id, [])
++        if len(history) < 3:
++            return 0.0
++        improvements = []
++        for i in range(1, len(history)):
++            improvements.append(max(0, history[i - 1] - history[i]))
++        return sum(improvements) / len(improvements) if improvements else 0.0
++
++    def expected_time_to_cover(self, target_id: int) -> Optional[int]:
++        """Estimate generations needed to cover based on velocity."""
++        state = self.manager.get_target_state(target_id)
++        if state is None or state.best_fitness == 0.0:
++            return 0
++        velocity = self.improvement_velocity(target_id)
++        if velocity <= 0:
++            return None
++        return int(state.best_fitness / velocity)
++
++
++class DynaMOSAStatistics:
++    """Track DynaMOSA-specific statistics across the search."""
++
++    def __init__(self):
++        self._targets_per_generation: List[int] = []
++        self._active_per_generation: List[int] = []
++        self._covered_per_generation: List[int] = []
++        self._front_sizes: List[int] = []
++        self._activation_events: List[Tuple[int, int]] = []
++
++    def record_generation(self, active_count: int, covered_count: int,
++                          total_targets: int, front_size: int) -> None:
++        self._targets_per_generation.append(total_targets)
++        self._active_per_generation.append(active_count)
++        self._covered_per_generation.append(covered_count)
++        self._front_sizes.append(front_size)
++
++    def record_activation(self, target_id: int, generation: int) -> None:
++        self._activation_events.append((target_id, generation))
++
++    def coverage_progress(self) -> List[float]:
++        """Coverage ratio over time."""
++        result = []
++        for i, cov in enumerate(self._covered_per_generation):
++            total = self._targets_per_generation[i] if i < len(self._targets_per_generation) else 1
++            result.append(cov / max(1, total))
++        return result
++
++    def activation_rate(self) -> float:
++        """Average activations per generation."""
++        if not self._active_per_generation:
++            return 0.0
++        total_gens = len(self._active_per_generation)
++        return len(self._activation_events) / max(1, total_gens)
++
++    def avg_front_size(self) -> float:
++        if not self._front_sizes:
++            return 0.0
++        return sum(self._front_sizes) / len(self._front_sizes)
++
++    def summary(self) -> Dict[str, float]:
++        return {
++            'total_generations': float(len(self._covered_per_generation)),
++            'final_coverage': self.coverage_progress()[-1] if self.coverage_progress() else 0.0,
++            'avg_active_targets': sum(self._active_per_generation) / max(1, len(self._active_per_generation)),
++            'total_activations': float(len(self._activation_events)),
++            'activation_rate': self.activation_rate(),
++            'avg_front_size': self.avg_front_size(),
++        }
++
++
++class CDGValidator:
++    """Validate CDG construction and properties."""
++
++    def __init__(self, cdg: ControlDependencyGraph):
++        self.cdg = cdg
++
++    def validate_tree_property(self) -> bool:
++        """Check that CDG forms a forest (no cycles in parent links)."""
++        for bid in self.cdg._nodes:
++            visited: Set[int] = set()
++            current = bid
++            while current is not None:
++                if current in visited:
++                    return False
++                visited.add(current)
++                current = self.cdg.get_parent(current)
++        return True
++
++    def validate_roots_reachable(self) -> bool:
++        """Check all nodes are reachable from roots."""
++        reachable: Set[int] = set()
++        stack = list(self.cdg.get_roots())
++        while stack:
++            node = stack.pop()
++            if node in reachable:
++                continue
++            reachable.add(node)
++            stack.extend(self.cdg.get_children(node))
++        return len(reachable) == self.cdg.total_nodes()
++
++    def validate_depth_consistency(self) -> bool:
++        """Check depth values are consistent with parent relationships."""
++        for bid, node in self.cdg._nodes.items():
++            if node.is_root:
++                if node.depth != 0:
++                    return False
++            else:
++                parent = self.cdg.get_parent(bid)
++                if parent is not None and parent in self.cdg._nodes:
++                    if node.depth != self.cdg._nodes[parent].depth + 1:
++                        return False
++        return True
++
++    def report(self) -> Dict[str, bool]:
++        return {
++            'tree_property': self.validate_tree_property(),
++            'roots_reachable': self.validate_roots_reachable(),
++            'depth_consistent': self.validate_depth_consistency(),
++        }
++
++
++class DynaMOSATestPrioritizer:
++    """Prioritize test execution order based on CDG structure."""
++
++    def __init__(self, cdg: ControlDependencyGraph):
++        self.cdg = cdg
++
++    def prioritize_for_target(self, tests: List[TestCase],
++                               target: int) -> List[TestCase]:
++        """Order tests by likelihood of covering target."""
++        scored: List[Tuple[TestCase, float]] = []
++        for tc in tests:
++            fit = tc.fitness_values.get(target, float('inf'))
++            scored.append((tc, fit))
++        scored.sort(key=lambda x: x[1])
++        return [tc for tc, _ in scored]
++
++    def diversity_based_ordering(self, tests: List[TestCase],
++                                  targets: Set[int]) -> List[TestCase]:
++        """Order tests maximizing coverage diversity."""
++        if not tests:
++            return []
++        remaining = list(tests)
++        ordered: List[TestCase] = []
++        covered_so_far: Set[int] = set()
++
++        while remaining:
++            best_idx = 0
++            best_new = 0
++            for i, tc in enumerate(remaining):
++                new_coverage = sum(1 for t in targets
++                                   if tc.fitness_values.get(t, 1) == 0
++                                   and t not in covered_so_far)
++                if new_coverage > best_new:
++                    best_new = new_coverage
++                    best_idx = i
++            if best_new == 0:
++                ordered.extend(remaining)
++                break
++            selected = remaining.pop(best_idx)
++            ordered.append(selected)
++            for t in targets:
++                if selected.fitness_values.get(t, 1) == 0:
++                    covered_so_far.add(t)
++
++        return ordered
++
++    def get_target_priority(self, targets: Set[int]) -> List[int]:
++        """Order targets by CDG depth (shallow = higher priority)."""
++        target_list = sorted(targets,
++                             key=lambda t: self.cdg.get_depth(t))
++        return target_list
++
++    def identify_bottleneck_branches(self) -> List[int]:
++        """Find branches that block many descendants."""
++        bottlenecks: List[Tuple[int, int]] = []
++        for bid in self.cdg._nodes:
++            descendants = self.cdg.get_descendants(bid)
++            if len(descendants) >= 3:
++                bottlenecks.append((bid, len(descendants)))
++        bottlenecks.sort(key=lambda x: x[1], reverse=True)
++        return [bid for bid, _ in bottlenecks]
++
++
++class DynaMOSAPopulationManager:
++    """Manage DynaMOSA population with target-aware seeding."""
++
++    def __init__(self, program: Program, method_names: List[str],
++                 param_counts: dict):
++        self.program = program
++        self.method_names = method_names
++        self.param_counts = param_counts
++
++    def create_targeted_test(self, target_branch: int,
++                              rng: random.Random) -> TestCase:
++        """Create a test targeted at covering a specific branch."""
++        branch = self.program.branches.get(target_branch)
++        if branch is None:
++            return TestCase.random(self.method_names, self.param_counts, rng)
++
++        target_method = branch.method_name
++        method = self.program.methods.get(target_method)
++        if method is None:
++            return TestCase.random(self.method_names, self.param_counts, rng)
++
++        from src.test_case import Statement
++        stmts: List[Statement] = []
++
++        constructors = [name for name, m in self.program.methods.items()
++                        if m.is_constructor]
++        if constructors:
++            ctor = rng.choice(constructors)
++            nparams = self.param_counts.get(ctor, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(ctor, args))
++
++        deps = self._get_method_dependencies(target_method)
++        for dep in deps[:3]:
++            nparams = self.param_counts.get(dep, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(dep, args))
++
++        nparams = self.param_counts.get(target_method, 0)
++        args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                for _ in range(nparams)]
++        stmts.append(Statement(target_method, args))
++
++        return TestCase(stmts)
++
++    def _get_method_dependencies(self, method_name: str) -> List[str]:
++        """Get methods that modify fields used by target method."""
++        method = self.program.methods.get(method_name)
++        if method is None:
++            return []
++        needed_fields = set()
++        for bid in method.branches:
++            branch = self.program.branches[bid]
++            if branch.control_dependent_on is not None:
++                dep = self.program.branches.get(branch.control_dependent_on)
++                if dep:
++                    dep_method = self.program.methods.get(dep.method_name)
++                    if dep_method:
++                        needed_fields.update(dep_method.modifies_fields)
++        writers: List[str] = []
++        for name, m in self.program.methods.items():
++            if name != method_name:
++                for field in m.modifies_fields:
++                    if field in needed_fields:
++                        writers.append(name)
++                        break
++        return writers
++
++    def seed_population_for_targets(self, targets: Set[int],
++                                     pop_size: int,
++                                     rng: random.Random) -> List[TestCase]:
++        """Create population seeded toward given targets."""
++        population: List[TestCase] = []
++        target_list = list(targets)
++        targeted_count = min(pop_size // 2, len(target_list))
++
++        for i in range(targeted_count):
++            tid = target_list[i % len(target_list)]
++            tc = self.create_targeted_test(tid, rng)
++            population.append(tc)
++
++        while len(population) < pop_size:
++            population.append(TestCase.random(
++                self.method_names, self.param_counts, rng))
++
++        return population
++
++    def reinitialize_stagnant(self, population: List[TestCase],
++                               stagnant_targets: Set[int],
++                               rng: random.Random,
++                               replace_ratio: float = 0.3) -> List[TestCase]:
++        """Replace portion of population with target-seeded tests."""
++        replace_count = int(len(population) * replace_ratio)
++        new_pop = list(population)
++
++        target_list = list(stagnant_targets)
++        for i in range(replace_count):
++            if target_list:
++                tid = target_list[i % len(target_list)]
++                new_test = self.create_targeted_test(tid, rng)
++            else:
++                new_test = TestCase.random(
++                    self.method_names, self.param_counts, rng)
++            idx = rng.randint(0, len(new_pop) - 1)
++            new_pop[idx] = new_test
++
++        return new_pop
++
++
++class DynaMOSAFitnessLandscape:
++    """Analyze the fitness landscape to guide search direction in DynaMOSA."""
++
++    def __init__(self, target_ids: List[int]):
++        self._target_ids = target_ids
++        self._fitness_samples: Dict[int, List[float]] = {t: [] for t in target_ids}
++        self._gradient_estimates: Dict[int, float] = {}
++        self._ruggedness_scores: Dict[int, float] = {}
++
++    def record_fitness(self, target_id: int, fitness: float) -> None:
++        """Record a fitness sample for landscape analysis."""
++        if target_id in self._fitness_samples:
++            self._fitness_samples[target_id].append(fitness)
++            if len(self._fitness_samples[target_id]) > 100:
++                self._fitness_samples[target_id] = self._fitness_samples[target_id][-100:]
++
++    def estimate_gradient(self, target_id: int) -> float:
++        """Estimate fitness improvement gradient for a target."""
++        samples = self._fitness_samples.get(target_id, [])
++        if len(samples) < 3:
++            return 0.0
++        recent = samples[-10:]
++        if len(recent) < 2:
++            return 0.0
++        gradient = (recent[0] - recent[-1]) / len(recent)
++        self._gradient_estimates[target_id] = gradient
++        return gradient
++
++    def compute_ruggedness(self, target_id: int) -> float:
++        """Compute fitness landscape ruggedness as autocorrelation of changes."""
++        samples = self._fitness_samples.get(target_id, [])
++        if len(samples) < 5:
++            return 0.0
++        changes = [samples[i+1] - samples[i] for i in range(len(samples)-1)]
++        if not changes:
++            return 0.0
++        sign_changes = sum(1 for i in range(len(changes)-1)
++                          if changes[i] * changes[i+1] < 0)
++        ruggedness = sign_changes / max(1, len(changes) - 1)
++        self._ruggedness_scores[target_id] = ruggedness
++        return ruggedness
++
++    def neutrality_ratio(self, target_id: int, epsilon: float = 0.001) -> float:
++        """Measure fraction of neutral (no change) steps."""
++        samples = self._fitness_samples.get(target_id, [])
++        if len(samples) < 2:
++            return 0.0
++        neutral = sum(1 for i in range(len(samples)-1)
++                     if abs(samples[i+1] - samples[i]) < epsilon)
++        return neutral / (len(samples) - 1)
++
++    def difficulty_estimate(self, target_id: int) -> float:
++        """Estimate target difficulty from landscape features."""
++        gradient = self.estimate_gradient(target_id)
++        ruggedness = self.compute_ruggedness(target_id)
++        neutrality = self.neutrality_ratio(target_id)
++        difficulty = 1.0 - gradient + ruggedness * 0.5 + neutrality * 0.3
++        return max(0.0, min(1.0, difficulty))
++
++    def recommend_strategy(self, target_id: int) -> str:
++        """Recommend search strategy based on landscape characteristics."""
++        ruggedness = self.compute_ruggedness(target_id)
++        neutrality = self.neutrality_ratio(target_id)
++        gradient = self.estimate_gradient(target_id)
++
++        if ruggedness > 0.6:
++            return "random_restart"
++        elif neutrality > 0.7:
++            return "large_mutation"
++        elif gradient > 0.05:
++            return "exploitation"
++        else:
++            return "exploration"
++
++    def sorted_by_difficulty(self) -> List[Tuple[int, float]]:
++        """Return targets sorted by estimated difficulty."""
++        difficulties = [(t, self.difficulty_estimate(t)) for t in self._target_ids]
++        difficulties.sort(key=lambda x: x[1])
++        return difficulties
++
++
++class DynaMOSACoveragePredictor:
++    """Predict coverage achievability using historical data."""
++
++    def __init__(self):
++        self._coverage_events: Dict[int, int] = {}
++        self._attempt_counts: Dict[int, int] = {}
++        self._generation_first_covered: Dict[int, int] = {}
++        self._current_generation = 0
++
++    def record_attempt(self, target_id: int) -> None:
++        """Record that we attempted to cover a target."""
++        self._attempt_counts[target_id] = self._attempt_counts.get(target_id, 0) + 1
++
++    def record_coverage(self, target_id: int, generation: int) -> None:
++        """Record that a target was covered."""
++        self._coverage_events[target_id] = self._coverage_events.get(target_id, 0) + 1
++        if target_id not in self._generation_first_covered:
++            self._generation_first_covered[target_id] = generation
++        self._current_generation = generation
++
++    def coverage_probability(self, target_id: int) -> float:
++        """Estimate probability of covering a target based on history."""
++        attempts = self._attempt_counts.get(target_id, 0)
++        if attempts == 0:
++            return 0.5
++        covered = self._coverage_events.get(target_id, 0)
++        return (covered + 1) / (attempts + 2)
++
++    def expected_generations_to_cover(self, target_id: int) -> float:
++        """Estimate generations needed to cover target."""
++        prob = self.coverage_probability(target_id)
++        if prob >= 1.0:
++            return 0.0
++        if prob <= 0.0:
++            return float('inf')
++        return 1.0 / prob
++
++    def is_infeasible(self, target_id: int, threshold: int = 50) -> bool:
++        """Predict if a target is likely infeasible."""
++        attempts = self._attempt_counts.get(target_id, 0)
++        covered = self._coverage_events.get(target_id, 0)
++        return attempts >= threshold and covered == 0
++
++    def rank_targets_by_feasibility(self, targets: List[int]) -> List[int]:
++        """Rank targets from most to least likely feasible."""
++        scored = [(t, self.coverage_probability(t)) for t in targets]
++        scored.sort(key=lambda x: x[1], reverse=True)
++        return [t for t, _ in scored]
++
++    def adaptive_budget(self, target_id: int, base_budget: int) -> int:
++        """Adjust budget based on predicted feasibility."""
++        prob = self.coverage_probability(target_id)
++        if prob < 0.1:
++            return max(1, base_budget // 4)
++        elif prob < 0.3:
++            return max(1, base_budget // 2)
++        elif prob > 0.7:
++            return base_budget * 2
++        return base_budget
++
++    def coverage_rate(self, window: int = 10) -> float:
++        """Compute recent coverage rate."""
++        if self._current_generation <= 0:
++            return 0.0
++        recent_covers = sum(1 for gen in self._generation_first_covered.values()
++                           if gen >= self._current_generation - window)
++        return recent_covers / max(1, window)
++
++    def summary_statistics(self) -> Dict[str, float]:
++        """Return summary statistics of coverage predictions."""
++        total_targets = len(self._attempt_counts)
++        covered = sum(1 for t in self._coverage_events if self._coverage_events[t] > 0)
++        infeasible = sum(1 for t in self._attempt_counts if self.is_infeasible(t))
++        return {
++            'total_targets': float(total_targets),
++            'covered_targets': float(covered),
++            'infeasible_estimate': float(infeasible),
++            'overall_coverage_rate': covered / max(1, total_targets),
++        }

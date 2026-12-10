@@ -1,0 +1,22 @@
+{
+  "schema_version": "dynamic-workflow-private-test-binding/v1",
+  "task_id": "dynamic_workflow_repository_generation_task_020_more_itertools",
+  "grading_type": "automated",
+  "hidden_asset_count": 3,
+  "path_aliases": {},
+  "private_sha256": {
+    "grader.py": "34752972b3c1bbafc704e8701a03afb58f69547cdf86467e9726264affbe48fd",
+    "hidden_test_bootstrap.py": "26c7983b6cdd0b6a16d7e1aa9f1c7a20759d11626dce09ff70da2dd3e5f4260e",
+    "run_tests.py": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+    "source_originals/grader.py": "05064499a17718885d2a2084f2499701b4f47de04ceac4a64faedd1bbd5aed5d",
+    "native.py": "d980f0e7ac1ef0d1d0673e800553955d200b8e7a6aefebacbc9cea44d2f0513f",
+    "score-contract.json": "5f1fbac63bd752eaa27c931b57aaace5bfaa1e388eb947fec7766dba370b383c",
+    "hidden_tests/tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "hidden_tests/tests/test_more.py": "ef5d1f4c76c36452776ae45361b78da62d7f2055fa01e06d92265b07ed0384e2",
+    "hidden_tests/tests/test_recipes.py": "9978da57d22787adb317e692328b549b332a46ea738ffc4936e74780d7642688",
+    "upstream/test_case_count.txt": "ec1c7d93ba051204e4fea7e167f540c2136769c82329c53f5b7a0770bb237987",
+    "upstream/test_commands.json": "319c19a3fb58159a3cae879c3b0be01171f1648caeff20fef7f2e41c3c8a3bb1",
+    "upstream/test_files.json": "39587eea75eb31f96cf0749e1d4b1e7f31d0a1787b8a2d7ab9d792d6f224d5df"
+  },
+  "original_scoring_formula_preserved": true
+}

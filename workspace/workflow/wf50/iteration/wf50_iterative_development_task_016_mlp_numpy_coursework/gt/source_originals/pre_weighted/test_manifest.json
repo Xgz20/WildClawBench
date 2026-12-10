@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_iterative_development_task_044_mlp_numpy_coursework",
+  "source_count": 12,
+  "files": [
+    {
+      "path": "upstream/run-tests.sh",
+      "sha256": "7f0adadd3a634662a3fbca08ca0cc2e1bb5e6e94c949b95fbd11d63f254d894b",
+      "size": 858,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/errors/test_errors_expanded.py",
+      "sha256": "d918fc845a5093148963f2d783be8e0cbbbba0184a8a5cadaa853f0a1d324295",
+      "size": 4281,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/layers_batch_conv/test_layers_batch_conv_outputs.py",
+      "sha256": "486fe19d7f7cc1d3846d1f62ee4c2907973adfac4056439df7de05a7e21e912c",
+      "size": 15618,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/layers_core/test_layers_core_expanded.py",
+      "sha256": "15f31fb35990eed384eaf3b7df18fdb14758a70da649d8d8e5dc49a656de49ff",
+      "size": 13654,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/layers_core/test_layers_core_outputs.py",
+      "sha256": "82001eac2d4142ed7bf6975dff4ee9e7695aeb3b945f89e7286591b3e75891b6",
+      "size": 3408,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/learning_rules/test_learning_rules_expanded.py",
+      "sha256": "0554c9c206c26291050df48fe447d467cfb04b23541b12c774f8e47952e623b4",
+      "size": 4227,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/learning_rules/test_learning_rules_outputs.py",
+      "sha256": "838aee7aa9b71e0d984629fec0193ac34031b745aa8f5181ec1f0d2bba0a83ca",
+      "size": 5057,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/models/test_models_expanded.py",
+      "sha256": "e2d364d8581156dc9449e3699789dc88af61026b1e0784197abf4b1dd6c23ca1",
+      "size": 3888,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/optimisers/test_optimisers_expanded.py",
+      "sha256": "ef5742b7df8630d984a74f0d2b7d21945f7336dfc50cc965620f332d39a0d24b",
+      "size": 6175,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/selu/test_selu_outputs.py",
+      "sha256": "1c9f7ad7a1336e31664acb61c05301e46e65f91bd60f09123555622d728c6612",
+      "size": 1566,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/test_task_runner.py",
+      "sha256": "9560ba38d547c55ce495cb501dad877c32cf8176534df733ec575d4b5f890840",
+      "size": 1002,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/test_unit_runner.py",
+      "sha256": "24f7b81a90861315f06763d0d3ce8601459ebdbdc0ba66ca204e137abb3c320f",
+      "size": 5719,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://huggingface.co/datasets/LoopsBench/LoopsBench/tree/51a0187129a1ccc3bfc4038cb14aee51c9a526a9"
+  },
+  "assets": [
+    {
+      "path": "upstream/run-tests.sh",
+      "storage_path": "upstream/run-tests.sh",
+      "sha256": "7f0adadd3a634662a3fbca08ca0cc2e1bb5e6e94c949b95fbd11d63f254d894b",
+      "size": 858
+    },
+    {
+      "path": "upstream/tests/errors/test_errors_expanded.py",
+      "storage_path": "upstream/tests/errors/test_errors_expanded.py",
+      "sha256": "d918fc845a5093148963f2d783be8e0cbbbba0184a8a5cadaa853f0a1d324295",
+      "size": 4281
+    },
+    {
+      "path": "upstream/tests/layers_batch_conv/test_layers_batch_conv_outputs.py",
+      "storage_path": "upstream/tests/layers_batch_conv/test_layers_batch_conv_outputs.py",
+      "sha256": "486fe19d7f7cc1d3846d1f62ee4c2907973adfac4056439df7de05a7e21e912c",
+      "size": 15618
+    },
+    {
+      "path": "upstream/tests/layers_core/test_layers_core_expanded.py",
+      "storage_path": "upstream/tests/layers_core/test_layers_core_expanded.py",
+      "sha256": "15f31fb35990eed384eaf3b7df18fdb14758a70da649d8d8e5dc49a656de49ff",
+      "size": 13654
+    },
+    {
+      "path": "upstream/tests/layers_core/test_layers_core_outputs.py",
+      "storage_path": "upstream/tests/layers_core/test_layers_core_outputs.py",
+      "sha256": "82001eac2d4142ed7bf6975dff4ee9e7695aeb3b945f89e7286591b3e75891b6",
+      "size": 3408
+    },
+    {
+      "path": "upstream/tests/learning_rules/test_learning_rules_expanded.py",
+      "storage_path": "upstream/tests/learning_rules/test_learning_rules_expanded.py",
+      "sha256": "0554c9c206c26291050df48fe447d467cfb04b23541b12c774f8e47952e623b4",
+      "size": 4227
+    },
+    {
+      "path": "upstream/tests/learning_rules/test_learning_rules_outputs.py",
+      "storage_path": "upstream/tests/learning_rules/test_learning_rules_outputs.py",
+      "sha256": "838aee7aa9b71e0d984629fec0193ac34031b745aa8f5181ec1f0d2bba0a83ca",
+      "size": 5057
+    },
+    {
+      "path": "upstream/tests/models/test_models_expanded.py",
+      "storage_path": "upstream/tests/models/test_models_expanded.py",
+      "sha256": "e2d364d8581156dc9449e3699789dc88af61026b1e0784197abf4b1dd6c23ca1",
+      "size": 3888
+    },
+    {
+      "path": "upstream/tests/optimisers/test_optimisers_expanded.py",
+      "storage_path": "upstream/tests/optimisers/test_optimisers_expanded.py",
+      "sha256": "ef5742b7df8630d984a74f0d2b7d21945f7336dfc50cc965620f332d39a0d24b",
+      "size": 6175
+    },
+    {
+      "path": "upstream/tests/selu/test_selu_outputs.py",
+      "storage_path": "upstream/tests/selu/test_selu_outputs.py",
+      "sha256": "1c9f7ad7a1336e31664acb61c05301e46e65f91bd60f09123555622d728c6612",
+      "size": 1566
+    },
+    {
+      "path": "upstream/tests/test_task_runner.py",
+      "storage_path": "upstream/tests/test_task_runner.py",
+      "sha256": "9560ba38d547c55ce495cb501dad877c32cf8176534df733ec575d4b5f890840",
+      "size": 1002
+    },
+    {
+      "path": "upstream/tests/test_unit_runner.py",
+      "storage_path": "upstream/tests/test_unit_runner.py",
+      "sha256": "24f7b81a90861315f06763d0d3ce8601459ebdbdc0ba66ca204e137abb3c320f",
+      "size": 5719
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "90b27e3c8b398ccd8bcb03e1f4d353d860aee14427445579014d5df547afe359",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

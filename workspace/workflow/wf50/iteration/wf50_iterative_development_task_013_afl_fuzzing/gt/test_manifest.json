@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_iterative_development_task_032_afl_fuzzing",
+  "source_count": 11,
+  "files": [
+    {
+      "path": "upstream/run-tests.sh",
+      "sha256": "8fbbf3ed1f5af4ca8e9364d4b6e94198ed3222440a1cba7ca470e69d8c84d1e9",
+      "size": 891,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/afl/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/afl/test_outputs.py",
+      "sha256": "38fcc5165ece9fe4eab1254e4ff56b9e0a08dd9a0d12516daf43400151e28737",
+      "size": 2579,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/aflfast/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/aflfast/test_outputs.py",
+      "sha256": "76e767bf539d08081a72838c82f8fdd0848bb089bef1d8f38dea339bed2cc305",
+      "size": 2713,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/aflgo/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/aflgo/test_outputs.py",
+      "sha256": "e11c2b4b034f9baab74372cda03025be62ba6abbc626d107a81129e4795bee74",
+      "size": 2675,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/aflpp/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/aflpp/test_outputs.py",
+      "sha256": "36af46a176cb2e8b8d6a7b209429667119ea406933bb592c69f700e64f07437c",
+      "size": 2739,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/fairfuzz/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/fairfuzz/test_outputs.py",
+      "sha256": "f56a31909839c61ab3547a74c10a8cf888e0898bda8e50e600c90449a4d4b1be",
+      "size": 2881,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://huggingface.co/datasets/LoopsBench/LoopsBench/tree/51a0187129a1ccc3bfc4038cb14aee51c9a526a9"
+  },
+  "assets": [
+    {
+      "path": "upstream/run-tests.sh",
+      "storage_path": "upstream/run-tests.sh",
+      "sha256": "8fbbf3ed1f5af4ca8e9364d4b6e94198ed3222440a1cba7ca470e69d8c84d1e9",
+      "size": 891
+    },
+    {
+      "path": "upstream/tests/afl/__init__.py",
+      "storage_path": "upstream/tests/afl/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/afl/test_outputs.py",
+      "storage_path": "upstream/tests/afl/test_outputs.py",
+      "sha256": "38fcc5165ece9fe4eab1254e4ff56b9e0a08dd9a0d12516daf43400151e28737",
+      "size": 2579
+    },
+    {
+      "path": "upstream/tests/aflfast/__init__.py",
+      "storage_path": "upstream/tests/aflfast/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/aflfast/test_outputs.py",
+      "storage_path": "upstream/tests/aflfast/test_outputs.py",
+      "sha256": "76e767bf539d08081a72838c82f8fdd0848bb089bef1d8f38dea339bed2cc305",
+      "size": 2713
+    },
+    {
+      "path": "upstream/tests/aflgo/__init__.py",
+      "storage_path": "upstream/tests/aflgo/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/aflgo/test_outputs.py",
+      "storage_path": "upstream/tests/aflgo/test_outputs.py",
+      "sha256": "e11c2b4b034f9baab74372cda03025be62ba6abbc626d107a81129e4795bee74",
+      "size": 2675
+    },
+    {
+      "path": "upstream/tests/aflpp/__init__.py",
+      "storage_path": "upstream/tests/aflpp/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/aflpp/test_outputs.py",
+      "storage_path": "upstream/tests/aflpp/test_outputs.py",
+      "sha256": "36af46a176cb2e8b8d6a7b209429667119ea406933bb592c69f700e64f07437c",
+      "size": 2739
+    },
+    {
+      "path": "upstream/tests/fairfuzz/__init__.py",
+      "storage_path": "upstream/tests/fairfuzz/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/fairfuzz/test_outputs.py",
+      "storage_path": "upstream/tests/fairfuzz/test_outputs.py",
+      "sha256": "f56a31909839c61ab3547a74c10a8cf888e0898bda8e50e600c90449a4d4b1be",
+      "size": 2881
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "795aaca0f383fdbcc831829dc6876d8c9b4bd415059c3048c895fdac17c1db51",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": true,
+  "scoring_revision": "loops-weighted-v2",
+  "original_test_assertions_changed": false,
+  "adapted_formula": "sum(weight_points * passed_frozen_checkpoints / frozen_checkpoints) / 100",
+  "original_strict_acceptance_retained": true
+}

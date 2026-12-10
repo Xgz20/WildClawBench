@@ -1,0 +1,97 @@
+id: "gem5_salam"
+title: "gem5-SALAM: System Architecture for LLVM-based Accelerator Modeling"
+category: architecture-simulation
+requirement: |-
+  The gem5 simulator with CPU models, memory system, cache hierarchy, and accelerator
+  co-design are implemented. Now implement LLVM-based accelerator modeling that can
+  interpret LLVM IR and schedule instructions to functional units.
+
+  gem5-SALAM LLVM-Based Accelerator.
+
+  LLVM IR Parser:
+  Parse the simplified LLVM IR representation from workloads.py (gemm_ir_blocks):
+  Each basic block contains a list of instructions
+  Each instruction: {opcode, operands (list of source registers), result (dest register)}
+  Opcodes: add, mul, load, store, br, phi, icmp, ret
+  Build a data dependency graph: instruction B depends on A if B uses A's result register
+
+  Instruction Scheduler (List Scheduling):
+  Implement list scheduling for each basic block:
+  Priority = length of longest path from instruction to block exit
+  Longer path = higher priority
+  At each cycle, try to issue ready instructions (all dependencies resolved) to available FUs
+  An instruction is ready when all its source operands have been produced
+
+  Functional Unit Model:
+  ALU: handles add, icmp, phi, br, ret. Latency = 1 cycle. Count = 2 units.
+  Multiplier: handles mul. Latency = 3 cycles. Count = 1 unit.
+  Memory Unit: handles load, store. Latency = 1 cycle (SPM). Count = 1 unit.
+  Each FU can process one instruction at a time (pipelined within latency)
+
+  HW Accelerator Cluster:
+  SPM (Scratchpad Memory): 8KB, 1-cycle access for loads/stores
+  DMA: transfers data between main memory and SPM (bandwidth = 8 bytes/cycle)
+  Compute Engine: processes scheduled basic blocks using functional units
+  Total cycles = DMA_load + sum(per_BB_scheduled_cycles) + DMA_store
+
+  GEMM Workload:
+  Use the gemm_ir_blocks from workloads.py representing a 4×4 matrix multiply:
+  Multiple basic blocks for loop nest (init, outer loop, inner loop, compute, store, exit)
+  Each basic block is scheduled independently
+  Loop iteration counts determine how many times each BB executes
+
+  Run the following experiments:
+  Experiment 1: total_cycles:
+  What to measure: Total accelerator cycles for GEMM (DMA + compute + DMA)
+  Expected output format: total_cycles: VALUE
+
+  Experiment 2: scheduling_efficiency:
+  What to measure: Scheduling efficiency = (sum of instruction latencies) / (scheduled_length × num_FUs) × 100
+  This measures how well the scheduler packs instructions into available FU slots
+  Expected output format: scheduling_efficiency: VALUE
+
+  Experiment 3: alu_utilization:
+  What to measure: ALU busy cycles / total_compute_cycles × 100
+  Expected output format: alu_utilization: VALUE
+
+  Experiment 4: mul_utilization:
+  What to measure: Multiplier busy cycles / total_compute_cycles × 100
+  Expected output format: mul_utilization: VALUE
+
+  Experiment 5: mem_utilization:
+  What to measure: Memory unit busy cycles / total_compute_cycles × 100
+  Expected output format: mem_utilization: VALUE
+
+  Experiment 6: spm_bandwidth:
+  What to measure: SPM bandwidth utilization = memory_accesses / total_compute_cycles × 100
+  Expected output format: spm_bandwidth: VALUE
+
+  Implementation notes:
+  Implement llvm_interface.py with IR parser (all instruction types: arith/cmp/mem/control/cast),
+    Instruction class (TYPE_MAP for all opcodes, latency model), BasicBlock,
+    CDFGBuilder (control edges from branches, data edges from def-use, loop back-edge
+    detection, dominator tree), LivenessAnalysis (iterative dataflow: use/def sets,
+    live-in/live-out computation, register pressure estimation)
+  Implement scheduler.py with ResourceLibrary (FUType specs: latency/count/area/power),
+    ASAPScheduler, ALAPScheduler (with mobility computation),
+    FunctionalUnit (slot tracking, utilization), ListScheduler (priority-based,
+    resource-constrained), PipelineScheduler (ResMII, RecMII, MII, modulo scheduling
+    for loop bodies), compute_ideal_schedule_length (critical path)
+  Implement hw_accelerator.py with HWAccelerator (SPM + DMA + Compute + MMIO),
+    MMIOInterface (register map: control/status/args/results/DMA, start trigger,
+    done polling), CycleSimulator (per-cycle FU occupation tracking, utilization report),
+    SPM, DMAUnit, run_salam_experiments
+  Modify run.sh to run SALAM experiments
+  Process gemm_ir_blocks: parse each BB, build deps, schedule, accumulate cycles
+
+  Work in these files:
+  llvm_interface.py (new)
+  scheduler.py (new)
+  hw_accelerator.py (new)
+  run.sh (modify)
+
+  The implementation should satisfy:
+  LLVMIRParser.parse(blocks) returns list of BasicBlock objects
+  ListScheduler.schedule(basic_block, functional_units) returns ScheduleResult
+  HWAccelerator.run(ir_blocks) returns total_cycles and utilization stats
+  run.sh outputs 6 experiment results

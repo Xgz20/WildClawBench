@@ -1,0 +1,816 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_022_pyjwt",
+  "source_count": 13,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/keys/__init__.py",
+      "sha256": "1d0ba68b84d3ffd2d5889eb2670b53368d63550cdd449168825631272935945b",
+      "size": 1488,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_advisory.py",
+      "sha256": "29ececb7ca3e7606f12356374b627dba12c37c2d432669589a1032ad0fa97421",
+      "size": 5056,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_algorithms.py",
+      "sha256": "2f39c4566687f15ea94001acdc95be96340cfe0b240e5a0033282daf507415fb",
+      "size": 43284,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_api_jwk.py",
+      "sha256": "516bbd4ff366dee74b5551dcbf531377fdbe8889bae5b3c7eb97d8ad170e23a9",
+      "size": 11241,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_api_jws.py",
+      "sha256": "530807c0bd466eb88a5b935c8ee738f973653faacfe3697158a9019219d2ace3",
+      "size": 32274,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_api_jwt.py",
+      "sha256": "bd8bdbe72b2603ecb98806e44f95eb2ada098f418003d1b01f213b932cff53d4",
+      "size": 34088,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_compressed_jwt.py",
+      "sha256": "bcf5d6ab2ec6fab94ba83b00ddb6022ec2cb273b061237b244c71e5d4772b95b",
+      "size": 1233,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_exceptions.py",
+      "sha256": "e47714f0ab935e62650ebcaf89919ba1f9f36db7bc5f0a68d9ab1746025bc215",
+      "size": 189,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_jwks_client.py",
+      "sha256": "809d737da263960b7ec759406195c1e16909c60060f4df7dd165e88fb5bcbfe5",
+      "size": 15834,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_jwt.py",
+      "sha256": "75f478ca727646132028e7addb3ac1cc3e002fab37785bccaa5a50663d05e1ee",
+      "size": 625,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_utils.py",
+      "sha256": "46476e4382107e5d165fba6ea5b026ec420f8e3b6014bb4804515059a96ea75f",
+      "size": 1321,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/utils.py",
+      "sha256": "1b54ddeb08d75727aca17189b11e0d7223829978a7d6f5978a08dca9813b58fc",
+      "size": 722,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "pyjwt",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/pyjwt@sha256:b9a14097413982736072aef5831c10df3370b0127477bc13d4f55a46161760de",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:5929c178e01701c0b3f81ffe035462a12913d74edcc66b76073ac573ab0c712b",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:6036471855d461f1745e859065d15b562d530159b492bc7f1fc2e061e381cc8b",
+        "size": 37850,
+        "created_by": "COPY ./pyjwt-master/tests /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/keys/__init__.py",
+          "workspace/tests/keys/__pycache__/__init__.cpython-310.pyc",
+          "workspace/tests/keys/__pycache__/__init__.cpython-312.pyc",
+          "workspace/tests/keys/jwk_ec_key_P-256.json",
+          "workspace/tests/keys/jwk_ec_key_P-384.json",
+          "workspace/tests/keys/jwk_ec_key_P-521.json",
+          "workspace/tests/keys/jwk_ec_key_secp256k1.json",
+          "workspace/tests/keys/jwk_ec_pub_P-256.json",
+          "workspace/tests/keys/jwk_ec_pub_P-384.json",
+          "workspace/tests/keys/jwk_ec_pub_P-521.json",
+          "workspace/tests/keys/jwk_ec_pub_secp256k1.json",
+          "workspace/tests/keys/jwk_empty.json",
+          "workspace/tests/keys/jwk_hmac.json",
+          "workspace/tests/keys/jwk_keyset_only_unknown_alg.json",
+          "workspace/tests/keys/jwk_keyset_with_unknown_alg.json",
+          "workspace/tests/keys/jwk_okp_key_Ed25519.json",
+          "workspace/tests/keys/jwk_okp_key_Ed448.json",
+          "workspace/tests/keys/jwk_okp_pub_Ed25519.json",
+          "workspace/tests/keys/jwk_okp_pub_Ed448.json",
+          "workspace/tests/keys/jwk_rsa_key.json",
+          "workspace/tests/keys/jwk_rsa_pub.json",
+          "workspace/tests/keys/testkey2_rsa.pub.pem",
+          "workspace/tests/keys/testkey_ec.priv",
+          "workspace/tests/keys/testkey_ec.pub",
+          "workspace/tests/keys/testkey_ec_secp192r1.priv",
+          "workspace/tests/keys/testkey_ec_ssh.pub",
+          "workspace/tests/keys/testkey_ed25519",
+          "workspace/tests/keys/testkey_ed25519.pem",
+          "workspace/tests/keys/testkey_ed25519.pub",
+          "workspace/tests/keys/testkey_ed25519.pub.pem",
+          "workspace/tests/keys/testkey_pkcs1.pub.pem",
+          "workspace/tests/keys/testkey_rsa.cer",
+          "workspace/tests/keys/testkey_rsa.priv",
+          "workspace/tests/keys/testkey_rsa.pub",
+          "workspace/tests/test_advisory.py",
+          "workspace/tests/test_algorithms.py",
+          "workspace/tests/test_api_jwk.py",
+          "workspace/tests/test_api_jws.py",
+          "workspace/tests/test_api_jwt.py",
+          "workspace/tests/test_compressed_jwt.py",
+          "workspace/tests/test_exceptions.py",
+          "workspace/tests/test_jwks_client.py",
+          "workspace/tests/test_jwt.py",
+          "workspace/tests/test_utils.py",
+          "workspace/tests/utils.py"
+        ]
+      },
+      {
+        "index": 10,
+        "digest": "sha256:5f95dedf68aa304074a8f81379a844934cc27c8cd0247fa6276e19b08c940d8c",
+        "size": 1165,
+        "created_by": "COPY ./pyjwt-master/pyproject.toml /workspace # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 11,
+        "digest": "sha256:2de93e6364c7ca7f3129b97a39af33fc05c3259d6b1cbcb3dd90cce0a69ea50c",
+        "size": 95,
+        "created_by": "RUN /bin/sh -c mkdir /pyjwt # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 15,
+        "digest": "sha256:7cbbffa29a29fe9d6a6952e6b6f5af1dc4de86883fe10882277423ae5a7cae19",
+        "size": 258532,
+        "created_by": "RUN /bin/sh -c cd /pyjwt && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 16,
+        "digest": "sha256:df84389ac498317ffe71be4b3e17d5a86a52c9643417f2ce41ea0f41efc8201b",
+        "size": 75,
+        "created_by": "RUN /bin/sh -c rm -rf /pyjwt # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:717011fc945d7322e4ac3eef2fe3faefcaa368c21d2360f7057bd1b2add92ea6",
+        "size": 66092,
+        "created_by": "tail -f /dev/null",
+        "test_files": [
+          "workspace/tests/__pycache__/__init__.cpython-310.pyc",
+          "workspace/tests/__pycache__/test_advisory.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_algorithms.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_api_jwk.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_api_jws.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_api_jwt.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_compressed_jwt.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_exceptions.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_jwks_client.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_jwt.cpython-310-pytest-6.2.5.pyc",
+          "workspace/tests/__pycache__/test_utils.cpython-310-pytest-6.2.5.pyc"
+        ]
+      },
+      {
+        "index": 18,
+        "digest": "sha256:6b05d6a237cc608cf3a4b04a75c503c7bc2dbf1a40daf77df6d8db0b85cc4d66",
+        "size": 164,
+        "created_by": "tail -f /dev/null",
+        "test_files": []
+      },
+      {
+        "index": 19,
+        "digest": "sha256:2897aa8866f986183e5a8063def348550db3de06e8e82814919b47c5dedce55b",
+        "size": 38677,
+        "created_by": "sleep infinity",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/keys/__init__.py",
+          "workspace/tests/keys/__pycache__/__init__.cpython-310.pyc",
+          "workspace/tests/keys/__pycache__/__init__.cpython-312.pyc",
+          "workspace/tests/keys/jwk_ec_key_P-256.json",
+          "workspace/tests/keys/jwk_ec_key_P-384.json",
+          "workspace/tests/keys/jwk_ec_key_P-521.json",
+          "workspace/tests/keys/jwk_ec_key_secp256k1.json",
+          "workspace/tests/keys/jwk_ec_pub_P-256.json",
+          "workspace/tests/keys/jwk_ec_pub_P-384.json",
+          "workspace/tests/keys/jwk_ec_pub_P-521.json",
+          "workspace/tests/keys/jwk_ec_pub_secp256k1.json",
+          "workspace/tests/keys/jwk_empty.json",
+          "workspace/tests/keys/jwk_hmac.json",
+          "workspace/tests/keys/jwk_keyset_only_unknown_alg.json",
+          "workspace/tests/keys/jwk_keyset_with_unknown_alg.json",
+          "workspace/tests/keys/jwk_okp_key_Ed25519.json",
+          "workspace/tests/keys/jwk_okp_key_Ed448.json",
+          "workspace/tests/keys/jwk_okp_pub_Ed25519.json",
+          "workspace/tests/keys/jwk_okp_pub_Ed448.json",
+          "workspace/tests/keys/jwk_rsa_key.json",
+          "workspace/tests/keys/jwk_rsa_pub.json",
+          "workspace/tests/keys/testkey2_rsa.pub.pem",
+          "workspace/tests/keys/testkey_ec.priv",
+          "workspace/tests/keys/testkey_ec.pub",
+          "workspace/tests/keys/testkey_ec_secp192r1.priv",
+          "workspace/tests/keys/testkey_ec_ssh.pub",
+          "workspace/tests/keys/testkey_ed25519",
+          "workspace/tests/keys/testkey_ed25519.pem",
+          "workspace/tests/keys/testkey_ed25519.pub",
+          "workspace/tests/keys/testkey_ed25519.pub.pem",
+          "workspace/tests/keys/testkey_pkcs1.pub.pem",
+          "workspace/tests/keys/testkey_rsa.cer",
+          "workspace/tests/keys/testkey_rsa.priv",
+          "workspace/tests/keys/testkey_rsa.pub",
+          "workspace/tests/test_advisory.py",
+          "workspace/tests/test_algorithms.py",
+          "workspace/tests/test_api_jwk.py",
+          "workspace/tests/test_api_jws.py",
+          "workspace/tests/test_api_jwt.py",
+          "workspace/tests/test_compressed_jwt.py",
+          "workspace/tests/test_exceptions.py",
+          "workspace/tests/test_jwks_client.py",
+          "workspace/tests/test_jwt.py",
+          "workspace/tests/test_utils.py",
+          "workspace/tests/utils.py"
+        ]
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:bd73737482dd5575526c7207872963479808d979ab2741c321706b8553918474",
+        "size": 55049027,
+        "created_by": "/bin/sh -c #(nop) ADD file:150a6453ab2258061c1a1549ab119df752bdc2c2c84028fa0e83a0663cd8cedf in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:6710592d62aa1338ac1c1c363dedc255659f666cc41441c7e0f735c484db10ff",
+        "size": 15760489,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:75256935197ed1bb3b994a77c01efa00349b901014448a260fafd9c3719a741d",
+        "size": 54584391,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:c1e5026c64577dee4b6bac20b18196f964a41d8b9016fbbbada0c70b601cd5bf",
+        "size": 196853757,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t\t\t\t$( \t\t\tif apt-cache show 'default-libmysqlclient-dev' 2>/dev/null | grep -q '^Version:'; then \t\t\t\techo 'default-libmysqlclient-dev'; \t\t\telse \t\t\t\techo 'libmysqlclient-dev'; \t\t\tfi \t\t) \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:f0016544b8b99a7e91472b231a8eb1af0aede28806efc821c60ca20b65fc1eb8",
+        "size": 6291050,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:4aaf4c0feac84c0095f842fa458a29a8cddff8afeacaa3ca37a4c36a49c63689",
+        "size": 17340792,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:97b2026fe1e1d7a2f2e67759ed64c20d5508ef0ad1600339a078571298fe9624",
+        "size": 245,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:4c82d263ea1798f540d104f61a06e99437573809f3dc73835ba8342b34597869",
+        "size": 3080522,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 12,
+        "digest": "sha256:d32997056a770a8e1bd5c6854ee6ebea5276ae877145ec90e48771a978e98509",
+        "size": 94238,
+        "created_by": "COPY ./pyjwt-master /pyjwt # buildkit"
+      },
+      {
+        "index": 13,
+        "digest": "sha256:09f5d705d910e828addef9cd8a167529d0d81769df767d548f15978774e15b46",
+        "size": 87720206,
+        "created_by": "RUN /bin/sh -c cd /pyjwt && pip install -e .[dev] -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:de262286089eb09c21bf19faad01b73791201fe2bb6bf0968b67f3f3a6a632fc",
+        "size": 54307003,
+        "created_by": "RUN /bin/sh -c cd /pyjwt && pip install mypy ruff flake8 -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests",
+      "workspace/tests/keys",
+      "workspace/tests/test_advisory.py",
+      "workspace/tests/test_algorithms.py",
+      "workspace/tests/test_api_jwk.py",
+      "workspace/tests/test_api_jws.py",
+      "workspace/tests/test_api_jwt.py",
+      "workspace/tests/test_compressed_jwt.py",
+      "workspace/tests/test_exceptions.py",
+      "workspace/tests/test_jwks_client.py",
+      "workspace/tests/test_jwt.py",
+      "workspace/tests/test_utils.py",
+      "workspace/tests/utils.py"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/__init__.py": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/keys/__init__.py": {
+        "sha256": "1d0ba68b84d3ffd2d5889eb2670b53368d63550cdd449168825631272935945b",
+        "size": 1488
+      },
+      "tests/keys/__pycache__/__init__.cpython-310.pyc": {
+        "sha256": "dc0c8562d6e90976c7d30e319389bc32bdc46c4c150213cb4d1749e254a6f9a6",
+        "size": 1994
+      },
+      "tests/keys/__pycache__/__init__.cpython-312.pyc": {
+        "sha256": "5b229e54e93df1224ebad3ae1cc9a84519c88834001d5f35ac0ef89f64dec1a6",
+        "size": 3519
+      },
+      "tests/keys/jwk_ec_key_P-256.json": {
+        "sha256": "4137c3eabc06f3c1fd9a5ae2dff9906b4de3974f914ec67fbda743c96b52b91e",
+        "size": 245
+      },
+      "tests/keys/jwk_ec_key_P-384.json": {
+        "sha256": "d2214e749bbc1d5c4d564c4bcd6b2cfb84dd08455ebe0e4fc24b28838efa8a57",
+        "size": 308
+      },
+      "tests/keys/jwk_ec_key_P-521.json": {
+        "sha256": "29715d3cc0d038c419d7973a535fcf204347e9d6cbc8b780a619321d0efe77ba",
+        "size": 380
+      },
+      "tests/keys/jwk_ec_key_secp256k1.json": {
+        "sha256": "ded8c84c116f39467d31649097098ecf09faf08c79d56befa01dbac1b0080f7c",
+        "size": 250
+      },
+      "tests/keys/jwk_ec_pub_P-256.json": {
+        "sha256": "0c11ec0def1f070c2e1ea14b0ce2a045f97c8d1ef17e5a6f08fbb27a4ae6e6b2",
+        "size": 191
+      },
+      "tests/keys/jwk_ec_pub_P-384.json": {
+        "sha256": "2d268448599919f061805ef4a038add35d861604e03a727d54b902be1638a824",
+        "size": 233
+      },
+      "tests/keys/jwk_ec_pub_P-521.json": {
+        "sha256": "90c0b0eb1eed5ef67fe146d0ecad0fee4a3b3f2591a7ea3c50554e08eee593c7",
+        "size": 281
+      },
+      "tests/keys/jwk_ec_pub_secp256k1.json": {
+        "sha256": "611816b562ba3cb33981399989e4c00f5797d4d96ddbedcff8b250e568eb917c",
+        "size": 196
+      },
+      "tests/keys/jwk_empty.json": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/keys/jwk_hmac.json": {
+        "sha256": "e2326515b27c7c66ad9119c37d6ad081b084bc625fffd1f24838b95c1bd36fa8",
+        "size": 171
+      },
+      "tests/keys/jwk_keyset_only_unknown_alg.json": {
+        "sha256": "d3f210247c248b649baa6a55493fd8fba6fe7e63bcb856e4a09ce04db5916752",
+        "size": 1470
+      },
+      "tests/keys/jwk_keyset_with_unknown_alg.json": {
+        "sha256": "83bd23fbeeb1ab93808c93b0c54d72f733336f0ae9c3aa1eff1d62ba346b7bed",
+        "size": 2926
+      },
+      "tests/keys/jwk_okp_key_Ed25519.json": {
+        "sha256": "495b8e3fb46ae7fa5e95eb961436e1ee3759f68e34d5b166bc52c7ff5225c074",
+        "size": 143
+      },
+      "tests/keys/jwk_okp_key_Ed448.json": {
+        "sha256": "7a84a5e9188655f39630f495bc9cf76707e760efdf486406ee12502ac5e69f9a",
+        "size": 270
+      },
+      "tests/keys/jwk_okp_pub_Ed25519.json": {
+        "sha256": "4e082fb121ebc31eefb70d211078b3e829a64f51bd3a0d861f1c476cf0c19fd0",
+        "size": 90
+      },
+      "tests/keys/jwk_okp_pub_Ed448.json": {
+        "sha256": "368ada699ef33269cb33e728ad0b89997d070ae58dcba49be690830a5f658fc7",
+        "size": 183
+      },
+      "tests/keys/jwk_rsa_key.json": {
+        "sha256": "3e352d9f36ffd3a751492b3b30cc6340dbe15f79f8f0b1311daaa4ecc8575fff",
+        "size": 1745
+      },
+      "tests/keys/jwk_rsa_pub.json": {
+        "sha256": "3d88b836d37fa6692ac2a6cdfad06b2472f41cbacd162be1085e5ac2185fc7b3",
+        "size": 461
+      },
+      "tests/keys/testkey2_rsa.pub.pem": {
+        "sha256": "571c2cca2bf13a3e32e6c25676d9bf9f6d2189ca7b5c56681a5893207d943ea6",
+        "size": 451
+      },
+      "tests/keys/testkey_ec.priv": {
+        "sha256": "99e0e20204ddaa78ff48c13778d2b355f07d986b946a7537c21917427d8fe375",
+        "size": 241
+      },
+      "tests/keys/testkey_ec.pub": {
+        "sha256": "4b1466a3a8e56e27ea97b0aab023588e7aebdfbc74a15abcefc71e6c4ca271a2",
+        "size": 178
+      },
+      "tests/keys/testkey_ec_secp192r1.priv": {
+        "sha256": "f0df30bff22054fb12a7f5844f2fc73f31c93de47605052077ee9e72041b52bf",
+        "size": 209
+      },
+      "tests/keys/testkey_ec_ssh.pub": {
+        "sha256": "346363bcf6ce2d8c751d9261b80438a63ee4fd886bd79b011653fcede2e35c0a",
+        "size": 161
+      },
+      "tests/keys/testkey_ed25519": {
+        "sha256": "dcfe6be1a60c408e4350eadf1ea122fe8b2a48b7138565f23d4d8303b33547fa",
+        "size": 119
+      },
+      "tests/keys/testkey_ed25519.pem": {
+        "sha256": "9c64f4a0987e0c82b820949d38e95239969725b6073b6f0418a94798a7bd3492",
+        "size": 119
+      },
+      "tests/keys/testkey_ed25519.pub": {
+        "sha256": "84c4b4673d2d70ff08831d96e1a611b81bbf53673e1fdf40d3ad849fafb44952",
+        "size": 81
+      },
+      "tests/keys/testkey_ed25519.pub.pem": {
+        "sha256": "0205b411865082209fc3f47652680fac1ea4a4daae7e74f00fca4b445209b110",
+        "size": 113
+      },
+      "tests/keys/testkey_pkcs1.pub.pem": {
+        "sha256": "3365b3dc4a8dcdbe96356db1057e84ed702a33885c2c2b870c4538dc79d1f499",
+        "size": 247
+      },
+      "tests/keys/testkey_rsa.cer": {
+        "sha256": "8289fc44c9f39e84e7e14fb5fe0c94dbd4ab72098d43f40dd3cdd3d364ff4631",
+        "size": 1281
+      },
+      "tests/keys/testkey_rsa.priv": {
+        "sha256": "12df40e29c5f15c5fc56b600168c15a50670dccb3fe8ea98b5ac94c6b9b52050",
+        "size": 1679
+      },
+      "tests/keys/testkey_rsa.pub": {
+        "sha256": "b2fa5be12d8a5e06701b94a5e2c9ab86cce6b09d40287288f09937b3bada927d",
+        "size": 401
+      },
+      "tests/test_advisory.py": {
+        "sha256": "29ececb7ca3e7606f12356374b627dba12c37c2d432669589a1032ad0fa97421",
+        "size": 5056
+      },
+      "tests/test_algorithms.py": {
+        "sha256": "2f39c4566687f15ea94001acdc95be96340cfe0b240e5a0033282daf507415fb",
+        "size": 43284
+      },
+      "tests/test_api_jwk.py": {
+        "sha256": "516bbd4ff366dee74b5551dcbf531377fdbe8889bae5b3c7eb97d8ad170e23a9",
+        "size": 11241
+      },
+      "tests/test_api_jws.py": {
+        "sha256": "530807c0bd466eb88a5b935c8ee738f973653faacfe3697158a9019219d2ace3",
+        "size": 32274
+      },
+      "tests/test_api_jwt.py": {
+        "sha256": "bd8bdbe72b2603ecb98806e44f95eb2ada098f418003d1b01f213b932cff53d4",
+        "size": 34088
+      },
+      "tests/test_compressed_jwt.py": {
+        "sha256": "bcf5d6ab2ec6fab94ba83b00ddb6022ec2cb273b061237b244c71e5d4772b95b",
+        "size": 1233
+      },
+      "tests/test_exceptions.py": {
+        "sha256": "e47714f0ab935e62650ebcaf89919ba1f9f36db7bc5f0a68d9ab1746025bc215",
+        "size": 189
+      },
+      "tests/test_jwks_client.py": {
+        "sha256": "809d737da263960b7ec759406195c1e16909c60060f4df7dd165e88fb5bcbfe5",
+        "size": 15834
+      },
+      "tests/test_jwt.py": {
+        "sha256": "75f478ca727646132028e7addb3ac1cc3e002fab37785bccaa5a50663d05e1ee",
+        "size": 625
+      },
+      "tests/test_utils.py": {
+        "sha256": "46476e4382107e5d165fba6ea5b026ec420f8e3b6014bb4804515059a96ea75f",
+        "size": 1321
+      },
+      "tests/utils.py": {
+        "sha256": "1b54ddeb08d75727aca17189b11e0d7223829978a7d6f5978a08dca9813b58fc",
+        "size": 722
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/keys/__init__.py",
+      "storage_path": "tests/keys/__init__.py",
+      "sha256": "1d0ba68b84d3ffd2d5889eb2670b53368d63550cdd449168825631272935945b",
+      "size": 1488
+    },
+    {
+      "path": "tests/keys/jwk_ec_key_P-256.json",
+      "storage_path": "tests/keys/jwk_ec_key_P-256.json",
+      "sha256": "4137c3eabc06f3c1fd9a5ae2dff9906b4de3974f914ec67fbda743c96b52b91e",
+      "size": 245
+    },
+    {
+      "path": "tests/keys/jwk_ec_key_P-384.json",
+      "storage_path": "tests/keys/jwk_ec_key_P-384.json",
+      "sha256": "d2214e749bbc1d5c4d564c4bcd6b2cfb84dd08455ebe0e4fc24b28838efa8a57",
+      "size": 308
+    },
+    {
+      "path": "tests/keys/jwk_ec_key_P-521.json",
+      "storage_path": "tests/keys/jwk_ec_key_P-521.json",
+      "sha256": "29715d3cc0d038c419d7973a535fcf204347e9d6cbc8b780a619321d0efe77ba",
+      "size": 380
+    },
+    {
+      "path": "tests/keys/jwk_ec_key_secp256k1.json",
+      "storage_path": "tests/keys/jwk_ec_key_secp256k1.json",
+      "sha256": "ded8c84c116f39467d31649097098ecf09faf08c79d56befa01dbac1b0080f7c",
+      "size": 250
+    },
+    {
+      "path": "tests/keys/jwk_ec_pub_P-256.json",
+      "storage_path": "tests/keys/jwk_ec_pub_P-256.json",
+      "sha256": "0c11ec0def1f070c2e1ea14b0ce2a045f97c8d1ef17e5a6f08fbb27a4ae6e6b2",
+      "size": 191
+    },
+    {
+      "path": "tests/keys/jwk_ec_pub_P-384.json",
+      "storage_path": "tests/keys/jwk_ec_pub_P-384.json",
+      "sha256": "2d268448599919f061805ef4a038add35d861604e03a727d54b902be1638a824",
+      "size": 233
+    },
+    {
+      "path": "tests/keys/jwk_ec_pub_P-521.json",
+      "storage_path": "tests/keys/jwk_ec_pub_P-521.json",
+      "sha256": "90c0b0eb1eed5ef67fe146d0ecad0fee4a3b3f2591a7ea3c50554e08eee593c7",
+      "size": 281
+    },
+    {
+      "path": "tests/keys/jwk_ec_pub_secp256k1.json",
+      "storage_path": "tests/keys/jwk_ec_pub_secp256k1.json",
+      "sha256": "611816b562ba3cb33981399989e4c00f5797d4d96ddbedcff8b250e568eb917c",
+      "size": 196
+    },
+    {
+      "path": "tests/keys/jwk_empty.json",
+      "storage_path": "tests/keys/jwk_empty.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/keys/jwk_hmac.json",
+      "storage_path": "tests/keys/jwk_hmac.json",
+      "sha256": "e2326515b27c7c66ad9119c37d6ad081b084bc625fffd1f24838b95c1bd36fa8",
+      "size": 171
+    },
+    {
+      "path": "tests/keys/jwk_keyset_only_unknown_alg.json",
+      "storage_path": "tests/keys/jwk_keyset_only_unknown_alg.json",
+      "sha256": "d3f210247c248b649baa6a55493fd8fba6fe7e63bcb856e4a09ce04db5916752",
+      "size": 1470
+    },
+    {
+      "path": "tests/keys/jwk_keyset_with_unknown_alg.json",
+      "storage_path": "tests/keys/jwk_keyset_with_unknown_alg.json",
+      "sha256": "83bd23fbeeb1ab93808c93b0c54d72f733336f0ae9c3aa1eff1d62ba346b7bed",
+      "size": 2926
+    },
+    {
+      "path": "tests/keys/jwk_okp_key_Ed25519.json",
+      "storage_path": "tests/keys/jwk_okp_key_Ed25519.json",
+      "sha256": "495b8e3fb46ae7fa5e95eb961436e1ee3759f68e34d5b166bc52c7ff5225c074",
+      "size": 143
+    },
+    {
+      "path": "tests/keys/jwk_okp_key_Ed448.json",
+      "storage_path": "tests/keys/jwk_okp_key_Ed448.json",
+      "sha256": "7a84a5e9188655f39630f495bc9cf76707e760efdf486406ee12502ac5e69f9a",
+      "size": 270
+    },
+    {
+      "path": "tests/keys/jwk_okp_pub_Ed25519.json",
+      "storage_path": "tests/keys/jwk_okp_pub_Ed25519.json",
+      "sha256": "4e082fb121ebc31eefb70d211078b3e829a64f51bd3a0d861f1c476cf0c19fd0",
+      "size": 90
+    },
+    {
+      "path": "tests/keys/jwk_okp_pub_Ed448.json",
+      "storage_path": "tests/keys/jwk_okp_pub_Ed448.json",
+      "sha256": "368ada699ef33269cb33e728ad0b89997d070ae58dcba49be690830a5f658fc7",
+      "size": 183
+    },
+    {
+      "path": "tests/keys/jwk_rsa_key.json",
+      "storage_path": "tests/keys/jwk_rsa_key.json",
+      "sha256": "3e352d9f36ffd3a751492b3b30cc6340dbe15f79f8f0b1311daaa4ecc8575fff",
+      "size": 1745
+    },
+    {
+      "path": "tests/keys/jwk_rsa_pub.json",
+      "storage_path": "tests/keys/jwk_rsa_pub.json",
+      "sha256": "3d88b836d37fa6692ac2a6cdfad06b2472f41cbacd162be1085e5ac2185fc7b3",
+      "size": 461
+    },
+    {
+      "path": "tests/keys/testkey2_rsa.pub.pem",
+      "storage_path": "tests/keys/testkey2_rsa.pub.pem",
+      "sha256": "571c2cca2bf13a3e32e6c25676d9bf9f6d2189ca7b5c56681a5893207d943ea6",
+      "size": 451
+    },
+    {
+      "path": "tests/keys/testkey_ec.priv",
+      "storage_path": "tests/keys/testkey_ec.priv",
+      "sha256": "99e0e20204ddaa78ff48c13778d2b355f07d986b946a7537c21917427d8fe375",
+      "size": 241
+    },
+    {
+      "path": "tests/keys/testkey_ec.pub",
+      "storage_path": "tests/keys/testkey_ec.pub",
+      "sha256": "4b1466a3a8e56e27ea97b0aab023588e7aebdfbc74a15abcefc71e6c4ca271a2",
+      "size": 178
+    },
+    {
+      "path": "tests/keys/testkey_ec_secp192r1.priv",
+      "storage_path": "tests/keys/testkey_ec_secp192r1.priv",
+      "sha256": "f0df30bff22054fb12a7f5844f2fc73f31c93de47605052077ee9e72041b52bf",
+      "size": 209
+    },
+    {
+      "path": "tests/keys/testkey_ec_ssh.pub",
+      "storage_path": "tests/keys/testkey_ec_ssh.pub",
+      "sha256": "346363bcf6ce2d8c751d9261b80438a63ee4fd886bd79b011653fcede2e35c0a",
+      "size": 161
+    },
+    {
+      "path": "tests/keys/testkey_ed25519",
+      "storage_path": "tests/keys/testkey_ed25519",
+      "sha256": "dcfe6be1a60c408e4350eadf1ea122fe8b2a48b7138565f23d4d8303b33547fa",
+      "size": 119
+    },
+    {
+      "path": "tests/keys/testkey_ed25519.pem",
+      "storage_path": "tests/keys/testkey_ed25519.pem",
+      "sha256": "9c64f4a0987e0c82b820949d38e95239969725b6073b6f0418a94798a7bd3492",
+      "size": 119
+    },
+    {
+      "path": "tests/keys/testkey_ed25519.pub",
+      "storage_path": "tests/keys/testkey_ed25519.pub",
+      "sha256": "84c4b4673d2d70ff08831d96e1a611b81bbf53673e1fdf40d3ad849fafb44952",
+      "size": 81
+    },
+    {
+      "path": "tests/keys/testkey_ed25519.pub.pem",
+      "storage_path": "tests/keys/testkey_ed25519.pub.pem",
+      "sha256": "0205b411865082209fc3f47652680fac1ea4a4daae7e74f00fca4b445209b110",
+      "size": 113
+    },
+    {
+      "path": "tests/keys/testkey_pkcs1.pub.pem",
+      "storage_path": "tests/keys/testkey_pkcs1.pub.pem",
+      "sha256": "3365b3dc4a8dcdbe96356db1057e84ed702a33885c2c2b870c4538dc79d1f499",
+      "size": 247
+    },
+    {
+      "path": "tests/keys/testkey_rsa.cer",
+      "storage_path": "tests/keys/testkey_rsa.cer",
+      "sha256": "8289fc44c9f39e84e7e14fb5fe0c94dbd4ab72098d43f40dd3cdd3d364ff4631",
+      "size": 1281
+    },
+    {
+      "path": "tests/keys/testkey_rsa.priv",
+      "storage_path": "tests/keys/testkey_rsa.priv",
+      "sha256": "12df40e29c5f15c5fc56b600168c15a50670dccb3fe8ea98b5ac94c6b9b52050",
+      "size": 1679
+    },
+    {
+      "path": "tests/keys/testkey_rsa.pub",
+      "storage_path": "tests/keys/testkey_rsa.pub",
+      "sha256": "b2fa5be12d8a5e06701b94a5e2c9ab86cce6b09d40287288f09937b3bada927d",
+      "size": 401
+    },
+    {
+      "path": "tests/test_advisory.py",
+      "storage_path": "tests/test_advisory.py",
+      "sha256": "29ececb7ca3e7606f12356374b627dba12c37c2d432669589a1032ad0fa97421",
+      "size": 5056
+    },
+    {
+      "path": "tests/test_algorithms.py",
+      "storage_path": "tests/test_algorithms.py",
+      "sha256": "2f39c4566687f15ea94001acdc95be96340cfe0b240e5a0033282daf507415fb",
+      "size": 43284
+    },
+    {
+      "path": "tests/test_api_jwk.py",
+      "storage_path": "tests/test_api_jwk.py",
+      "sha256": "516bbd4ff366dee74b5551dcbf531377fdbe8889bae5b3c7eb97d8ad170e23a9",
+      "size": 11241
+    },
+    {
+      "path": "tests/test_api_jws.py",
+      "storage_path": "tests/test_api_jws.py",
+      "sha256": "530807c0bd466eb88a5b935c8ee738f973653faacfe3697158a9019219d2ace3",
+      "size": 32274
+    },
+    {
+      "path": "tests/test_api_jwt.py",
+      "storage_path": "tests/test_api_jwt.py",
+      "sha256": "bd8bdbe72b2603ecb98806e44f95eb2ada098f418003d1b01f213b932cff53d4",
+      "size": 34088
+    },
+    {
+      "path": "tests/test_compressed_jwt.py",
+      "storage_path": "tests/test_compressed_jwt.py",
+      "sha256": "bcf5d6ab2ec6fab94ba83b00ddb6022ec2cb273b061237b244c71e5d4772b95b",
+      "size": 1233
+    },
+    {
+      "path": "tests/test_exceptions.py",
+      "storage_path": "tests/test_exceptions.py",
+      "sha256": "e47714f0ab935e62650ebcaf89919ba1f9f36db7bc5f0a68d9ab1746025bc215",
+      "size": 189
+    },
+    {
+      "path": "tests/test_jwks_client.py",
+      "storage_path": "tests/test_jwks_client.py",
+      "sha256": "809d737da263960b7ec759406195c1e16909c60060f4df7dd165e88fb5bcbfe5",
+      "size": 15834
+    },
+    {
+      "path": "tests/test_jwt.py",
+      "storage_path": "tests/test_jwt.py",
+      "sha256": "75f478ca727646132028e7addb3ac1cc3e002fab37785bccaa5a50663d05e1ee",
+      "size": 625
+    },
+    {
+      "path": "tests/test_utils.py",
+      "storage_path": "tests/test_utils.py",
+      "sha256": "46476e4382107e5d165fba6ea5b026ec420f8e3b6014bb4804515059a96ea75f",
+      "size": 1321
+    },
+    {
+      "path": "tests/utils.py",
+      "storage_path": "tests/utils.py",
+      "sha256": "1b54ddeb08d75727aca17189b11e0d7223829978a7d6f5978a08dca9813b58fc",
+      "size": 722
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "1ee0a7cd7617b800e3c3d0d1556c157129d1119e3d18c2d84018ac5149b9b56c",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

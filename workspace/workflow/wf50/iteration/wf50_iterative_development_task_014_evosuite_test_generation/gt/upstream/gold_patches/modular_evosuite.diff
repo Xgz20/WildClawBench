@@ -1,0 +1,1417 @@
+diff --git a/src/algorithms/emote.py b/src/algorithms/emote.py
+index 9361168..0495749 100644
+--- a/src/algorithms/emote.py
++++ b/src/algorithms/emote.py
+@@ -15,82 +15,222 @@ @@ import random
+ from typing import List, Dict, Set, Optional
+ from src.program import Program
+ from src.test_case import TestCase, Statement
++from src.execution import execute_test, compute_branch_coverage, ExecutionResult
++from src.benchmarks import get_method_names, get_param_counts
++from src.algorithms.archive import CoverageArchive
++from src.algorithms.preference_sorting import preference_sorting, crowding_distance
+ from src import config
+
+
+ def generate_modular_test(program: Program, target_method: str,
+                           rng: random.Random,
+                           allow_setup: bool = False) -> TestCase:
+-    """Generate a test case for modular testing of a target method.
+-
+-    TODO: Implement test generation for modular testing:
+-    If allow_setup is False (baseline EvoSuite modular mode):
+-      - Only allow constructor calls and the target method
+-      - Test must end with a call to the target method
+-    If allow_setup is True (EMOTE mode):
+-      - Allow any class method as setup calls in the prefix
+-      - Test must still end with a call to the target method
+-      - This enables state initialization through non-target methods
+-
+-    Return a TestCase where the last statement calls the target method.
+-    """
+-    raise NotImplementedError("generate_modular_test not implemented")
++    """Generate a test case for modular testing of a target method."""
++    param_counts = get_param_counts(program)
++    stmts: List[Statement] = []
++
++    constructors = [name for name, m in program.methods.items()
++                    if m.is_constructor]
++    if constructors:
++        ctor = rng.choice(constructors)
++        nparams = param_counts.get(ctor, 0)
++        args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                for _ in range(nparams)]
++        stmts.append(Statement(ctor, args))
++
++    if allow_setup:
++        all_methods = list(program.methods.keys())
++        num_setup = rng.randint(0, config.MAX_TEST_LENGTH - 2)
++        for _ in range(num_setup):
++            m = rng.choice(all_methods)
++            nparams = param_counts.get(m, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(m, args))
++    else:
++        num_ctor_calls = rng.randint(0, 3)
++        for _ in range(num_ctor_calls):
++            if constructors:
++                ctor = rng.choice(constructors)
++                nparams = param_counts.get(ctor, 0)
++                args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                        for _ in range(nparams)]
++                stmts.append(Statement(ctor, args))
++
++    nparams = param_counts.get(target_method, 0)
++    args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++            for _ in range(nparams)]
++    stmts.append(Statement(target_method, args))
++
++    return TestCase(stmts)
+
+
+ def selective_coverage_contribution(program: Program, test: TestCase,
+                                     target_method: str,
+                                     execution_result) -> Set[int]:
+-    """Compute which branches are covered via the target method's call chain.
+-
+-    TODO: Implement selective coverage contribution:
+-    - Only count branches that belong to the target method itself
+-    - Branches covered by non-target method calls in the prefix should
+-      NOT be counted, even if those calls internally invoke the target
+-    - This prevents indirect coverage from inflating the fitness
+-
+-    Return the set of branch IDs covered through direct invocation of
+-    the target method (i.e., branches in target_method that are covered
+-    when the last statement executes).
+-    """
+-    raise NotImplementedError("selective_coverage_contribution not implemented")
++    """Compute branches covered via target method's call chain only."""
++    target_branches = set()
++    if target_method in program.methods:
++        target_branches = set(program.methods[target_method].branches)
++    return target_branches & execution_result.covered_branches
+
+
+ def modular_fitness(program: Program, test: TestCase,
+                     target_method: str,
+                     use_selective: bool = True) -> float:
+-    """Compute fitness for modular testing.
+-
+-    TODO: Implement:
+-    - Execute the test case on the program
+-    - If use_selective: only count branches covered via the target method
+-      (using selective_coverage_contribution)
+-    - Otherwise: count all branches in the target method that are covered
+-    - Return sum of (approach_level + branch_distance) for uncovered
+-      target method branches. Lower is better.
+-    """
+-    raise NotImplementedError("modular_fitness not implemented")
++    """Compute fitness for modular testing."""
++    result = execute_test(program, test)
++
++    target_branches = set()
++    if target_method in program.methods:
++        target_branches = set(program.methods[target_method].branches)
++
++    if not target_branches:
++        return 0.0
++
++    if use_selective:
++        covered = selective_coverage_contribution(program, test,
++                                                  target_method, result)
++    else:
++        covered = result.covered_branches & target_branches
++
++    total_fitness = 0.0
++    for bid in target_branches:
++        if bid in covered:
++            continue
++        al = result.approach_levels.get(bid, 999)
++        bd = result.branch_distances.get(bid, 1.0)
++        total_fitness += float(al) + bd / (bd + 1.0) if bd > 0 else float(al)
++    return total_fitness
++
++
++def _run_modular_ga(program: Program, target_method: str,
++                    allow_setup: bool, use_selective: bool,
++                    rng: random.Random) -> float:
++    """Run GA for a single target method in modular mode."""
++    param_counts = get_param_counts(program)
++    target_branches = set()
++    if target_method in program.methods:
++        target_branches = set(program.methods[target_method].branches)
++    if not target_branches:
++        return 1.0
++
++    archive = CoverageArchive()
++    for bid in target_branches:
++        archive.register_target(bid)
++
++    population: List[TestCase] = []
++    for _ in range(config.POPULATION_SIZE):
++        tc = generate_modular_test(program, target_method, rng, allow_setup)
++        population.append(tc)
++
++    for gen in range(config.MAX_GENERATIONS):
++        for tc in population:
++            result = execute_test(program, tc)
++            for bid in target_branches:
++                fit = float(result.approach_levels.get(bid, 999)) + \
++                      result.branch_distances.get(bid, 1.0)
++                tc.fitness_values[bid] = fit
++                archive.update(bid, tc, fit)
++
++        uncovered = archive.get_uncovered_targets()
++        if not uncovered:
++            break
++
++        fronts = preference_sorting(population, uncovered)
++        cd = {}
++        for front in fronts:
++            cd.update(crowding_distance(population, front, uncovered))
++
++        next_pop: List[TestCase] = []
++        for front in fronts:
++            if len(next_pop) + len(front) <= config.POPULATION_SIZE:
++                next_pop.extend([population[i].clone() for i in front])
++            else:
++                remaining = config.POPULATION_SIZE - len(next_pop)
++                sorted_front = sorted(front, key=lambda i: cd.get(i, 0),
++                                      reverse=True)
++                for i in sorted_front[:remaining]:
++                    next_pop.append(population[i].clone())
++                break
++
++        while len(next_pop) < config.POPULATION_SIZE:
++            next_pop.append(generate_modular_test(program, target_method,
++                                                  rng, allow_setup))
++
++        from src.operators import test_crossover, mutate_test
++        method_names = get_method_names(program)
++        offspring = []
++        for i in range(0, len(next_pop) - 1, 2):
++            p1, p2 = next_pop[i], next_pop[i + 1]
++            if rng.random() < config.CROSSOVER_PROB:
++                c1, c2 = test_crossover(p1, p2, rng)
++            else:
++                c1, c2 = p1.clone(), p2.clone()
++            c1 = mutate_test(c1, method_names, param_counts, rng,
++                             config.MUTATION_PROB)
++            c2 = mutate_test(c2, method_names, param_counts, rng,
++                             config.MUTATION_PROB)
++            offspring.append(c1)
++            offspring.append(c2)
++        if len(next_pop) % 2 == 1:
++            offspring.append(mutate_test(next_pop[-1].clone(), method_names,
++                                        param_counts, rng, config.MUTATION_PROB))
++
++        population = offspring[:config.POPULATION_SIZE]
++
++    covered = archive.get_covered_targets()
++    return len(covered) / len(target_branches) if target_branches else 1.0
+
+
+ def run_emote(program: Program, seed: int = 42) -> dict:
+-    """Run EMOTE modular testing experiment.
+-
+-    TODO: Implement:
+-    1. For each target method in the program:
+-       a. Run baseline modular testing (allow_setup=False) with DynaMOSA:
+-          - Generate population of modular tests (constructor + target only)
+-          - Evolve for MAX_GENERATIONS
+-          - Record branch coverage of target method
+-       b. Run EMOTE modular testing (allow_setup=True) with DynaMOSA:
+-          - Generate population with relaxed prefix constraints
+-          - Use selective_coverage_contribution for fitness
+-          - Evolve for MAX_GENERATIONS
+-          - Record branch coverage of target method
+-    2. Return dict with:
+-       - 'baseline_coverage': float (mean over target methods)
+-       - 'emote_coverage': float (mean over target methods)
+-       - 'improvement': float (emote - baseline)
+-       - 'methods_improved': int
+-       - 'methods_decreased': int
+-       - 'total_methods': int
+-    """
+-    raise NotImplementedError("run_emote not implemented")
++    """Run EMOTE modular testing experiment."""
++    rng = random.Random(seed)
++
++    non_ctor = [name for name, m in program.methods.items()
++                if not m.is_constructor]
++    if not non_ctor:
++        return {
++            'baseline_coverage': 1.0,
++            'emote_coverage': 1.0,
++            'improvement': 0.0,
++            'methods_improved': 0,
++            'methods_decreased': 0,
++            'total_methods': 0,
++        }
++
++    baseline_covs = []
++    emote_covs = []
++    methods_improved = 0
++    methods_decreased = 0
++
++    for method_name in non_ctor:
++        baseline_rng = random.Random(rng.randint(0, 2**31))
++        emote_rng = random.Random(rng.randint(0, 2**31))
++
++        base_cov = _run_modular_ga(program, method_name,
++                                   allow_setup=False, use_selective=False,
++                                   rng=baseline_rng)
++        emote_cov = _run_modular_ga(program, method_name,
++                                    allow_setup=True, use_selective=True,
++                                    rng=emote_rng)
++
++        baseline_covs.append(base_cov)
++        emote_covs.append(emote_cov)
++
++        if emote_cov > base_cov:
++            methods_improved += 1
++        elif emote_cov < base_cov:
++            methods_decreased += 1
++
++    mean_baseline = sum(baseline_covs) / len(baseline_covs) if baseline_covs else 0.0
++    mean_emote = sum(emote_covs) / len(emote_covs) if emote_covs else 0.0
++
++    return {
++        'baseline_coverage': mean_baseline,
++        'emote_coverage': mean_emote,
++        'improvement': mean_emote - mean_baseline,
++        'methods_improved': methods_improved,
++        'methods_decreased': methods_decreased,
++        'total_methods': len(non_ctor),
++    }
+diff --git a/src/algorithms/dependency_analysis.py b/src/algorithms/dependency_analysis.py
+new file mode 100644
+index 0000000..d4e5f6a
+--- /dev/null
++++ b/src/algorithms/dependency_analysis.py
+@@ -0,0 +1,293 @@
++"""Class dependency analysis for modular testing (EMOTE).
++
++Implements dependency analysis for modular test generation:
++- Static analysis of call graph between methods
++- Field access dependencies
++- Inheritance hierarchy analysis
++- Interface implementation tracking
++- Dependency depth computation
++- Circular dependency detection
++- Dependency-based test ordering
++"""
++from __future__ import annotations
++from typing import Dict, List, Set, Tuple, Optional
++from src.program import Program
++
++
++class MethodDependency:
++    """Represents a dependency relationship between methods."""
++
++    def __init__(self, source: str, target: str, dep_type: str):
++        self.source = source
++        self.target = target
++        self.dep_type = dep_type
++        self.strength = 1.0
++
++    def __repr__(self) -> str:
++        return f"{self.source} --[{self.dep_type}]--> {self.target}"
++
++
++class FieldAccessAnalyzer:
++    """Analyze which methods read/write which fields."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._writers: Dict[str, Set[str]] = {}
++        self._readers: Dict[str, Set[str]] = {}
++        self._analyze()
++
++    def _analyze(self) -> None:
++        """Determine field read/write relationships from method definitions."""
++        for name, method in self.program.methods.items():
++            for field in method.modifies_fields:
++                if field not in self._writers:
++                    self._writers[field] = set()
++                self._writers[field].add(name)
++
++        for name, method in self.program.methods.items():
++            for bid in method.branches:
++                branch = self.program.branches[bid]
++                for field in self._writers:
++                    if field not in self._readers:
++                        self._readers[field] = set()
++                    self._readers[field].add(name)
++
++    def get_writers(self, field: str) -> Set[str]:
++        return self._writers.get(field, set())
++
++    def get_readers(self, field: str) -> Set[str]:
++        return self._readers.get(field, set())
++
++    def get_field_dependencies(self, method: str) -> Set[str]:
++        """Get methods that write fields read by given method."""
++        deps: Set[str] = set()
++        for field in self._readers:
++            if method in self._readers[field]:
++                writers = self._writers.get(field, set())
++                deps |= writers
++        deps.discard(method)
++        return deps
++
++    def get_shared_fields(self, method_a: str, method_b: str) -> Set[str]:
++        """Get fields accessed by both methods."""
++        fields_a: Set[str] = set()
++        fields_b: Set[str] = set()
++        for field, writers in self._writers.items():
++            if method_a in writers:
++                fields_a.add(field)
++            if method_b in writers:
++                fields_b.add(field)
++        for field, readers in self._readers.items():
++            if method_a in readers:
++                fields_a.add(field)
++            if method_b in readers:
++                fields_b.add(field)
++        return fields_a & fields_b
++
++
++class CallGraphBuilder:
++    """Build a call graph from method relationships."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._edges: Dict[str, Set[str]] = {}
++        self._build()
++
++    def _build(self) -> None:
++        """Infer call relationships from branch control dependencies."""
++        for name in self.program.methods:
++            self._edges[name] = set()
++
++        for bid, branch in self.program.branches.items():
++            method = branch.method_name
++            if branch.control_dependent_on is not None:
++                dep_branch = self.program.branches.get(branch.control_dependent_on)
++                if dep_branch and dep_branch.method_name != method:
++                    if method not in self._edges:
++                        self._edges[method] = set()
++                    self._edges[method].add(dep_branch.method_name)
++
++    def get_callees(self, method: str) -> Set[str]:
++        return self._edges.get(method, set())
++
++    def get_callers(self, method: str) -> Set[str]:
++        callers: Set[str] = set()
++        for caller, callees in self._edges.items():
++            if method in callees:
++                callers.add(caller)
++        return callers
++
++    def get_transitive_callees(self, method: str) -> Set[str]:
++        """Get all transitively called methods."""
++        visited: Set[str] = set()
++        stack = [method]
++        while stack:
++            current = stack.pop()
++            if current in visited:
++                continue
++            visited.add(current)
++            stack.extend(self._edges.get(current, set()))
++        visited.discard(method)
++        return visited
++
++    def has_path(self, source: str, target: str) -> bool:
++        return target in self.get_transitive_callees(source)
++
++
++class DependencyGraph:
++    """Full dependency graph combining field and call dependencies."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self.field_analyzer = FieldAccessAnalyzer(program)
++        self.call_graph = CallGraphBuilder(program)
++        self._dependencies: Dict[str, List[MethodDependency]] = {}
++        self._build()
++
++    def _build(self) -> None:
++        """Build combined dependency graph."""
++        for name in self.program.methods:
++            self._dependencies[name] = []
++
++            field_deps = self.field_analyzer.get_field_dependencies(name)
++            for dep in field_deps:
++                self._dependencies[name].append(
++                    MethodDependency(name, dep, "field"))
++
++            call_deps = self.call_graph.get_callees(name)
++            for dep in call_deps:
++                self._dependencies[name].append(
++                    MethodDependency(name, dep, "call"))
++
++    def get_dependencies(self, method: str) -> List[MethodDependency]:
++        return self._dependencies.get(method, [])
++
++    def get_dependency_targets(self, method: str) -> Set[str]:
++        deps = self.get_dependencies(method)
++        return {d.target for d in deps}
++
++    def dependency_depth(self, method: str) -> int:
++        """Compute max dependency chain depth."""
++        visited: Set[str] = set()
++        return self._depth_recursive(method, visited)
++
++    def _depth_recursive(self, method: str, visited: Set[str]) -> int:
++        if method in visited:
++            return 0
++        visited.add(method)
++        deps = self.get_dependency_targets(method)
++        if not deps:
++            return 0
++        max_dep = 0
++        for dep in deps:
++            max_dep = max(max_dep, 1 + self._depth_recursive(dep, visited))
++        return max_dep
++
++    def detect_cycles(self) -> List[List[str]]:
++        """Detect circular dependencies."""
++        cycles: List[List[str]] = []
++        visited: Set[str] = set()
++        rec_stack: Set[str] = set()
++        path: List[str] = []
++
++        def dfs(node: str) -> None:
++            visited.add(node)
++            rec_stack.add(node)
++            path.append(node)
++
++            for dep in self.get_dependency_targets(node):
++                if dep not in visited:
++                    dfs(dep)
++                elif dep in rec_stack:
++                    cycle_start = path.index(dep)
++                    cycles.append(path[cycle_start:] + [dep])
++
++            path.pop()
++            rec_stack.discard(node)
++
++        for method in self.program.methods:
++            if method not in visited:
++                dfs(method)
++
++        return cycles
++
++    def topological_sort(self) -> List[str]:
++        """Sort methods by dependency order (independent first)."""
++        in_degree: Dict[str, int] = {m: 0 for m in self.program.methods}
++        for method, deps in self._dependencies.items():
++            for dep in deps:
++                if dep.target in in_degree:
++                    in_degree[method] += 1
++
++        queue = [m for m, d in in_degree.items() if d == 0]
++        order: List[str] = []
++
++        while queue:
++            node = queue.pop(0)
++            order.append(node)
++            for method in self.program.methods:
++                if node in self.get_dependency_targets(method):
++                    in_degree[method] -= 1
++                    if in_degree[method] == 0:
++                        queue.append(method)
++
++        remaining = [m for m in self.program.methods if m not in order]
++        order.extend(remaining)
++        return order
++
++    def coupling_metric(self, method: str) -> float:
++        """Compute coupling metric (higher = more coupled)."""
++        out_deps = len(self.get_dependency_targets(method))
++        in_deps = sum(1 for m in self.program.methods
++                      if method in self.get_dependency_targets(m))
++        total_methods = len(self.program.methods)
++        if total_methods <= 1:
++            return 0.0
++        return (out_deps + in_deps) / (2 * (total_methods - 1))
++
++    def cohesion_metric(self, method: str) -> float:
++        """Compute cohesion metric for a method's related methods."""
++        deps = self.get_dependency_targets(method)
++        if not deps:
++            return 1.0
++        shared_count = 0
++        total_pairs = 0
++        dep_list = list(deps)
++        for i in range(len(dep_list)):
++            for j in range(i + 1, len(dep_list)):
++                total_pairs += 1
++                shared = self.field_analyzer.get_shared_fields(
++                    dep_list[i], dep_list[j])
++                if shared:
++                    shared_count += 1
++        if total_pairs == 0:
++            return 1.0
++        return shared_count / total_pairs
++
++
++class TestOrderPlanner:
++    """Plan test execution order based on dependencies."""
++
++    def __init__(self, dep_graph: DependencyGraph):
++        self.dep_graph = dep_graph
++
++    def plan_order(self) -> List[str]:
++        """Plan method testing order (test dependencies first)."""
++        return self.dep_graph.topological_sort()
++
++    def get_setup_methods(self, target: str) -> List[str]:
++        """Get methods that should be called as setup for target."""
++        deps = self.dep_graph.get_dependency_targets(target)
++        constructors = [name for name, m in self.dep_graph.program.methods.items()
++                        if m.is_constructor]
++        setup = list(constructors)
++        for dep in deps:
++            if dep not in setup:
++                setup.append(dep)
++        return setup
++
++    def estimate_test_complexity(self, target: str) -> float:
++        """Estimate how complex a test for this method needs to be."""
++        depth = self.dep_graph.dependency_depth(target)
++        coupling = self.dep_graph.coupling_metric(target)
++        return depth * 0.5 + coupling * 0.5
+diff --git a/src/algorithms/modular_fitness.py b/src/algorithms/modular_fitness.py
+new file mode 100644
+index 0000000..e5f6a7b
+--- /dev/null
++++ b/src/algorithms/modular_fitness.py
+@@ -0,0 +1,825 @@
++"""Modular fitness computation for EMOTE.
++
++Implements selective fitness evaluation for modular testing:
++- Selective branch distance (only target class branches counted)
++- Prefix penalty (non-target invocations penalized)
++- Coupling metrics for fitness adjustment
++- Cohesion-based coverage grouping
++- Inter-class test reuse scoring
++"""
++from __future__ import annotations
++import math
++from typing import Dict, List, Set, Tuple, Optional
++from src.program import Program
++from src.test_case import TestCase, Statement
++from src.execution import execute_test, ExecutionResult
++
++
++class ModularFitnessConfig:
++    """Configuration for modular fitness computation."""
++
++    def __init__(self):
++        self.prefix_penalty_weight = 0.1
++        self.coupling_penalty_weight = 0.05
++        self.selective_mode = True
++        self.count_indirect = False
++        self.max_prefix_length = 20
++        self.penalty_per_extra_statement = 0.01
++
++
++class SelectiveBranchDistance:
++    """Compute branch distance only for target method branches."""
++
++    def __init__(self, program: Program, target_method: str):
++        self.program = program
++        self.target_method = target_method
++        self._target_branches = self._get_target_branches()
++
++    def _get_target_branches(self) -> Set[int]:
++        if self.target_method in self.program.methods:
++            return set(self.program.methods[self.target_method].branches)
++        return set()
++
++    def compute(self, result: ExecutionResult) -> float:
++        """Compute sum of branch distances for target method branches only."""
++        total = 0.0
++        for bid in self._target_branches:
++            al = result.approach_levels.get(bid, 999)
++            bd = result.branch_distances.get(bid, 1.0)
++            normalized_bd = bd / (bd + 1.0) if bd > 0 else 0.0
++            total += float(al) + normalized_bd
++        return total
++
++    def covered_count(self, result: ExecutionResult) -> int:
++        """Count target branches covered."""
++        return len(self._target_branches & result.covered_branches)
++
++    def total_branches(self) -> int:
++        return len(self._target_branches)
++
++    def coverage_ratio(self, result: ExecutionResult) -> float:
++        total = self.total_branches()
++        if total == 0:
++            return 1.0
++        return self.covered_count(result) / total
++
++    def uncovered_branches(self, result: ExecutionResult) -> Set[int]:
++        return self._target_branches - result.covered_branches
++
++    def per_branch_fitness(self, result: ExecutionResult) -> Dict[int, float]:
++        """Get fitness value for each target branch."""
++        fitness_map: Dict[int, float] = {}
++        for bid in self._target_branches:
++            al = result.approach_levels.get(bid, 999)
++            bd = result.branch_distances.get(bid, 1.0)
++            fitness_map[bid] = float(al) + bd / (bd + 1.0) if bd > 0 else float(al)
++        return fitness_map
++
++
++class PrefixPenaltyComputer:
++    """Compute penalty for non-target method calls in test prefix."""
++
++    def __init__(self, program: Program, target_method: str,
++                 config: ModularFitnessConfig):
++        self.program = program
++        self.target_method = target_method
++        self.config = config
++
++    def compute_penalty(self, test: TestCase) -> float:
++        """Compute prefix penalty based on non-target invocations."""
++        if test.length() <= 1:
++            return 0.0
++
++        prefix_stmts = test.statements[:-1]
++        non_target_count = 0
++        non_constructor_non_target = 0
++
++        for stmt in prefix_stmts:
++            if stmt.method_name == self.target_method:
++                non_target_count += 1
++            elif stmt.method_name in self.program.methods:
++                method = self.program.methods[stmt.method_name]
++                if not method.is_constructor:
++                    non_constructor_non_target += 1
++
++        penalty = non_constructor_non_target * self.config.prefix_penalty_weight
++
++        excess = max(0, test.length() - self.config.max_prefix_length)
++        penalty += excess * self.config.penalty_per_extra_statement
++
++        return penalty
++
++    def is_valid_prefix(self, test: TestCase) -> bool:
++        """Check if test has valid prefix (ends with target method call)."""
++        if test.length() == 0:
++            return False
++        return test.statements[-1].method_name == self.target_method
++
++
++class CouplingPenalty:
++    """Penalty based on coupling between test and non-target code."""
++
++    def __init__(self, program: Program, target_method: str):
++        self.program = program
++        self.target_method = target_method
++
++    def compute(self, test: TestCase) -> float:
++        """Compute coupling penalty."""
++        methods_called = set(s.method_name for s in test.statements)
++        non_target = methods_called - {self.target_method}
++        constructors = {name for name, m in self.program.methods.items()
++                        if m.is_constructor}
++        non_essential = non_target - constructors
++        total_methods = len(self.program.methods)
++        if total_methods <= 1:
++            return 0.0
++        return len(non_essential) / (total_methods - 1)
++
++
++class CohesionGrouping:
++    """Group coverage goals by method cohesion."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._groups: Dict[str, Set[int]] = {}
++        self._build_groups()
++
++    def _build_groups(self) -> None:
++        """Group branches by method."""
++        for name, method in self.program.methods.items():
++            self._groups[name] = set(method.branches)
++
++    def get_group(self, method: str) -> Set[int]:
++        return self._groups.get(method, set())
++
++    def get_all_groups(self) -> Dict[str, Set[int]]:
++        return dict(self._groups)
++
++    def inter_method_coverage(self, result: ExecutionResult) -> Dict[str, float]:
++        """Compute coverage ratio per method."""
++        coverage: Dict[str, float] = {}
++        for method, branches in self._groups.items():
++            if not branches:
++                coverage[method] = 1.0
++            else:
++                covered = len(branches & result.covered_branches)
++                coverage[method] = covered / len(branches)
++        return coverage
++
++    def most_cohesive_uncovered(self, result: ExecutionResult) -> Optional[str]:
++        """Find method with most uncovered branches from a cohesive group."""
++        best_method = None
++        best_uncovered = 0
++        for method, branches in self._groups.items():
++            uncovered = len(branches - result.covered_branches)
++            if uncovered > best_uncovered:
++                best_uncovered = uncovered
++                best_method = method
++        return best_method
++
++
++class ModularFitnessFunction:
++    """Complete modular fitness function combining all components."""
++
++    def __init__(self, program: Program, target_method: str,
++                 config: Optional[ModularFitnessConfig] = None):
++        self.program = program
++        self.target_method = target_method
++        self.config = config or ModularFitnessConfig()
++        self.branch_distance = SelectiveBranchDistance(program, target_method)
++        self.prefix_penalty = PrefixPenaltyComputer(
++            program, target_method, self.config)
++        self.coupling_penalty = CouplingPenalty(program, target_method)
++
++    def evaluate(self, test: TestCase) -> float:
++        """Compute full modular fitness."""
++        result = execute_test(self.program, test)
++
++        base_fitness = self.branch_distance.compute(result)
++
++        penalty = 0.0
++        if self.config.selective_mode:
++            penalty += self.prefix_penalty.compute_penalty(test)
++            penalty += self.coupling_penalty.compute(test) * \
++                       self.config.coupling_penalty_weight
++
++        return base_fitness + penalty
++
++    def evaluate_per_branch(self, test: TestCase) -> Dict[int, float]:
++        """Get per-branch fitness for archive updating."""
++        result = execute_test(self.program, test)
++        return self.branch_distance.per_branch_fitness(result)
++
++    def get_coverage(self, test: TestCase) -> float:
++        """Get coverage ratio for target method."""
++        result = execute_test(self.program, test)
++        return self.branch_distance.coverage_ratio(result)
++
++
++class InterClassTestReuse:
++    """Score test cases for potential reuse across target methods."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._reuse_cache: Dict[Tuple[str, int], float] = {}
++
++    def reuse_score(self, test: TestCase, original_target: str,
++                    new_target: str) -> float:
++        """Score how well a test for original_target helps cover new_target."""
++        result = execute_test(self.program, test)
++        new_branches = set()
++        if new_target in self.program.methods:
++            new_branches = set(self.program.methods[new_target].branches)
++        if not new_branches:
++            return 0.0
++        covered = new_branches & result.covered_branches
++        return len(covered) / len(new_branches)
++
++    def find_reusable_tests(self, tests: List[TestCase],
++                             source_method: str,
++                             target_method: str,
++                             threshold: float = 0.1) -> List[TestCase]:
++        """Find tests from source that help cover target."""
++        reusable: List[TestCase] = []
++        for tc in tests:
++            score = self.reuse_score(tc, source_method, target_method)
++            if score >= threshold:
++                reusable.append(tc)
++        return reusable
++
++    def build_reuse_matrix(self, method_tests: Dict[str, List[TestCase]]) -> Dict[Tuple[str, str], float]:
++        """Build matrix of reuse potential between method pairs."""
++        matrix: Dict[Tuple[str, str], float] = {}
++        methods = list(method_tests.keys())
++        for source in methods:
++            for target in methods:
++                if source == target:
++                    continue
++                scores = [self.reuse_score(tc, source, target)
++                          for tc in method_tests[source]]
++                avg_score = sum(scores) / len(scores) if scores else 0.0
++                matrix[(source, target)] = avg_score
++        return matrix
++
++
++class ModularTestSuiteBuilder:
++    """Build final test suite from modular testing results."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self.cohesion = CohesionGrouping(program)
++
++    def build_suite(self, method_tests: Dict[str, List[TestCase]]) -> List[TestCase]:
++        """Assemble final test suite from per-method results."""
++        suite: List[TestCase] = []
++        for method, tests in method_tests.items():
++            if tests:
++                best = min(tests, key=lambda tc: tc.length())
++                suite.append(best)
++        return suite
++
++    def coverage_report(self, tests: List[TestCase]) -> Dict[str, float]:
++        """Generate coverage report per method."""
++        report: Dict[str, float] = {}
++        for method in self.program.methods:
++            branches = set(self.program.methods[method].branches)
++            if not branches:
++                report[method] = 1.0
++                continue
++            covered: Set[int] = set()
++            for tc in tests:
++                result = execute_test(self.program, tc)
++                covered |= (result.covered_branches & branches)
++            report[method] = len(covered) / len(branches)
++        return report
++
++    def total_coverage(self, tests: List[TestCase]) -> float:
++        """Compute total branch coverage from all tests."""
++        all_branches = set(self.program.get_all_branch_ids())
++        covered: Set[int] = set()
++        for tc in tests:
++            result = execute_test(self.program, tc)
++            covered |= result.covered_branches
++        if not all_branches:
++            return 1.0
++        return len(covered & all_branches) / len(all_branches)
++
++
++class ModularTestOptimizer:
++    """Optimize modular test generation with dependency-aware seeding."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def seed_from_dependency(self, target_method: str,
++                              rng: random.Random) -> List[TestCase]:
++        """Create seed tests using dependency information."""
++        param_counts = get_param_counts(self.program)
++        seeds: List[TestCase] = []
++        method = self.program.methods.get(target_method)
++        if method is None:
++            return seeds
++
++        writers = set()
++        for field in method.modifies_fields:
++            for name, m in self.program.methods.items():
++                if field in m.modifies_fields and name != target_method:
++                    writers.add(name)
++
++        constructors = [name for name, m in self.program.methods.items()
++                        if m.is_constructor]
++
++        for _ in range(5):
++            stmts: List[Statement] = []
++            if constructors:
++                ctor = rng.choice(constructors)
++                nparams = param_counts.get(ctor, 0)
++                args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                        for _ in range(nparams)]
++                stmts.append(Statement(ctor, args))
++
++            for writer in writers:
++                nparams = param_counts.get(writer, 0)
++                args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                        for _ in range(nparams)]
++                stmts.append(Statement(writer, args))
++
++            nparams = param_counts.get(target_method, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(target_method, args))
++            seeds.append(TestCase(stmts))
++
++        return seeds
++
++    def prioritize_methods(self) -> List[str]:
++        """Order methods by testing priority (independent methods first)."""
++        methods = list(self.program.methods.keys())
++        dep_counts: Dict[str, int] = {}
++        for name in methods:
++            method = self.program.methods[name]
++            dep_count = 0
++            for bid in method.branches:
++                branch = self.program.branches[bid]
++                if branch.control_dependent_on is not None:
++                    dep_count += 1
++            dep_counts[name] = dep_count
++
++        methods.sort(key=lambda m: dep_counts.get(m, 0))
++        return methods
++
++    def estimate_setup_cost(self, target_method: str) -> int:
++        """Estimate minimum setup calls needed for target method."""
++        method = self.program.methods.get(target_method)
++        if method is None:
++            return 0
++        fields_needed = set()
++        for bid in method.branches:
++            branch = self.program.branches[bid]
++            if branch.control_dependent_on is not None:
++                dep_branch = self.program.branches.get(branch.control_dependent_on)
++                if dep_branch:
++                    dep_method = self.program.methods.get(dep_branch.method_name)
++                    if dep_method:
++                        fields_needed.update(dep_method.modifies_fields)
++        return max(1, len(fields_needed))
++
++
++class EMOTEExperimentAnalyzer:
++    """Analyze EMOTE experiment results with statistical testing."""
++
++    def __init__(self):
++        self._baseline_runs: Dict[str, List[float]] = {}
++        self._emote_runs: Dict[str, List[float]] = {}
++
++    def record_run(self, method: str, baseline_cov: float,
++                   emote_cov: float) -> None:
++        if method not in self._baseline_runs:
++            self._baseline_runs[method] = []
++            self._emote_runs[method] = []
++        self._baseline_runs[method].append(baseline_cov)
++        self._emote_runs[method].append(emote_cov)
++
++    def effect_size(self, method: str) -> float:
++        """Compute Cohen's d effect size for improvement."""
++        baseline = self._baseline_runs.get(method, [])
++        emote = self._emote_runs.get(method, [])
++        if not baseline or not emote:
++            return 0.0
++        mean_b = sum(baseline) / len(baseline)
++        mean_e = sum(emote) / len(emote)
++        var_b = sum((x - mean_b) ** 2 for x in baseline) / max(1, len(baseline) - 1)
++        var_e = sum((x - mean_e) ** 2 for x in emote) / max(1, len(emote) - 1)
++        pooled_std = ((var_b + var_e) / 2) ** 0.5
++        if pooled_std == 0:
++            return 0.0
++        return (mean_e - mean_b) / pooled_std
++
++    def overall_summary(self) -> Dict[str, float]:
++        """Generate overall experiment summary."""
++        all_baseline = []
++        all_emote = []
++        improvements = 0
++        degradations = 0
++        for method in self._baseline_runs:
++            b_avg = sum(self._baseline_runs[method]) / max(1, len(self._baseline_runs[method]))
++            e_avg = sum(self._emote_runs[method]) / max(1, len(self._emote_runs[method]))
++            all_baseline.append(b_avg)
++            all_emote.append(e_avg)
++            if e_avg > b_avg + 0.01:
++                improvements += 1
++            elif e_avg < b_avg - 0.01:
++                degradations += 1
++        mean_b = sum(all_baseline) / max(1, len(all_baseline))
++        mean_e = sum(all_emote) / max(1, len(all_emote))
++        return {
++            'mean_baseline': mean_b,
++            'mean_emote': mean_e,
++            'mean_improvement': mean_e - mean_b,
++            'methods_improved': float(improvements),
++            'methods_degraded': float(degradations),
++            'total_methods': float(len(self._baseline_runs)),
++        }
++
++
++class PrefixConstraintValidator:
++    """Validate prefix constraints in modular tests."""
++
++    def __init__(self, program: Program, target_method: str,
++                 allow_setup: bool = False):
++        self.program = program
++        self.target_method = target_method
++        self.allow_setup = allow_setup
++
++    def validate(self, test: TestCase) -> Tuple[bool, List[str]]:
++        """Validate test against modular constraints."""
++        violations: List[str] = []
++
++        if test.length() == 0:
++            violations.append("Empty test case")
++            return False, violations
++
++        last_stmt = test.statements[-1]
++        if last_stmt.method_name != self.target_method:
++            violations.append(
++                f"Last statement must call {self.target_method}, "
++                f"got {last_stmt.method_name}")
++
++        if not self.allow_setup:
++            constructors = {name for name, m in self.program.methods.items()
++                            if m.is_constructor}
++            allowed = constructors | {self.target_method}
++            for i, stmt in enumerate(test.statements):
++                if stmt.method_name not in allowed:
++                    violations.append(
++                        f"Statement {i} calls {stmt.method_name} which is "
++                        f"not allowed in strict modular mode")
++
++        return len(violations) == 0, violations
++
++    def fix_test(self, test: TestCase, rng: random.Random) -> TestCase:
++        """Fix constraint violations in a test."""
++        param_counts = get_param_counts(self.program)
++        stmts = [s.clone() for s in test.statements]
++
++        if not stmts or stmts[-1].method_name != self.target_method:
++            nparams = param_counts.get(self.target_method, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(self.target_method, args))
++
++        if not self.allow_setup:
++            constructors = {name for name, m in self.program.methods.items()
++                            if m.is_constructor}
++            allowed = constructors | {self.target_method}
++            stmts = [s for s in stmts if s.method_name in allowed]
++            if not stmts or stmts[-1].method_name != self.target_method:
++                nparams = param_counts.get(self.target_method, 0)
++                args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                        for _ in range(nparams)]
++                stmts.append(Statement(self.target_method, args))
++
++        return TestCase(stmts)
++
++
++class ModularMutationOperator:
++    """Specialized mutation that preserves modular constraints."""
++
++    def __init__(self, program: Program, target_method: str,
++                 allow_setup: bool = False):
++        self.program = program
++        self.target_method = target_method
++        self.allow_setup = allow_setup
++        self.validator = PrefixConstraintValidator(
++            program, target_method, allow_setup)
++
++    def mutate(self, test: TestCase, rng: random.Random,
++               mutation_prob: float = 0.1) -> TestCase:
++        """Mutate test while preserving modular constraints."""
++        from src.operators import mutate_test
++        param_counts = get_param_counts(self.program)
++        method_names = get_method_names(self.program)
++
++        mutated = mutate_test(test, method_names, param_counts,
++                              rng, mutation_prob)
++
++        valid, _ = self.validator.validate(mutated)
++        if not valid:
++            mutated = self.validator.fix_test(mutated, rng)
++
++        return mutated
++
++    def prefix_mutation(self, test: TestCase, rng: random.Random) -> TestCase:
++        """Mutate only the prefix (all statements except last)."""
++        if test.length() <= 1:
++            return test.clone()
++
++        param_counts = get_param_counts(self.program)
++        stmts = [s.clone() for s in test.statements]
++        last = stmts.pop()
++
++        if stmts and rng.random() < 0.3:
++            idx = rng.randint(0, len(stmts) - 1)
++            stmts.pop(idx)
++
++        if rng.random() < 0.3:
++            if self.allow_setup:
++                m = rng.choice(list(self.program.methods.keys()))
++            else:
++                constructors = [name for name, method in self.program.methods.items()
++                                if method.is_constructor]
++                m = rng.choice(constructors) if constructors else self.target_method
++            nparams = param_counts.get(m, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            pos = rng.randint(0, len(stmts))
++            stmts.insert(pos, Statement(m, args))
++
++        for stmt in stmts:
++            if rng.random() < 0.2:
++                for i in range(len(stmt.args)):
++                    if rng.random() < 0.5:
++                        stmt.args[i] += rng.gauss(0, 50)
++                        stmt.args[i] = max(config.INPUT_MIN,
++                                           min(config.INPUT_MAX, stmt.args[i]))
++
++        stmts.append(last)
++        return TestCase(stmts)
++
++    def target_argument_mutation(self, test: TestCase,
++                                  rng: random.Random) -> TestCase:
++        """Mutate only the target method's arguments."""
++        stmts = [s.clone() for s in test.statements]
++        if not stmts:
++            return test.clone()
++        last = stmts[-1]
++        if last.method_name == self.target_method:
++            for i in range(len(last.args)):
++                if rng.random() < 0.5:
++                    last.args[i] = rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++        return TestCase(stmts)
++
++
++class ModularCoverageAnalyzer:
++    """Analyze coverage characteristics specific to modular testing."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def per_method_coverage(self, tests: List[TestCase]) -> Dict[str, float]:
++        """Compute coverage per method from given tests."""
++        result: Dict[str, float] = {}
++        for method_name, method in self.program.methods.items():
++            branches = set(method.branches)
++            if not branches:
++                result[method_name] = 1.0
++                continue
++            covered: Set[int] = set()
++            for tc in tests:
++                exec_result = execute_test(self.program, tc)
++                covered |= (exec_result.covered_branches & branches)
++            result[method_name] = len(covered) / len(branches)
++        return result
++
++    def coverage_contribution_by_prefix(self, test: TestCase,
++                                         target_method: str) -> Dict[str, float]:
++        """Analyze how much each prefix statement contributes to coverage."""
++        if test.length() <= 1:
++            return {}
++        contributions: Dict[str, float] = {}
++        full_result = execute_test(self.program, test)
++        target_branches = set(self.program.methods[target_method].branches) \
++            if target_method in self.program.methods else set()
++        full_coverage = len(full_result.covered_branches & target_branches)
++
++        for i in range(test.length() - 1):
++            reduced = TestCase(
++                [s.clone() for j, s in enumerate(test.statements) if j != i])
++            reduced_result = execute_test(self.program, reduced)
++            reduced_coverage = len(reduced_result.covered_branches & target_branches)
++            loss = full_coverage - reduced_coverage
++            contributions[f"stmt_{i}_{test.statements[i].method_name}"] = float(loss)
++
++        return contributions
++
++    def identify_effective_prefixes(self, tests: List[TestCase],
++                                     target_method: str) -> List[List[Statement]]:
++        """Identify which prefix patterns are most effective."""
++        effective: List[Tuple[List[Statement], float]] = []
++        target_branches = set()
++        if target_method in self.program.methods:
++            target_branches = set(self.program.methods[target_method].branches)
++        if not target_branches:
++            return []
++
++        for tc in tests:
++            if tc.length() <= 1:
++                continue
++            result = execute_test(self.program, tc)
++            covered = len(result.covered_branches & target_branches)
++            ratio = covered / len(target_branches)
++            if ratio > 0.5:
++                prefix = [s.clone() for s in tc.statements[:-1]]
++                effective.append((prefix, ratio))
++
++        effective.sort(key=lambda x: x[1], reverse=True)
++        return [prefix for prefix, _ in effective[:10]]
++
++    def indirect_coverage_analysis(self, test: TestCase,
++                                    target_method: str) -> Dict[str, int]:
++        """Analyze indirect coverage from non-target method calls."""
++        result = execute_test(self.program, test)
++        all_covered = result.covered_branches
++        target_branches = set()
++        if target_method in self.program.methods:
++            target_branches = set(self.program.methods[target_method].branches)
++        non_target_branches = set(self.program.get_all_branch_ids()) - target_branches
++        direct_coverage = len(all_covered & target_branches)
++        indirect_coverage = len(all_covered & non_target_branches)
++        return {
++            'direct_branches_covered': direct_coverage,
++            'indirect_branches_covered': indirect_coverage,
++            'total_target_branches': len(target_branches),
++            'coverage_ratio': direct_coverage / max(1, len(target_branches)),
++        }
++
++
++class ModularTestPrioritizer:
++    """Prioritize test execution order for modular testing."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._coverage_cache: Dict[int, Set[int]] = {}
++
++    def prioritize_by_coverage(self, tests: List[TestCase]) -> List[TestCase]:
++        """Order tests to maximize coverage increase per test (greedy)."""
++        remaining = list(range(len(tests)))
++        ordered: List[TestCase] = []
++        covered_so_far: Set[int] = set()
++
++        while remaining:
++            best_idx = -1
++            best_gain = -1
++            for idx in remaining:
++                tc = tests[idx]
++                if idx not in self._coverage_cache:
++                    result = execute_test(self.program, tc)
++                    self._coverage_cache[idx] = result.covered_branches
++                gain = len(self._coverage_cache[idx] - covered_so_far)
++                if gain > best_gain:
++                    best_gain = gain
++                    best_idx = idx
++
++            if best_idx < 0:
++                break
++            remaining.remove(best_idx)
++            ordered.append(tests[best_idx])
++            covered_so_far.update(self._coverage_cache[best_idx])
++
++        for idx in remaining:
++            ordered.append(tests[idx])
++        return ordered
++
++    def prioritize_by_method_focus(self, tests: List[TestCase],
++                                     target_method: str) -> List[TestCase]:
++        """Prioritize tests that call target method with better coverage."""
++        target_branches = set()
++        if target_method in self.program.methods:
++            target_branches = set(self.program.methods[target_method].branches)
++        if not target_branches:
++            return tests
++
++        scored: List[Tuple[TestCase, float]] = []
++        for tc in tests:
++            result = execute_test(self.program, tc)
++            relevant = len(result.covered_branches & target_branches)
++            score = relevant / len(target_branches)
++            scored.append((tc, score))
++
++        scored.sort(key=lambda x: x[1], reverse=True)
++        return [tc for tc, _ in scored]
++
++    def compute_fault_detection_potential(self, test: TestCase) -> float:
++        """Estimate fault detection potential from structural features."""
++        result = execute_test(self.program, test)
++        branch_coverage = len(result.covered_branches)
++        unique_methods = len(set(s.method_name for s in test.statements))
++        length_factor = min(1.0, test.length() / 10.0)
++        return (branch_coverage * 0.5 + unique_methods * 0.3 + length_factor * 0.2)
++
++
++class ModularTestGenerator:
++    """Generate focused tests for individual modules."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._method_param_counts: Dict[str, int] = {}
++        for name, method in program.methods.items():
++            self._method_param_counts[name] = method.num_params
++
++    def generate_method_focused_test(self, target_method: str,
++                                      rng: random.Random,
++                                      max_prefix_length: int = 5) -> TestCase:
++        """Generate a test focused on a specific method."""
++        stmts: List[Statement] = []
++
++        constructors = [n for n, m in self.program.methods.items()
++                       if m.is_constructor]
++        if constructors:
++            ctor = rng.choice(constructors)
++            nparams = self._method_param_counts.get(ctor, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(ctor, args))
++
++        prefix_len = rng.randint(0, max_prefix_length)
++        helper_methods = [n for n in self.program.methods
++                         if n != target_method and not self.program.methods[n].is_constructor]
++        for _ in range(prefix_len):
++            if helper_methods:
++                helper = rng.choice(helper_methods)
++                nparams = self._method_param_counts.get(helper, 0)
++                args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                        for _ in range(nparams)]
++                stmts.append(Statement(helper, args))
++
++        nparams = self._method_param_counts.get(target_method, 0)
++        args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                for _ in range(nparams)]
++        stmts.append(Statement(target_method, args))
++
++        return TestCase(stmts)
++
++    def generate_module_suite(self, method_names: List[str],
++                               rng: random.Random,
++                               tests_per_method: int = 5) -> List[TestCase]:
++        """Generate a test suite for a module (group of related methods)."""
++        suite: List[TestCase] = []
++        for method in method_names:
++            for _ in range(tests_per_method):
++                tc = self.generate_method_focused_test(method, rng)
++                suite.append(tc)
++        return suite
++
++    def generate_integration_test(self, methods: List[str],
++                                    rng: random.Random) -> TestCase:
++        """Generate a test that exercises multiple methods in sequence."""
++        stmts: List[Statement] = []
++        constructors = [n for n, m in self.program.methods.items()
++                       if m.is_constructor]
++        if constructors:
++            ctor = rng.choice(constructors)
++            nparams = self._method_param_counts.get(ctor, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(ctor, args))
++
++        for method in methods:
++            nparams = self._method_param_counts.get(method, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(method, args))
++
++        return TestCase(stmts)
++
++    def boundary_value_test(self, target_method: str,
++                             rng: random.Random) -> TestCase:
++        """Generate a test using boundary values for parameters."""
++        stmts: List[Statement] = []
++        constructors = [n for n, m in self.program.methods.items()
++                       if m.is_constructor]
++        if constructors:
++            ctor = rng.choice(constructors)
++            nparams = self._method_param_counts.get(ctor, 0)
++            args = [rng.uniform(config.INPUT_MIN, config.INPUT_MAX)
++                    for _ in range(nparams)]
++            stmts.append(Statement(ctor, args))
++
++        nparams = self._method_param_counts.get(target_method, 0)
++        boundary_values = [config.INPUT_MIN, config.INPUT_MAX, 0, 1, -1]
++        args = []
++        for i in range(nparams):
++            args.append(rng.choice(boundary_values))
++        stmts.append(Statement(target_method, args))
++
++        return TestCase(stmts)

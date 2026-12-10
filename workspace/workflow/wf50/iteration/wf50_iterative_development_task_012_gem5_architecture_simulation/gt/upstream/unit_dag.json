@@ -1,0 +1,16 @@
+{
+  "repo_id": "gem5_architecture_simulation",
+  "total_units": 4,
+  "num_layers": 2,
+  "nodes": [
+    {"id": "gem5", "layer": 0, "has_tests": true},
+    {"id": "gem5_v20", "layer": 1, "has_tests": true},
+    {"id": "gem5_aladdin", "layer": 1, "has_tests": true},
+    {"id": "gem5_salam", "layer": 1, "has_tests": true}
+  ],
+  "edges": [
+    {"from": "gem5", "to": "gem5_v20", "type": "module_dependency", "label": "v20+ builds on base gem5 simulator"},
+    {"from": "gem5", "to": "gem5_aladdin", "type": "module_dependency", "label": "Aladdin extends gem5 with accelerator co-design"},
+    {"from": "gem5", "to": "gem5_salam", "type": "module_dependency", "label": "SALAM extends gem5 with LLVM-based accelerator modeling"}
+  ]
+}

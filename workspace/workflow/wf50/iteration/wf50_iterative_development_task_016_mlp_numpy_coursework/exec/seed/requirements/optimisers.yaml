@@ -1,0 +1,18 @@
+id: "optimisers"
+title: "Training Loop Optimiser"
+category: machine-learning
+requirement: |-
+  Part of a NumPy-based neural network library (`mlp` package) at `/workspace/mlp/`. Multiple core modules are unimplemented and must be completed so that all tests pass.
+
+  The training loop object in `mlp/optimisers.py` wires models, error functions, learning rules, and datasets together. It must initialise the learning rule with model parameters, run batched training epochs, evaluate monitor metrics in evaluation mode, aggregate per-epoch statistics, log them, and return recorded run statistics for a full training run.
+
+  Work in these files:
+  mlp/optimisers.py
+
+  The implementation should satisfy:
+  `Optimiser.__init__(self, model, error, learning_rule, train_dataset, valid_dataset=None, data_monitors=None, notebook=False)`
+  `Optimiser.do_training_epoch(self)`
+  `Optimiser.eval_monitors(self, dataset, label)`
+  `Optimiser.get_epoch_stats(self)`
+  `Optimiser.log_stats(self, epoch, epoch_time, stats)`
+  `Optimiser.train(self, num_epochs, stats_interval=5)`

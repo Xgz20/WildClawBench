@@ -1,0 +1,15 @@
+id: "selu"
+title: "SELULayer"
+category: machine-learning
+requirement: |-
+  Part of a NumPy-based neural network library (`mlp` package) at `/workspace/mlp/`. Multiple core modules are unimplemented and must be completed so that all tests pass.
+
+  SELU activation layer whose constructor sets the SELU constants and builds a delegate `ELULayer`, and whose `fprop` / `bprop` methods reuse that delegate scaled by the SELU lambda constant (`self.lamda`). Requires ELULayer to be implemented first.
+
+  Work in these files:
+  mlp/layers.py
+
+  The implementation should satisfy:
+  `SELULayer.__init__(self)` — initialises `self.alpha`, `self.lamda`, and the delegated `self.elu` layer.
+  `SELULayer.fprop(self, inputs)` — applies SELU using `self.alpha` and `self.lamda` constants.
+  `SELULayer.bprop(self, inputs, outputs, grads_wrt_outputs)` — backward pass for SELU.

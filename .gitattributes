@@ -11,6 +11,9 @@ workspace/general/work/data-analysis/03_Data_Analysis_task_003_batch_quality_ava
 workspace/general/work/data-analysis/03_Data_Analysis_task_003_batch_quality_available_inventory/gt/标准答案与来源.json -text
 # 数据集素材按原始字节冻结，不能由宿主Git设置转换CRLF/BOM样本。
 workspace/general/** -text
+workspace/workflow/** -text
+tasks/workflow/wf50/** -text
+datasets/workflow/wf50/** -text
 workspace/web/** -text
 workspace/ppt/** -text
 workspace/_archive/** -text

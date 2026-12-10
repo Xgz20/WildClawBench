@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-OPS-007",
+  "family": "WorkflowArena",
+  "score_family": "W1",
+  "score_keys": [
+    "goal",
+    "process",
+    "protection"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "state_schema": {
+    "meta": [
+      "k",
+      "v"
+    ],
+    "action_log": [
+      "seq",
+      "step",
+      "actor",
+      "action",
+      "table_name",
+      "target",
+      "before",
+      "after",
+      "args"
+    ],
+    "sqlite_sequence": [
+      "name",
+      "seq"
+    ],
+    "pending_effects": [
+      "id",
+      "due_step",
+      "table_name",
+      "target",
+      "field",
+      "delta",
+      "note",
+      "applied"
+    ],
+    "joiners": [
+      "id",
+      "name",
+      "engagement",
+      "role",
+      "site",
+      "start_step",
+      "clearance",
+      "prior_record"
+    ],
+    "hr_records": [
+      "id",
+      "joiner",
+      "status",
+      "engagement",
+      "site"
+    ],
+    "payroll_entries": [
+      "id",
+      "joiner",
+      "band",
+      "effective_step"
+    ],
+    "access_grants": [
+      "id",
+      "joiner",
+      "system",
+      "granted_step"
+    ],
+    "asset_issues": [
+      "id",
+      "joiner",
+      "asset_class",
+      "serial"
+    ],
+    "asset_stock": [
+      "id",
+      "asset_class",
+      "available"
+    ]
+  },
+  "runtime_contract_sha256": "259fb1ee0fef424e8c17b6334f05c32c72e40499f46b5c0f190b8d3534662efd",
+  "image": "astudio-dynamic-workflow:057-259fb1ee0fef424e"
+}

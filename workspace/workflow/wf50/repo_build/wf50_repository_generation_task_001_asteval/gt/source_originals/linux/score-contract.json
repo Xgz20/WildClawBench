@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source_id": "asteval",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/asteval@sha256:7c9fd70a06c18ab0d5d3f806bbef2edd8484e7f6c01375033caecdb03d29468d",
+  "declared_test_count": 227,
+  "official_test_commands": [
+    "echo \"version = '0.0.1'\" > asteval/version.py",
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:7c9fd70a06c18ab0d5d3f806bbef2edd8484e7f6c01375033caecdb03d29468d",
+  "runtime_contract_sha256": "0b60c27a2470325332657ac29d753fcc23e2716b3e1d9ec3469a8cdd78d40147"
+}

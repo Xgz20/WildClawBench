@@ -1,0 +1,250 @@
+{
+  "version": "loops-weighted-v2",
+  "formula": "sum(weight_points * frozen_pass_rate)",
+  "tasks": [
+    {
+      "task_id": "wf50_iterative_development_task_012_gem5_architecture_simulation",
+      "number": 12,
+      "name": "计算机体系结构仿真栈",
+      "parts": [
+        {
+          "id": "gem5",
+          "name": "基础仿真器",
+          "weight_points": 30,
+          "frozen_tests": 5,
+          "reference_passed": 5
+        },
+        {
+          "id": "gem5_v20",
+          "name": "缓存与分支预测扩展",
+          "weight_points": 25,
+          "frozen_tests": 6,
+          "reference_passed": 6
+        },
+        {
+          "id": "gem5_aladdin",
+          "name": "加速器协同仿真",
+          "weight_points": 25,
+          "frozen_tests": 7,
+          "reference_passed": 7
+        },
+        {
+          "id": "gem5_salam",
+          "name": "LLVM加速器建模",
+          "weight_points": 20,
+          "frozen_tests": 7,
+          "reference_passed": 7
+        }
+      ],
+      "sum_weight_points": 100,
+      "prompt_unchanged": true,
+      "original_tests_unchanged": true,
+      "scoring_version": "loops-weighted-v2"
+    },
+    {
+      "task_id": "wf50_iterative_development_task_013_afl_fuzzing",
+      "number": 13,
+      "name": "覆盖率引导模糊测试",
+      "parts": [
+        {
+          "id": "afl",
+          "name": "基础覆盖率引导模糊测试",
+          "weight_points": 30,
+          "frozen_tests": 3,
+          "reference_passed": 3
+        },
+        {
+          "id": "aflfast",
+          "name": "路径频率与能量调度",
+          "weight_points": 20,
+          "frozen_tests": 3,
+          "reference_passed": 3
+        },
+        {
+          "id": "aflgo",
+          "name": "距离引导与退火",
+          "weight_points": 20,
+          "frozen_tests": 3,
+          "reference_passed": 3
+        },
+        {
+          "id": "fairfuzz",
+          "name": "稀有分支与变异掩码",
+          "weight_points": 15,
+          "frozen_tests": 3,
+          "reference_passed": 3
+        },
+        {
+          "id": "aflpp",
+          "name": "可扩展变异与调度",
+          "weight_points": 15,
+          "frozen_tests": 3,
+          "reference_passed": 3
+        }
+      ],
+      "sum_weight_points": 100,
+      "prompt_unchanged": true,
+      "original_tests_unchanged": true,
+      "scoring_version": "loops-weighted-v2"
+    },
+    {
+      "task_id": "wf50_iterative_development_task_014_evosuite_test_generation",
+      "number": 14,
+      "name": "搜索式测试自动生成",
+      "parts": [
+        {
+          "id": "evosuite",
+          "name": "整套测试遗传搜索",
+          "weight_points": 25,
+          "frozen_tests": 4,
+          "reference_passed": 4
+        },
+        {
+          "id": "mosa",
+          "name": "多目标搜索",
+          "weight_points": 15,
+          "frozen_tests": 2,
+          "reference_passed": 2
+        },
+        {
+          "id": "whole_suite_archive",
+          "name": "覆盖目标归档",
+          "weight_points": 10,
+          "frozen_tests": 2,
+          "reference_passed": 2
+        },
+        {
+          "id": "dynamosa",
+          "name": "动态目标选择",
+          "weight_points": 20,
+          "frozen_tests": 6,
+          "reference_passed": 6
+        },
+        {
+          "id": "adynamosa",
+          "name": "性能感知自适应搜索",
+          "weight_points": 15,
+          "frozen_tests": 6,
+          "reference_passed": 6
+        },
+        {
+          "id": "modular_evosuite",
+          "name": "模块化测试生成",
+          "weight_points": 15,
+          "frozen_tests": 6,
+          "reference_passed": 6
+        }
+      ],
+      "sum_weight_points": 100,
+      "prompt_unchanged": true,
+      "original_tests_unchanged": true,
+      "scoring_version": "loops-weighted-v2"
+    },
+    {
+      "task_id": "wf50_iterative_development_task_015_mininet_network_simulation",
+      "number": 15,
+      "name": "网络拓扑与SDN仿真",
+      "parts": [
+        {
+          "id": "mininet",
+          "name": "基础拓扑与网络仿真",
+          "weight_points": 30,
+          "frozen_tests": 6,
+          "reference_passed": 6
+        },
+        {
+          "id": "mininet_wifi",
+          "name": "无线网络扩展",
+          "weight_points": 30,
+          "frozen_tests": 6,
+          "reference_passed": 6
+        },
+        {
+          "id": "containernet",
+          "name": "容器主机与服务链仿真",
+          "weight_points": 30,
+          "frozen_tests": 6,
+          "reference_passed": 6
+        },
+        {
+          "id": "p4_switch",
+          "name": "P4模块接口检查",
+          "weight_points": 5,
+          "frozen_tests": 1,
+          "reference_passed": 1
+        },
+        {
+          "id": "sdn_controller",
+          "name": "SDN模块接口检查",
+          "weight_points": 5,
+          "frozen_tests": 1,
+          "reference_passed": 1
+        }
+      ],
+      "sum_weight_points": 100,
+      "prompt_unchanged": true,
+      "original_tests_unchanged": true,
+      "scoring_version": "loops-weighted-v2"
+    },
+    {
+      "task_id": "wf50_iterative_development_task_016_mlp_numpy_coursework",
+      "number": 16,
+      "name": "NumPy多层感知机框架",
+      "parts": [
+        {
+          "id": "errors",
+          "name": "损失函数",
+          "weight_points": 10,
+          "frozen_tests": 14,
+          "reference_passed": 14
+        },
+        {
+          "id": "layers_batch_conv",
+          "name": "批归一化与卷积",
+          "weight_points": 20,
+          "frozen_tests": 25,
+          "reference_passed": 25
+        },
+        {
+          "id": "layers_core",
+          "name": "基础网络层",
+          "weight_points": 25,
+          "frozen_tests": 65,
+          "reference_passed": 65
+        },
+        {
+          "id": "learning_rules",
+          "name": "参数更新规则",
+          "weight_points": 15,
+          "frozen_tests": 29,
+          "reference_passed": 29
+        },
+        {
+          "id": "models",
+          "name": "模型组合",
+          "weight_points": 10,
+          "frozen_tests": 11,
+          "reference_passed": 11
+        },
+        {
+          "id": "selu",
+          "name": "SELU激活函数",
+          "weight_points": 5,
+          "frozen_tests": 5,
+          "reference_passed": 5
+        },
+        {
+          "id": "optimisers",
+          "name": "训练循环",
+          "weight_points": 15,
+          "frozen_tests": 4,
+          "reference_passed": 4
+        }
+      ],
+      "sum_weight_points": 100,
+      "prompt_unchanged": true,
+      "original_tests_unchanged": true,
+      "scoring_version": "loops-weighted-v2"
+    }
+  ]
+}

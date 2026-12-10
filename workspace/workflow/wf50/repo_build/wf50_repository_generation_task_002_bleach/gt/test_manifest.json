@@ -1,0 +1,626 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_003_bleach",
+  "source_count": 8,
+  "files": [
+    {
+      "path": "setup.py",
+      "sha256": "c2772056e9f4f0d41a15f2af8142832ed10879fc2e25c544907c92b5b3d288d8",
+      "size": 2171,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_callbacks.py",
+      "sha256": "d2333c0617c7773a5f5293369bbe4e04b6bee8d31d147670bd3b84284aa810eb",
+      "size": 1825,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_clean.py",
+      "sha256": "eeed400625b381f53c2e2a25b25921409ebd5cf9648da9d13e68a9a9270398d6",
+      "size": 40692,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_css.py",
+      "sha256": "2a70aad98ee9d0b677dee89baa9d237cd3b0388838c65a986db7f599275f1481",
+      "size": 8487,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_html5lib_shim.py",
+      "sha256": "099368e8b8c18d0011ea8402dc526f74ce7960b21c69b523babc1851ee045a14",
+      "size": 5206,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_linkify.py",
+      "sha256": "de898777d17be40c9456f56bbab5de3353761442ac39ff7b017e76a91fce5e5f",
+      "size": 25045,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_parse_shim.py",
+      "sha256": "f9d0089f34f587390d2fdcbe3bf47fb12af2e097c810645f938e5addcbea9790",
+      "size": 4142,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_unicode.py",
+      "sha256": "2b08b74e1ac617eec44c6ea13eede49103badec0ff15ca9e67d169bd4850b02e",
+      "size": 1497,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "bleach",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/bleach@sha256:87cabcf36717c72b75f2b2bedef2fee3f70db75864e09bb6c3a950a4fcc34941",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:a85cc824b2bfc52263eb5cdfb150c3bff521514c09c5c6b11866df3af1bb3f86",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:68b2feb4a9a227f9f048d10eb55624a3402b946767c49ec499d7164a2244a8fb",
+        "size": 51569,
+        "created_by": "COPY ./bleach-main/tests /workspace # buildkit",
+        "test_files": [
+          "workspace/__pycache__/test_callbacks.cpython-310-pytest-8.2.2.pyc",
+          "workspace/__pycache__/test_clean.cpython-310-pytest-8.2.2.pyc",
+          "workspace/__pycache__/test_css.cpython-310-pytest-8.2.2.pyc",
+          "workspace/__pycache__/test_html5lib_shim.cpython-310-pytest-8.2.2.pyc",
+          "workspace/__pycache__/test_linkify.cpython-310-pytest-8.2.2.pyc",
+          "workspace/__pycache__/test_parse_shim.cpython-310-pytest-8.2.2.pyc",
+          "workspace/__pycache__/test_unicode.cpython-310-pytest-8.2.2.pyc",
+          "workspace/data/1.test",
+          "workspace/data/10.test",
+          "workspace/data/11.test",
+          "workspace/data/12.test",
+          "workspace/data/13.test",
+          "workspace/data/14.test",
+          "workspace/data/15.test",
+          "workspace/data/16.test",
+          "workspace/data/17.test",
+          "workspace/data/18.test",
+          "workspace/data/19.test",
+          "workspace/data/2.test",
+          "workspace/data/20.test",
+          "workspace/data/3.test",
+          "workspace/data/4.test",
+          "workspace/data/5.test",
+          "workspace/data/6.test",
+          "workspace/data/7.test",
+          "workspace/data/8.test",
+          "workspace/data/9.test",
+          "workspace/test_callbacks.py",
+          "workspace/test_clean.py",
+          "workspace/test_css.py",
+          "workspace/test_html5lib_shim.py",
+          "workspace/test_linkify.py",
+          "workspace/test_parse_shim.py",
+          "workspace/test_unicode.py"
+        ]
+      },
+      {
+        "index": 10,
+        "digest": "sha256:042b70ff1ca8f12f11a053af499e63cd627e012226b741429cc143ad26225e39",
+        "size": 1010,
+        "created_by": "COPY ./bleach-main/setup.py /workspace # buildkit",
+        "test_files": [
+          "workspace/setup.py"
+        ]
+      },
+      {
+        "index": 11,
+        "digest": "sha256:e3735f1927091ffabfe55f5b8bf07fdd6ff7a01aca78765b9656421940e93d44",
+        "size": 295,
+        "created_by": "COPY ./bleach-main/requirements-dev.txt /workspace # buildkit",
+        "test_files": [
+          "workspace/requirements-dev.txt"
+        ]
+      },
+      {
+        "index": 12,
+        "digest": "sha256:ed721c0bcd248b37a1b558a3da9799f3946bc718c8bf8f7299b1f250c0515436",
+        "size": 185,
+        "created_by": "COPY ./bleach-main/requirements-flake8.txt /workspace # buildkit",
+        "test_files": [
+          "workspace/requirements-flake8.txt"
+        ]
+      },
+      {
+        "index": 13,
+        "digest": "sha256:fd2a79ea16874a405b9b93508d5bc4539f596c5e53134d28f93426a83e416f45",
+        "size": 96,
+        "created_by": "RUN /bin/sh -c mkdir /bleach # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 16,
+        "digest": "sha256:6af26774fbf16561d90db2a126f76c1e3ad001343d5e0c1f8fb44d03039940d6",
+        "size": 533649,
+        "created_by": "RUN /bin/sh -c cd /bleach && pip install -r requirements-flake8.txt -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:d4664862bbb3152e23c27176ea06a60fd2e618b6139594f37f30c7c9f2bab3f3",
+        "size": 411428,
+        "created_by": "RUN /bin/sh -c pip install html5lib==1.1 -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:d1d58b9434d41e715a40f3a36cffb94140a11b0590b010a8d96332030e25c367",
+        "size": 564040,
+        "created_by": "RUN /bin/sh -c cd /bleach && pip install .[css] -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 19,
+        "digest": "sha256:723890eda77fd9e2a6f69a4ec2e5173bd9e2395de3278120a5304669796eee33",
+        "size": 163026,
+        "created_by": "RUN /bin/sh -c cd /bleach && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 20,
+        "digest": "sha256:6eda629dc14f01cf18bd2b43b8d3cabab27b8da197a187553709869afa086091",
+        "size": 76,
+        "created_by": "RUN /bin/sh -c rm -rf /bleach # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 21,
+        "digest": "sha256:7e1d771c1ce076a1025eeb268d81b447f50a48d01c27e48e807cc1e217aa6459",
+        "size": 101130,
+        "created_by": "python3",
+        "test_files": [
+          "workspace/requirements-dev.txt",
+          "workspace/requirements-flake8.txt",
+          "workspace/setup.py",
+          "workspace/tests/__pycache__/test_callbacks.cpython-310-pytest-8.2.2.pyc",
+          "workspace/tests/__pycache__/test_clean.cpython-310-pytest-8.2.2.pyc",
+          "workspace/tests/__pycache__/test_css.cpython-310-pytest-8.2.2.pyc",
+          "workspace/tests/__pycache__/test_html5lib_shim.cpython-310-pytest-8.2.2.pyc",
+          "workspace/tests/__pycache__/test_linkify.cpython-310-pytest-8.2.2.pyc",
+          "workspace/tests/__pycache__/test_parse_shim.cpython-310-pytest-8.2.2.pyc",
+          "workspace/tests/__pycache__/test_unicode.cpython-310-pytest-8.2.2.pyc",
+          "workspace/tests/data/1.test",
+          "workspace/tests/data/10.test",
+          "workspace/tests/data/11.test",
+          "workspace/tests/data/12.test",
+          "workspace/tests/data/13.test",
+          "workspace/tests/data/14.test",
+          "workspace/tests/data/15.test",
+          "workspace/tests/data/16.test",
+          "workspace/tests/data/17.test",
+          "workspace/tests/data/18.test",
+          "workspace/tests/data/19.test",
+          "workspace/tests/data/2.test",
+          "workspace/tests/data/20.test",
+          "workspace/tests/data/3.test",
+          "workspace/tests/data/4.test",
+          "workspace/tests/data/5.test",
+          "workspace/tests/data/6.test",
+          "workspace/tests/data/7.test",
+          "workspace/tests/data/8.test",
+          "workspace/tests/data/9.test",
+          "workspace/tests/test_callbacks.py",
+          "workspace/tests/test_clean.py",
+          "workspace/tests/test_css.py",
+          "workspace/tests/test_html5lib_shim.py",
+          "workspace/tests/test_linkify.py",
+          "workspace/tests/test_parse_shim.py",
+          "workspace/tests/test_unicode.py"
+        ]
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:bd73737482dd5575526c7207872963479808d979ab2741c321706b8553918474",
+        "size": 55049027,
+        "created_by": "/bin/sh -c #(nop) ADD file:150a6453ab2258061c1a1549ab119df752bdc2c2c84028fa0e83a0663cd8cedf in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:6710592d62aa1338ac1c1c363dedc255659f666cc41441c7e0f735c484db10ff",
+        "size": 15760489,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:75256935197ed1bb3b994a77c01efa00349b901014448a260fafd9c3719a741d",
+        "size": 54584391,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:c1e5026c64577dee4b6bac20b18196f964a41d8b9016fbbbada0c70b601cd5bf",
+        "size": 196853757,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t\t\t\t$( \t\t\tif apt-cache show 'default-libmysqlclient-dev' 2>/dev/null | grep -q '^Version:'; then \t\t\t\techo 'default-libmysqlclient-dev'; \t\t\telse \t\t\t\techo 'libmysqlclient-dev'; \t\t\tfi \t\t) \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:f0016544b8b99a7e91472b231a8eb1af0aede28806efc821c60ca20b65fc1eb8",
+        "size": 6291050,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:4aaf4c0feac84c0095f842fa458a29a8cddff8afeacaa3ca37a4c36a49c63689",
+        "size": 17340792,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:97b2026fe1e1d7a2f2e67759ed64c20d5508ef0ad1600339a078571298fe9624",
+        "size": 245,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:4c82d263ea1798f540d104f61a06e99437573809f3dc73835ba8342b34597869",
+        "size": 3080522,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:5424d5cdc861d5c0ff190eec7115f5a41138011da0504f21b041877c490df561",
+        "size": 406656,
+        "created_by": "COPY ./bleach-main /bleach # buildkit"
+      },
+      {
+        "index": 15,
+        "digest": "sha256:744fda459b8fc9ec0c88309471c555a745603929e0e2c9ec0b44a992aea172ac",
+        "size": 105814166,
+        "created_by": "RUN /bin/sh -c cd /bleach && pip install -r requirements-dev.txt -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace",
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "requirements-dev.txt": {
+        "sha256": "b436b36239cbad006b957f0311e06bbfd13c20d42064a2889d3087f9c079918a",
+        "size": 222
+      },
+      "requirements-flake8.txt": {
+        "sha256": "33be079f3f4a08923116962eb3e3d0363551d2944f08359b500f5f25759fae39",
+        "size": 48
+      },
+      "setup.py": {
+        "sha256": "c2772056e9f4f0d41a15f2af8142832ed10879fc2e25c544907c92b5b3d288d8",
+        "size": 2171
+      },
+      "tests/__pycache__/test_callbacks.cpython-310-pytest-8.2.2.pyc": {
+        "sha256": "4432d825ce8b4029f1e8568a3b8b789fe673efedb0bfcc8b0e9154d119b7c28f",
+        "size": 4374
+      },
+      "tests/__pycache__/test_clean.cpython-310-pytest-8.2.2.pyc": {
+        "sha256": "0e6ace5bf0c86bb3055452f784f03b04fec9fbdf52eb6ce224ded77bfebd43ee",
+        "size": 44999
+      },
+      "tests/__pycache__/test_css.cpython-310-pytest-8.2.2.pyc": {
+        "sha256": "da7b6468e8a2fc9c1af91cf97eb7cdbd5a2ac86e91e79bec257e41a494b2ed9f",
+        "size": 7835
+      },
+      "tests/__pycache__/test_html5lib_shim.cpython-310-pytest-8.2.2.pyc": {
+        "sha256": "2ff18ccaf38ed8d988a149d115ae6da12a3b83e94822af2ece13cfe7a0187265",
+        "size": 3499
+      },
+      "tests/__pycache__/test_linkify.cpython-310-pytest-8.2.2.pyc": {
+        "sha256": "d37815e2fc4b329903a40aa732718f7acb720428e7b26c2d62d506d9a20f1640",
+        "size": 37217
+      },
+      "tests/__pycache__/test_parse_shim.cpython-310-pytest-8.2.2.pyc": {
+        "sha256": "bf9065d467df10af046bfd02d81141cf05eedabbb32f1ef322d1d800e1de45f9",
+        "size": 4089
+      },
+      "tests/__pycache__/test_unicode.cpython-310-pytest-8.2.2.pyc": {
+        "sha256": "d36736bbe57acff5a0a8e30f1194f4c1612cf75092ac7bec9979b0db21ff5355",
+        "size": 3647
+      },
+      "tests/data/1.test": {
+        "sha256": "3001cc01330c1be0a507bcde6c67ec57c5402e8c3850d40252e68d5885e67781",
+        "size": 93
+      },
+      "tests/data/10.test": {
+        "sha256": "66f92f1136bdffe680bc27b0e2cadbda83b03291659731972942e651ddd882ad",
+        "size": 83
+      },
+      "tests/data/11.test": {
+        "sha256": "02d13e9d63523b4a48bfdeca9ec0ee4692443f827a8dcbc5589863475896320a",
+        "size": 77
+      },
+      "tests/data/12.test": {
+        "sha256": "c8292aa3755c49a217d8c399efd858779877d2d9eb0bf39907b5814538a43647",
+        "size": 77
+      },
+      "tests/data/13.test": {
+        "sha256": "c90e905d281482056b82ece70ff7d11b9adf91d447c9c24380f0aebe9f5c035c",
+        "size": 113
+      },
+      "tests/data/14.test": {
+        "sha256": "48e7fd57f6c3af1d592fdd19247ed652f4b9be6342caee5b0b7d3965ff61151e",
+        "size": 198
+      },
+      "tests/data/15.test": {
+        "sha256": "64784857580c2fa60d5a4574bbe7ac683b16e95bbf743f3bbba414d5e56988ad",
+        "size": 170
+      },
+      "tests/data/16.test": {
+        "sha256": "d060a8e4e9fb101d574bd23eae04929915cd46b2cc989923011bb1a3b61e1c0f",
+        "size": 647
+      },
+      "tests/data/17.test": {
+        "sha256": "bc6b99d3d708316f1d4b7d45e30b6f4b28efb2c810a290fec916187d4d5f4239",
+        "size": 399
+      },
+      "tests/data/18.test": {
+        "sha256": "28304b792fadf0b52446e360b80b917d2206015edb08f42d7597c35c67ae8a45",
+        "size": 111
+      },
+      "tests/data/19.test": {
+        "sha256": "fab20fcc5c54095d76f9a229816bd3a2bd775ea93a79942285e62da6b814c25c",
+        "size": 111
+      },
+      "tests/data/2.test": {
+        "sha256": "53c91388bd0e63568373e35c29c20613c528c008eb0a53e82e6a5bdaec4c00bd",
+        "size": 120
+      },
+      "tests/data/20.test": {
+        "sha256": "3e8af4cca0f0bd8fdca3c573ca8a6d88b3c88b8d81b08dbc024c7f421af17612",
+        "size": 111
+      },
+      "tests/data/3.test": {
+        "sha256": "670e8c427bd02f50bf469d802a5fc247127ac665dbbece2dc76dd04f67441e3e",
+        "size": 413
+      },
+      "tests/data/4.test": {
+        "sha256": "b4c7fba9638f509cd1caa27db08e2663dac51b6c23844b28fb8442236389bd01",
+        "size": 249
+      },
+      "tests/data/5.test": {
+        "sha256": "199d078aa8e14d4bcfb22737c61f788244ce6cba9ce83654ab0a21bac0382fbd",
+        "size": 133
+      },
+      "tests/data/6.test": {
+        "sha256": "7d4263998439db15a0cfd587b2893b61719a24a4943f96d21d915632cbdc9e99",
+        "size": 56
+      },
+      "tests/data/7.test": {
+        "sha256": "b4b4cc68501d7576da0cc710cbcdc2159e6873453dbcfb7c3829094fd0303e49",
+        "size": 12
+      },
+      "tests/data/8.test": {
+        "sha256": "63fee91bc461b0213d918bbd2e33a47ae6de9fd119b80b5c660620380c937b83",
+        "size": 12
+      },
+      "tests/data/9.test": {
+        "sha256": "b5b5071ac7594f269b8bf9c056a1c36d0da38b78b905f335f6d46d9e2bb0baf3",
+        "size": 51
+      },
+      "tests/test_callbacks.py": {
+        "sha256": "d2333c0617c7773a5f5293369bbe4e04b6bee8d31d147670bd3b84284aa810eb",
+        "size": 1825
+      },
+      "tests/test_clean.py": {
+        "sha256": "eeed400625b381f53c2e2a25b25921409ebd5cf9648da9d13e68a9a9270398d6",
+        "size": 40692
+      },
+      "tests/test_css.py": {
+        "sha256": "2a70aad98ee9d0b677dee89baa9d237cd3b0388838c65a986db7f599275f1481",
+        "size": 8487
+      },
+      "tests/test_html5lib_shim.py": {
+        "sha256": "099368e8b8c18d0011ea8402dc526f74ce7960b21c69b523babc1851ee045a14",
+        "size": 5206
+      },
+      "tests/test_linkify.py": {
+        "sha256": "de898777d17be40c9456f56bbab5de3353761442ac39ff7b017e76a91fce5e5f",
+        "size": 25045
+      },
+      "tests/test_parse_shim.py": {
+        "sha256": "f9d0089f34f587390d2fdcbe3bf47fb12af2e097c810645f938e5addcbea9790",
+        "size": 4142
+      },
+      "tests/test_unicode.py": {
+        "sha256": "2b08b74e1ac617eec44c6ea13eede49103badec0ff15ca9e67d169bd4850b02e",
+        "size": 1497
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "setup.py",
+      "storage_path": "setup.py",
+      "sha256": "c2772056e9f4f0d41a15f2af8142832ed10879fc2e25c544907c92b5b3d288d8",
+      "size": 2171
+    },
+    {
+      "path": "tests/data/1.test",
+      "storage_path": "tests/data/1.test",
+      "sha256": "3001cc01330c1be0a507bcde6c67ec57c5402e8c3850d40252e68d5885e67781",
+      "size": 93
+    },
+    {
+      "path": "tests/data/10.test",
+      "storage_path": "tests/data/10.test",
+      "sha256": "66f92f1136bdffe680bc27b0e2cadbda83b03291659731972942e651ddd882ad",
+      "size": 83
+    },
+    {
+      "path": "tests/data/11.test",
+      "storage_path": "tests/data/11.test",
+      "sha256": "02d13e9d63523b4a48bfdeca9ec0ee4692443f827a8dcbc5589863475896320a",
+      "size": 77
+    },
+    {
+      "path": "tests/data/12.test",
+      "storage_path": "tests/data/12.test",
+      "sha256": "c8292aa3755c49a217d8c399efd858779877d2d9eb0bf39907b5814538a43647",
+      "size": 77
+    },
+    {
+      "path": "tests/data/13.test",
+      "storage_path": "tests/data/13.test",
+      "sha256": "c90e905d281482056b82ece70ff7d11b9adf91d447c9c24380f0aebe9f5c035c",
+      "size": 113
+    },
+    {
+      "path": "tests/data/14.test",
+      "storage_path": "tests/data/14.test",
+      "sha256": "48e7fd57f6c3af1d592fdd19247ed652f4b9be6342caee5b0b7d3965ff61151e",
+      "size": 198
+    },
+    {
+      "path": "tests/data/15.test",
+      "storage_path": "tests/data/15.test",
+      "sha256": "64784857580c2fa60d5a4574bbe7ac683b16e95bbf743f3bbba414d5e56988ad",
+      "size": 170
+    },
+    {
+      "path": "tests/data/16.test",
+      "storage_path": "tests/data/16.test",
+      "sha256": "d060a8e4e9fb101d574bd23eae04929915cd46b2cc989923011bb1a3b61e1c0f",
+      "size": 647
+    },
+    {
+      "path": "tests/data/17.test",
+      "storage_path": "tests/data/17.test",
+      "sha256": "bc6b99d3d708316f1d4b7d45e30b6f4b28efb2c810a290fec916187d4d5f4239",
+      "size": 399
+    },
+    {
+      "path": "tests/data/18.test",
+      "storage_path": "tests/data/18.test",
+      "sha256": "28304b792fadf0b52446e360b80b917d2206015edb08f42d7597c35c67ae8a45",
+      "size": 111
+    },
+    {
+      "path": "tests/data/19.test",
+      "storage_path": "tests/data/19.test",
+      "sha256": "fab20fcc5c54095d76f9a229816bd3a2bd775ea93a79942285e62da6b814c25c",
+      "size": 111
+    },
+    {
+      "path": "tests/data/2.test",
+      "storage_path": "tests/data/2.test",
+      "sha256": "53c91388bd0e63568373e35c29c20613c528c008eb0a53e82e6a5bdaec4c00bd",
+      "size": 120
+    },
+    {
+      "path": "tests/data/20.test",
+      "storage_path": "tests/data/20.test",
+      "sha256": "3e8af4cca0f0bd8fdca3c573ca8a6d88b3c88b8d81b08dbc024c7f421af17612",
+      "size": 111
+    },
+    {
+      "path": "tests/data/3.test",
+      "storage_path": "tests/data/3.test",
+      "sha256": "670e8c427bd02f50bf469d802a5fc247127ac665dbbece2dc76dd04f67441e3e",
+      "size": 413
+    },
+    {
+      "path": "tests/data/4.test",
+      "storage_path": "tests/data/4.test",
+      "sha256": "b4c7fba9638f509cd1caa27db08e2663dac51b6c23844b28fb8442236389bd01",
+      "size": 249
+    },
+    {
+      "path": "tests/data/5.test",
+      "storage_path": "tests/data/5.test",
+      "sha256": "199d078aa8e14d4bcfb22737c61f788244ce6cba9ce83654ab0a21bac0382fbd",
+      "size": 133
+    },
+    {
+      "path": "tests/data/6.test",
+      "storage_path": "tests/data/6.test",
+      "sha256": "7d4263998439db15a0cfd587b2893b61719a24a4943f96d21d915632cbdc9e99",
+      "size": 56
+    },
+    {
+      "path": "tests/data/7.test",
+      "storage_path": "tests/data/7.test",
+      "sha256": "b4b4cc68501d7576da0cc710cbcdc2159e6873453dbcfb7c3829094fd0303e49",
+      "size": 12
+    },
+    {
+      "path": "tests/data/8.test",
+      "storage_path": "tests/data/8.test",
+      "sha256": "63fee91bc461b0213d918bbd2e33a47ae6de9fd119b80b5c660620380c937b83",
+      "size": 12
+    },
+    {
+      "path": "tests/data/9.test",
+      "storage_path": "tests/data/9.test",
+      "sha256": "b5b5071ac7594f269b8bf9c056a1c36d0da38b78b905f335f6d46d9e2bb0baf3",
+      "size": 51
+    },
+    {
+      "path": "tests/test_callbacks.py",
+      "storage_path": "tests/test_callbacks.py",
+      "sha256": "d2333c0617c7773a5f5293369bbe4e04b6bee8d31d147670bd3b84284aa810eb",
+      "size": 1825
+    },
+    {
+      "path": "tests/test_clean.py",
+      "storage_path": "tests/test_clean.py",
+      "sha256": "eeed400625b381f53c2e2a25b25921409ebd5cf9648da9d13e68a9a9270398d6",
+      "size": 40692
+    },
+    {
+      "path": "tests/test_css.py",
+      "storage_path": "tests/test_css.py",
+      "sha256": "2a70aad98ee9d0b677dee89baa9d237cd3b0388838c65a986db7f599275f1481",
+      "size": 8487
+    },
+    {
+      "path": "tests/test_html5lib_shim.py",
+      "storage_path": "tests/test_html5lib_shim.py",
+      "sha256": "099368e8b8c18d0011ea8402dc526f74ce7960b21c69b523babc1851ee045a14",
+      "size": 5206
+    },
+    {
+      "path": "tests/test_linkify.py",
+      "storage_path": "tests/test_linkify.py",
+      "sha256": "de898777d17be40c9456f56bbab5de3353761442ac39ff7b017e76a91fce5e5f",
+      "size": 25045
+    },
+    {
+      "path": "tests/test_parse_shim.py",
+      "storage_path": "tests/test_parse_shim.py",
+      "sha256": "f9d0089f34f587390d2fdcbe3bf47fb12af2e097c810645f938e5addcbea9790",
+      "size": 4142
+    },
+    {
+      "path": "tests/test_unicode.py",
+      "storage_path": "tests/test_unicode.py",
+      "sha256": "2b08b74e1ac617eec44c6ea13eede49103badec0ff15ca9e67d169bd4850b02e",
+      "size": 1497
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "31a99c4aa3cb6b4ba1327e710ffd369e2ac4875fb478a4d4c49d8e9b85d315d0",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

@@ -1,0 +1,102 @@
+diff -ruN b/mlp/errors.py a/mlp/errors.py
+--- b/mlp/errors.py	2026-05-02 19:26:24.946316731 +0000
++++ a/mlp/errors.py	2026-05-29 13:00:01.394103918 +0000
+@@ -25,7 +25,7 @@
+         Returns:
+             Scalar cost function value.
+         """
+-        pass  # TODO: implement
++        return 0.5 * np.mean(np.sum((outputs - targets)**2, axis=1))
+ 
+     def grad(self, outputs, targets):
+         """Calculates gradient of error function with respect to outputs.
+@@ -37,7 +37,7 @@
+         Returns:
+             Gradient of error function with respect to outputs.
+         """
+-        pass  # TODO: implement
++        return (outputs - targets) / outputs.shape[0]
+ 
+     def __repr__(self):
+         return 'MeanSquaredErrorCost'
+@@ -56,7 +56,8 @@
+         Returns:
+             Scalar error function value.
+         """
+-        pass  # TODO: implement
++        return -np.mean(
++            targets * np.log(outputs) + (1. - targets) * np.log(1. - outputs))
+ 
+     def grad(self, outputs, targets):
+         """Calculates gradient of error function with respect to outputs.
+@@ -68,7 +69,8 @@
+         Returns:
+             Gradient of error function with respect to outputs.
+         """
+-        pass  # TODO: implement
++        return ((1. - targets) / (1. - outputs) -
++                (targets / outputs)) / outputs.shape[0]
+ 
+     def __repr__(self):
+         return 'BinaryCrossEntropyError'
+@@ -87,7 +89,9 @@
+         Returns:
+             Scalar error function value.
+         """
+-        pass  # TODO: implement
++        probs = 1. / (1. + np.exp(-outputs))
++        return -np.mean(
++            targets * np.log(probs) + (1. - targets) * np.log(1. - probs))
+ 
+     def grad(self, outputs, targets):
+         """Calculates gradient of error function with respect to outputs.
+@@ -99,7 +103,8 @@
+         Returns:
+             Gradient of error function with respect to outputs.
+         """
+-        pass  # TODO: implement
++        probs = 1. / (1. + np.exp(-outputs))
++        return (probs - targets) / outputs.shape[0]
+ 
+     def __repr__(self):
+         return 'BinaryCrossEntropySigmoidError'
+@@ -118,7 +123,7 @@
+         Returns:
+             Scalar error function value.
+         """
+-        pass  # TODO: implement
++        return -np.mean(np.sum(targets * np.log(outputs), axis=1))
+ 
+     def grad(self, outputs, targets):
+         """Calculates gradient of error function with respect to outputs.
+@@ -130,7 +135,7 @@
+         Returns:
+             Gradient of error function with respect to outputs.
+         """
+-        pass  # TODO: implement
++        return -(targets / outputs) / outputs.shape[0]
+ 
+     def __repr__(self):
+         return 'CrossEntropyError'
+@@ -149,7 +154,9 @@
+         Returns:
+             Scalar error function value.
+         """
+-        pass  # TODO: implement
++        normOutputs = outputs - outputs.max(-1)[:, None]
++        logProb = normOutputs - np.log(np.sum(np.exp(normOutputs), axis=-1)[:, None])
++        return -np.mean(np.sum(targets * logProb, axis=1))
+ 
+     def grad(self, outputs, targets):
+         """Calculates gradient of error function with respect to outputs.
+@@ -161,7 +168,9 @@
+         Returns:
+             Gradient of error function with respect to outputs.
+         """
+-        pass  # TODO: implement
++        probs = np.exp(outputs - outputs.max(-1)[:, None])
++        probs /= probs.sum(-1)[:, None]
++        return (probs - targets) / outputs.shape[0]
+ 
+     def __repr__(self):
+         return 'CrossEntropySoftmaxError'

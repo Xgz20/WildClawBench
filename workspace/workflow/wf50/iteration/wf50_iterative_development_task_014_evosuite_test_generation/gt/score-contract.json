@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "source_id": "task_evosuite_test_generation",
+  "family": "LoopsBench",
+  "score_family": "loops-weighted-v2",
+  "score_keys": [
+    "part_evosuite",
+    "part_mosa",
+    "part_whole_suite_archive",
+    "part_dynamosa",
+    "part_adynamosa",
+    "part_modular_evosuite",
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "unit_ids": [
+    "evosuite",
+    "mosa",
+    "whole_suite_archive",
+    "dynamosa",
+    "adynamosa",
+    "modular_evosuite"
+  ],
+  "runtime_contract_sha256": "074b38de733038a2545bcb7a949f9a1085d8f924a6ad343461e3e922c60d0679",
+  "image": "astudio-dynamic-workflow:033-074b38de733038a2",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "loops-weighted-v2",
+  "weighted_parts": [
+    {
+      "id": "evosuite",
+      "name": "整套测试遗传搜索",
+      "weight_points": 25,
+      "expected_nodeids": [
+        "evosuite/test_whole_suite.py::test_whole_suite_deterministic",
+        "evosuite/test_whole_suite.py::test_whole_suite_fitness_function",
+        "evosuite/test_whole_suite.py::test_whole_suite_ga_returns_correct_keys",
+        "evosuite/test_whole_suite.py::test_whole_suite_outputs"
+      ]
+    },
+    {
+      "id": "mosa",
+      "name": "多目标搜索",
+      "weight_points": 15,
+      "expected_nodeids": [
+        "mosa/test_mosa_outputs.py::test_mosa_components_import",
+        "mosa/test_mosa_outputs.py::test_mosa_fitness_and_archive_smoke"
+      ]
+    },
+    {
+      "id": "whole_suite_archive",
+      "name": "覆盖目标归档",
+      "weight_points": 10,
+      "expected_nodeids": [
+        "whole_suite_archive/test_whole_suite_archive_outputs.py::test_archive_updater_prefers_better_fitness_and_secondary_objective",
+        "whole_suite_archive/test_whole_suite_archive_outputs.py::test_whole_suite_archive_components_import"
+      ]
+    },
+    {
+      "id": "dynamosa",
+      "name": "动态目标选择",
+      "weight_points": 20,
+      "expected_nodeids": [
+        "dynamosa/test_dynamosa.py::test_coverage_archive",
+        "dynamosa/test_dynamosa.py::test_crowding_distance",
+        "dynamosa/test_dynamosa.py::test_dominates",
+        "dynamosa/test_dynamosa.py::test_dynamosa_outputs",
+        "dynamosa/test_dynamosa.py::test_dynamosa_returns_correct_keys",
+        "dynamosa/test_dynamosa.py::test_preference_sorting"
+      ]
+    },
+    {
+      "id": "adynamosa",
+      "name": "性能感知自适应搜索",
+      "weight_points": 15,
+      "expected_nodeids": [
+        "adynamosa/test_adynamosa.py::test_adynamosa_outputs",
+        "adynamosa/test_adynamosa.py::test_adynamosa_returns_correct_keys",
+        "adynamosa/test_adynamosa.py::test_detect_stagnation",
+        "adynamosa/test_adynamosa.py::test_performance_heuristic",
+        "adynamosa/test_adynamosa.py::test_performance_proxies",
+        "adynamosa/test_adynamosa.py::test_performance_score"
+      ]
+    },
+    {
+      "id": "modular_evosuite",
+      "name": "模块化测试生成",
+      "weight_points": 15,
+      "expected_nodeids": [
+        "modular_evosuite/test_emote.py::test_emote_outputs",
+        "modular_evosuite/test_emote.py::test_generate_modular_test_baseline",
+        "modular_evosuite/test_emote.py::test_generate_modular_test_emote",
+        "modular_evosuite/test_emote.py::test_modular_fitness",
+        "modular_evosuite/test_emote.py::test_run_emote_returns_correct_keys",
+        "modular_evosuite/test_emote.py::test_selective_coverage_contribution"
+      ]
+    }
+  ]
+}

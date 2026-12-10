@@ -1,0 +1,68 @@
+{
+  "task_id": "dynamic_workflow_code40_iterative_development_task_025_wfa_swe_014",
+  "number": 25,
+  "source_id": "WFA-SWE-014",
+  "benchmark": "WorkflowArena",
+  "model_execution": false,
+  "controls": {
+    "positive": {
+      "scores": {
+        "required_recall": 1.0,
+        "regression_precision": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_025_wfa_swe_014\\positive",
+      "diagnostics": {
+        "reward": 1.0,
+        "score": 100.0,
+        "full_success": true,
+        "recall": 1.0,
+        "precision": 1.0,
+        "solved": 1,
+        "step_id": "single",
+        "current_group": "F1",
+        "prior_groups": [
+          "P2P"
+        ],
+        "required_total": 2361,
+        "required_fixed": 2361,
+        "p2p_total": 3338,
+        "p2p_broken": 0,
+        "grader_errors": 0,
+        "tampered": 0
+      }
+    },
+    "faulty_reference": {
+      "scores": {
+        "required_recall": 0.998306,
+        "regression_precision": 1.0,
+        "overall_score": 0.999152
+      },
+      "full_success": false,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_025_wfa_swe_014\\faulty_reference",
+      "diagnostics": {
+        "reward": 0.999152,
+        "score": 99.91521831284442,
+        "full_success": false,
+        "recall": 0.998306,
+        "precision": 1.0,
+        "solved": 0,
+        "step_id": "single",
+        "current_group": "F1",
+        "prior_groups": [
+          "P2P"
+        ],
+        "required_total": 2361,
+        "required_fixed": 2357,
+        "p2p_total": 3338,
+        "p2p_broken": 0,
+        "grader_errors": 0,
+        "tampered": 0
+      }
+    }
+  },
+  "initialization": "PASS",
+  "status": "PASS",
+  "elapsed_seconds": 278.969
+}

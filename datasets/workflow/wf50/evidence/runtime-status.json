@@ -1,0 +1,408 @@
+{
+  "task_count": 50,
+  "ready": 50,
+  "check_only": true,
+  "model_execution": false,
+  "results": [
+    {
+      "task_id": "wf50_repository_generation_task_001_asteval",
+      "source_id": "asteval",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\asteval\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_002_bleach",
+      "source_id": "bleach",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\bleach\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_003_cerberus",
+      "source_id": "cerberus",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\cerberus\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_004_cookiecutter",
+      "source_id": "cookiecutter",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\cookiecutter\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_005_autopep8",
+      "source_id": "autopep8",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\autopep8\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_006_ftfy",
+      "source_id": "ftfy",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\ftfy\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_007_jinja",
+      "source_id": "jinja",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\jinja\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_008_markdownify",
+      "source_id": "markdownify",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\markdownify\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_009_more_itertools",
+      "source_id": "more-Itertools",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\more-Itertools\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_010_pyjwt",
+      "source_id": "pyjwt",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\pyjwt\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_011_tinydb",
+      "source_id": "tinydb",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\tinydb\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_iterative_development_task_012_gem5_architecture_simulation",
+      "source_id": "task_gem5_architecture_simulation",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\loop-envs\\task_gem5_architecture_simulation\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_iterative_development_task_013_afl_fuzzing",
+      "source_id": "task_afl_fuzzing",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\loop-envs\\task_afl_fuzzing\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_iterative_development_task_014_evosuite_test_generation",
+      "source_id": "task_evosuite_test_generation",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\loop-envs\\task_evosuite_test_generation\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_iterative_development_task_015_mininet_network_simulation",
+      "source_id": "task_mininet_network_simulation",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\loop-envs\\task_mininet_network_simulation\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_iterative_development_task_016_mlp_numpy_coursework",
+      "source_id": "task_mlp_numpy_coursework",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\loop-envs\\task_mlp_numpy_coursework\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_iterative_development_task_017_wfa_swe_014",
+      "source_id": "WFA-SWE-014",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\swe-envs\\WFA-SWE-014\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_iterative_development_task_018_wfa_swe_015",
+      "source_id": "WFA-SWE-015",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\swe-envs\\WFA-SWE-015\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_019_sqlparse",
+      "source_id": "sqlparse",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\sqlparse\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_020_frontmatter",
+      "source_id": "frontmatter",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\frontmatter\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_021_sortedcontainers",
+      "source_id": "sortedcontainers",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\sortedcontainers\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_022_flask_restful",
+      "source_id": "flask-restful",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\flask-restful\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_023_tenacity",
+      "source_id": "tenacity",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\tenacity\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_024_funcy",
+      "source_id": "funcy",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\funcy\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_repository_generation_task_025_humanize",
+      "source_id": "humanize",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\nl-envs\\humanize\\Scripts\\python.exe",
+      "dependencies_verified": true
+    },
+    {
+      "task_id": "wf50_business_operations_task_026_wfa_ops_001",
+      "source_id": "WFA-OPS-001",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_027_wfa_ops_002",
+      "source_id": "WFA-OPS-002",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_028_wfa_ops_003",
+      "source_id": "WFA-OPS-003",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_029_wfa_ops_004",
+      "source_id": "WFA-OPS-004",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_030_wfa_ops_005",
+      "source_id": "WFA-OPS-005",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_031_wfa_ops_006",
+      "source_id": "WFA-OPS-006",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_032_wfa_ops_007",
+      "source_id": "WFA-OPS-007",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_033_wfa_ops_008",
+      "source_id": "WFA-OPS-008",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_034_wfa_ops_009",
+      "source_id": "WFA-OPS-009",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_035_wfa_ops_010",
+      "source_id": "WFA-OPS-010",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_036_wfa_ops_011",
+      "source_id": "WFA-OPS-011",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_business_operations_task_037_wfa_ops_012",
+      "source_id": "WFA-OPS-012",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_financial_accounting_task_038_wfa_fin_011",
+      "source_id": "WFA-FIN-011",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_financial_accounting_task_039_wfa_fin_012",
+      "source_id": "WFA-FIN-012",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_financial_accounting_task_040_wfa_fin_013",
+      "source_id": "WFA-FIN-013",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_financial_accounting_task_041_wfa_fin_014",
+      "source_id": "WFA-FIN-014",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_financial_accounting_task_042_wfa_fin_015",
+      "source_id": "WFA-FIN-015",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_financial_accounting_task_043_wfa_fin_016",
+      "source_id": "WFA-FIN-016",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_legal_analysis_task_044_wfa_law_002",
+      "source_id": "WFA-LAW-002",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_legal_analysis_task_045_wfa_law_004",
+      "source_id": "WFA-LAW-004",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_legal_analysis_task_046_wfa_law_005",
+      "source_id": "WFA-LAW-005",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_legal_analysis_task_047_wfa_law_006",
+      "source_id": "WFA-LAW-006",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_legal_analysis_task_048_wfa_law_007",
+      "source_id": "WFA-LAW-007",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_legal_analysis_task_049_wfa_law_008",
+      "source_id": "WFA-LAW-008",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    },
+    {
+      "task_id": "wf50_legal_analysis_task_050_wfa_law_014",
+      "source_id": "WFA-LAW-014",
+      "backend": "windows-native",
+      "status": "READY",
+      "python": "D:\\AStudio优化\\astudio-eval-framework\\.venv\\Scripts\\python.exe",
+      "kind": "stdlib-scoring"
+    }
+  ]
+}

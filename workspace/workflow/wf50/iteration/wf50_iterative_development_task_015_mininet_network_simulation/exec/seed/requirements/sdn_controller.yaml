@@ -1,0 +1,114 @@
+id: "sdn_controller"
+title: "Reactive SDN Controller with Flow Rule Management"
+category: network_simulation
+requirement: |-
+  You are extending the netsim library with an SDN controller that manages flow
+  rules across OpenFlow switches. The controller discovers topology, computes
+  shortest paths, and installs/removes flow rules reactively or proactively.
+
+  SDN Controller with Flow Rule Management.
+
+  Implement an SDN controller simulation that manages the network data plane
+  through flow rule installation, path computation, and failure recovery.
+
+  Flow Rule (netsim/sdn_controller.py):
+  `FlowRule`: Represents an OpenFlow-style flow entry
+    `__init__(self, match_fields, actions, priority=100, idle_timeout=0, hard_timeout=0)`
+    `match_fields`: dict (e.g., {"dst_ip": "10.0.0.1", "in_port": 1})
+    `actions`: list of dicts (e.g., [{"type": "output", "port": 2}])
+    `priority`: int, higher wins on conflict
+    `idle_timeout`: seconds of inactivity before eviction (0 = permanent)
+    `hard_timeout`: seconds since install before eviction (0 = permanent)
+    `packet_count`, `byte_count`: stats counters
+    `is_expired(self, current_time, last_matched_time)`: Check timeout expiry
+    `matches(self, packet_headers)`: Check if packet matches this rule
+
+  Flow Table (netsim/sdn_controller.py):
+  `FlowTable`: Per-switch flow table
+    `__init__(self, switch_name, capacity=4096)`
+    `install(self, rule)`: Add a FlowRule (reject if at capacity)
+    `remove(self, match_fields)`: Remove rule by match
+    `lookup(self, packet_headers)`: Find highest-priority matching rule
+    `evict_expired(self, current_time, last_matched_times)`: Remove expired rules
+    `size()`: Current number of rules
+    `stats()`: Return list of (rule, packet_count, byte_count) tuples
+    `clear()`: Remove all rules
+    `utilization()`: Return size/capacity ratio
+
+  SDN Controller (netsim/sdn_controller.py):
+  `SDNController`: Base controller class
+    `__init__(self, name)`: Initialize with empty topology graph and flow tables
+    `add_switch(self, switch_name)`: Register switch and create its FlowTable
+    `add_link(self, node1, node2, weight=1)`: Add link to topology graph
+    `remove_link(self, node1, node2)`: Remove a link (simulates failure)
+    `topology_discovery(self, net)`: Build topology from a Mininet network instance
+    `compute_path(self, src, dst)`: Dijkstra shortest path
+    `compute_all_paths(self)`: Compute paths between all host pairs
+    `install_path_rules(self, path, src_ip, dst_ip, priority=100)`: Install rules on each switch along path
+    `total_rules_installed()`: Sum of rules across all flow tables
+    `handle_link_failure(self, node1, node2)`: Remove link, recompute affected paths
+
+  Reactive Controller (netsim/sdn_controller.py):
+  `ReactiveController(SDNController)`: Installs rules on-demand
+    `handle_packet_in(self, switch_name, packet_headers)`: On table miss,
+      compute path and install rules along it
+    `packet_in_count`: Counter of packet-in events handled
+
+  Proactive Controller (netsim/sdn_controller.py):
+  `ProactiveController(SDNController)`: Pre-installs all rules
+    `install_all_rules(self, hosts_with_ips)`: For every src-dst pair, compute
+      path and install forwarding rules on all switches along path
+    `rule_install_time_ms`: Simulated time per rule installation (0.1ms)
+    `total_install_time()`: Total time to install all rules
+
+  Path Computation (netsim/sdn_controller.py):
+  Uses Dijkstra's algorithm on the topology graph
+  `compute_path` returns list of node names from src to dst
+  Handles disconnected graphs (returns empty path)
+
+  Experiment (netsim/experiments/sdn_exp.py):
+  Run these experiments:
+  Step 1: SDN_FLOW_RULES_INSTALLED: Total rules after proactive install on Tree(depth=2,fanout=3)
+  Step 2: SDN_PATH_CONVERGENCE_TIME: Time (ms) to install all proactive rules
+  Step 3: SDN_LINK_FAILURE_RECOVERY: Rules reinstalled after a link failure event
+  Step 4: SDN_CONTROLLER_THROUGHPUT: Packet-in events handled per simulated second
+     (reactive controller processing 1000 packets with 0.05ms per packet-in)
+  Step 5: SDN_RULE_TIMEOUT_EVICTIONS: Number of rules evicted after simulating timeouts
+
+  Run the following experiments:
+  Experiment 1: SDN_FLOW_RULES_INSTALLED:
+  What to measure: Total flow rules across all switches after proactive install
+  Expected output format: SDN_FLOW_RULES_INSTALLED: VALUE
+
+  Experiment 2: SDN_PATH_CONVERGENCE_TIME:
+  What to measure: Total rule installation time in milliseconds
+  Expected output format: SDN_PATH_CONVERGENCE_TIME: VALUE
+
+  Experiment 3: SDN_LINK_FAILURE_RECOVERY:
+  What to measure: Number of rules reinstalled after link failure recovery
+  Expected output format: SDN_LINK_FAILURE_RECOVERY: VALUE
+
+  Experiment 4: SDN_CONTROLLER_THROUGHPUT:
+  What to measure: Packet-in events handled per second
+  Expected output format: SDN_CONTROLLER_THROUGHPUT: VALUE
+
+  Experiment 5: SDN_RULE_TIMEOUT_EVICTIONS:
+  What to measure: Number of expired rules evicted
+  Expected output format: SDN_RULE_TIMEOUT_EVICTIONS: VALUE
+
+  Implementation notes:
+  Implement all classes and methods described above
+  Create netsim/experiments/sdn_exp.py with a run_sdn_experiments() function
+  Update run.sh to execute: python3 -m netsim.experiments.sdn_exp
+  Each result line: EXPERIMENT_NAME: VALUE (one per line)
+
+  Work in these files:
+  run.sh
+  Files to create:
+  netsim/sdn_controller.py
+  netsim/experiments/sdn_exp.py
+
+  The implementation should satisfy:
+  FlowRule, FlowTable, SDNController, ReactiveController, ProactiveController exist
+  Flow rules correctly match packets and track stats
+  All 5 experiment values printed to stdout

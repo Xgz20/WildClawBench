@@ -1,0 +1,19 @@
+{
+  "benchmark": "NL2Repo",
+  "source_id": "flask-restful",
+  "source_revision": "781a1da1ee41fb8edb0bed22f586d69111610edf",
+  "source_url": "https://github.com/multimodal-art-projection/NL2RepoBench/blob/781a1da1ee41fb8edb0bed22f586d69111610edf/test_files/flask-restful/start.md",
+  "original_instruction_sha256": "0feba264feccfffca17fe8e1c5aac3deed7612a19e530145fa1506655d3b2306",
+  "conversion": "original instructions and native checks retained; project paths transported to results/project",
+  "material_sha256": {
+    "exec/instructions/runtime.md": "3a9b50f9c09fc3319739e9cec482dffa9e6d0fce5b2b2e3164cc8806785420ca",
+    "exec/instructions/source.md": "69daf3efd5a5067485ebeb782dce1c20b3e9d7ffe68ab6119e2eacfdd176620c",
+    "exec/prepare.py": "83f3e9a52d57420dd6a32493eb8d66c461af54e17ab89b42823faad0fe43439f",
+    "gt/grader.py": "05064499a17718885d2a2084f2499701b4f47de04ceac4a64faedd1bbd5aed5d",
+    "gt/native.py": "d980f0e7ac1ef0d1d0673e800553955d200b8e7a6aefebacbc9cea44d2f0513f",
+    "gt/original-instruction.md": "0feba264feccfffca17fe8e1c5aac3deed7612a19e530145fa1506655d3b2306",
+    "gt/upstream/test_case_count.txt": "3963317a2b410e5357f4d839787aedb9ceef495514fe5cd91f846ab3a59621e0",
+    "gt/upstream/test_commands.json": "0bd1b3d8d819a9bc29dce9aa35222ac4c7042dbf780304a6e34126f7e1d2dd3b",
+    "gt/upstream/test_files.json": "af7f0b2bd342822f2fa8e6a9fda610570f911f30d3108379ea4184c0866727c3"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "task_count": 50,
+  "coding": 25,
+  "other": 25,
+  "standard_format": "PASS",
+  "initialization": 50,
+  "source_positive_controls": 50,
+  "other_positive_and_initial_controls_reexecuted": 25,
+  "code_large_test_suites_reexecuted": false,
+  "model_execution": false
+}

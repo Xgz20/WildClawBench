@@ -1,0 +1,292 @@
+{
+  "task_id": "wf50_iterative_development_task_013_afl_fuzzing",
+  "number": 13,
+  "status": "PASS",
+  "scoring_version": "loops-weighted-v2",
+  "model_execution": false,
+  "controls": {
+    "positive": {
+      "quality_score_100": 100.0,
+      "scores": {
+        "part_afl": 1.0,
+        "part_aflfast": 1.0,
+        "part_aflgo": 1.0,
+        "part_fairfuzz": 1.0,
+        "part_aflpp": 1.0,
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "parts": [
+        {
+          "id": "afl",
+          "name": "基础覆盖率引导模糊测试",
+          "weight_points": 30,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflfast",
+          "name": "路径频率与能量调度",
+          "weight_points": 20,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 20.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflgo",
+          "name": "距离引导与退火",
+          "weight_points": 20,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 20.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "fairfuzz",
+          "name": "稀有分支与变异掩码",
+          "weight_points": 15,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflpp",
+          "name": "可扩展变异与调度",
+          "weight_points": 15,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 214.5,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_013_afl_fuzzing\\positive"
+    },
+    "initial": {
+      "quality_score_100": 0.0,
+      "scores": {
+        "part_afl": 0.0,
+        "part_aflfast": 0.0,
+        "part_aflgo": 0.0,
+        "part_fairfuzz": 0.0,
+        "part_aflpp": 0.0,
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "afl",
+          "name": "基础覆盖率引导模糊测试",
+          "weight_points": 30,
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "afl/test_outputs.py::test_afl_deterministic",
+            "afl/test_outputs.py::test_afl_fuzzer_class",
+            "afl/test_outputs.py::test_afl_outputs"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflfast",
+          "name": "路径频率与能量调度",
+          "weight_points": 20,
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "aflfast/test_outputs.py::test_aflfast_outputs",
+            "aflfast/test_outputs.py::test_aflfast_schedules",
+            "aflfast/test_outputs.py::test_aflfast_search"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflgo",
+          "name": "距离引导与退火",
+          "weight_points": 20,
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "aflgo/test_outputs.py::test_aflgo_annealing",
+            "aflgo/test_outputs.py::test_aflgo_distance",
+            "aflgo/test_outputs.py::test_aflgo_outputs"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "fairfuzz",
+          "name": "稀有分支与变异掩码",
+          "weight_points": 15,
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "fairfuzz/test_outputs.py::test_fairfuzz_mask",
+            "fairfuzz/test_outputs.py::test_fairfuzz_outputs",
+            "fairfuzz/test_outputs.py::test_fairfuzz_rare_identification"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflpp",
+          "name": "可扩展变异与调度",
+          "weight_points": 15,
+          "passed": 0,
+          "total": 3,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "aflpp/test_outputs.py::test_aflpp_custom_mutator",
+            "aflpp/test_outputs.py::test_aflpp_mopt",
+            "aflpp/test_outputs.py::test_aflpp_outputs"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 13.421,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_013_afl_fuzzing\\initial"
+    },
+    "partial": {
+      "quality_score_100": 95.0,
+      "scores": {
+        "part_afl": 1.0,
+        "part_aflfast": 1.0,
+        "part_aflgo": 1.0,
+        "part_fairfuzz": 1.0,
+        "part_aflpp": 0.6666666666666666,
+        "native_acceptance": 0.0,
+        "overall_score": 0.95
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "afl",
+          "name": "基础覆盖率引导模糊测试",
+          "weight_points": 30,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflfast",
+          "name": "路径频率与能量调度",
+          "weight_points": 20,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 20.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflgo",
+          "name": "距离引导与退火",
+          "weight_points": 20,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 20.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "fairfuzz",
+          "name": "稀有分支与变异掩码",
+          "weight_points": 15,
+          "passed": 3,
+          "total": 3,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "aflpp",
+          "name": "可扩展变异与调度",
+          "weight_points": 15,
+          "passed": 2,
+          "total": 3,
+          "pass_rate": 0.6666666666666666,
+          "earned_points": 10.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "aflpp/test_outputs.py::test_aflpp_outputs"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 44.282,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_013_afl_fuzzing\\partial"
+    }
+  }
+}

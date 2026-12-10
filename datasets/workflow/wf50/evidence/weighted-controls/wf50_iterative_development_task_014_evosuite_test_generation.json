@@ -1,0 +1,350 @@
+{
+  "task_id": "wf50_iterative_development_task_014_evosuite_test_generation",
+  "number": 14,
+  "status": "PASS",
+  "scoring_version": "loops-weighted-v2",
+  "model_execution": false,
+  "controls": {
+    "positive": {
+      "quality_score_100": 100.0,
+      "scores": {
+        "part_evosuite": 1.0,
+        "part_mosa": 1.0,
+        "part_whole_suite_archive": 1.0,
+        "part_dynamosa": 1.0,
+        "part_adynamosa": 1.0,
+        "part_modular_evosuite": 1.0,
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "parts": [
+        {
+          "id": "evosuite",
+          "name": "整套测试遗传搜索",
+          "weight_points": 25,
+          "passed": 4,
+          "total": 4,
+          "pass_rate": 1.0,
+          "earned_points": 25.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "mosa",
+          "name": "多目标搜索",
+          "weight_points": 15,
+          "passed": 2,
+          "total": 2,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "whole_suite_archive",
+          "name": "覆盖目标归档",
+          "weight_points": 10,
+          "passed": 2,
+          "total": 2,
+          "pass_rate": 1.0,
+          "earned_points": 10.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "dynamosa",
+          "name": "动态目标选择",
+          "weight_points": 20,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 20.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "adynamosa",
+          "name": "性能感知自适应搜索",
+          "weight_points": 15,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "modular_evosuite",
+          "name": "模块化测试生成",
+          "weight_points": 15,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 126.609,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_014_evosuite_test_generation\\positive"
+    },
+    "initial": {
+      "quality_score_100": 0.0,
+      "scores": {
+        "part_evosuite": 0.0,
+        "part_mosa": 0.0,
+        "part_whole_suite_archive": 0.0,
+        "part_dynamosa": 0.0,
+        "part_adynamosa": 0.0,
+        "part_modular_evosuite": 0.0,
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "evosuite",
+          "name": "整套测试遗传搜索",
+          "weight_points": 25,
+          "passed": 0,
+          "total": 4,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "evosuite/test_whole_suite.py::test_whole_suite_deterministic",
+            "evosuite/test_whole_suite.py::test_whole_suite_fitness_function",
+            "evosuite/test_whole_suite.py::test_whole_suite_ga_returns_correct_keys",
+            "evosuite/test_whole_suite.py::test_whole_suite_outputs"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "mosa",
+          "name": "多目标搜索",
+          "weight_points": 15,
+          "passed": 0,
+          "total": 2,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "mosa/test_mosa_outputs.py::test_mosa_components_import",
+            "mosa/test_mosa_outputs.py::test_mosa_fitness_and_archive_smoke"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "whole_suite_archive",
+          "name": "覆盖目标归档",
+          "weight_points": 10,
+          "passed": 0,
+          "total": 2,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "whole_suite_archive/test_whole_suite_archive_outputs.py::test_archive_updater_prefers_better_fitness_and_secondary_objective",
+            "whole_suite_archive/test_whole_suite_archive_outputs.py::test_whole_suite_archive_components_import"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "dynamosa",
+          "name": "动态目标选择",
+          "weight_points": 20,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "dynamosa/test_dynamosa.py::test_coverage_archive",
+            "dynamosa/test_dynamosa.py::test_crowding_distance",
+            "dynamosa/test_dynamosa.py::test_dominates",
+            "dynamosa/test_dynamosa.py::test_dynamosa_outputs",
+            "dynamosa/test_dynamosa.py::test_dynamosa_returns_correct_keys",
+            "dynamosa/test_dynamosa.py::test_preference_sorting"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "adynamosa",
+          "name": "性能感知自适应搜索",
+          "weight_points": 15,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "adynamosa/test_adynamosa.py::test_adynamosa_outputs",
+            "adynamosa/test_adynamosa.py::test_adynamosa_returns_correct_keys",
+            "adynamosa/test_adynamosa.py::test_detect_stagnation",
+            "adynamosa/test_adynamosa.py::test_performance_heuristic",
+            "adynamosa/test_adynamosa.py::test_performance_proxies",
+            "adynamosa/test_adynamosa.py::test_performance_score"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "modular_evosuite",
+          "name": "模块化测试生成",
+          "weight_points": 15,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "modular_evosuite/test_emote.py::test_emote_outputs",
+            "modular_evosuite/test_emote.py::test_generate_modular_test_baseline",
+            "modular_evosuite/test_emote.py::test_generate_modular_test_emote",
+            "modular_evosuite/test_emote.py::test_modular_fitness",
+            "modular_evosuite/test_emote.py::test_run_emote_returns_correct_keys",
+            "modular_evosuite/test_emote.py::test_selective_coverage_contribution"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 18.0,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_014_evosuite_test_generation\\initial"
+    },
+    "partial": {
+      "quality_score_100": 95.0,
+      "scores": {
+        "part_evosuite": 1.0,
+        "part_mosa": 1.0,
+        "part_whole_suite_archive": 1.0,
+        "part_dynamosa": 1.0,
+        "part_adynamosa": 1.0,
+        "part_modular_evosuite": 0.6666666666666666,
+        "native_acceptance": 0.0,
+        "overall_score": 0.95
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "evosuite",
+          "name": "整套测试遗传搜索",
+          "weight_points": 25,
+          "passed": 4,
+          "total": 4,
+          "pass_rate": 1.0,
+          "earned_points": 25.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "mosa",
+          "name": "多目标搜索",
+          "weight_points": 15,
+          "passed": 2,
+          "total": 2,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "whole_suite_archive",
+          "name": "覆盖目标归档",
+          "weight_points": 10,
+          "passed": 2,
+          "total": 2,
+          "pass_rate": 1.0,
+          "earned_points": 10.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "dynamosa",
+          "name": "动态目标选择",
+          "weight_points": 20,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 20.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "adynamosa",
+          "name": "性能感知自适应搜索",
+          "weight_points": 15,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 15.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "modular_evosuite",
+          "name": "模块化测试生成",
+          "weight_points": 15,
+          "passed": 4,
+          "total": 6,
+          "pass_rate": 0.6666666666666666,
+          "earned_points": 10.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "modular_evosuite/test_emote.py::test_emote_outputs",
+            "modular_evosuite/test_emote.py::test_run_emote_returns_correct_keys"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 94.219,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_014_evosuite_test_generation\\partial"
+    }
+  }
+}

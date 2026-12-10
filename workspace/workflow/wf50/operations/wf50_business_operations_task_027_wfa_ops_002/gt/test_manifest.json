@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_business_operations_task_052_wfa_ops_002",
+  "source_count": 10,
+  "files": [
+    {
+      "path": "upstream/feed_cfg.py",
+      "sha256": "1f56c92ae8ce8bdbea659bad74b2f63eda795d19b8b00696e117989ac3b476fe",
+      "size": 6945,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/golden.py",
+      "sha256": "b1868c267db57fbc110f3d0bc6be701f1ac1dc27f898dafffc1e9b1c121ce3b7",
+      "size": 3733,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/gov_lib.py",
+      "sha256": "bdbefda628f2b4f40b9ed36e146f1c5f2bcdf536585034a65ba78a6eb62b8f8b",
+      "size": 15239,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/grade_entry.py",
+      "sha256": "ba90b168d5d5ed0aca102dde3c894ecbc84d3432106a12d1a16b2051853c20e4",
+      "size": 3338,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/normalize_score.py",
+      "sha256": "512dc6866795afc2d9e1e5c006168e64b3727502030400ac7eaedc7d921d0594",
+      "size": 2965,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/ooo_erp.py",
+      "sha256": "12c86595922bd3b00ea1d028183b51c5c4d524f4bfc724fedbbfd0c1015ef4f6",
+      "size": 8665,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/ref_truth.py",
+      "sha256": "d391c85acab41e53908ce60a99ddc9872245816e6ed247664aedc84693229e7b",
+      "size": 2489,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/run_native.sh",
+      "sha256": "1210a9d5951e668a15073ca6e42425ffe389fe1c2c06c01efeadd554f3d975bd",
+      "size": 234,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/test.sh",
+      "sha256": "4c358ae6c80d16858255951587ccc2b53457ae173fe385342371dfefdf9ccf80",
+      "size": 133,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/verify.py",
+      "sha256": "dddb7e01eab3c0ecdcc4a3fee69e565b6fae41c114b7c71b905b721737b2be48",
+      "size": 2261,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://github.com/Einsia/WorkflowArena/blob/1232e957728e45adb3d2e7d2c45768950cd68333/benchmark/tasks/WFA-OPS-002/instruction.md"
+  },
+  "assets": [
+    {
+      "path": "upstream/feed_cfg.py",
+      "storage_path": "upstream/feed_cfg.py",
+      "sha256": "1f56c92ae8ce8bdbea659bad74b2f63eda795d19b8b00696e117989ac3b476fe",
+      "size": 6945
+    },
+    {
+      "path": "upstream/golden.py",
+      "storage_path": "upstream/golden.py",
+      "sha256": "b1868c267db57fbc110f3d0bc6be701f1ac1dc27f898dafffc1e9b1c121ce3b7",
+      "size": 3733
+    },
+    {
+      "path": "upstream/gov_lib.py",
+      "storage_path": "upstream/gov_lib.py",
+      "sha256": "bdbefda628f2b4f40b9ed36e146f1c5f2bcdf536585034a65ba78a6eb62b8f8b",
+      "size": 15239
+    },
+    {
+      "path": "upstream/grade_entry.py",
+      "storage_path": "upstream/grade_entry.py",
+      "sha256": "ba90b168d5d5ed0aca102dde3c894ecbc84d3432106a12d1a16b2051853c20e4",
+      "size": 3338
+    },
+    {
+      "path": "upstream/normalize_score.py",
+      "storage_path": "upstream/normalize_score.py",
+      "sha256": "512dc6866795afc2d9e1e5c006168e64b3727502030400ac7eaedc7d921d0594",
+      "size": 2965
+    },
+    {
+      "path": "upstream/ooo_erp.py",
+      "storage_path": "upstream/ooo_erp.py",
+      "sha256": "12c86595922bd3b00ea1d028183b51c5c4d524f4bfc724fedbbfd0c1015ef4f6",
+      "size": 8665
+    },
+    {
+      "path": "upstream/ref_truth.py",
+      "storage_path": "upstream/ref_truth.py",
+      "sha256": "d391c85acab41e53908ce60a99ddc9872245816e6ed247664aedc84693229e7b",
+      "size": 2489
+    },
+    {
+      "path": "upstream/run_native.sh",
+      "storage_path": "upstream/run_native.sh",
+      "sha256": "1210a9d5951e668a15073ca6e42425ffe389fe1c2c06c01efeadd554f3d975bd",
+      "size": 234
+    },
+    {
+      "path": "upstream/test.sh",
+      "storage_path": "upstream/test.sh",
+      "sha256": "4c358ae6c80d16858255951587ccc2b53457ae173fe385342371dfefdf9ccf80",
+      "size": 133
+    },
+    {
+      "path": "upstream/verify.py",
+      "storage_path": "upstream/verify.py",
+      "sha256": "dddb7e01eab3c0ecdcc4a3fee69e565b6fae41c114b7c71b905b721737b2be48",
+      "size": 2261
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "4072ab8a57b7d40f94d5310b4d1e3079bdc0d22d533c307ff2d024f8ae75fb9d",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

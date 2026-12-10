@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "source_id": "cerberus",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/cerberus@sha256:b097a72dfc814cc9cd26a418a4a413e2ea6bafafbef6e567413976ed70fba946",
+  "declared_test_count": 249,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors cerberus/tests cerberus/benchmarks/test_overall_performance_1.py cerberus/benchmarks/test_overall_performance_2.py"
+  ],
+  "official_test_paths": [
+    "cerberus/tests",
+    "cerberus/benchmarks/test_overall_performance_1.py",
+    "cerberus/benchmarks/test_overall_performance_2.py"
+  ],
+  "official_image_digest": "sha256:b097a72dfc814cc9cd26a418a4a413e2ea6bafafbef6e567413976ed70fba946",
+  "runtime_contract_sha256": "bf7722319a7f4fbda88074a8f8f131cc4bfade28236907f911f8cecf15384b1f"
+}

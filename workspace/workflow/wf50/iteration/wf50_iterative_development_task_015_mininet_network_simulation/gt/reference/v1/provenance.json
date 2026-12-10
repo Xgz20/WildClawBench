@@ -1,0 +1,22 @@
+[
+  {
+    "unit": "mininet",
+    "sha256": "825f78d7de68f69ccbfeb1071dfefc9899c5873194116b2f3966f365fa1239f8"
+  },
+  {
+    "unit": "mininet_wifi",
+    "sha256": "86cd8886fc12da7413da6fc703558042eb420724038ca95b57e82cc8c309e020"
+  },
+  {
+    "unit": "containernet",
+    "sha256": "4819b3d844c5017f0135ebedf1790aa3423102b0de534ba6e60526518bac7e37"
+  },
+  {
+    "unit": "p4_switch",
+    "sha256": "a6a27b8ef6ea1e64ebd704b1d2c05cecb05bfe5e8eb8747f2e1176bfbd3b5c3e"
+  },
+  {
+    "unit": "sdn_controller",
+    "sha256": "4f1112876471801b1cb5a842b187c5ad5e4199cbd9f1d61e456b4f18c5f308c2"
+  }
+]

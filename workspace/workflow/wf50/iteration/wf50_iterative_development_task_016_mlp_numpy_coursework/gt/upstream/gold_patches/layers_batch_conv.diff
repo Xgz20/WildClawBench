@@ -1,0 +1,209 @@
+--- b/mlp/layers.py
++++ a/mlp/layers.py
+@@ -328,11 +328,21 @@
+             biases_penalty: Biases-dependent penalty term (regulariser) or
+                 None if no regularisation is to be applied to the biases.
+         """
+-        pass  # TODO: implement
++        super(BatchNormalizationLayer, self).__init__(rng)
++        self.beta = np.random.normal(size=(input_dim))
++        self.gamma = np.random.normal(size=(input_dim))
++        self.epsilon = 0.00001
++        self.cache = None
++        self.input_dim = input_dim
+ 
+     def fprop(self, inputs, stochastic=True):
+         """Forward propagates inputs through a layer."""
+-        pass  # TODO: implement
++        N = inputs.shape[0]
++        mean = inputs.mean(axis=0)
++        var = inputs.var(axis=0)
++        x_hat = (inputs - mean) / np.sqrt(var + self.epsilon)
++        self.cache = (x_hat, mean, var, inputs)
++        return self.gamma * x_hat + self.beta
+ 
+     def bprop(self, inputs, outputs, grads_wrt_outputs):
+         """Back propagates gradients through a layer.
+@@ -351,7 +361,23 @@
+             Array of gradients with respect to the layer inputs of shape
+             (batch_size, input_dim).
+         """
+-        pass  # TODO: implement
++        N = inputs.shape[0]
++        mean = inputs.mean(axis=0)
++        var = inputs.var(axis=0)
++        x_hat = (inputs - mean) / np.sqrt(var + self.epsilon)
++        grads_wrt_x_hat = grads_wrt_outputs * self.gamma
++        grads_wrt_var = (
++            grads_wrt_x_hat * (inputs - mean) * (-0.5) * (var + self.epsilon) ** (-1.5)
++        ).sum(axis=0)
++        grads_wrt_mean = (
++            (grads_wrt_x_hat / (-np.sqrt(var + self.epsilon))).sum(axis=0)
++            + grads_wrt_var * ((-2.0 * (inputs - mean)).sum(axis=0) / N)
++        )
++        return (
++            grads_wrt_x_hat / np.sqrt(var + self.epsilon)
++            + grads_wrt_var * 2.0 * (inputs - mean) / N
++            + grads_wrt_mean / N
++        )
+ 
+     def grads_wrt_params(self, inputs, grads_wrt_outputs):
+         """Calculates gradients with respect to layer parameters.
+@@ -365,23 +391,31 @@
+             list of arrays of gradients with respect to the layer parameters
+             `[grads_wrt_gamma, grads_wrt_beta]`.
+         """
+-        pass  # TODO: implement
++        mean = inputs.mean(axis=0)
++        var = inputs.var(axis=0)
++        x_hat = (inputs - mean) / np.sqrt(var + self.epsilon)
++        grads_wrt_gamma = (grads_wrt_outputs * x_hat).sum(axis=0)
++        grads_wrt_beta = grads_wrt_outputs.sum(axis=0)
++        return [grads_wrt_gamma, grads_wrt_beta]
+ 
+     def params_penalty(self):
+         """Returns the parameter dependent penalty term for this layer.
+ 
+         If no parameter-dependent penalty terms are set this returns zero.
+         """
+-        pass  # TODO: implement
++        params_penalty = 0
++
++        return params_penalty
+ 
+     @property
+     def params(self):
+         """A list of layer parameter values: `[gammas, betas]`."""
+-        pass  # TODO: implement
++        return [self.gamma, self.beta]
+ 
+     @params.setter
+     def params(self, values):
+-        pass  # TODO: implement
++        self.gamma = values[0]
++        self.beta = values[1]
+ 
+     def __repr__(self):
+         return 'BatchNormalizationLayer(input_dim={0})'.format(
+@@ -472,7 +506,26 @@
+             biases_penalty: Biases-dependent penalty term (regulariser) or
+                 None if no regularisation is to be applied to the biases.
+         """
+-        pass  # TODO: implement
++        self.num_input_channels = num_input_channels
++        self.num_output_channels = num_output_channels
++        self.input_dim_1 = input_dim_1
++        self.input_dim_2 = input_dim_2
++        self.kernel_dim_1 = kernel_dim_1
++        self.kernel_dim_2 = kernel_dim_2
++        self.kernels_init = kernels_init
++        self.biases_init = biases_init
++        self.kernels_shape = (
++            num_output_channels, num_input_channels, kernel_dim_1, kernel_dim_2
++        )
++        self.inputs_shape = (
++            None, num_input_channels, input_dim_1, input_dim_2
++        )
++        self.kernels = self.kernels_init(self.kernels_shape)
++        self.biases = self.biases_init(num_output_channels)
++        self.kernels_penalty = kernels_penalty
++        self.biases_penalty = biases_penalty
++
++        self.cache = None
+ 
+     def fprop(self, inputs):
+         """Forward propagates activations through the layer transformation.
+@@ -483,7 +536,22 @@
+         Returns:
+             outputs: Array of layer outputs of shape (batch_size, output_dim).
+         """
+-        pass  # TODO: implement
++        batch_size, C_in, H, W = inputs.shape
++        C_out, _, kH, kW = self.kernels.shape
++        out_H = H - kH + 1
++        out_W = W - kW + 1
++        outputs = np.zeros((batch_size, C_out, out_H, out_W))
++        for b in range(batch_size):
++            for c_out in range(C_out):
++                for c_in in range(C_in):
++                    for i in range(out_H):
++                        for j in range(out_W):
++                            outputs[b, c_out, i, j] += np.sum(
++                                inputs[b, c_in, i:i+kH, j:j+kW] * self.kernels[c_out, c_in]
++                            )
++                outputs[b, c_out] += self.biases[c_out]
++        self.cache = inputs
++        return outputs
+ 
+     def bprop(self, inputs, outputs, grads_wrt_outputs):
+         """Back propagates gradients through a layer.
+@@ -502,7 +570,20 @@
+             Array of gradients with respect to the layer inputs of shape
+             (batch_size, input_dim).
+         """
+-        pass  # TODO: implement
++        batch_size, C_in, H, W = inputs.shape
++        C_out, _, kH, kW = self.kernels.shape
++        out_H = H - kH + 1
++        out_W = W - kW + 1
++        grads_wrt_inputs = np.zeros_like(inputs)
++        for b in range(batch_size):
++            for c_in in range(C_in):
++                for c_out in range(C_out):
++                    for i in range(out_H):
++                        for j in range(out_W):
++                            grads_wrt_inputs[b, c_in, i:i+kH, j:j+kW] += (
++                                self.kernels[c_out, c_in] * grads_wrt_outputs[b, c_out, i, j]
++                            )
++        return grads_wrt_inputs
+ 
+     def grads_wrt_params(self, inputs, grads_wrt_outputs):
+         """Calculates gradients with respect to layer parameters.
+@@ -515,22 +596,43 @@
+             list of arrays of gradients with respect to the layer parameters
+             `[grads_wrt_kernels, grads_wrt_biases]`.
+         """
+-        pass  # TODO: implement
++        batch_size, C_in, H, W = inputs.shape
++        C_out, _, kH, kW = self.kernels.shape
++        out_H = H - kH + 1
++        out_W = W - kW + 1
++        grads_wrt_kernels = np.zeros_like(self.kernels)
++        grads_wrt_biases = np.zeros_like(self.biases)
++        for b in range(batch_size):
++            for c_out in range(C_out):
++                for c_in in range(C_in):
++                    for i in range(out_H):
++                        for j in range(out_W):
++                            grads_wrt_kernels[c_out, c_in] += (
++                                inputs[b, c_in, i:i+kH, j:j+kW] * grads_wrt_outputs[b, c_out, i, j]
++                            )
++                grads_wrt_biases[c_out] += grads_wrt_outputs[b, c_out].sum()
++        return [grads_wrt_kernels, grads_wrt_biases]
+ 
+     def params_penalty(self):
+         """Returns the parameter dependent penalty term for this layer.
+         If no parameter-dependent penalty terms are set this returns zero.
+         """
+-        pass  # TODO: implement
++        params_penalty = 0
++        if self.kernels_penalty is not None:
++            params_penalty += self.kernels_penalty(self.kernels)
++        if self.biases_penalty is not None:
++            params_penalty += self.biases_penalty(self.biases)
++        return params_penalty
+ 
+     @property
+     def params(self):
+         """A list of layer parameter values: `[kernels, biases]`."""
+-        pass  # TODO: implement
++        return [self.kernels, self.biases]
+ 
+     @params.setter
+     def params(self, values):
+-        pass  # TODO: implement
++        self.kernels = values[0]
++        self.biases = values[1]
+ 
+     def __repr__(self):
+         return (

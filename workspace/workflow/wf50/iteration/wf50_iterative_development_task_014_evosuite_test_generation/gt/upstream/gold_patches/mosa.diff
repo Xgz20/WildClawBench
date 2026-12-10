@@ -1,0 +1,1348 @@
+diff --git a/src/algorithms/mosa.py b/src/algorithms/mosa.py
+new file mode 100644
+index 0000000..a1b2c3d
+--- /dev/null
++++ b/src/algorithms/mosa.py
+@@ -0,0 +1,431 @@
++"""MOSA: Many-Objective Sorting Algorithm for test generation.
++
++Full implementation of MOSA (Panichella et al., ICST 2015):
++- Per-target fitness: approach_level + normalized branch distance
++- Pareto non-dominated sorting (fast non-dominated sort)
++- Preference criterion (best test per uncovered target forms F0)
++- Crowding distance for diversity maintenance
++- Archive of best tests per covered target
++- Population management with elitism via fronts
++"""
++import random
++import math
++from typing import List, Dict, Set, Optional, Tuple
++from src.program import Program
++from src.test_case import TestCase
++from src.execution import execute_test, compute_branch_coverage, ExecutionResult
++from src.benchmarks import get_method_names, get_param_counts
++from src.operators import test_crossover, mutate_test
++from src import config
++
++
++class MOSAFitnessEvaluator:
++    """Per-target fitness evaluator: approach_level + normalized branch distance."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self.all_branch_ids = set(program.get_all_branch_ids())
++        self._evaluation_count = 0
++
++    def compute(self, test: TestCase) -> Dict[int, float]:
++        """Compute fitness for all branch targets."""
++        result = execute_test(self.program, test)
++        self._evaluation_count += 1
++        fitness_map: Dict[int, float] = {}
++        for bid in self.all_branch_ids:
++            al = result.approach_levels.get(bid, 999)
++            bd = result.branch_distances.get(bid, 1.0)
++            normalized_bd = bd / (bd + 1.0) if bd > 0 else 0.0
++            fitness_map[bid] = float(al) + normalized_bd
++        return fitness_map
++
++    def compute_single(self, test: TestCase, target: int) -> float:
++        """Compute fitness for a single target."""
++        result = execute_test(self.program, test)
++        al = result.approach_levels.get(target, 999)
++        bd = result.branch_distances.get(target, 1.0)
++        normalized_bd = bd / (bd + 1.0) if bd > 0 else 0.0
++        return float(al) + normalized_bd
++
++    def is_covered(self, fitness_value: float) -> bool:
++        return fitness_value == 0.0
++
++    def get_target_count(self) -> int:
++        return len(self.all_branch_ids)
++
++    def get_evaluation_count(self) -> int:
++        return self._evaluation_count
++
++
++class MOSAArchive:
++    """Archive maintaining best test per covered target."""
++
++    def __init__(self, targets: Set[int]):
++        self._targets = targets
++        self._solutions: Dict[int, TestCase] = {}
++        self._fitness: Dict[int, float] = {}
++        self._update_count = 0
++
++    def update(self, target_id: int, test: TestCase, fitness: float) -> bool:
++        """Update archive if test improves on current best for target."""
++        if target_id not in self._targets:
++            return False
++        if target_id not in self._fitness or fitness < self._fitness[target_id]:
++            self._solutions[target_id] = test.clone()
++            self._fitness[target_id] = fitness
++            self._update_count += 1
++            return True
++        return False
++
++    def batch_update(self, test: TestCase, fitness_map: Dict[int, float]) -> int:
++        """Update archive with all fitness values from a single test."""
++        updates = 0
++        for tid, fit in fitness_map.items():
++            if self.update(tid, test, fit):
++                updates += 1
++        return updates
++
++    def get_solution(self, target_id: int) -> Optional[TestCase]:
++        return self._solutions.get(target_id)
++
++    def get_covered_targets(self) -> Set[int]:
++        return {tid for tid in self._targets
++                if tid in self._fitness and self._fitness[tid] == 0.0}
++
++    def get_uncovered_targets(self) -> Set[int]:
++        return self._targets - self.get_covered_targets()
++
++    def coverage_ratio(self) -> float:
++        if not self._targets:
++            return 1.0
++        return len(self.get_covered_targets()) / len(self._targets)
++
++    def get_archive_tests(self) -> List[TestCase]:
++        """Return deduplicated list of archived tests."""
++        seen: Set[int] = set()
++        unique: List[TestCase] = []
++        for tc in self._solutions.values():
++            tc_id = id(tc)
++            if tc_id not in seen:
++                seen.add(tc_id)
++                unique.append(tc)
++        return unique
++
++    def size(self) -> int:
++        return len(self._solutions)
++
++    def total_updates(self) -> int:
++        return self._update_count
++
++    def minimize_archive(self) -> List[TestCase]:
++        """Return minimal set of tests covering all covered targets."""
++        covered_targets = self.get_covered_targets()
++        if not covered_targets:
++            return []
++        tests_by_target: Dict[int, TestCase] = {}
++        for tid in covered_targets:
++            if tid in self._solutions:
++                tests_by_target[tid] = self._solutions[tid]
++        test_coverage: Dict[int, Set[int]] = {}
++        for tid, tc in tests_by_target.items():
++            tc_id = id(tc)
++            if tc_id not in test_coverage:
++                test_coverage[tc_id] = set()
++            test_coverage[tc_id].add(tid)
++        minimal: List[TestCase] = []
++        remaining = set(covered_targets)
++        while remaining:
++            best_id = max(test_coverage.keys(),
++                          key=lambda k: len(test_coverage[k] & remaining),
++                          default=None)
++            if best_id is None:
++                break
++            contribution = test_coverage[best_id] & remaining
++            if not contribution:
++                break
++            for tid, tc in tests_by_target.items():
++                if id(tc) == best_id:
++                    minimal.append(tc)
++                    break
++            remaining -= contribution
++            del test_coverage[best_id]
++        return minimal
++
++
++class ParetoFrontComputer:
++    """Non-dominated sorting and crowding distance computation."""
++
++    def __init__(self):
++        self._fronts: List[List[int]] = []
++
++    def dominates(self, fitness_a: Dict[int, float],
++                  fitness_b: Dict[int, float], targets: Set[int]) -> bool:
++        """Return True if A dominates B on the target set."""
++        common = targets & set(fitness_a.keys()) & set(fitness_b.keys())
++        if not common:
++            return False
++        at_least_one_better = False
++        for t in common:
++            if fitness_a[t] > fitness_b[t]:
++                return False
++            if fitness_a[t] < fitness_b[t]:
++                at_least_one_better = True
++        return at_least_one_better
++
++    def fast_non_dominated_sort(self, population: List[TestCase],
++                                 targets: Set[int]) -> List[List[int]]:
++        """O(MN^2) fast non-dominated sort (Deb et al. NSGA-II)."""
++        n = len(population)
++        domination_count = [0] * n
++        dominated_set: List[List[int]] = [[] for _ in range(n)]
++        fronts: List[List[int]] = []
++
++        for i in range(n):
++            for j in range(n):
++                if i == j:
++                    continue
++                if self.dominates(population[i].fitness_values,
++                                  population[j].fitness_values, targets):
++                    dominated_set[i].append(j)
++                elif self.dominates(population[j].fitness_values,
++                                    population[i].fitness_values, targets):
++                    domination_count[i] += 1
++
++        first_front = [i for i in range(n) if domination_count[i] == 0]
++        if not first_front:
++            self._fronts = [list(range(n))]
++            return self._fronts
++
++        fronts.append(first_front)
++        current_front = first_front
++
++        while current_front:
++            next_front = []
++            for i in current_front:
++                for j in dominated_set[i]:
++                    domination_count[j] -= 1
++                    if domination_count[j] == 0:
++                        next_front.append(j)
++            if next_front:
++                fronts.append(next_front)
++            current_front = next_front
++
++        self._fronts = fronts
++        return fronts
++
++    def crowding_distance(self, population: List[TestCase],
++                          front: List[int],
++                          targets: Set[int]) -> Dict[int, float]:
++        """Compute crowding distance for tests in a front."""
++        distances: Dict[int, float] = {i: 0.0 for i in front}
++        if len(front) <= 2:
++            for i in front:
++                distances[i] = float('inf')
++            return distances
++
++        for t in targets:
++            sorted_front = sorted(
++                front, key=lambda i: population[i].fitness_values.get(t, float('inf')))
++            distances[sorted_front[0]] = float('inf')
++            distances[sorted_front[-1]] = float('inf')
++
++            f_max = population[sorted_front[-1]].fitness_values.get(t, 0)
++            f_min = population[sorted_front[0]].fitness_values.get(t, 0)
++            range_val = f_max - f_min
++            if range_val == 0:
++                continue
++            for k in range(1, len(sorted_front) - 1):
++                prev_f = population[sorted_front[k - 1]].fitness_values.get(t, 0)
++                next_f = population[sorted_front[k + 1]].fitness_values.get(t, 0)
++                distances[sorted_front[k]] += (next_f - prev_f) / range_val
++        return distances
++
++    def hypervolume_contribution(self, population: List[TestCase],
++                                  front: List[int],
++                                  targets: Set[int],
++                                  reference_point: float = 1000.0) -> Dict[int, float]:
++        """Approximate hypervolume contribution for 2D case."""
++        contributions: Dict[int, float] = {i: 0.0 for i in front}
++        target_list = sorted(targets)
++        if len(target_list) < 2:
++            return self.crowding_distance(population, front, targets)
++        t1, t2 = target_list[0], target_list[1]
++        points = [(population[i].fitness_values.get(t1, reference_point),
++                   population[i].fitness_values.get(t2, reference_point), i)
++                  for i in front]
++        points.sort(key=lambda p: p[0])
++        for idx, (x, y, i) in enumerate(points):
++            if idx == 0:
++                x_prev = 0.0
++            else:
++                x_prev = points[idx - 1][0]
++            if idx == len(points) - 1:
++                x_next = reference_point
++            else:
++                x_next = points[idx + 1][0]
++            width = (x_next - x_prev) / 2.0
++            height = reference_point - y
++            contributions[i] = max(0.0, width * height)
++        return contributions
++
++
++class PreferenceCriterion:
++    """Identify the best test per uncovered target for F0 construction."""
++
++    def __init__(self, archive: MOSAArchive):
++        self.archive = archive
++
++    def select_preference_front(self, population: List[TestCase],
++                                 uncovered_targets: Set[int]) -> Set[int]:
++        """Build F0 using preference criterion."""
++        preferred: Set[int] = set()
++        for t in uncovered_targets:
++            best_idx: Optional[int] = None
++            best_fit = float('inf')
++            for i, tc in enumerate(population):
++                fit = tc.fitness_values.get(t, float('inf'))
++                if fit < best_fit:
++                    best_fit = fit
++                    best_idx = i
++            if best_idx is not None:
++                preferred.add(best_idx)
++        return preferred
++
++    def update_archive(self, population: List[TestCase]) -> int:
++        """Update archive from population fitness values."""
++        total_updates = 0
++        for tc in population:
++            total_updates += self.archive.batch_update(tc, tc.fitness_values)
++        return total_updates
++
++
++class MOSASearchAlgorithm:
++    """Main MOSA search loop with preference-based selection."""
++
++    def __init__(self, program: Program, seed: int = 42):
++        self.program = program
++        self.rng = random.Random(seed)
++        self.fitness_evaluator = MOSAFitnessEvaluator(program)
++        self.pareto = ParetoFrontComputer()
++        self.archive = MOSAArchive(self.fitness_evaluator.all_branch_ids)
++        self.preference = PreferenceCriterion(self.archive)
++        self.method_names = get_method_names(program)
++        self.param_counts = get_param_counts(program)
++        self.population: List[TestCase] = []
++        self._convergence_gen = 0
++        self._prev_covered_count = 0
++
++    def initialize_population(self) -> List[TestCase]:
++        """Create initial random population."""
++        self.population = []
++        for _ in range(config.POPULATION_SIZE):
++            tc = TestCase.random(self.method_names, self.param_counts, self.rng)
++            self.population.append(tc)
++        return self.population
++
++    def evaluate_population(self) -> None:
++        """Evaluate all tests and update archive."""
++        for tc in self.population:
++            fitness_map = self.fitness_evaluator.compute(tc)
++            tc.fitness_values = fitness_map
++        self.preference.update_archive(self.population)
++
++    def select_next_generation(self) -> List[TestCase]:
++        """Select next generation using preference sorting + crowding."""
++        targets = self.fitness_evaluator.all_branch_ids
++        covered = self.archive.get_covered_targets()
++        uncovered = targets - covered
++        if not uncovered:
++            uncovered = targets
++
++        f0_indices = self.preference.select_preference_front(
++            self.population, uncovered)
++        remaining_indices = [i for i in range(len(self.population))
++                             if i not in f0_indices]
++
++        fronts: List[List[int]] = [sorted(f0_indices)]
++
++        if remaining_indices:
++            remaining_pop = [self.population[i] for i in remaining_indices]
++            sub_fronts = self.pareto.fast_non_dominated_sort(
++                self.population, uncovered)
++            for sf in sub_fronts:
++                filtered = [i for i in sf if i not in f0_indices]
++                if filtered:
++                    fronts.append(filtered)
++
++        next_pop: List[TestCase] = []
++        for front in fronts:
++            if len(next_pop) + len(front) <= config.POPULATION_SIZE:
++                next_pop.extend([self.population[i].clone() for i in front])
++            else:
++                remaining_slots = config.POPULATION_SIZE - len(next_pop)
++                cd = self.pareto.crowding_distance(
++                    self.population, front, uncovered)
++                sorted_front = sorted(front, key=lambda i: cd.get(i, 0),
++                                      reverse=True)
++                for i in sorted_front[:remaining_slots]:
++                    next_pop.append(self.population[i].clone())
++                break
++
++        while len(next_pop) < config.POPULATION_SIZE:
++            next_pop.append(TestCase.random(
++                self.method_names, self.param_counts, self.rng))
++        return next_pop
++
++    def generate_offspring(self, parents: List[TestCase]) -> List[TestCase]:
++        """Generate offspring via crossover and mutation."""
++        offspring: List[TestCase] = []
++        for i in range(0, len(parents) - 1, 2):
++            p1, p2 = parents[i], parents[i + 1]
++            if self.rng.random() < config.CROSSOVER_PROB:
++                c1, c2 = test_crossover(p1, p2, self.rng)
++            else:
++                c1, c2 = p1.clone(), p2.clone()
++            c1 = mutate_test(c1, self.method_names, self.param_counts,
++                             self.rng, config.MUTATION_PROB)
++            c2 = mutate_test(c2, self.method_names, self.param_counts,
++                             self.rng, config.MUTATION_PROB)
++            offspring.append(c1)
++            offspring.append(c2)
++        if len(parents) % 2 == 1:
++            offspring.append(mutate_test(
++                parents[-1].clone(), self.method_names,
++                self.param_counts, self.rng, config.MUTATION_PROB))
++        return offspring[:config.POPULATION_SIZE]
++
++    def run(self) -> dict:
++        """Execute the MOSA search algorithm."""
++        self.initialize_population()
++        last_covered_count = 0
++        convergence_gen = 0
++        gen = 0
++
++        for gen in range(config.MAX_GENERATIONS):
++            self.evaluate_population()
++            covered_count = len(self.archive.get_covered_targets())
++
++            if covered_count > last_covered_count:
++                convergence_gen = gen
++                last_covered_count = covered_count
++
++            if covered_count == self.fitness_evaluator.get_target_count():
++                convergence_gen = gen
++                break
++
++            parents = self.select_next_generation()
++            self.population = self.generate_offspring(parents)
++
++        total = self.fitness_evaluator.get_target_count()
++        coverage = last_covered_count / total if total > 0 else 0.0
++        return {
++            'best_coverage': coverage,
++            'covered_targets': last_covered_count,
++            'total_targets': total,
++            'generations': gen + 1,
++            'pareto_front_size': len(self.pareto._fronts[0]) if self.pareto._fronts else 0,
++            'convergence_generation': convergence_gen,
++            'test_suite_size': self.archive.size(),
++            'total_evaluations': self.fitness_evaluator.get_evaluation_count(),
++            'archive_updates': self.archive.total_updates(),
++        }
+diff --git a/src/algorithms/pareto_utils.py b/src/algorithms/pareto_utils.py
+new file mode 100644
+index 0000000..b2c3d4e
+--- /dev/null
++++ b/src/algorithms/pareto_utils.py
+@@ -0,0 +1,383 @@
++"""Pareto utilities for many-objective optimization.
++
++Full implementation of Pareto-related algorithms:
++- Fast non-dominated sorting (Deb et al. NSGA-II, O(MN^2))
++- Crowding distance assignment
++- Preference-based sorting (Panichella et al.)
++- Dominance comparison operators
++- Hypervolume contribution calculation (2D exact, >2D approximation)
++- Epsilon-dominance for archive maintenance
++"""
++from __future__ import annotations
++import math
++from typing import List, Dict, Set, Tuple, Optional
++from src.test_case import TestCase
++
++
++def pareto_dominates(fitness_a: Dict[int, float], fitness_b: Dict[int, float],
++                     targets: Set[int]) -> bool:
++    """Check if solution A Pareto-dominates solution B on given targets."""
++    relevant = targets & set(fitness_a.keys()) & set(fitness_b.keys())
++    if not relevant:
++        return False
++    at_least_one_better = False
++    for t in relevant:
++        if fitness_a[t] > fitness_b[t]:
++            return False
++        if fitness_a[t] < fitness_b[t]:
++            at_least_one_better = True
++    return at_least_one_better
++
++
++def epsilon_dominates(fitness_a: Dict[int, float], fitness_b: Dict[int, float],
++                      targets: Set[int], epsilon: float = 0.01) -> bool:
++    """Check epsilon-dominance: A eps-dominates B if A[t]*(1+eps) <= B[t]."""
++    relevant = targets & set(fitness_a.keys()) & set(fitness_b.keys())
++    if not relevant:
++        return False
++    at_least_one_better = False
++    for t in relevant:
++        a_relaxed = fitness_a[t] * (1.0 + epsilon)
++        if a_relaxed > fitness_b[t]:
++            return False
++        if fitness_a[t] < fitness_b[t]:
++            at_least_one_better = True
++    return at_least_one_better
++
++
++def weak_dominates(fitness_a: Dict[int, float], fitness_b: Dict[int, float],
++                   targets: Set[int]) -> bool:
++    """Weak dominance: A weakly dominates B if A[t] <= B[t] for all t."""
++    relevant = targets & set(fitness_a.keys()) & set(fitness_b.keys())
++    if not relevant:
++        return False
++    for t in relevant:
++        if fitness_a[t] > fitness_b[t]:
++            return False
++    return True
++
++
++def incomparable(fitness_a: Dict[int, float], fitness_b: Dict[int, float],
++                 targets: Set[int]) -> bool:
++    """Check if two solutions are incomparable (neither dominates the other)."""
++    return (not pareto_dominates(fitness_a, fitness_b, targets) and
++            not pareto_dominates(fitness_b, fitness_a, targets))
++
++
++def dominance_rank(fitness: Dict[int, float], population_fitness: List[Dict[int, float]],
++                   targets: Set[int]) -> int:
++    """Count how many solutions in population dominate the given solution."""
++    rank = 0
++    for other in population_fitness:
++        if pareto_dominates(other, fitness, targets):
++            rank += 1
++    return rank
++
++
++class FastNonDominatedSort:
++    """NSGA-II fast non-dominated sorting algorithm."""
++
++    def __init__(self):
++        self._fronts: List[List[int]] = []
++        self._ranks: Dict[int, int] = {}
++
++    def sort(self, population: List[TestCase],
++             targets: Set[int]) -> List[List[int]]:
++        """Perform fast non-dominated sorting, return fronts."""
++        n = len(population)
++        if n == 0:
++            return []
++
++        domination_count = [0] * n
++        dominated_solutions: List[List[int]] = [[] for _ in range(n)]
++
++        for i in range(n):
++            for j in range(i + 1, n):
++                i_dom_j = pareto_dominates(
++                    population[i].fitness_values,
++                    population[j].fitness_values, targets)
++                j_dom_i = pareto_dominates(
++                    population[j].fitness_values,
++                    population[i].fitness_values, targets)
++                if i_dom_j:
++                    dominated_solutions[i].append(j)
++                    domination_count[j] += 1
++                elif j_dom_i:
++                    dominated_solutions[j].append(i)
++                    domination_count[i] += 1
++
++        first_front = [i for i in range(n) if domination_count[i] == 0]
++        if not first_front:
++            self._fronts = [list(range(n))]
++            self._ranks = {i: 0 for i in range(n)}
++            return self._fronts
++
++        fronts: List[List[int]] = [first_front]
++        for i in first_front:
++            self._ranks[i] = 0
++
++        current_front = first_front
++        front_idx = 0
++
++        while current_front:
++            next_front = []
++            for i in current_front:
++                for j in dominated_solutions[i]:
++                    domination_count[j] -= 1
++                    if domination_count[j] == 0:
++                        next_front.append(j)
++                        self._ranks[j] = front_idx + 1
++            if next_front:
++                fronts.append(next_front)
++            current_front = next_front
++            front_idx += 1
++
++        self._fronts = fronts
++        return fronts
++
++    def get_rank(self, index: int) -> int:
++        return self._ranks.get(index, -1)
++
++    def get_fronts(self) -> List[List[int]]:
++        return self._fronts
++
++    def front_count(self) -> int:
++        return len(self._fronts)
++
++
++class CrowdingDistanceAssignment:
++    """Crowding distance computation for diversity preservation."""
++
++    def __init__(self):
++        self._distances: Dict[int, float] = {}
++
++    def compute(self, population: List[TestCase], front: List[int],
++                targets: Set[int]) -> Dict[int, float]:
++        """Assign crowding distance to solutions in a front."""
++        distances: Dict[int, float] = {i: 0.0 for i in front}
++
++        if len(front) <= 2:
++            for i in front:
++                distances[i] = float('inf')
++            self._distances = distances
++            return distances
++
++        for t in targets:
++            sorted_front = sorted(
++                front,
++                key=lambda i: population[i].fitness_values.get(t, float('inf')))
++
++            distances[sorted_front[0]] = float('inf')
++            distances[sorted_front[-1]] = float('inf')
++
++            f_max = population[sorted_front[-1]].fitness_values.get(t, 0)
++            f_min = population[sorted_front[0]].fitness_values.get(t, 0)
++            range_val = f_max - f_min
++
++            if range_val == 0:
++                continue
++
++            for k in range(1, len(sorted_front) - 1):
++                prev_f = population[sorted_front[k - 1]].fitness_values.get(t, 0)
++                next_f = population[sorted_front[k + 1]].fitness_values.get(t, 0)
++                distances[sorted_front[k]] += (next_f - prev_f) / range_val
++
++        self._distances = distances
++        return distances
++
++    def get_distance(self, index: int) -> float:
++        return self._distances.get(index, 0.0)
++
++
++class PreferenceBasedSort:
++    """Preference-based sorting combining preference criterion with NSGA-II."""
++
++    def __init__(self):
++        self._nds = FastNonDominatedSort()
++        self._cda = CrowdingDistanceAssignment()
++
++    def sort(self, population: List[TestCase],
++             uncovered_targets: Set[int]) -> List[List[int]]:
++        """Perform preference-based sorting returning ordered fronts."""
++        if not population:
++            return []
++        if not uncovered_targets:
++            return [list(range(len(population)))]
++
++        f0_indices = self._build_preference_front(population, uncovered_targets)
++        fronts: List[List[int]] = [sorted(f0_indices)]
++
++        remaining = set(range(len(population))) - f0_indices
++        if not remaining:
++            return fronts
++
++        remaining_list = sorted(remaining)
++        sub_population_map = {new_idx: orig_idx
++                              for new_idx, orig_idx in enumerate(remaining_list)}
++
++        sub_pop = [population[i] for i in remaining_list]
++        sub_fronts = self._nds.sort(sub_pop, uncovered_targets)
++
++        for sf in sub_fronts:
++            mapped_front = [remaining_list[i] for i in sf]
++            fronts.append(mapped_front)
++
++        return fronts
++
++    def _build_preference_front(self, population: List[TestCase],
++                                 targets: Set[int]) -> Set[int]:
++        """Select best test per target to form F0."""
++        preferred: Set[int] = set()
++        for t in targets:
++            best_idx: Optional[int] = None
++            best_fit = float('inf')
++            for i, tc in enumerate(population):
++                fit = tc.fitness_values.get(t, float('inf'))
++                if fit < best_fit:
++                    best_fit = fit
++                    best_idx = i
++            if best_idx is not None:
++                preferred.add(best_idx)
++        return preferred
++
++    def compute_crowding(self, population: List[TestCase],
++                          front: List[int],
++                          targets: Set[int]) -> Dict[int, float]:
++        """Compute crowding distance for a specific front."""
++        return self._cda.compute(population, front, targets)
++
++
++class HypervolumeCalculator:
++    """Compute hypervolume indicator for Pareto front quality assessment."""
++
++    def __init__(self, reference_point: Optional[List[float]] = None):
++        self._reference = reference_point
++
++    def compute_2d(self, population: List[TestCase], front: List[int],
++                   targets: Set[int]) -> float:
++        """Exact hypervolume for 2 objectives."""
++        target_list = sorted(targets)
++        if len(target_list) < 2:
++            return 0.0
++        t1, t2 = target_list[0], target_list[1]
++
++        if self._reference:
++            ref_x, ref_y = self._reference[0], self._reference[1]
++        else:
++            ref_x = max(population[i].fitness_values.get(t1, 0)
++                        for i in front) * 1.1 + 1.0
++            ref_y = max(population[i].fitness_values.get(t2, 0)
++                        for i in front) * 1.1 + 1.0
++
++        points = [(population[i].fitness_values.get(t1, ref_x),
++                   population[i].fitness_values.get(t2, ref_y))
++                  for i in front]
++        points.sort(key=lambda p: p[0])
++
++        hv = 0.0
++        prev_y = ref_y
++        for x, y in points:
++            if x >= ref_x or y >= ref_y:
++                continue
++            width = ref_x - x
++            height = prev_y - y
++            if height > 0:
++                hv += width * height
++            prev_y = min(prev_y, y)
++
++        return hv
++
++    def compute_approximate(self, population: List[TestCase],
++                             front: List[int],
++                             targets: Set[int],
++                             samples: int = 10000) -> float:
++        """Monte Carlo approximation for >2 objectives."""
++        target_list = sorted(targets)
++        m = len(target_list)
++        if m == 0 or not front:
++            return 0.0
++
++        bounds_min = []
++        bounds_max = []
++        for t in target_list:
++            values = [population[i].fitness_values.get(t, 0) for i in front]
++            bounds_min.append(min(values) if values else 0.0)
++            bounds_max.append(max(values) * 1.1 + 1.0 if values else 1.0)
++
++        import random as stdlib_random
++        rng = stdlib_random.Random(42)
++        dominated_count = 0
++
++        for _ in range(samples):
++            point = [rng.uniform(bounds_min[d], bounds_max[d]) for d in range(m)]
++            for i in front:
++                all_better = True
++                for d, t in enumerate(target_list):
++                    if population[i].fitness_values.get(t, float('inf')) > point[d]:
++                        all_better = False
++                        break
++                if all_better:
++                    dominated_count += 1
++                    break
++
++        total_volume = 1.0
++        for d in range(m):
++            total_volume *= (bounds_max[d] - bounds_min[d])
++
++        return total_volume * dominated_count / samples
++
++
++class ParetoArchive:
++    """Epsilon-archive maintaining a bounded Pareto front approximation."""
++
++    def __init__(self, targets: Set[int], max_size: int = 100,
++                 epsilon: float = 0.01):
++        self._targets = targets
++        self._max_size = max_size
++        self._epsilon = epsilon
++        self._archive: List[TestCase] = []
++
++    def add(self, test: TestCase) -> bool:
++        """Try to add test to archive. Returns True if added."""
++        dominated_by_archive = False
++        to_remove = []
++
++        for i, archived in enumerate(self._archive):
++            if epsilon_dominates(archived.fitness_values,
++                                 test.fitness_values,
++                                 self._targets, self._epsilon):
++                dominated_by_archive = True
++                break
++            if epsilon_dominates(test.fitness_values,
++                                 archived.fitness_values,
++                                 self._targets, self._epsilon):
++                to_remove.append(i)
++
++        if dominated_by_archive:
++            return False
++
++        for i in sorted(to_remove, reverse=True):
++            self._archive.pop(i)
++
++        self._archive.append(test.clone())
++
++        if len(self._archive) > self._max_size:
++            self._trim_archive()
++
++        return True
++
++    def _trim_archive(self) -> None:
++        """Remove least contributing solution when archive overflows."""
++        if len(self._archive) <= self._max_size:
++            return
++        cda = CrowdingDistanceAssignment()
++        indices = list(range(len(self._archive)))
++        distances = cda.compute(self._archive, indices, self._targets)
++        min_idx = min(indices, key=lambda i: distances.get(i, 0))
++        self._archive.pop(min_idx)
++
++    def get_archive(self) -> List[TestCase]:
++        return list(self._archive)
++
++    def size(self) -> int:
++        return len(self._archive)
+diff --git a/src/algorithms/mosa_archive.py b/src/algorithms/mosa_archive.py
+new file mode 100644
+index 0000000..c3d4e5f
+--- /dev/null
++++ b/src/algorithms/mosa_archive.py
+@@ -0,0 +1,516 @@
++"""MOSA Archive management for many-objective test generation.
++
++Stores the best test per covered target with:
++- Archive update policy (fitness improvement required)
++- Test minimization within archive
++- Coverage-goal-to-test mapping
++- Archive quality metrics
++- Redundancy elimination
++"""
++from __future__ import annotations
++from typing import Dict, Set, List, Optional, Tuple
++from src.test_case import TestCase
++from src.program import Program
++from src.execution import execute_test, ExecutionResult
++
++
++class ArchiveEntry:
++    """Single entry in the coverage archive."""
++
++    def __init__(self, target_id: int, test: TestCase, fitness: float):
++        self.target_id = target_id
++        self.test = test
++        self.fitness = fitness
++        self.generation_added = 0
++        self.update_count = 0
++
++    def is_covered(self) -> bool:
++        return self.fitness == 0.0
++
++    def update(self, test: TestCase, fitness: float, generation: int) -> bool:
++        if fitness < self.fitness:
++            self.test = test.clone()
++            self.fitness = fitness
++            self.generation_added = generation
++            self.update_count += 1
++            return True
++        return False
++
++
++class MOSACoverageArchive:
++    """Full archive for MOSA with coverage tracking and minimization."""
++
++    def __init__(self, targets: Set[int]):
++        self._targets = targets
++        self._entries: Dict[int, ArchiveEntry] = {}
++        self._generation = 0
++        self._total_updates = 0
++
++    def register_targets(self, targets: Set[int]) -> None:
++        self._targets = self._targets | targets
++
++    def set_generation(self, gen: int) -> None:
++        self._generation = gen
++
++    def update(self, target_id: int, test: TestCase, fitness: float) -> bool:
++        """Update archive entry for target if improvement found."""
++        if target_id not in self._targets:
++            return False
++        if target_id not in self._entries:
++            entry = ArchiveEntry(target_id, test.clone(), fitness)
++            entry.generation_added = self._generation
++            self._entries[target_id] = entry
++            self._total_updates += 1
++            return True
++        updated = self._entries[target_id].update(
++            test, fitness, self._generation)
++        if updated:
++            self._total_updates += 1
++        return updated
++
++    def batch_update(self, test: TestCase, fitness_map: Dict[int, float]) -> int:
++        """Update multiple targets from a single test evaluation."""
++        count = 0
++        for tid, fit in fitness_map.items():
++            if self.update(tid, test, fit):
++                count += 1
++        return count
++
++    def get_solution(self, target_id: int) -> Optional[TestCase]:
++        entry = self._entries.get(target_id)
++        return entry.test if entry else None
++
++    def get_fitness(self, target_id: int) -> float:
++        entry = self._entries.get(target_id)
++        return entry.fitness if entry else float('inf')
++
++    def get_covered_targets(self) -> Set[int]:
++        return {tid for tid, entry in self._entries.items()
++                if entry.is_covered()}
++
++    def get_uncovered_targets(self) -> Set[int]:
++        return self._targets - self.get_covered_targets()
++
++    def coverage_ratio(self) -> float:
++        if not self._targets:
++            return 1.0
++        return len(self.get_covered_targets()) / len(self._targets)
++
++    def size(self) -> int:
++        return len(self._entries)
++
++    def total_updates(self) -> int:
++        return self._total_updates
++
++    def get_unique_tests(self) -> List[TestCase]:
++        """Return deduplicated list of tests in archive."""
++        seen_ids: Set[int] = set()
++        unique: List[TestCase] = []
++        for entry in self._entries.values():
++            tc_id = id(entry.test)
++            if tc_id not in seen_ids:
++                seen_ids.add(tc_id)
++                unique.append(entry.test)
++        return unique
++
++    def get_test_to_targets_map(self) -> Dict[int, Set[int]]:
++        """Map from test id to set of targets it is best for."""
++        mapping: Dict[int, Set[int]] = {}
++        for tid, entry in self._entries.items():
++            tc_id = id(entry.test)
++            if tc_id not in mapping:
++                mapping[tc_id] = set()
++            mapping[tc_id].add(tid)
++        return mapping
++
++
++class ArchiveMinimizer:
++    """Minimize archive tests while preserving coverage."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def minimize_test(self, test: TestCase, target_id: int) -> TestCase:
++        """Remove unnecessary statements from test while keeping coverage."""
++        if test.length() <= 1:
++            return test.clone()
++        current = test.clone()
++        i = 0
++        while i < current.length() - 1:
++            candidate = TestCase(
++                [s.clone() for j, s in enumerate(current.statements) if j != i])
++            result = execute_test(self.program, candidate)
++            al = result.approach_levels.get(target_id, 999)
++            bd = result.branch_distances.get(target_id, 1.0)
++            if al == 0 and bd == 0.0:
++                current = candidate
++            else:
++                i += 1
++        return current
++
++    def minimize_archive(self, archive: MOSACoverageArchive) -> List[TestCase]:
++        """Minimize all tests in archive."""
++        minimized: List[TestCase] = []
++        for tid in archive.get_covered_targets():
++            test = archive.get_solution(tid)
++            if test is not None:
++                min_test = self.minimize_test(test, tid)
++                minimized.append(min_test)
++        return minimized
++
++    def greedy_set_cover(self, archive: MOSACoverageArchive) -> List[TestCase]:
++        """Select minimal set of tests covering all covered targets."""
++        covered_targets = archive.get_covered_targets()
++        if not covered_targets:
++            return []
++
++        test_contributions: List[Tuple[TestCase, Set[int]]] = []
++        for tid in covered_targets:
++            test = archive.get_solution(tid)
++            if test is not None:
++                result = execute_test(self.program, test)
++                contribution = result.covered_branches & covered_targets
++                test_contributions.append((test, contribution))
++
++        selected: List[TestCase] = []
++        remaining = set(covered_targets)
++
++        while remaining and test_contributions:
++            best_idx = max(range(len(test_contributions)),
++                           key=lambda i: len(test_contributions[i][1] & remaining))
++            best_test, best_contrib = test_contributions[best_idx]
++            new_coverage = best_contrib & remaining
++            if not new_coverage:
++                break
++            selected.append(best_test)
++            remaining -= new_coverage
++            test_contributions.pop(best_idx)
++
++        return selected
++
++
++class ArchiveQualityMetrics:
++    """Compute quality metrics for the archive."""
++
++    def __init__(self, archive: MOSACoverageArchive):
++        self.archive = archive
++
++    def avg_test_length(self) -> float:
++        tests = self.archive.get_unique_tests()
++        if not tests:
++            return 0.0
++        return sum(tc.length() for tc in tests) / len(tests)
++
++    def total_statements(self) -> int:
++        return sum(tc.length() for tc in self.archive.get_unique_tests())
++
++    def redundancy_ratio(self) -> float:
++        """Ratio of total entries to unique tests (>1 means sharing)."""
++        unique = len(self.archive.get_unique_tests())
++        total = self.archive.size()
++        if unique == 0:
++            return 0.0
++        return total / unique
++
++    def coverage_efficiency(self) -> float:
++        """Covered targets per unique test."""
++        unique = len(self.archive.get_unique_tests())
++        covered = len(self.archive.get_covered_targets())
++        if unique == 0:
++            return 0.0
++        return covered / unique
++
++    def avg_fitness_for_uncovered(self) -> float:
++        """Average best fitness for uncovered targets."""
++        uncovered = self.archive.get_uncovered_targets()
++        if not uncovered:
++            return 0.0
++        fitnesses = [self.archive.get_fitness(tid) for tid in uncovered]
++        valid = [f for f in fitnesses if f != float('inf')]
++        if not valid:
++            return float('inf')
++        return sum(valid) / len(valid)
++
++    def convergence_speed(self) -> Dict[str, float]:
++        """Analyze how quickly targets were covered."""
++        generations = []
++        for entry in self.archive._entries.values():
++            if entry.is_covered():
++                generations.append(entry.generation_added)
++        if not generations:
++            return {'avg_gen': 0.0, 'max_gen': 0.0, 'min_gen': 0.0}
++        return {
++            'avg_gen': sum(generations) / len(generations),
++            'max_gen': float(max(generations)),
++            'min_gen': float(min(generations)),
++        }
++
++
++class ArchiveDiversityAnalyzer:
++    """Analyze diversity within the archive solutions."""
++
++    def __init__(self, archive: MOSACoverageArchive):
++        self.archive = archive
++
++    def method_diversity(self) -> float:
++        """Compute diversity of methods used across archived tests."""
++        tests = self.archive.get_unique_tests()
++        if not tests:
++            return 0.0
++        all_methods: Set[str] = set()
++        for tc in tests:
++            for stmt in tc.statements:
++                all_methods.add(stmt.method_name)
++        if not all_methods:
++            return 0.0
++        per_test = [set(s.method_name for s in tc.statements) for tc in tests]
++        if len(per_test) < 2:
++            return 1.0
++        total_jaccard = 0.0
++        count = 0
++        for i in range(len(per_test)):
++            for j in range(i + 1, len(per_test)):
++                union = per_test[i] | per_test[j]
++                if union:
++                    inter = per_test[i] & per_test[j]
++                    total_jaccard += 1.0 - len(inter) / len(union)
++                count += 1
++        return total_jaccard / count if count > 0 else 0.0
++
++    def structural_diversity(self) -> float:
++        """Diversity in test structure (lengths)."""
++        tests = self.archive.get_unique_tests()
++        if len(tests) < 2:
++            return 0.0
++        lengths = [tc.length() for tc in tests]
++        avg = sum(lengths) / len(lengths)
++        if avg == 0:
++            return 0.0
++        variance = sum((l - avg) ** 2 for l in lengths) / len(lengths)
++        cv = (variance ** 0.5) / avg
++        return min(1.0, cv)
++
++    def argument_diversity(self) -> float:
++        """Diversity in argument values across tests."""
++        tests = self.archive.get_unique_tests()
++        if not tests:
++            return 0.0
++        all_args: List[float] = []
++        for tc in tests:
++            for stmt in tc.statements:
++                all_args.extend(stmt.args)
++        if len(all_args) < 2:
++            return 0.0
++        unique_rounded = set(round(a, 1) for a in all_args)
++        return min(1.0, len(unique_rounded) / (len(all_args) * 0.5))
++
++    def target_sharing_ratio(self) -> float:
++        """How many targets share the same test."""
++        test_map = self.archive.get_test_to_targets_map()
++        if not test_map:
++            return 0.0
++        targets_per_test = [len(targets) for targets in test_map.values()]
++        avg_sharing = sum(targets_per_test) / len(targets_per_test)
++        return avg_sharing
++
++    def summary(self) -> Dict[str, float]:
++        """Full diversity summary."""
++        return {
++            'method_diversity': self.method_diversity(),
++            'structural_diversity': self.structural_diversity(),
++            'argument_diversity': self.argument_diversity(),
++            'target_sharing': self.target_sharing_ratio(),
++            'unique_tests': float(len(self.archive.get_unique_tests())),
++            'total_entries': float(self.archive.size()),
++        }
++
++
++class MOSAExperimentRunner:
++    """Run MOSA experiments with configurable parameters."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def run_with_params(self, seed: int = 42,
++                         pop_size: int = None,
++                         max_gen: int = None,
++                         crossover_prob: float = None,
++                         mutation_prob: float = None) -> dict:
++        """Run MOSA with custom parameters."""
++        import src.config as cfg
++        old_pop = cfg.POPULATION_SIZE
++        old_gen = cfg.MAX_GENERATIONS
++        old_cx = cfg.CROSSOVER_PROB
++        old_mut = cfg.MUTATION_PROB
++
++        if pop_size is not None:
++            cfg.POPULATION_SIZE = pop_size
++        if max_gen is not None:
++            cfg.MAX_GENERATIONS = max_gen
++        if crossover_prob is not None:
++            cfg.CROSSOVER_PROB = crossover_prob
++        if mutation_prob is not None:
++            cfg.MUTATION_PROB = mutation_prob
++
++        try:
++            algo = MOSASearchAlgorithm(self.program, seed=seed)
++            result = algo.run()
++        finally:
++            cfg.POPULATION_SIZE = old_pop
++            cfg.MAX_GENERATIONS = old_gen
++            cfg.CROSSOVER_PROB = old_cx
++            cfg.MUTATION_PROB = old_mut
++
++        return result
++
++    def parameter_sweep(self, param_name: str,
++                         values: List[float],
++                         runs_per_value: int = 3) -> Dict[float, List[dict]]:
++        """Run parameter sweep experiment."""
++        results: Dict[float, List[dict]] = {}
++        for val in values:
++            results[val] = []
++            for run in range(runs_per_value):
++                kwargs = {param_name: val}
++                r = self.run_with_params(seed=42 + run, **kwargs)
++                results[val].append(r)
++        return results
++
++    def compare_configurations(self, configs: List[Dict[str, float]],
++                                runs: int = 5) -> List[Dict[str, float]]:
++        """Compare multiple parameter configurations."""
++        summaries = []
++        for cfg_dict in configs:
++            coverages = []
++            for run in range(runs):
++                r = self.run_with_params(seed=42 + run, **cfg_dict)
++                coverages.append(r['best_coverage'])
++            avg_cov = sum(coverages) / len(coverages)
++            summaries.append({
++                'avg_coverage': avg_cov,
++                'min_coverage': min(coverages),
++                'max_coverage': max(coverages),
++                **cfg_dict,
++            })
++        return summaries
++
++
++class MOSAConvergenceAnalyzer:
++    """Analyze convergence behavior of MOSA runs."""
++
++    def __init__(self):
++        self._coverage_curves: List[List[float]] = []
++
++    def record_run(self, coverage_per_gen: List[float]) -> None:
++        self._coverage_curves.append(list(coverage_per_gen))
++
++    def average_coverage_curve(self) -> List[float]:
++        """Compute average coverage across runs at each generation."""
++        if not self._coverage_curves:
++            return []
++        max_len = max(len(c) for c in self._coverage_curves)
++        avg = []
++        for gen in range(max_len):
++            values = [c[gen] for c in self._coverage_curves if gen < len(c)]
++            avg.append(sum(values) / len(values) if values else 0.0)
++        return avg
++
++    def convergence_generation(self, threshold: float = 0.95) -> Optional[int]:
++        """Find average generation to reach threshold coverage."""
++        gens = []
++        for curve in self._coverage_curves:
++            for gen, cov in enumerate(curve):
++                if cov >= threshold:
++                    gens.append(gen)
++                    break
++        if not gens:
++            return None
++        return int(sum(gens) / len(gens))
++
++    def stability_metric(self) -> float:
++        """Measure consistency across runs (lower variance = more stable)."""
++        if len(self._coverage_curves) < 2:
++            return 1.0
++        final_coverages = [c[-1] for c in self._coverage_curves if c]
++        if not final_coverages:
++            return 0.0
++        avg = sum(final_coverages) / len(final_coverages)
++        variance = sum((c - avg) ** 2 for c in final_coverages) / len(final_coverages)
++        return 1.0 - min(1.0, variance * 10)
++
++
++class MOSAPopulationDiversity:
++    """Monitor and maintain population diversity in MOSA."""
++
++    def __init__(self):
++        self._diversity_history: List[float] = []
++
++    def compute_diversity(self, population: List['TestCase']) -> float:
++        """Compute population diversity based on method call profiles."""
++        if len(population) <= 1:
++            return 0.0
++        profiles = []
++        for tc in population:
++            methods = tuple(sorted(set(s.method_name for s in tc.statements)))
++            profiles.append(methods)
++
++        unique = len(set(profiles))
++        diversity = unique / len(population)
++        self._diversity_history.append(diversity)
++        return diversity
++
++    def structural_distance(self, tc1: 'TestCase', tc2: 'TestCase') -> float:
++        """Compute structural distance between two test cases."""
++        methods1 = set(s.method_name for s in tc1.statements)
++        methods2 = set(s.method_name for s in tc2.statements)
++        union = methods1 | methods2
++        if not union:
++            return 0.0
++        intersection = methods1 & methods2
++        return 1.0 - len(intersection) / len(union)
++
++    def average_pairwise_distance(self, population: List['TestCase']) -> float:
++        """Average distance between all pairs in population."""
++        if len(population) <= 1:
++            return 0.0
++        total = 0.0
++        count = 0
++        for i in range(len(population)):
++            for j in range(i + 1, len(population)):
++                total += self.structural_distance(population[i], population[j])
++                count += 1
++        return total / max(1, count)
++
++    def diversity_trend(self, window: int = 10) -> float:
++        """Compute diversity trend (positive = increasing diversity)."""
++        if len(self._diversity_history) < window:
++            return 0.0
++        recent = self._diversity_history[-window:]
++        return (recent[-1] - recent[0]) / len(recent)
++
++    def needs_diversification(self, threshold: float = 0.2) -> bool:
++        """Check if population has become too homogeneous."""
++        if not self._diversity_history:
++            return False
++        return self._diversity_history[-1] < threshold
++
++    def select_diverse_subset(self, population: List['TestCase'],
++                               subset_size: int) -> List['TestCase']:
++        """Select maximally diverse subset from population."""
++        if len(population) <= subset_size:
++            return list(population)
++
++        selected = [population[0]]
++        remaining = list(population[1:])
++
++        while len(selected) < subset_size and remaining:
++            best_idx = 0
++            best_min_dist = -1.0
++            for i, candidate in enumerate(remaining):
++                min_dist = min(self.structural_distance(candidate, s) for s in selected)
++                if min_dist > best_min_dist:
++                    best_min_dist = min_dist
++                    best_idx = i
++            selected.append(remaining.pop(best_idx))
++
++        return selected

@@ -1,0 +1,43 @@
+slug: fairfuzz
+title: "FairFuzz: Targeted Mutation for Rare Branches"
+description: |
+  Implement FairFuzz's approach to improving coverage of rare branches by identifying
+  under-covered edges, detecting input-to-branch influence via differential mutation,
+  and applying targeted mutations that preserve rare branch hits. Rare branch
+  identification: count seeds per edge, edges with count <= threshold are "rare".
+  Both fixed threshold (absolute cutoff) and dynamic threshold (percentile of hit count
+  distribution) supported. RareBranchTracker with incremental updates and statistics.
+  Influence detection (mutation masking): for each byte position, probe with random
+  replacements and measure whether target branch coverage is destroyed. If >60% of
+  probes destroy coverage, the byte is "influential" and must be preserved. Fast
+  variant with early termination. InfluenceDetector class with caching (hash-based
+  cache key: data_hash + target_branch). Masked mutation: apply havoc-like operations
+  only to safe (non-influential) positions while preserving critical bytes. Branch
+  selection strategy: prefer rare branches already hit by the seed (preservation is
+  meaningful), among candidates pick the rarest. Rarity scores normalized to [0,1]
+  for weighted targeting.
+depends_on:
+  - afl
+files_to_create:
+  - fuzzsim/fairfuzz_rare.py
+  - fuzzsim/fairfuzz_mask.py
+  - fuzzsim/experiments/fairfuzz_experiment.py
+files_to_modify:
+  - run.sh
+concepts:
+  - rare branch identification (edges hit by few seeds)
+  - edge frequency tracking per corpus
+  - fixed vs dynamic rarity threshold (percentile-based)
+  - RareBranchTracker with incremental updates
+  - probe-based influence detection (differential mutation)
+  - statistical threshold for influence (>60% probes destroy coverage)
+  - mutation masking (preserving critical byte positions)
+  - InfluenceDetector with hash-based caching
+  - targeted havoc with position constraints
+  - branch selection strategy (prefer seed's own rare branches)
+  - rarity score normalization
+expected_outputs:
+  FAIRFUZZ_RARE_BRANCHES: 4
+  FAIRFUZZ_RARE_COVERAGE: 50.0
+  FAIRFUZZ_TOTAL_COVERAGE: 86.7
+  FAIRFUZZ_IMPROVEMENT: 0.0

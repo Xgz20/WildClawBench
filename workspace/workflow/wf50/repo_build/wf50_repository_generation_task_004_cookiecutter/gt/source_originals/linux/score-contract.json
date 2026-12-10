@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "source_id": "cookiecutter",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/cookiecutter@sha256:fb42f82d4a45d9ac9856dfd81b61daaa620ed081508968ad75315b7f29060cb8",
+  "declared_test_count": 381,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:fb42f82d4a45d9ac9856dfd81b61daaa620ed081508968ad75315b7f29060cb8",
+  "runtime_contract_sha256": "db2e99c21337d9804510e082263deef675628e3e6ddc8e5dc831eb441c4cd394"
+}

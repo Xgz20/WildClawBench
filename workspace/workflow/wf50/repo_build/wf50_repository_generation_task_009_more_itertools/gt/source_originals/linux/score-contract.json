@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "source_id": "more-Itertools",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/more-itertools@sha256:a63479c4938b00cc4bc2ec636eed5c392325ac98dc11ce2f4212f9213b57dfde",
+  "declared_test_count": 682,
+  "official_test_commands": [
+    "pip install -e .",
+    "pip install -r requirements/development.txt",
+    "pip install pytest",
+    "pytest --continue-on-collection-errors"
+  ],
+  "official_test_paths": [
+    "tests/test_more.py",
+    "tests/test_recipes.py"
+  ],
+  "official_image_digest": "sha256:a63479c4938b00cc4bc2ec636eed5c392325ac98dc11ce2f4212f9213b57dfde",
+  "runtime_contract_sha256": "eaa86a13a876b073a67a33e859883e6d2a52d1093f9595504b1450c806ecd1d6"
+}

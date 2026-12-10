@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_002_asteval",
+  "source_count": 2,
+  "files": [
+    {
+      "path": "tests/test_asteval.py",
+      "sha256": "be4bd83a98898c7ce38e010d0f97dbf62c00bddf27168082dc7c96d882b97373",
+      "size": 46597,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_asteval_orig.py",
+      "sha256": "6353fb3f09933c7abf57612488bb238ccb06e0523c25a99ecebd8c2985c308d8",
+      "size": 42255,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "asteval",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/asteval@sha256:7c9fd70a06c18ab0d5d3f806bbef2edd8484e7f6c01375033caecdb03d29468d",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 11,
+        "digest": "sha256:e2f3ef1cbbb0fa2d16008c08529d91d3f9ca941626ba20a08c24fa06aed5749c",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 12,
+        "digest": "sha256:e3153c66696cfb866b02ede69ea11ac4ead9036b6ababf3b2f2a128af53b699b",
+        "size": 17354,
+        "created_by": "COPY /project/tests ./tests # buildkit",
+        "test_files": [
+          "workspace/tests/test_asteval.py",
+          "workspace/tests/test_asteval_orig.py"
+        ]
+      },
+      {
+        "index": 13,
+        "digest": "sha256:555886042d5d74e1c547b0df473b4e73d7c866f90564db2b1a06df824c976e81",
+        "size": 218,
+        "created_by": "COPY /project/setup.py . # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 14,
+        "digest": "sha256:3a6359ca4106de972d8cbdcdd38873bb96ab75390a7121995fc0b2a4e9cdfd81",
+        "size": 272,
+        "created_by": "COPY /project/pyproject.toml . # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 15,
+        "digest": "sha256:86b2bb3490ff27b3d30f245046c680e8d79de35f27a227ae9920df93f23ff7d3",
+        "size": 243,
+        "created_by": "COPY /project/requirements.txt . # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 16,
+        "digest": "sha256:d94e67b9b60da076e60897af1a47197b4fbfc529834fe293f420c05ab75a171d",
+        "size": 243703,
+        "created_by": "RUN /bin/sh -c pytest tests # buildkit",
+        "test_files": [
+          "workspace/tests/__pycache__/test_asteval.cpython-311-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_asteval_orig.cpython-311-pytest-8.4.1.pyc"
+        ]
+      },
+      {
+        "index": 17,
+        "digest": "sha256:2454147d231647bce45b2b22ff927df10c12e1ad6eb17868b8af64a2056816a4",
+        "size": 49602255,
+        "created_by": "bash",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:e76526e17a40ec5def38f78b2b0f076fdbf4f3752b24d3dc5da513794b90a474",
+        "size": 75125,
+        "created_by": "sleep infinity",
+        "test_files": [
+          "workspace/tests/__pycache__/test_asteval.cpython-311-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_asteval_orig.cpython-311-pytest-8.4.1.pyc",
+          "workspace/tests/test_asteval.py",
+          "workspace/tests/test_asteval_orig.py"
+        ]
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:6a299ae9cfd996c1149a699d36cdaa76fa332c8e9d66d6678fa9a231d9ead04c",
+        "size": 49583754,
+        "created_by": "/bin/sh -c #(nop) ADD file:6d9e71f0d3afb0b288cf2c06425795d528a142872692072ab1cd1ad275b67d1f in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:e08e8703b2fb5e50153f792f3192087d26970d262806b397049d61b9a14b3af5",
+        "size": 24050083,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\tsq \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:68e92d11b04ec0fe48e60d59964704aca234084f87af5d1a068c49456b37fe3d",
+        "size": 64142328,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:5b9fe7fef9befda786bc8e1dd1ae42ffd8b9c37a4cce3c433e65ebb890cb1672",
+        "size": 211111518,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdefault-libmysqlclient-dev \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:09864a904dd0b3b594959a6dfd2aff6d693ecce79a3c37484bb2e0a95fbf51a7",
+        "size": 6392548,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:ad08f339462a3852ebdcae41e1733c923fb1befef60721b8a3368882ce4c1320",
+        "size": 19800578,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:0f0bc2438b6997c40eb2fcfe1fe8a4ef92a40546e8d7a5d2303294100112bd92",
+        "size": 243,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:58b420906a2d6a78547ddfe53aaabd3a9f45b5ef17fc66db906e61a6b495583b",
+        "size": 3109825,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 8,
+        "digest": "sha256:9127e3f1958dcda95f70e8bae5337a8a9f005efb474b39ec1b83100563e37f18",
+        "size": 97,
+        "created_by": "WORKDIR /project"
+      },
+      {
+        "index": 9,
+        "digest": "sha256:c01a42275f4725e9664e7732bfbde9febbbd49a47813d2a8ebe5a93048ce787f",
+        "size": 81730,
+        "created_by": "COPY ./asteval/ . # buildkit"
+      },
+      {
+        "index": 10,
+        "digest": "sha256:91de2b5d1c96b6cc2510e19f64c93778445aefbb9c25d79a50a91f9bf476d73f",
+        "size": 11423212,
+        "created_by": "RUN /bin/sh -c pip install . pytest # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/__pycache__/test_asteval.cpython-311-pytest-8.4.1.pyc": {
+        "sha256": "972992aede1372190d5cc2451db2b77034ea612960c6a4ccb5e5ac2b3bc22643",
+        "size": 133747
+      },
+      "tests/__pycache__/test_asteval_orig.cpython-311-pytest-8.4.1.pyc": {
+        "sha256": "7324b5dd922558d9e518ebba4074be45fe8035bd3e813d63345748431756f49b",
+        "size": 111994
+      },
+      "tests/test_asteval.py": {
+        "sha256": "be4bd83a98898c7ce38e010d0f97dbf62c00bddf27168082dc7c96d882b97373",
+        "size": 46597
+      },
+      "tests/test_asteval_orig.py": {
+        "sha256": "6353fb3f09933c7abf57612488bb238ccb06e0523c25a99ecebd8c2985c308d8",
+        "size": 42255
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/test_asteval.py",
+      "storage_path": "tests/test_asteval.py",
+      "sha256": "be4bd83a98898c7ce38e010d0f97dbf62c00bddf27168082dc7c96d882b97373",
+      "size": 46597
+    },
+    {
+      "path": "tests/test_asteval_orig.py",
+      "storage_path": "tests/test_asteval_orig.py",
+      "sha256": "6353fb3f09933c7abf57612488bb238ccb06e0523c25a99ecebd8c2985c308d8",
+      "size": 42255
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "b59349fe00370e95db75083430ff8d46d89ef9cf1233063f82b6b32fef381574",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

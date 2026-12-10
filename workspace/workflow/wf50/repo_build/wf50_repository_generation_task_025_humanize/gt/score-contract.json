@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "source_id": "humanize",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "runtime_backend": "windows-native",
+  "declared_test_count": 607,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests/test_filesize.py",
+    "tests/test_i18n.py",
+    "tests/test_lists.py",
+    "tests/test_number.py",
+    "tests/test_time.py"
+  ],
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/humanize@sha256:18407d80e95c1a277a5e6fb66c1174b7f2b3699ec10125adc7d6e180f2f6a626",
+  "official_image_digest": "sha256:18407d80e95c1a277a5e6fb66c1174b7f2b3699ec10125adc7d6e180f2f6a626"
+}

@@ -1,0 +1,1147 @@
+diff --git a/netsim/p4/__init__.py b/netsim/p4/__init__.py
+new file mode 100644
+index 0000000..a1b2c3d
+--- /dev/null
++++ b/netsim/p4/__init__.py
+@@ -0,0 +1 @@
++"""P4 programmable switch package."""
+diff --git a/netsim/p4/p4_switch.py b/netsim/p4/p4_switch.py
+new file mode 100644
+index 0000000..b2c3d4e
+--- /dev/null
++++ b/netsim/p4/p4_switch.py
+@@ -0,0 +1,311 @@
++"""P4-programmable switch implementation.
++
++Implements the P4 switch abstraction (Bosshart et al. CCR 2014) with a
++programmable match-action pipeline consisting of parser, ingress pipeline,
++traffic manager, egress pipeline, and deparser stages.
++"""
++
++from typing import Optional, List, Dict, Any, Tuple, Set
++from netsim.node import Switch
++from netsim.topo import Topo
++from netsim.p4.tables import P4MatchActionTable, ActionProfile, ActionSelector
++from netsim.p4.parser import P4Parser, P4Deparser, HeaderStack
++
++
++class P4Counter:
++    """Per-flow packet and byte counting extern.
++
++    Implements both direct (per-entry) and indirect (indexed) counters
++    for traffic measurement and monitoring.
++    """
++
++    def __init__(self, name: str, size: int, counter_type: str = 'packets_and_bytes'):
++        self.name = name
++        self._size = size
++        self.counter_type = counter_type
++        self._packets: List[int] = [0] * size
++        self._bytes: List[int] = [0] * size
++
++    def increment(self, index: int, packet_bytes: int) -> None:
++        """Increment packet count and byte count at given index."""
++        if 0 <= index < self._size:
++            self._packets[index] += 1
++            self._bytes[index] += packet_bytes
++
++    def read(self, index: int) -> Tuple[int, int]:
++        """Return (packets, bytes) tuple for given index."""
++        if 0 <= index < self._size:
++            return (self._packets[index], self._bytes[index])
++        return (0, 0)
++
++    def reset(self, index: Optional[int] = None) -> None:
++        """Reset one or all counters."""
++        if index is None:
++            self._packets = [0] * self._size
++            self._bytes = [0] * self._size
++        elif 0 <= index < self._size:
++            self._packets[index] = 0
++            self._bytes[index] = 0
++
++    def total_packets(self) -> int:
++        """Sum of all packet counts."""
++        return sum(self._packets)
++
++    def total_bytes(self) -> int:
++        """Sum of all byte counts."""
++        return sum(self._bytes)
++
++    @property
++    def size(self) -> int:
++        return self._size
++
++
++class P4Meter:
++    """Token bucket meter for rate limiting.
++
++    Implements a two-rate three-color marker (trTCM) that classifies
++    packets as green, yellow, or red based on configured rates.
++    """
++
++    def __init__(self, name: str, size: int,
++                 cir_kbps: float = 1000.0,
++                 cburst_bytes: int = 4096,
++                 pir_kbps: float = 2000.0,
++                 pburst_bytes: int = 8192):
++        self.name = name
++        self._size = size
++        self.cir_kbps = cir_kbps
++        self.cburst_bytes = cburst_bytes
++        self.pir_kbps = pir_kbps
++        self.pburst_bytes = pburst_bytes
++        self._committed_tokens: List[float] = [float(cburst_bytes)] * size
++        self._peak_tokens: List[float] = [float(pburst_bytes)] * size
++        self._colors: List[str] = ['green'] * size
++
++    def execute(self, index: int, packet_bytes: int,
++                time_delta_s: float = 0.001) -> str:
++        """Process a packet through the meter. Returns color (green/yellow/red)."""
++        if index < 0 or index >= self._size:
++            return 'red'
++        # Refill tokens
++        committed_refill = self.cir_kbps * 1000.0 / 8.0 * time_delta_s
++        peak_refill = self.pir_kbps * 1000.0 / 8.0 * time_delta_s
++        self._committed_tokens[index] = min(
++            self._committed_tokens[index] + committed_refill,
++            float(self.cburst_bytes))
++        self._peak_tokens[index] = min(
++            self._peak_tokens[index] + peak_refill,
++            float(self.pburst_bytes))
++        # Classify packet
++        if self._peak_tokens[index] < packet_bytes:
++            color = 'red'
++        elif self._committed_tokens[index] < packet_bytes:
++            self._peak_tokens[index] -= packet_bytes
++            color = 'yellow'
++        else:
++            self._committed_tokens[index] -= packet_bytes
++            self._peak_tokens[index] -= packet_bytes
++            color = 'green'
++        self._colors[index] = color
++        return color
++
++    def read_color(self, index: int) -> str:
++        """Read the last color assigned to an index."""
++        if 0 <= index < self._size:
++            return self._colors[index]
++        return 'red'
++
++
++class P4Register:
++    """Stateful register array for storing per-flow state.
++
++    Provides read/write access to arbitrary state stored in
++    the switch data plane, accessible from match-action rules.
++    """
++
++    def __init__(self, name: str, size: int, width_bits: int = 32):
++        self.name = name
++        self._size = size
++        self.width_bits = width_bits
++        self._data: List[int] = [0] * size
++
++    def read(self, index: int) -> int:
++        """Read register value at index."""
++        if 0 <= index < self._size:
++            return self._data[index]
++        return 0
++
++    def write(self, index: int, value: int) -> None:
++        """Write value to register at index."""
++        if 0 <= index < self._size:
++            max_val = (1 << self.width_bits) - 1
++            self._data[index] = value & max_val
++
++    def reset(self) -> None:
++        """Reset all register values to zero."""
++        self._data = [0] * self._size
++
++    @property
++    def size(self) -> int:
++        return self._size
++
++
++class P4MulticastGroup:
++    """Manages multicast replication for a group of output ports.
++
++    Each group replicates packets to all member ports,
++    enabling broadcast and multicast forwarding.
++    """
++
++    def __init__(self, group_id: int, ports: List[int]):
++        self.group_id = group_id
++        self.ports = list(ports)
++        self.replica_ids: Dict[int, int] = {p: i for i, p in enumerate(ports)}
++
++    def replicate(self, packet_data: bytes) -> List[Tuple[int, bytes]]:
++        """Return list of (port, packet_data) tuples for multicast."""
++        return [(port, packet_data) for port in self.ports]
++
++    def add_port(self, port: int) -> None:
++        """Add an output port to the group."""
++        if port not in self.ports:
++            self.ports.append(port)
++            self.replica_ids[port] = len(self.ports) - 1
++
++    def remove_port(self, port: int) -> None:
++        """Remove an output port from the group."""
++        if port in self.ports:
++            self.ports.remove(port)
++            del self.replica_ids[port]
++
++    def size(self) -> int:
++        """Number of ports in this multicast group."""
++        return len(self.ports)
++
++
++class P4Switch(Switch):
++    """Switch with P4-programmable match-action pipeline.
++
++    Implements the full P4 processing pipeline:
++    Parser -> Ingress MAU -> Traffic Manager -> Egress MAU -> Deparser
++    """
++
++    PIPELINE_LATENCY_PER_TABLE_US: float = 0.5
++
++    def __init__(self, name: str, program: Optional[str] = None, **params):
++        super().__init__(name, **params)
++        self.program = program
++        self.tables: Dict[str, P4MatchActionTable] = {}
++        self.counters: Dict[str, P4Counter] = {}
++        self.meters: Dict[str, P4Meter] = {}
++        self.registers: Dict[str, P4Register] = {}
++        self.multicast_groups: Dict[int, P4MulticastGroup] = {}
++        self.action_profiles: Dict[str, ActionProfile] = {}
++        self.parser: Optional[P4Parser] = None
++        self.deparser: Optional[P4Deparser] = None
++        self._packet_in_queue: List[bytes] = []
++        self._packet_out_queue: List[Tuple[int, bytes]] = []
++        self._digest_queue: List[Dict[str, Any]] = []
++
++    def add_table(self, table: P4MatchActionTable) -> None:
++        """Register a P4MatchActionTable in the pipeline."""
++        self.tables[table.name] = table
++
++    def add_counter(self, counter: P4Counter) -> None:
++        """Register a P4Counter extern."""
++        self.counters[counter.name] = counter
++
++    def add_meter(self, meter: P4Meter) -> None:
++        """Register a P4Meter extern."""
++        self.meters[meter.name] = meter
++
++    def add_register(self, register: P4Register) -> None:
++        """Register a P4Register extern."""
++        self.registers[register.name] = register
++
++    def set_parser(self, parser: P4Parser) -> None:
++        """Set the parser stage."""
++        self.parser = parser
++
++    def set_deparser(self, deparser: P4Deparser) -> None:
++        """Set the deparser stage."""
++        self.deparser = deparser
++
++    def add_multicast_group(self, group: P4MulticastGroup) -> None:
++        """Register a multicast group."""
++        self.multicast_groups[group.group_id] = group
++
++    def add_action_profile(self, profile: ActionProfile) -> None:
++        """Register an action profile."""
++        self.action_profiles[profile.name] = profile
++
++    def process_packet(self, packet_data: bytes) -> bytes:
++        """Run full pipeline: parse -> table lookups -> deparse."""
++        if not self.parser:
++            return packet_data
++        headers = self.parser.parse(packet_data)
++        action_result = None
++        for table_name, table in self.tables.items():
++            result = table.lookup(headers)
++            if result:
++                action_result = result
++        if self.deparser and action_result:
++            payload = packet_data[self.parser._min_length:]
++            return self.deparser.deparse(headers, payload)
++        return packet_data
++
++    def send_packet_in(self, packet_data: bytes) -> None:
++        """Send packet to controller via packet-in."""
++        self._packet_in_queue.append(packet_data)
++
++    def receive_packet_out(self, port: int, packet_data: bytes) -> None:
++        """Receive packet from controller to inject on a port."""
++        self._packet_out_queue.append((port, packet_data))
++
++    def send_digest(self, digest_data: Dict[str, Any]) -> None:
++        """Send digest message to controller."""
++        self._digest_queue.append(digest_data)
++
++    def get_table(self, name: str) -> Optional[P4MatchActionTable]:
++        """Get table by name."""
++        return self.tables.get(name)
++
++    def get_counter(self, name: str) -> Optional[P4Counter]:
++        """Get counter by name."""
++        return self.counters.get(name)
++
++    def get_meter(self, name: str) -> Optional[P4Meter]:
++        """Get meter by name."""
++        return self.meters.get(name)
++
++    def get_register(self, name: str) -> Optional[P4Register]:
++        """Get register by name."""
++        return self.registers.get(name)
++
++    @property
++    def pipeline_latency_us(self) -> float:
++        """Total pipeline latency based on number of tables."""
++        return len(self.tables) * self.PIPELINE_LATENCY_PER_TABLE_US
++
++
++class P4Topology(Topo):
++    """Topology builder using P4 programmable switches."""
++
++    def __init__(self, num_switches: int, num_hosts_per_switch: int,
++                 **link_params):
++        super().__init__()
++        last_switch: Optional[str] = None
++        for i in range(1, num_switches + 1):
++            switch = self.addP4Switch(f'p4s{i}')
++            for j in range(1, num_hosts_per_switch + 1):
++                host_id = (i - 1) * num_hosts_per_switch + j
++                host = self.addHost(f'h{host_id}')
++                self.addLink(host, switch, **link_params)
++            if last_switch:
++                self.addLink(last_switch, switch, **link_params)
++            last_switch = switch
++
++    def addP4Switch(self, name: str, **params) -> str:
++        """Add a P4-capable switch to the topology."""
++        params['p4_capable'] = True
++        return self.addSwitch(name, **params)
+diff --git a/netsim/p4/tables.py b/netsim/p4/tables.py
+new file mode 100644
+index 0000000..c3d4e5f
+--- /dev/null
++++ b/netsim/p4/tables.py
+@@ -0,0 +1,267 @@
++"""P4 match-action table implementations.
++
++Implements table entry management with exact, ternary, and LPM (Longest
++Prefix Match) types, priority-based matching, default actions, table size
++limits, entry timeout, action profiles, and action selectors for ECMP.
++"""
++
++from typing import Optional, Dict, List, Any, Tuple, Set
++import time
++import hashlib
++
++
++class MatchType:
++    """Match field type constants."""
++    EXACT = 'exact'
++    TERNARY = 'ternary'
++    LPM = 'lpm'
++    RANGE = 'range'
++
++
++class TableEntry:
++    """A single entry in a match-action table.
++
++    Contains match fields, action, priority, timeout, and counters.
++    """
++
++    def __init__(self, match_dict: Dict[str, Any], action_name: str,
++                 action_params: Optional[Dict[str, Any]] = None,
++                 priority: int = 0, idle_timeout_s: float = 0,
++                 hard_timeout_s: float = 0):
++        self.match_dict = match_dict
++        self.action_name = action_name
++        self.action_params = action_params or {}
++        self.priority = priority
++        self.idle_timeout_s = idle_timeout_s
++        self.hard_timeout_s = hard_timeout_s
++        self.install_time: float = time.time()
++        self.last_matched_time: float = self.install_time
++        self.packet_count: int = 0
++        self.byte_count: int = 0
++        self.is_default: bool = False
++
++    def matches(self, packet_headers: Dict[str, Any]) -> bool:
++        """Check if packet headers satisfy match criteria."""
++        for field, value in self.match_dict.items():
++            if field not in packet_headers:
++                return False
++            if isinstance(value, tuple) and len(value) == 2:
++                # Ternary match: (value, mask)
++                pkt_val = packet_headers[field]
++                match_val, mask = value
++                if isinstance(pkt_val, int) and isinstance(match_val, int):
++                    if (pkt_val & mask) != (match_val & mask):
++                        return False
++                else:
++                    if pkt_val != match_val:
++                        return False
++            else:
++                if packet_headers[field] != value:
++                    return False
++        return True
++
++    def is_expired(self, current_time: Optional[float] = None) -> bool:
++        """Check if entry has expired based on timeouts."""
++        if current_time is None:
++            current_time = time.time()
++        if self.hard_timeout_s > 0:
++            if current_time - self.install_time >= self.hard_timeout_s:
++                return True
++        if self.idle_timeout_s > 0:
++            if current_time - self.last_matched_time >= self.idle_timeout_s:
++                return True
++        return False
++
++    def hit(self, packet_bytes: int) -> None:
++        """Record a table hit."""
++        self.packet_count += 1
++        self.byte_count += packet_bytes
++        self.last_matched_time = time.time()
++
++
++class P4MatchActionTable:
++    """A P4 match-action table with configurable match fields.
++
++    Supports exact, ternary, and LPM matching with priority-based
++    rule selection, table size limits, and default actions.
++    """
++
++    def __init__(self, name: str, match_fields: List[str],
++                 match_type: str = MatchType.EXACT,
++                 max_size: int = 1024):
++        self.name = name
++        self.match_fields = match_fields
++        self.match_type = match_type
++        self.max_size = max_size
++        self._rules: List[TableEntry] = []
++        self._default_action: Optional[TableEntry] = None
++        self._action_profile: Optional['ActionProfile'] = None
++
++    def add_rule(self, match_dict: Dict[str, Any], action_name: str,
++                 action_params: Optional[Dict[str, Any]] = None,
++                 priority: int = 0, idle_timeout_s: float = 0,
++                 hard_timeout_s: float = 0) -> bool:
++        """Add a rule to the table. Returns True if successful."""
++        if len(self._rules) >= self.max_size:
++            return False
++        entry = TableEntry(match_dict, action_name, action_params,
++                           priority, idle_timeout_s, hard_timeout_s)
++        self._rules.append(entry)
++        self._rules.sort(key=lambda e: e.priority, reverse=True)
++        return True
++
++    def modify_rule(self, match_dict: Dict[str, Any], action_name: str,
++                    action_params: Optional[Dict[str, Any]] = None) -> bool:
++        """Modify an existing rule's action. Returns True if found."""
++        for entry in self._rules:
++            if entry.match_dict == match_dict:
++                entry.action_name = action_name
++                entry.action_params = action_params or {}
++                return True
++        return False
++
++    def delete_rule(self, match_dict: Dict[str, Any]) -> bool:
++        """Remove a rule by its match fields."""
++        for i, rule in enumerate(self._rules):
++            if rule.match_dict == match_dict:
++                self._rules.pop(i)
++                return True
++        return False
++
++    def lookup(self, packet_headers: Dict[str, Any]) -> Optional[Dict[str, Any]]:
++        """Find the highest-priority matching rule for given headers."""
++        for rule in self._rules:
++            if rule.matches(packet_headers):
++                rule.hit(0)
++                return {
++                    'match': rule.match_dict,
++                    'action_name': rule.action_name,
++                    'action_params': rule.action_params,
++                    'priority': rule.priority,
++                }
++        if self._default_action:
++            return {
++                'match': {},
++                'action_name': self._default_action.action_name,
++                'action_params': self._default_action.action_params,
++                'priority': -1,
++            }
++        return None
++
++    def set_default_action(self, action_name: str,
++                           action_params: Optional[Dict[str, Any]] = None) -> None:
++        """Set the default action when no rule matches."""
++        self._default_action = TableEntry({}, action_name, action_params)
++        self._default_action.is_default = True
++
++    def set_action_profile(self, profile: 'ActionProfile') -> None:
++        """Associate an action profile with this table for ECMP."""
++        self._action_profile = profile
++
++    def evict_expired(self) -> int:
++        """Remove expired entries. Returns count of evicted rules."""
++        current_time = time.time()
++        initial_size = len(self._rules)
++        self._rules = [r for r in self._rules if not r.is_expired(current_time)]
++        return initial_size - len(self._rules)
++
++    def size(self) -> int:
++        """Return current number of rules."""
++        return len(self._rules)
++
++    def clear(self) -> None:
++        """Remove all rules."""
++        self._rules = []
++
++    def utilization(self) -> float:
++        """Return table utilization as fraction."""
++        return self.size() / self.max_size
++
++    def stats(self) -> Dict[str, Any]:
++        """Return table statistics."""
++        return {
++            'name': self.name,
++            'size': self.size(),
++            'max_size': self.max_size,
++            'utilization': self.utilization(),
++            'total_packets': sum(r.packet_count for r in self._rules),
++            'total_bytes': sum(r.byte_count for r in self._rules),
++        }
++
++
++class ActionProfile:
++    """Action profile for weighted ECMP (Equal Cost Multi-Path).
++
++    Maintains a set of action members with weights for load-balanced
++    forwarding across multiple next-hops.
++    """
++
++    def __init__(self, name: str, max_members: int = 256):
++        self.name = name
++        self.max_members = max_members
++        self._members: List[Dict[str, Any]] = []
++
++    def add_member(self, member_id: int, action_name: str,
++                   action_params: Dict[str, Any],
++                   weight: int = 1) -> bool:
++        """Add a member to the action profile."""
++        if len(self._members) >= self.max_members:
++            return False
++        self._members.append({
++            'member_id': member_id,
++            'action_name': action_name,
++            'action_params': action_params,
++            'weight': weight,
++        })
++        return True
++
++    def remove_member(self, member_id: int) -> bool:
++        """Remove a member by ID."""
++        for i, m in enumerate(self._members):
++            if m['member_id'] == member_id:
++                self._members.pop(i)
++                return True
++        return False
++
++    def select_member(self, hash_value: int) -> Optional[Dict[str, Any]]:
++        """Select a member based on hash (weighted selection)."""
++        if not self._members:
++            return None
++        total_weight = sum(m['weight'] for m in self._members)
++        target = hash_value % total_weight
++        cumulative = 0
++        for member in self._members:
++            cumulative += member['weight']
++            if target < cumulative:
++                return member
++        return self._members[-1]
++
++    @property
++    def num_members(self) -> int:
++        return len(self._members)
++
++
++class ActionSelector(ActionProfile):
++    """Action selector extending action profile with hash-based selection.
++
++    Used for ECMP and LAG (Link Aggregation Group) forwarding where
++    packets in the same flow should follow the same path.
++    """
++
++    def __init__(self, name: str, hash_fields: List[str],
++                 max_members: int = 256):
++        super().__init__(name, max_members)
++        self.hash_fields = hash_fields
++
++    def compute_hash(self, packet_headers: Dict[str, Any]) -> int:
++        """Compute hash from packet header fields for member selection."""
++        hash_input = ''
++        for field in self.hash_fields:
++            value = packet_headers.get(field, '')
++            hash_input += str(value)
++        return int(hashlib.md5(hash_input.encode()).hexdigest(), 16)
++
++    def select(self, packet_headers: Dict[str, Any]) -> Optional[Dict[str, Any]]:
++        """Select member based on flow hash."""
++        h = self.compute_hash(packet_headers)
++        return self.select_member(h)
+diff --git a/netsim/p4/parser.py b/netsim/p4/parser.py
+new file mode 100644
+index 0000000..d4e5f6a
+--- /dev/null
++++ b/netsim/p4/parser.py
+@@ -0,0 +1,257 @@
++"""P4 programmable packet parser and deparser.
++
++Implements a programmable parse graph with state machine transitions,
++header validity tracking, extract operations, variable-length headers,
++parser exceptions, deparser (header emit), and checksum verification.
++"""
++
++from typing import Optional, Dict, List, Any, Tuple, Callable
++from enum import Enum
++
++
++class ParserState(Enum):
++    """Parser state machine states."""
++    START = "start"
++    PARSE_ETHERNET = "parse_ethernet"
++    PARSE_IPV4 = "parse_ipv4"
++    PARSE_IPV6 = "parse_ipv6"
++    PARSE_TCP = "parse_tcp"
++    PARSE_UDP = "parse_udp"
++    PARSE_VLAN = "parse_vlan"
++    PARSE_MPLS = "parse_mpls"
++    ACCEPT = "accept"
++    REJECT = "reject"
++
++
++class ParserException(Exception):
++    """Exception raised during parsing (invalid/truncated packet)."""
++
++    def __init__(self, state: str, message: str):
++        self.state = state
++        super().__init__(f"Parser error in state '{state}': {message}")
++
++
++class HeaderDefinition:
++    """Definition of a protocol header with field specifications.
++
++    Each field has an offset (relative to header start) and length in bytes.
++    """
++
++    def __init__(self, name: str, fields: Dict[str, Tuple[int, int]],
++                 variable_length: bool = False):
++        self.name = name
++        self.fields = fields
++        self.variable_length = variable_length
++        self.total_length = 0
++        if fields:
++            self.total_length = max(off + length for off, length in fields.values())
++
++    def field_offset(self, field_name: str) -> Optional[int]:
++        """Get the byte offset of a field within this header."""
++        if field_name in self.fields:
++            return self.fields[field_name][0]
++        return None
++
++    def field_length(self, field_name: str) -> Optional[int]:
++        """Get the byte length of a field."""
++        if field_name in self.fields:
++            return self.fields[field_name][1]
++        return None
++
++
++class HeaderStack:
++    """Stack of extracted headers with validity tracking.
++
++    Maintains the set of parsed headers and their validity state,
++    supporting push/pop operations for header stacks (e.g., MPLS labels).
++    """
++
++    def __init__(self):
++        self._headers: Dict[str, Dict[str, Any]] = {}
++        self._valid: Dict[str, bool] = {}
++        self._order: List[str] = []
++
++    def add_header(self, name: str, fields: Dict[str, Any],
++                   valid: bool = True) -> None:
++        """Add a parsed header to the stack."""
++        self._headers[name] = fields
++        self._valid[name] = valid
++        if name not in self._order:
++            self._order.append(name)
++
++    def remove_header(self, name: str) -> None:
++        """Remove a header from the stack."""
++        self._headers.pop(name, None)
++        self._valid.pop(name, None)
++        if name in self._order:
++            self._order.remove(name)
++
++    def is_valid(self, name: str) -> bool:
++        """Check if a header is valid (has been extracted)."""
++        return self._valid.get(name, False)
++
++    def set_valid(self, name: str, valid: bool = True) -> None:
++        """Set header validity."""
++        self._valid[name] = valid
++
++    def get_field(self, header_name: str, field_name: str) -> Any:
++        """Get a field value from a parsed header."""
++        header = self._headers.get(header_name, {})
++        return header.get(field_name)
++
++    def set_field(self, header_name: str, field_name: str, value: Any) -> None:
++        """Modify a field value in a parsed header."""
++        if header_name in self._headers:
++            self._headers[header_name][field_name] = value
++
++    @property
++    def emit_order(self) -> List[str]:
++        """Return header emit order for deparsing."""
++        return [h for h in self._order if self._valid.get(h, False)]
++
++    @property
++    def all_fields(self) -> Dict[str, Any]:
++        """Return flat dictionary of all header fields."""
++        result: Dict[str, Any] = {}
++        for header_name, fields in self._headers.items():
++            if self._valid.get(header_name, False):
++                for field_name, value in fields.items():
++                    result[f"{header_name}.{field_name}"] = value
++                    result[field_name] = value
++        return result
++
++
++class P4Parser:
++    """Programmable packet parser with state machine.
++
++    Extracts header fields from raw packet data according to
++    a programmable parse graph defined by header definitions
++    and state transitions.
++    """
++
++    def __init__(self, header_defs: Dict[str, Tuple[int, int]]):
++        """header_defs: dict of {field_name: (offset, length)} in bytes."""
++        self.header_defs = header_defs
++        self._min_length = 0
++        if header_defs:
++            self._min_length = max(off + length
++                                   for off, length in header_defs.values())
++        self._state = ParserState.START
++        self._transitions: Dict[str, List[Tuple[Any, str]]] = {}
++        self._header_definitions: Dict[str, HeaderDefinition] = {}
++
++    def add_header_definition(self, header_def: HeaderDefinition) -> None:
++        """Register a header definition for parsing."""
++        self._header_definitions[header_def.name] = header_def
++
++    def add_transition(self, from_state: str, match_value: Any,
++                       to_state: str) -> None:
++        """Add a state transition rule."""
++        if from_state not in self._transitions:
++            self._transitions[from_state] = []
++        self._transitions[from_state].append((match_value, to_state))
++
++    def parse(self, packet_data: bytes) -> Dict[str, Any]:
++        """Extract header fields from packet bytes.
++
++        Iterates through header definitions and extracts fields
++        based on offset and length specifications.
++        """
++        headers: Dict[str, Any] = {}
++        for field, (offset, length) in self.header_defs.items():
++            if offset + length <= len(packet_data):
++                headers[field] = packet_data[offset:offset + length]
++        return headers
++
++    def parse_full(self, packet_data: bytes) -> HeaderStack:
++        """Full stateful parse with header stack output."""
++        stack = HeaderStack()
++        offset = 0
++        for name, header_def in self._header_definitions.items():
++            if offset + header_def.total_length > len(packet_data):
++                break
++            fields: Dict[str, Any] = {}
++            for field_name, (f_offset, f_length) in header_def.fields.items():
++                abs_offset = offset + f_offset
++                if abs_offset + f_length <= len(packet_data):
++                    fields[field_name] = packet_data[abs_offset:abs_offset + f_length]
++            stack.add_header(name, fields, valid=True)
++            offset += header_def.total_length
++        return stack
++
++    def is_valid(self, packet_data: bytes) -> bool:
++        """Check if packet has minimum required length."""
++        return len(packet_data) >= self._min_length
++
++    def lookahead(self, packet_data: bytes, offset: int,
++                  length: int) -> Optional[bytes]:
++        """Peek at bytes without advancing the parse position."""
++        if offset + length <= len(packet_data):
++            return packet_data[offset:offset + length]
++        return None
++
++
++class P4Deparser:
++    """Reassembles packets from modified header fields.
++
++    Emits valid headers in order followed by the payload,
++    producing a complete packet from the header stack.
++    """
++
++    def __init__(self, header_defs: Dict[str, Tuple[int, int]]):
++        """header_defs: dict of {field_name: (offset, length)} in bytes."""
++        self.header_defs = header_defs
++        self._header_definitions: Dict[str, HeaderDefinition] = {}
++
++    def add_header_definition(self, header_def: HeaderDefinition) -> None:
++        """Register a header definition for deparsing."""
++        self._header_definitions[header_def.name] = header_def
++
++    def deparse(self, headers: Dict[str, Any], payload: bytes) -> bytes:
++        """Rebuild packet bytes from headers and payload."""
++        header_size = max(off + length
++                          for off, length in self.header_defs.values()) \
++            if self.header_defs else 0
++        packet = bytearray(header_size)
++        for field, (offset, length) in self.header_defs.items():
++            if field in headers:
++                value = headers[field]
++                packet[offset:offset + length] = value[:length]
++        return bytes(packet) + payload
++
++    def deparse_stack(self, header_stack: HeaderStack,
++                      payload: bytes) -> bytes:
++        """Deparse from a full header stack (emits valid headers in order)."""
++        result = bytearray()
++        for header_name in header_stack.emit_order:
++            if header_name in self._header_definitions:
++                hdr_def = self._header_definitions[header_name]
++                hdr_bytes = bytearray(hdr_def.total_length)
++                fields = header_stack._headers.get(header_name, {})
++                for field_name, (f_offset, f_length) in hdr_def.fields.items():
++                    if field_name in fields:
++                        val = fields[field_name]
++                        if isinstance(val, (bytes, bytearray)):
++                            hdr_bytes[f_offset:f_offset + f_length] = val[:f_length]
++                result.extend(hdr_bytes)
++        result.extend(payload)
++        return bytes(result)
++
++
++def compute_checksum(data: bytes) -> int:
++    """Compute Internet checksum (RFC 1071) over data bytes."""
++    if len(data) % 2 == 1:
++        data += b'\x00'
++    checksum = 0
++    for i in range(0, len(data), 2):
++        word = (data[i] << 8) + data[i + 1]
++        checksum += word
++    while checksum >> 16:
++        checksum = (checksum & 0xFFFF) + (checksum >> 16)
++    return (~checksum) & 0xFFFF
++
++
++def verify_checksum(data: bytes, expected: int) -> bool:
++    """Verify that a checksum matches expected value."""
++    computed = compute_checksum(data)
++    return computed == expected
+diff --git a/netsim/p4/runtime.py b/netsim/p4/runtime.py
+new file mode 100644
+index 0000000..e5f6a7b
+--- /dev/null
++++ b/netsim/p4/runtime.py
+@@ -0,0 +1,197 @@
++"""P4Runtime API implementation.
++
++Implements a gRPC-style control interface for managing P4 switch data plane
++state including table entry CRUD, action profile management, counter read/write,
++packet-in/packet-out, digest handling, and multicast group setup.
++"""
++
++from typing import Optional, Dict, List, Any, Tuple
++from enum import Enum
++
++
++class P4RuntimeStatus(Enum):
++    """P4Runtime RPC response status codes."""
++    OK = 0
++    CANCELLED = 1
++    UNKNOWN = 2
++    INVALID_ARGUMENT = 3
++    NOT_FOUND = 5
++    ALREADY_EXISTS = 6
++    RESOURCE_EXHAUSTED = 8
++    FAILED_PRECONDITION = 9
++    INTERNAL = 13
++
++
++class WriteRequest:
++    """P4Runtime Write request for table entry operations."""
++
++    def __init__(self, device_id: int, election_id: Tuple[int, int] = (0, 1)):
++        self.device_id = device_id
++        self.election_id = election_id
++        self.updates: List[Dict[str, Any]] = []
++
++    def add_insert(self, table_name: str, match: Dict[str, Any],
++                   action_name: str, action_params: Dict[str, Any],
++                   priority: int = 0) -> None:
++        """Add an INSERT update to the request."""
++        self.updates.append({
++            'type': 'INSERT',
++            'table': table_name,
++            'match': match,
++            'action_name': action_name,
++            'action_params': action_params,
++            'priority': priority,
++        })
++
++    def add_modify(self, table_name: str, match: Dict[str, Any],
++                   action_name: str, action_params: Dict[str, Any]) -> None:
++        """Add a MODIFY update to the request."""
++        self.updates.append({
++            'type': 'MODIFY',
++            'table': table_name,
++            'match': match,
++            'action_name': action_name,
++            'action_params': action_params,
++        })
++
++    def add_delete(self, table_name: str, match: Dict[str, Any]) -> None:
++        """Add a DELETE update to the request."""
++        self.updates.append({
++            'type': 'DELETE',
++            'table': table_name,
++            'match': match,
++        })
++
++
++class ReadResponse:
++    """P4Runtime Read response containing table entries."""
++
++    def __init__(self):
++        self.entities: List[Dict[str, Any]] = []
++
++    def add_entity(self, entity: Dict[str, Any]) -> None:
++        """Add an entity to the response."""
++        self.entities.append(entity)
++
++    @property
++    def count(self) -> int:
++        return len(self.entities)
++
++
++class P4RuntimeClient:
++    """Client interface for P4Runtime gRPC service.
++
++    Provides methods for managing switch state: table entries,
++    counters, meters, multicast groups, and packet I/O.
++    """
++
++    def __init__(self, switch: Any, device_id: int = 0):
++        self.switch = switch
++        self.device_id = device_id
++        self.election_id: Tuple[int, int] = (0, 1)
++        self._connected: bool = False
++        self._stream_messages: List[Dict[str, Any]] = []
++
++    def connect(self) -> P4RuntimeStatus:
++        """Establish connection to the switch."""
++        self._connected = True
++        return P4RuntimeStatus.OK
++
++    def disconnect(self) -> None:
++        """Close the connection."""
++        self._connected = False
++
++    def write(self, request: WriteRequest) -> P4RuntimeStatus:
++        """Execute a write request (insert/modify/delete table entries)."""
++        if not self._connected:
++            return P4RuntimeStatus.FAILED_PRECONDITION
++        for update in request.updates:
++            table_name = update['table']
++            table = self.switch.get_table(table_name)
++            if table is None:
++                return P4RuntimeStatus.NOT_FOUND
++            if update['type'] == 'INSERT':
++                success = table.add_rule(
++                    update['match'], update['action_name'],
++                    update.get('action_params'), update.get('priority', 0))
++                if not success:
++                    return P4RuntimeStatus.RESOURCE_EXHAUSTED
++            elif update['type'] == 'MODIFY':
++                success = table.modify_rule(
++                    update['match'], update['action_name'],
++                    update.get('action_params'))
++                if not success:
++                    return P4RuntimeStatus.NOT_FOUND
++            elif update['type'] == 'DELETE':
++                success = table.delete_rule(update['match'])
++                if not success:
++                    return P4RuntimeStatus.NOT_FOUND
++        return P4RuntimeStatus.OK
++
++    def read_table_entries(self, table_name: str) -> ReadResponse:
++        """Read all entries from a table."""
++        response = ReadResponse()
++        table = self.switch.get_table(table_name)
++        if table:
++            for rule in table._rules:
++                response.add_entity({
++                    'table': table_name,
++                    'match': rule.match_dict,
++                    'action_name': rule.action_name,
++                    'action_params': rule.action_params,
++                    'priority': rule.priority,
++                    'packet_count': rule.packet_count,
++                    'byte_count': rule.byte_count,
++                })
++        return response
++
++    def read_counter(self, counter_name: str,
++                     index: Optional[int] = None) -> List[Tuple[int, int]]:
++        """Read counter values. Returns list of (packets, bytes)."""
++        counter = self.switch.get_counter(counter_name)
++        if counter is None:
++            return []
++        if index is not None:
++            return [counter.read(index)]
++        return [counter.read(i) for i in range(counter.size)]
++
++    def write_counter(self, counter_name: str, index: int,
++                      packets: int, byte_count: int) -> P4RuntimeStatus:
++        """Write counter values directly."""
++        counter = self.switch.get_counter(counter_name)
++        if counter is None:
++            return P4RuntimeStatus.NOT_FOUND
++        counter._packets[index] = packets
++        counter._bytes[index] = byte_count
++        return P4RuntimeStatus.OK
++
++    def set_multicast_group(self, group_id: int,
++                            ports: List[int]) -> P4RuntimeStatus:
++        """Create or update a multicast group."""
++        from netsim.p4.p4_switch import P4MulticastGroup
++        group = P4MulticastGroup(group_id, ports)
++        self.switch.add_multicast_group(group)
++        return P4RuntimeStatus.OK
++
++    def send_packet_out(self, port: int, payload: bytes) -> P4RuntimeStatus:
++        """Inject a packet on a specific port."""
++        if not self._connected:
++            return P4RuntimeStatus.FAILED_PRECONDITION
++        self.switch.receive_packet_out(port, payload)
++        return P4RuntimeStatus.OK
++
++    def receive_packet_in(self) -> Optional[bytes]:
++        """Receive next packet-in from the switch."""
++        if self.switch._packet_in_queue:
++            return self.switch._packet_in_queue.pop(0)
++        return None
++
++    def receive_digest(self) -> Optional[Dict[str, Any]]:
++        """Receive next digest message from the switch."""
++        if self.switch._digest_queue:
++            return self.switch._digest_queue.pop(0)
++        return None
++
++    @property
++    def is_connected(self) -> bool:
++        return self._connected
+diff --git a/netsim/experiments/p4_exp.py b/netsim/experiments/p4_exp.py
+new file mode 100644
+index 0000000..f6a7b8c
+--- /dev/null
++++ b/netsim/experiments/p4_exp.py
+@@ -0,0 +1,69 @@
++"""P4 programmable switch experiments."""
++
++from netsim.p4.p4_switch import (
++    P4MatchActionTable, P4Switch, P4Topology, P4MulticastGroup, P4Counter
++)
++from netsim.p4.tables import P4MatchActionTable
++from netsim.net import Mininet
++from netsim.node import Switch
++from netsim.experiments import print_result
++
++
++def run_p4_experiments():
++    # Experiment 1: Total table entries in 4-switch P4 topology
++    topo = P4Topology(num_switches=4, num_hosts_per_switch=2, bw=1000, delay=0.5)
++    net = Mininet(topo=topo)
++    net.start()
++    total_entries = 0
++    num_hosts = len(net.hosts)
++    for sw in net.switches:
++        table = P4MatchActionTable("ipv4_lpm", ["dst_ip"])
++        for i, host in enumerate(net.hosts):
++            table.add_rule(
++                {"dst_ip": host.ip},
++                "forward",
++                {"port": i % 4 + 1},
++                priority=10
++            )
++        total_entries += table.size()
++    print_result("P4_TABLE_ENTRIES", total_entries)
++
++    # Experiment 2: Effective forwarding rate through P4 pipeline
++    link_bw = 1000.0
++    num_switches = 4
++    overhead_per_switch = Switch.FORWARDING_OVERHEAD
++    pipeline_overhead = 0.01  # additional 1% P4 processing overhead per switch
++    effective_bw = link_bw
++    for _ in range(num_switches):
++        effective_bw *= (1 - overhead_per_switch - pipeline_overhead)
++    print_result("P4_FORWARDING_RATE", round(effective_bw, 2))
++
++    # Experiment 3: Counter accuracy verification
++    counter = P4Counter("pkt_counter", 16)
++    num_packets = 500
++    packet_size = 64
++    for i in range(num_packets):
++        counter.increment(i % 16, packet_size)
++    accuracy = round(counter.total_packets() / num_packets, 2)
++    print_result("P4_COUNTER_ACCURACY", accuracy)
++
++    # Experiment 4: Pipeline latency for switch with 3 tables
++    sw = P4Switch("test_sw", program="basic_forward.p4")
++    sw.add_table(P4MatchActionTable("table1", ["dst_ip"]))
++    sw.add_table(P4MatchActionTable("table2", ["src_ip"]))
++    sw.add_table(P4MatchActionTable("table3", ["protocol"]))
++    latency = sw.pipeline_latency_us
++    print_result("P4_PIPELINE_LATENCY", latency)
++
++    # Experiment 5: Multicast group replication
++    group1 = P4MulticastGroup(1, [1, 2, 3, 4])
++    group2 = P4MulticastGroup(2, [2, 3, 4, 5, 6])
++    test_packet = b'\x00' * 64
++    copies1 = group1.replicate(test_packet)
++    copies2 = group2.replicate(test_packet)
++    total_copies = len(copies1) + len(copies2)
++    print_result("P4_MULTICAST_GROUPS", total_copies)
++
++
++if __name__ == "__main__":
++    run_p4_experiments()
+diff --git a/run.sh b/run.sh
+index 9de4bed..c4e5f6a 100755
+--- a/run.sh
++++ b/run.sh
+@@ -4,3 +4,4 @@ cd /workspace
+ python3 -m netsim.experiments.mininet_exp
+ python3 -m netsim.experiments.wifi_exp
+ python3 -m netsim.experiments.containernet_exp
++python3 -m netsim.experiments.p4_exp

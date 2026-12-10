@@ -1,0 +1,94 @@
+id: "mininet"
+title: "A Network in a Laptop: Rapid Prototyping for Software-Defined Networks"
+category: network_simulation
+requirement: |-
+  You are building a Python-based network simulation library (netsim) that models
+  Software-Defined Network emulation on a single machine. The base framework provides
+  graph data structures, packet models, and utility functions.
+
+  Mininet Core Network Emulation.
+
+  Implement the core Mininet network emulation API as a Python simulation. The key
+  contribution of Mininet (Lantz et al., HotNets 2010) is a lightweight approach to
+  emulating SDN networks using processes in network namespaces connected by virtual
+  Ethernet pairs, managed through a Python API.
+
+  Node Classes (netsim/node.py):
+  `Node`: Base class with name, params dict, intfs dict, ip attribute
+  `Host(Node)`: Emulated network host
+  `Switch(Node)`: OpenFlow switch with a class-level FORWARDING_OVERHEAD = 0.02
+    (2% throughput reduction per switch hop)
+  `OVSSwitch(Switch)`: Open vSwitch implementation (inherits Switch)
+  `Controller(Node)`: SDN controller
+
+  Link Classes (netsim/link.py):
+  `Intf`: Network interface with name, node, port, link reference
+  `Link`: Connects two nodes, creates Intf objects on each side, stores bw/delay/loss
+  `TCLink(Link)`: Traffic-controlled link with explicit bw (Mbps), delay (ms), loss (%)
+
+  Topology Classes (netsim/topo.py):
+  `Topo`: Base topology with addHost(), addSwitch(), addLink(), hosts(), switches(), links()
+  `LinearTopo(Topo)`: h1-s1-s2-...-sN-hN (k switches, each with one host)
+  `SingleSwitchTopo(Topo)`: One switch connected to k hosts
+  `TreeTopo(Topo)`: Tree of switches with given depth and fanout, hosts at leaves
+
+  Network Engine (netsim/net.py):
+  `Mininet`: Builds network from Topo, maintains hosts/switches/controllers/links lists
+    and a WeightedGraph for routing
+  `addHost()`, `addSwitch()`, `addController()`, `addLink()`: Add nodes/links
+  `build()`: Build from topology (add controller, switches, hosts, links)
+  `start()`: Assign IPs to hosts using generate_ip()
+  `ping(hosts)`: Compute loss% via shortest-path reachability between all pairs
+  `pingAll()`: Ping all hosts
+  `iperf(hosts)`: Simulate bandwidth measurement between two hosts:
+    find shortest path, compute bottleneck bandwidth, apply 2% overhead per switch
+  `avg_rtt(hosts)`: Average round-trip time (2 * sum of link delays) across all pairs
+
+  Experiment (netsim/experiments/mininet_exp.py):
+  Run these experiments:
+  Step 1: MININET_LINEAR10_NODES: Total nodes (hosts + switches) in LinearTopo(k=10)
+  Step 2: MININET_TREE_HOSTS: Number of hosts in TreeTopo(depth=2, fanout=3)
+  Step 3: MININET_IPERF_5SW: Iperf bandwidth through LinearTopo(k=5) with 1000Mbps links
+  Step 4: MININET_PINGALL_LOSS: Ping loss% in TreeTopo(depth=2, fanout=2)
+  Step 5: MININET_AVG_RTT: Average RTT in LinearTopo(k=4) with 2ms link delay
+
+  Run the following experiments:
+  Experiment 1: MININET_LINEAR10_NODES:
+  What to measure: Total node count in Linear(10)
+  Expected output format: MININET_LINEAR10_NODES: VALUE
+
+  Experiment 2: MININET_TREE_HOSTS:
+  What to measure: Host count in Tree(depth=2, fanout=3)
+  Expected output format: MININET_TREE_HOSTS: VALUE
+
+  Experiment 3: MININET_IPERF_5SW:
+  What to measure: Iperf bandwidth (Mbps) through 5 switches
+  Expected output format: MININET_IPERF_5SW: VALUE
+
+  Experiment 4: MININET_PINGALL_LOSS:
+  What to measure: Ping loss percentage in connected topology
+  Expected output format: MININET_PINGALL_LOSS: VALUE
+
+  Experiment 5: MININET_AVG_RTT:
+  What to measure: Average RTT (ms) across all host pairs
+  Expected output format: MININET_AVG_RTT: VALUE
+
+  Implementation notes:
+  Implement all classes and methods described above
+  Create netsim/experiments/mininet_exp.py with a run_mininet_experiments() function
+  Update run.sh to execute: python3 -m netsim.experiments.mininet_exp
+  Each result line: EXPERIMENT_NAME: VALUE (one per line)
+
+  Work in these files:
+  run.sh
+  Files to create:
+  netsim/node.py
+  netsim/link.py
+  netsim/topo.py
+  netsim/net.py
+  netsim/experiments/mininet_exp.py
+
+  The implementation should satisfy:
+  LinearTopo, TreeTopo, SingleSwitchTopo classes exist
+  Mininet class with ping, iperf, avg_rtt methods
+  All 5 experiment values printed to stdout

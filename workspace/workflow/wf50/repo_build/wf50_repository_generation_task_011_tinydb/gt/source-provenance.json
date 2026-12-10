@@ -1,0 +1,19 @@
+{
+  "benchmark": "NL2Repo",
+  "source_id": "tinydb",
+  "source_revision": "781a1da1ee41fb8edb0bed22f586d69111610edf",
+  "source_url": "https://github.com/multimodal-art-projection/NL2RepoBench/blob/781a1da1ee41fb8edb0bed22f586d69111610edf/test_files/tinydb/start.md",
+  "original_instruction_sha256": "77df3249f296f9e1f525393db2db15cc67ffeddbdc7936f10382508ace1643a4",
+  "conversion": "original instructions and native checks retained; project paths transported to results/project",
+  "material_sha256": {
+    "exec/instructions/runtime.md": "0af3edcff12a8d08ef1c402d9a1aab6168f07db28a56aede288e622b34fa946d",
+    "exec/instructions/source.md": "989c17d0e744ef967064495d8bcf0013648027574c94d49f2b4315af4e24a26a",
+    "exec/prepare.py": "83f3e9a52d57420dd6a32493eb8d66c461af54e17ab89b42823faad0fe43439f",
+    "gt/grader.py": "05064499a17718885d2a2084f2499701b4f47de04ceac4a64faedd1bbd5aed5d",
+    "gt/native.py": "d980f0e7ac1ef0d1d0673e800553955d200b8e7a6aefebacbc9cea44d2f0513f",
+    "gt/original-instruction.md": "77df3249f296f9e1f525393db2db15cc67ffeddbdc7936f10382508ace1643a4",
+    "gt/upstream/test_case_count.txt": "fc56dbc6d4652b315b86b71c8d688c1ccdea9c5f1fd07763d2659fde2e2fc49a",
+    "gt/upstream/test_commands.json": "3bd822b96ae432d75e8a3d09a40c856f17f3164f200f1eb0fee6b684be49ace9",
+    "gt/upstream/test_files.json": "af7f0b2bd342822f2fa8e6a9fda610570f911f30d3108379ea4184c0866727c3"
+  }
+}

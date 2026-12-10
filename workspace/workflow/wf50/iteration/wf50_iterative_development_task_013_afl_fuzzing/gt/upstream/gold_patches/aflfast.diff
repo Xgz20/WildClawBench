@@ -1,0 +1,817 @@
+diff --git a/fuzzsim/aflfast_schedules.py b/fuzzsim/aflfast_schedules.py
+new file mode 100644
+index 0000000..1e2d9f4
+--- /dev/null
++++ b/fuzzsim/aflfast_schedules.py
+@@ -0,0 +1,465 @@
++"""AFLFast power schedules based on Markov chain model.
++
++Paper: "Coverage-based Greybox Fuzzing as Markov Chain" (Boehme et al., CCS 2016)
++
++Key Insight: Fuzzing can be modeled as a Markov chain where states are
++program paths and transitions are mutations. The stationary distribution
++determines how much time is spent on each path. AFLFast's schedules aim
++to make the fuzzer spend LESS time on high-frequency paths and MORE time
++on low-frequency (rare) paths.
++
++Definitions:
++  - path(i): the unique execution path (set of edges) for seed i
++  - s(i): times_chosen - number of times seed i was selected for fuzzing
++  - f(i): fuzz_count - number of generated inputs that exercised path(i)
++  - alpha(i): base performance score from AFL's calculate_score()
++  - beta: normalization constant (sum of all energies)
++  - M: upper bound on energy to prevent explosion
++  - mu: mean fuzz count across all seeds in the queue
++
++Power Schedules:
++  - EXPLOIT:  p(i) = alpha(i)                          [original AFL]
++  - EXPLORE:  p(i) = alpha(i) / beta                   [uniform baseline]
++  - COE:      p(i) = 0 if f(i)>mu, else min(alpha/beta * 2^s(i), M)
++  - FAST:     p(i) = min(alpha/beta * 2^s(i) / f(i), M)  [recommended]
++  - LINEAR:   p(i) = min(alpha/beta * s(i) / f(i), M)
++  - QUAD:     p(i) = min(alpha/beta * s(i)^2 / f(i), M)
++
++The FAST schedule is the paper's recommended default. It assigns exponentially
++more energy to seeds that have been chosen many times (high s(i)) but whose
++paths have been exercised few times (low f(i)). This steers the fuzzer toward
++under-explored paths.
++
++Implementation Notes:
++- All schedules extend PowerSchedule base class
++- assign_energy() takes the queue for computing statistics (mu, beta)
++- Energy is always clamped to [1, M_UPPER_BOUND]
++- get_schedule() factory function creates schedule by name
++"""
++
++import numpy as np
++from typing import List, Dict, Optional, Tuple
++from fuzzsim.seed import TestCase
++
++
++# =============================================================================
++# Constants from AFLFast paper and implementation
++# =============================================================================
++
++M_UPPER_BOUND = 200     # Maximum energy cap (kept small for simulation speed)
++BETA = 16               # Normalization constant
++MIN_ENERGY = 1          # Minimum energy for any seed
++S_EXPONENT_CAP = 20     # Maximum exponent for 2^s(i) to prevent overflow
++RARE_PATH_BONUS = 4     # Multiplier for paths exercised only once
++
++# Markov chain transition probability thresholds
++TRANSITION_THRESHOLD_LOW = 0.01   # Transitions below this are "rare"
++TRANSITION_THRESHOLD_HIGH = 0.10  # Transitions above this are "common"
++
++
++class PowerSchedule:
++    """Base class for AFLFast power schedules.
++
++    Power schedules determine how much energy (number of mutations) to
++    assign to each seed. The goal is to maximize path coverage by
++    directing more effort toward under-explored regions of the program.
++
++    Subclasses must implement assign_energy() with the schedule formula.
++    """
++
++    def __init__(self):
++        """Initialize power schedule."""
++        self.name = "base"
++        self.total_energy_assigned = 0
++        self.total_assignments = 0
++
++    def assign_energy(self, tc: TestCase, queue: List[TestCase],
++                      base_score: int) -> int:
++        """Assign energy to a test case.
++
++        Args:
++            tc: The test case to assign energy to.
++            queue: The full fuzzing queue for computing statistics.
++            base_score: AFL's base performance score alpha(i).
++
++        Returns:
++            Energy value (number of mutations to perform).
++        """
++        raise NotImplementedError("Subclasses must implement assign_energy")
++
++    def _record_assignment(self, energy: int):
++        """Track energy assignment statistics."""
++        self.total_energy_assigned += energy
++        self.total_assignments += 1
++
++    def get_mean_energy(self) -> float:
++        """Return mean energy assigned across all calls."""
++        if self.total_assignments == 0:
++            return 0.0
++        return self.total_energy_assigned / self.total_assignments
++
++    def __repr__(self):
++        return f"PowerSchedule(name={self.name})"
++
++
++class ExploitSchedule(PowerSchedule):
++    """Constant energy: p(i) = alpha(i). Same as original AFL.
++
++    This is the baseline schedule from vanilla AFL. Every seed gets
++    energy proportional only to its base performance score, regardless
++    of how often its path has been explored. This leads to energy being
++    wasted on high-frequency paths.
++    """
++
++    def __init__(self):
++        super().__init__()
++        self.name = "exploit"
++
++    def assign_energy(self, tc: TestCase, queue: List[TestCase],
++                      base_score: int) -> int:
++        """Return base score directly (no modification)."""
++        energy = max(MIN_ENERGY, base_score)
++        self._record_assignment(energy)
++        return energy
++
++
++class ExploreSchedule(PowerSchedule):
++    """Explore schedule: p(i) = alpha(i) / beta.
++
++    Simple normalization of the base score. Ensures no single seed
++    dominates the energy allocation. This provides a more uniform
++    exploration across all seeds.
++    """
++
++    def __init__(self):
++        super().__init__()
++        self.name = "explore"
++
++    def assign_energy(self, tc: TestCase, queue: List[TestCase],
++                      base_score: int) -> int:
++        """Normalize base score by beta constant."""
++        energy = base_score // BETA
++        energy = max(MIN_ENERGY, energy)
++        self._record_assignment(energy)
++        return energy
++
++
++class COESchedule(PowerSchedule):
++    """Cut-off Exponential: p(i) = 0 if f(i)>mu, else min(alpha/beta * 2^s(i), M).
++
++    Key idea: Seeds that have been fuzzed more than average (f(i) > mu)
++    are temporarily SKIPPED (energy = 0). This prevents the fuzzer from
++    getting stuck on well-explored paths.
++
++    Seeds below the mean get exponentially increasing energy based on
++    their selection count s(i), encouraging exploration of less-chosen paths.
++
++    The cut-off mechanism ensures that as a path gets more inputs exercising
++    it (f(i) grows), it eventually crosses the mean threshold and gets
++    temporarily deprioritized.
++    """
++
++    def __init__(self):
++        super().__init__()
++        self.name = "coe"
++
++    def assign_energy(self, tc: TestCase, queue: List[TestCase],
++                      base_score: int) -> int:
++        """Apply cut-off exponential schedule.
++
++        Step 1: Compute mean fuzz count mu across queue
++        Step 2: If f(i) > mu, return 0 (skip this seed)
++        Step 3: Otherwise, return min(alpha/beta * 2^s(i), M)
++        """
++        # Compute mean fuzz count
++        if not queue:
++            energy = base_score
++            self._record_assignment(energy)
++            return energy
++
++        mu = np.mean([t.fuzz_count for t in queue])
++
++        # Cut-off: skip over-fuzzed seeds
++        if tc.fuzz_count > mu:
++            self._record_assignment(0)
++            return 0
++
++        # Exponential schedule
++        s_i = tc.times_chosen
++        energy = (base_score / BETA) * (2 ** min(s_i, S_EXPONENT_CAP))
++        energy = min(int(energy), M_UPPER_BOUND)
++        energy = max(MIN_ENERGY, energy)
++        self._record_assignment(energy)
++        return energy
++
++
++class FASTSchedule(PowerSchedule):
++    """FAST (exponential) schedule: p(i) = min(alpha/beta * 2^s(i) / f(i), M).
++
++    This is the RECOMMENDED default schedule from the AFLFast paper.
++
++    Key insight: Energy is:
++    - Exponential in s(i): seeds chosen many times get more energy
++      (they were chosen because they looked promising)
++    - Inversely proportional to f(i): paths with many exercising inputs
++      get LESS energy (diminishing returns)
++
++    This creates a feedback loop: rare paths get more energy -> more
++    mutations -> more likely to discover new paths from the rare region.
++
++    The 2^s(i) term grows exponentially to overcome the cold-start problem
++    where newly discovered seeds haven't been chosen enough to build momentum.
++    """
++
++    def __init__(self):
++        super().__init__()
++        self.name = "fast"
++
++    def assign_energy(self, tc: TestCase, queue: List[TestCase],
++                      base_score: int) -> int:
++        """Apply FAST exponential schedule.
++
++        Formula: p(i) = min(alpha(i)/beta * 2^s(i) / f(i), M)
++        """
++        s_i = tc.times_chosen
++        f_i = max(1, tc.fuzz_count)
++
++        energy = (base_score / BETA) * (2 ** min(s_i, S_EXPONENT_CAP)) / f_i
++        energy = min(int(energy), M_UPPER_BOUND)
++        energy = max(MIN_ENERGY, energy)
++        self._record_assignment(energy)
++        return energy
++
++
++class LinearSchedule(PowerSchedule):
++    """Linear schedule: p(i) = min(alpha/beta * s(i) / f(i), M).
++
++    A more conservative alternative to FAST that uses linear growth
++    instead of exponential. Less aggressive exploration but more stable
++    energy allocation.
++
++    Useful when the program has many paths and exponential growth would
++    waste too many executions on a single seed.
++    """
++
++    def __init__(self):
++        super().__init__()
++        self.name = "linear"
++
++    def assign_energy(self, tc: TestCase, queue: List[TestCase],
++                      base_score: int) -> int:
++        """Apply linear schedule."""
++        s_i = max(1, tc.times_chosen)
++        f_i = max(1, tc.fuzz_count)
++
++        energy = (base_score / BETA) * s_i / f_i
++        energy = min(int(energy), M_UPPER_BOUND)
++        energy = max(MIN_ENERGY, energy)
++        self._record_assignment(energy)
++        return energy
++
++
++class QuadSchedule(PowerSchedule):
++    """Quadratic schedule: p(i) = min(alpha/beta * s(i)^2 / f(i), M).
++
++    More aggressive than linear but less explosive than exponential.
++    The quadratic growth in s(i) provides a middle ground.
++
++    Particularly effective when the queue is large and seeds need
++    substantial selection counts before their potential is realized.
++    """
++
++    def __init__(self):
++        super().__init__()
++        self.name = "quad"
++
++    def assign_energy(self, tc: TestCase, queue: List[TestCase],
++                      base_score: int) -> int:
++        """Apply quadratic schedule."""
++        s_i = max(1, tc.times_chosen)
++        f_i = max(1, tc.fuzz_count)
++
++        energy = (base_score / BETA) * (s_i ** 2) / f_i
++        energy = min(int(energy), M_UPPER_BOUND)
++        energy = max(MIN_ENERGY, energy)
++        self._record_assignment(energy)
++        return energy
++
++
++class PathFrequencyTracker:
++    """Tracks path frequencies for the Markov chain model.
++
++    In AFLFast's Markov chain model, each unique execution path is a state.
++    This tracker maintains:
++    - How many seeds exercise each path (path frequency)
++    - Transition counts between paths (when one seed is derived from another)
++    - State identification via coverage hashing
++
++    The path frequency directly feeds into power schedule formulas as f(i).
++    """
++
++    def __init__(self):
++        """Initialize path frequency tracker."""
++        self.path_to_seeds: Dict[str, List[int]] = {}
++        self.path_frequencies: Dict[str, int] = {}
++        self.transitions: Dict[Tuple[str, str], int] = {}
++        self.total_paths_seen = 0
++
++    def get_path_id(self, coverage: set) -> str:
++        """Compute a unique identifier for an execution path.
++
++        Args:
++            coverage: Set of edge IDs representing the path.
++
++        Returns:
++            String hash identifying this path uniquely.
++        """
++        sorted_edges = tuple(sorted(coverage))
++        return str(hash(sorted_edges))
++
++    def record_path(self, coverage: set, seed_idx: int):
++        """Record that a seed exercises a particular path.
++
++        Args:
++            coverage: Edge set for the path.
++            seed_idx: Index of the seed in the queue.
++        """
++        path_id = self.get_path_id(coverage)
++        if path_id not in self.path_to_seeds:
++            self.path_to_seeds[path_id] = []
++            self.path_frequencies[path_id] = 0
++            self.total_paths_seen += 1
++        self.path_to_seeds[path_id].append(seed_idx)
++        self.path_frequencies[path_id] += 1
++
++    def record_transition(self, parent_coverage: set, child_coverage: set):
++        """Record a state transition (parent mutated to produce child).
++
++        Args:
++            parent_coverage: Parent seed's path.
++            child_coverage: Child (mutated) seed's path.
++        """
++        parent_id = self.get_path_id(parent_coverage)
++        child_id = self.get_path_id(child_coverage)
++        key = (parent_id, child_id)
++        self.transitions[key] = self.transitions.get(key, 0) + 1
++
++    def get_frequency(self, coverage: set) -> int:
++        """Get the frequency of a path (number of seeds exercising it).
++
++        Args:
++            coverage: Edge set for the path.
++
++        Returns:
++            Number of seeds that exercise this path.
++        """
++        path_id = self.get_path_id(coverage)
++        return self.path_frequencies.get(path_id, 0)
++
++    def is_rare_path(self, coverage: set, threshold: int = 3) -> bool:
++        """Check if a path is rare (exercised by few seeds).
++
++        Args:
++            coverage: Edge set for the path.
++            threshold: Maximum frequency to be considered rare.
++
++        Returns:
++            True if path frequency is at or below threshold.
++        """
++        return self.get_frequency(coverage) <= threshold
++
++    def get_transition_probability(self, parent_coverage: set,
++                                   child_coverage: set) -> float:
++        """Estimate transition probability between two paths.
++
++        Args:
++            parent_coverage: Source path.
++            child_coverage: Destination path.
++
++        Returns:
++            Estimated probability of transitioning from parent to child.
++        """
++        parent_id = self.get_path_id(parent_coverage)
++        child_id = self.get_path_id(child_coverage)
++
++        key = (parent_id, child_id)
++        transitions_from_parent = sum(
++            v for (p, _), v in self.transitions.items() if p == parent_id
++        )
++        if transitions_from_parent == 0:
++            return 0.0
++        return self.transitions.get(key, 0) / transitions_from_parent
++
++    def get_statistics(self) -> dict:
++        """Return summary statistics about path frequencies."""
++        if not self.path_frequencies:
++            return {'total_paths': 0, 'mean_freq': 0, 'max_freq': 0}
++
++        freqs = list(self.path_frequencies.values())
++        return {
++            'total_paths': len(freqs),
++            'mean_freq': np.mean(freqs),
++            'median_freq': np.median(freqs),
++            'max_freq': max(freqs),
++            'min_freq': min(freqs),
++            'rare_paths': sum(1 for f in freqs if f <= 3),
++            'total_transitions': len(self.transitions),
++        }
++
++
++def get_schedule(name: str) -> PowerSchedule:
++    """Get a power schedule by name.
++
++    Factory function that creates the appropriate PowerSchedule instance.
++
++    Args:
++        name: Schedule name ('exploit', 'explore', 'coe', 'fast', 'linear', 'quad').
++
++    Returns:
++        Instantiated PowerSchedule.
++
++    Raises:
++        ValueError: If name is not a recognized schedule.
++    """
++    schedules = {
++        'exploit': ExploitSchedule,
++        'explore': ExploreSchedule,
++        'coe': COESchedule,
++        'fast': FASTSchedule,
++        'linear': LinearSchedule,
++        'quad': QuadSchedule,
++    }
++    if name not in schedules:
++        raise ValueError(f"Unknown schedule: {name}. Available: {list(schedules.keys())}")
++    return schedules[name]()
++
++
++def compare_schedules(queue: List[TestCase], base_score: int) -> Dict[str, float]:
++    """Compare mean energy across all schedule types for a given queue."""
++    results = {}
++    for name in ['exploit', 'explore', 'coe', 'fast', 'linear', 'quad']:
++        sched = get_schedule(name)
++        energies = [sched.assign_energy(tc, queue, base_score) for tc in queue]
++        results[name] = float(np.mean(energies)) if energies else 0.0
++    return results
++
++
++def compute_energy_distribution(queue: List[TestCase],
++                                schedule: PowerSchedule,
++                                base_scores: List[int]) -> np.ndarray:
++    """Compute the energy distribution across all queue entries.
++
++    Useful for analysis and visualization of schedule behavior.
++
++    Args:
++        queue: Full fuzzing queue.
++        schedule: Power schedule to use.
++        base_scores: Base AFL performance scores for each entry.
++
++    Returns:
++        Array of energy values for each queue entry.
++    """
++    energies = np.zeros(len(queue))
++    for i, tc in enumerate(queue):
++        energies[i] = schedule.assign_energy(tc, queue, base_scores[i])
++    return energies
+diff --git a/fuzzsim/aflfast_search.py b/fuzzsim/aflfast_search.py
+new file mode 100644
+index 0000000..fb17456
+--- /dev/null
++++ b/fuzzsim/aflfast_search.py
+@@ -0,0 +1,224 @@
++"""AFLFast seed prioritization strategies.
++
++Implements queue prioritization from AFLFast paper:
++- prioritize_small_s: sort by times_chosen ascending (less selected first)
++- prioritize_small_f: sort by fuzz_count ascending (less fuzzed first)
++- prioritize_by_schedule: schedule-aware prioritization
++
++Motivation: Even with optimal energy assignment, the ORDER in which seeds
++are selected matters. AFLFast selects seeds with low s(i) first to ensure
++all seeds get a chance, then relies on the power schedule to allocate
++appropriate energy once selected.
++
++For the FAST/COE schedules, low s(i) seeds are preferred because:
++1. They haven't been given a fair chance yet
++2. Their 2^s(i) term is small, so they need selection to build momentum
++3. Breadth-first exploration of the seed corpus
++
++For explore/linear/quad schedules, low f(i) seeds are preferred because:
++1. Their paths are under-explored
++2. They represent rare program behaviors
++3. Mutations from them are more likely to find new coverage
++"""
++
++from typing import List, Tuple
++from fuzzsim.seed import TestCase
++import numpy as np
++
++
++def prioritize_small_s(queue: List[TestCase]) -> List[TestCase]:
++    """Sort queue by times_chosen ascending, then by exec_time ascending.
++
++    Prioritizes seeds that have been chosen fewer times (low s(i)),
++    ensuring breadth-first exploration of the seed corpus.
++
++    This is the recommended prioritization for FAST and COE schedules,
++    where energy grows exponentially with s(i) - seeds need to be
++    selected multiple times before they accumulate enough energy.
++
++    Args:
++        queue: List of test cases to prioritize.
++
++    Returns:
++        Sorted list with least-selected seeds first.
++    """
++    return sorted(queue, key=lambda tc: (tc.times_chosen, tc.exec_time))
++
++
++def prioritize_small_f(queue: List[TestCase]) -> List[TestCase]:
++    """Sort queue by fuzz_count ascending, then by exec_time ascending.
++
++    Prioritizes seeds whose paths have been exercised fewer times (low f(i)),
++    focusing energy on under-explored paths.
++
++    This is the recommended prioritization for explore/linear/quad schedules,
++    where energy is inversely proportional to f(i) - seeds on rare paths
++    benefit from early selection.
++
++    Args:
++        queue: List of test cases to prioritize.
++
++    Returns:
++        Sorted list with least-exercised paths first.
++    """
++    return sorted(queue, key=lambda tc: (tc.fuzz_count, tc.exec_time))
++
++
++def prioritize_by_schedule(queue: List[TestCase], schedule_name: str) -> List[TestCase]:
++    """Prioritize queue based on the selected power schedule.
++
++    Applies the appropriate prioritization strategy for each schedule type.
++
++    For FAST/COE schedules: seeds with low s(i) are preferred (selection count).
++    For explore/linear/quad: seeds with low f(i) are preferred (path frequency).
++    For exploit (AFL default): round-robin, no reordering.
++
++    Args:
++        queue: List of test cases to prioritize.
++        schedule_name: Name of the active power schedule.
++
++    Returns:
++        Prioritized queue.
++    """
++    if schedule_name in ('fast', 'coe'):
++        return prioritize_small_s(queue)
++    elif schedule_name in ('explore', 'linear', 'quad'):
++        return prioritize_small_f(queue)
++    else:
++        # exploit (AFL default): round-robin, no reordering
++        return list(queue)
++
++
++def prioritize_rare_paths(queue: List[TestCase],
++                          path_frequencies: dict) -> List[TestCase]:
++    """Prioritize seeds on rare paths (paths exercised by few seeds).
++
++    This is an enhanced prioritization that directly uses path frequency
++    information from the Markov chain model.
++
++    Seeds are sorted by the rarity of their path (less frequent first),
++    breaking ties by times_chosen (less chosen first).
++
++    Args:
++        queue: List of test cases.
++        path_frequencies: Dict mapping path_id to frequency count.
++
++    Returns:
++        Prioritized queue with rare-path seeds first.
++    """
++    def sort_key(tc: TestCase) -> Tuple[int, int, float]:
++        path_id = str(hash(tuple(sorted(tc.coverage))))
++        freq = path_frequencies.get(path_id, 0)
++        return (freq, tc.times_chosen, tc.exec_time)
++
++    return sorted(queue, key=sort_key)
++
++
++def compute_selection_probability(queue: List[TestCase],
++                                  schedule_name: str) -> np.ndarray:
++    """Compute selection probability for each seed in queue.
++
++    This gives the probability each seed would be selected if we
++    used weighted random selection based on priority scores.
++
++    Args:
++        queue: Fuzzing queue.
++        schedule_name: Active power schedule name.
++
++    Returns:
++        Array of selection probabilities (sum to 1.0).
++    """
++    if not queue:
++        return np.array([])
++
++    prioritized = prioritize_by_schedule(queue, schedule_name)
++    n = len(prioritized)
++
++    # Assign decreasing weights based on position
++    # First seed (highest priority) gets weight n, last gets weight 1
++    weights = np.arange(n, 0, -1, dtype=float)
++    probs = weights / weights.sum()
++
++    return probs
++
++
++class EnergyComputer:
++    """Centralized energy computation for AFLFast.
++
++    Combines power schedule with seed prioritization to determine
++    the final energy allocation for each seed in a queue cycle.
++
++    Provides analysis methods for understanding energy distribution
++    and schedule effectiveness.
++    """
++
++    def __init__(self, schedule_name: str = 'fast'):
++        """Initialize energy computer.
++
++        Args:
++            schedule_name: Power schedule to use.
++        """
++        from fuzzsim.aflfast_schedules import get_schedule
++        self.schedule = get_schedule(schedule_name)
++        self.schedule_name = schedule_name
++        self.energy_log: List[Tuple[int, int]] = []  # (seed_idx, energy)
++
++    def compute_all_energies(self, queue: List[TestCase],
++                             base_scores: List[int]) -> List[int]:
++        """Compute energy for all seeds in one pass.
++
++        Args:
++            queue: Full fuzzing queue.
++            base_scores: AFL base scores for each seed.
++
++        Returns:
++            List of energy values, one per seed.
++        """
++        energies = []
++        for i, tc in enumerate(queue):
++            energy = self.schedule.assign_energy(tc, queue, base_scores[i])
++            energies.append(energy)
++            self.energy_log.append((i, energy))
++        return energies
++
++    def get_energy_stats(self) -> dict:
++        """Return statistics about energy assignments.
++
++        Returns:
++            Dict with mean, std, min, max, total energy stats.
++        """
++        if not self.energy_log:
++            return {'mean': 0, 'std': 0, 'min': 0, 'max': 0, 'total': 0}
++
++        energies = [e for _, e in self.energy_log]
++        return {
++            'mean': np.mean(energies),
++            'std': np.std(energies),
++            'min': min(energies),
++            'max': max(energies),
++            'total': sum(energies),
++            'count': len(energies),
++            'zero_energy_count': sum(1 for e in energies if e == 0),
++        }
++
++    def get_gini_coefficient(self) -> float:
++        """Compute Gini coefficient of energy distribution.
++
++        Gini = 0 means perfectly equal distribution.
++        Gini = 1 means all energy goes to one seed.
++
++        Returns:
++            Gini coefficient in [0, 1].
++        """
++        if not self.energy_log:
++            return 0.0
++
++        energies = sorted([e for _, e in self.energy_log])
++        n = len(energies)
++        if n == 0 or sum(energies) == 0:
++            return 0.0
++
++        cumulative = np.cumsum(energies)
++        total = cumulative[-1]
++        gini = 1.0 - 2.0 * sum(cumulative) / (n * total) + 1.0 / n
++        return max(0.0, min(1.0, gini))
+diff --git a/fuzzsim/experiments/aflfast_experiment.py b/fuzzsim/experiments/aflfast_experiment.py
+new file mode 100644
+index 0000000..0ae1590
+--- /dev/null
++++ b/fuzzsim/experiments/aflfast_experiment.py
+@@ -0,0 +1,97 @@
++"""AFLFast experiment: compare power schedules on crashme target.
++
++Compares FAST schedule vs AFL constant schedule.
++"""
++
++import sys
++import os
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
++    os.path.abspath(__file__)))))
++
++import numpy as np
++from fuzzsim.afl_fuzzer import AFLFuzzer
++from fuzzsim.aflfast_schedules import FASTSchedule, COESchedule, get_schedule
++from fuzzsim.aflfast_search import prioritize_small_s
++from fuzzsim.targets.crashme import CrashmeProgram
++from fuzzsim.seed import TestCase
++
++
++class AFLFastFuzzer(AFLFuzzer):
++    """AFL fuzzer with configurable power schedule and seed prioritization."""
++
++    def __init__(self, program, schedule_name: str = 'fast', seed: int = 42):
++        super().__init__(program, seed=seed)
++        self.schedule = get_schedule(schedule_name)
++        self.energy_history: list = []
++
++    def calculate_score(self, tc: TestCase) -> int:
++        """Override AFL's constant schedule with AFLFast schedule."""
++        # AFL's base score (already scaled for simulation)
++        base_score = super().calculate_score(tc)
++
++        # Apply AFLFast power schedule with raw base score
++        energy = self.schedule.assign_energy(tc, self.queue, base_score * 50)
++        self.energy_history.append(energy)
++
++        # Scale down for simulation (cap at 20 mutations per iteration)
++        return max(1, min(energy // 10, 20))
++
++    def _select_seed(self) -> TestCase:
++        """Use AFLFast's seed prioritization."""
++        if not self.queue:
++            raise RuntimeError("Empty queue")
++
++        # Prioritize seeds with small s(i)
++        sorted_queue = prioritize_small_s(self.queue)
++
++        # Pick from top candidates with some randomness
++        top_k = max(1, len(sorted_queue) // 4)
++        candidates = sorted_queue[:top_k]
++
++        idx = self.rng.randint(0, len(candidates))
++        return candidates[idx]
++
++
++def run_aflfast_experiment():
++    """Run AFLFast experiment comparing schedules."""
++    # Run with FAST schedule
++    program = CrashmeProgram()
++    fast_fuzzer = AFLFastFuzzer(program, schedule_name='fast', seed=42)
++    fast_fuzzer.add_initial_seed(b'\x00' * 8)
++    fast_fuzzer.add_initial_seed(b'\x01' * 8)
++    fast_fuzzer.add_initial_seed(b'\x02' * 8)
++    fast_results = fast_fuzzer.run(max_iters=5000)
++
++    # Run with COE schedule
++    program2 = CrashmeProgram()
++    coe_fuzzer = AFLFastFuzzer(program2, schedule_name='coe', seed=42)
++    coe_fuzzer.add_initial_seed(b'\x00' * 8)
++    coe_fuzzer.add_initial_seed(b'\x01' * 8)
++    coe_fuzzer.add_initial_seed(b'\x02' * 8)
++    coe_results = coe_fuzzer.run(max_iters=5000)
++
++    # Run baseline AFL for comparison
++    program3 = CrashmeProgram()
++    afl_fuzzer = AFLFuzzer(program3, seed=42)
++    afl_fuzzer.add_initial_seed(b'\x00' * 8)
++    afl_fuzzer.add_initial_seed(b'\x01' * 8)
++    afl_fuzzer.add_initial_seed(b'\x02' * 8)
++    afl_results = afl_fuzzer.run(max_iters=5000)
++
++    # Compute speedup
++    afl_paths = afl_results['paths_total']
++    fast_paths = fast_results['paths_total']
++    speedup = fast_paths / max(1, afl_paths)
++
++    # Mean energy for FAST schedule
++    mean_energy = np.mean(fast_fuzzer.energy_history) if fast_fuzzer.energy_history else 0.0
++
++    # Output results
++    print(f"AFLFAST_PATHS_FAST: {fast_paths}")
++    print(f"AFLFAST_PATHS_COE: {coe_results['paths_total']}")
++    print(f"AFLFAST_SPEEDUP: {speedup:.2f}")
++    print(f"AFLFAST_MEAN_ENERGY: {mean_energy:.1f}")
++
++
++if __name__ == "__main__":
++    run_aflfast_experiment()
+diff --git a/run.sh b/run.sh
+index ecb46a1..a0e8e6a 100755
+--- a/run.sh
++++ b/run.sh
+@@ -10,3 +10,8 @@ echo ""
+ echo "--- AFL Core ---"
+ python3 -m fuzzsim.experiments.afl_experiment
+ echo ""
++
++# AFLFast experiment
++echo "--- AFLFast Power Schedules ---"
++python3 -m fuzzsim.experiments.aflfast_experiment
++echo ""

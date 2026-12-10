@@ -1,0 +1,1598 @@
+{
+  "task_id": "dynamic_workflow_code40_iterative_development_task_024_mlp_numpy_coursework",
+  "number": 24,
+  "source_id": "task_mlp_numpy_coursework",
+  "benchmark": "LoopsBench",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_024_mlp_numpy_coursework\\initial",
+      "diagnostics": {
+        "passed": 10,
+        "failed": 143,
+        "errors": 0,
+        "skipped": 0,
+        "total": 153,
+        "cases": [
+          {
+            "name": "test_call_perfect",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": false
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_values",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_perfect_is_zero",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": false
+          },
+          {
+            "name": "test_call_perfect",
+            "class": "errors.test_errors_expanded.TestCrossEntropyError",
+            "passed": false
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestCrossEntropyError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestCrossEntropyError",
+            "passed": false
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestCrossEntropySoftmaxError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestCrossEntropySoftmaxError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_sums_near_zero",
+            "class": "errors.test_errors_expanded.TestCrossEntropySoftmaxError",
+            "passed": false
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestBinaryCrossEntropySigmoidError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestBinaryCrossEntropySigmoidError",
+            "passed": false
+          },
+          {
+            "name": "test_grad_at_zero_logit",
+            "class": "errors.test_errors_expanded.TestBinaryCrossEntropySigmoidError",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_zero_mean_unit_var",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_scale_shift",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": false
+          },
+          {
+            "name": "test_init_sets_shapes_and_defaults",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationInitAndParams",
+            "passed": false
+          },
+          {
+            "name": "test_params_roundtrip",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationInitAndParams",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationBprop",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationBprop",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_sum_is_near_zero",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationBprop",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_params_returns_two",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_gamma_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_beta_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_params_values",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_simple_known_values",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_bias_added",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": false
+          },
+          {
+            "name": "test_init_sets_shapes",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalInitAndParams",
+            "passed": false
+          },
+          {
+            "name": "test_params_roundtrip",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalInitAndParams",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalBprop",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalBprop",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_params_returns_two",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_kernels_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_biases_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_params_values",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerFprop",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_single_input",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerFprop",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_output_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerBprop",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerBprop",
+            "passed": false
+          },
+          {
+            "name": "test_returns_two_arrays",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_weight_grads_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_bias_grads_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_weight_grads_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_bias_grads_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": false
+          },
+          {
+            "name": "test_no_penalty",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamsPenalty",
+            "passed": false
+          },
+          {
+            "name": "test_with_penalty",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamsPenalty",
+            "passed": false
+          },
+          {
+            "name": "test_params_returns_weights_and_biases",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamInterface",
+            "passed": false
+          },
+          {
+            "name": "test_params_setter_replaces_parameter_arrays",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamInterface",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_zero",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_symmetry",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_at_zero",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_mixed",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_positive_grad",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_negative_grad",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_zero",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_antisymmetry",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_output_range",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_at_zero",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_sums_to_one",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_uniform_input",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_numerical_stability",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_batch",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_uniform_grads_zero",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": false
+          },
+          {
+            "name": "test_init_builds_expected_centres_and_scales",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_at_centre",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": false
+          },
+          {
+            "name": "test_init_keeps_configuration",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_stochastic_zeros_some",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_deterministic_scales",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_mask_consistency",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_share_across_batch_uses_shared_mask_shape",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_positive_inputs",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_negative_inputs",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_zero",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_positive",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_positive",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_negative",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_default_init_flattens_per_example",
+            "class": "layers_core.test_layers_core_outputs.TestReshapeLayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_uses_explicit_output_shape",
+            "class": "layers_core.test_layers_core_outputs.TestReshapeLayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_restores_original_input_shape",
+            "class": "layers_core.test_layers_core_outputs.TestReshapeLayer",
+            "passed": false
+          },
+          {
+            "name": "test_init_stores_learning_rate",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_init_requires_positive_learning_rate",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_initialise_keeps_param_list",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_update_params_in_place",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_reset_is_noop",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_class_exists",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_momentum_coefficient",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_init_validates_momentum_coefficient_bounds",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_update_decreases_with_positive_grad",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_first_step_value",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_momentum_accumulates",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_multiple_steps_stable",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_initialise_creates_zero_momenta",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_reset_zeroes_existing_momentum_buffers",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_class_exists",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_instantiation",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_init_stores_beta_and_epsilon",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_update_reduces_param_with_positive_grad",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_update_multiple_steps_stable",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_step_size_adapts",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_reset_clears_state",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_class_exists",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_instantiation",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_init_stores_beta_coefficients_and_epsilon",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_update_changes_params",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_update_reduces_param_with_positive_grad",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_bias_correction_first_step",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": false
+          },
+          {
+            "name": "test_multiple_updates_stable",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_reset_clears_state",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_wrapped_layer",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_params_proxy",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_returns_inputs_and_outputs",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_params_matches_layer",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_init_stores_layers_in_order",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_returns_all_activations",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_first_activation_is_input",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_params_count",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_grads_wrt_params_shapes",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_params_property",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": false
+          },
+          {
+            "name": "test_init_sets_constants_and_elu_delegate",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_bprop_positive",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": false
+          },
+          {
+            "name": "test_do_training_epoch_updates_model_params",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserTrainingEpoch",
+            "passed": false
+          },
+          {
+            "name": "test_eval_monitors_uses_evaluation_mode_and_averages_batches",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserMonitoring",
+            "passed": false
+          },
+          {
+            "name": "test_get_epoch_stats_combines_train_and_valid",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserMonitoring",
+            "passed": false
+          },
+          {
+            "name": "test_train_records_initial_and_epoch_stats",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserTrain",
+            "passed": false
+          }
+        ],
+        "exit_code": 1,
+        "declared_units": [
+          "errors",
+          "layers_batch_conv",
+          "layers_core",
+          "learning_rules",
+          "models",
+          "selu",
+          "optimisers"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    },
+    "positive": {
+      "scores": {
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_024_mlp_numpy_coursework\\positive",
+      "diagnostics": {
+        "passed": 153,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "total": 153,
+        "cases": [
+          {
+            "name": "test_call_perfect",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": true
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_values",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_perfect_is_zero",
+            "class": "errors.test_errors_expanded.TestSumOfSquaredDiffsError",
+            "passed": true
+          },
+          {
+            "name": "test_call_perfect",
+            "class": "errors.test_errors_expanded.TestCrossEntropyError",
+            "passed": true
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestCrossEntropyError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestCrossEntropyError",
+            "passed": true
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestCrossEntropySoftmaxError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestCrossEntropySoftmaxError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_sums_near_zero",
+            "class": "errors.test_errors_expanded.TestCrossEntropySoftmaxError",
+            "passed": true
+          },
+          {
+            "name": "test_call_value",
+            "class": "errors.test_errors_expanded.TestBinaryCrossEntropySigmoidError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_shape",
+            "class": "errors.test_errors_expanded.TestBinaryCrossEntropySigmoidError",
+            "passed": true
+          },
+          {
+            "name": "test_grad_at_zero_logit",
+            "class": "errors.test_errors_expanded.TestBinaryCrossEntropySigmoidError",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_zero_mean_unit_var",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_scale_shift",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationFprop",
+            "passed": true
+          },
+          {
+            "name": "test_init_sets_shapes_and_defaults",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationInitAndParams",
+            "passed": true
+          },
+          {
+            "name": "test_params_roundtrip",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationInitAndParams",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationBprop",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationBprop",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_sum_is_near_zero",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationBprop",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_params_returns_two",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_gamma_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_beta_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_params_values",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestBatchNormalizationGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_simple_known_values",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_bias_added",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalFprop",
+            "passed": true
+          },
+          {
+            "name": "test_init_sets_shapes",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalInitAndParams",
+            "passed": true
+          },
+          {
+            "name": "test_params_roundtrip",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalInitAndParams",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_output_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalBprop",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_values_match_reference",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalBprop",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_params_returns_two",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_kernels_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_biases_shape",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_params_values",
+            "class": "layers_batch_conv.test_layers_batch_conv_outputs.TestConvolutionalGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerFprop",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_single_input",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerFprop",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_output_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerBprop",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerBprop",
+            "passed": true
+          },
+          {
+            "name": "test_returns_two_arrays",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_weight_grads_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_bias_grads_shape",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_weight_grads_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_bias_grads_values",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerGradsWrtParams",
+            "passed": true
+          },
+          {
+            "name": "test_no_penalty",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamsPenalty",
+            "passed": true
+          },
+          {
+            "name": "test_with_penalty",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamsPenalty",
+            "passed": true
+          },
+          {
+            "name": "test_params_returns_weights_and_biases",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamInterface",
+            "passed": true
+          },
+          {
+            "name": "test_params_setter_replaces_parameter_arrays",
+            "class": "layers_core.test_layers_core_expanded.TestAffineLayerParamInterface",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_zero",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_symmetry",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_at_zero",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestSigmoidLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_mixed",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_positive_grad",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_negative_grad",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_zero",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_antisymmetry",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_output_range",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_at_zero",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestTanhLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_sums_to_one",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_values",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_uniform_input",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_numerical_stability",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_batch",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_uniform_grads_zero",
+            "class": "layers_core.test_layers_core_expanded.TestSoftmaxLayer",
+            "passed": true
+          },
+          {
+            "name": "test_init_builds_expected_centres_and_scales",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_at_centre",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestRadialBasisFunctionLayer",
+            "passed": true
+          },
+          {
+            "name": "test_init_keeps_configuration",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_stochastic_zeros_some",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_deterministic_scales",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_mask_consistency",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_share_across_batch_uses_shared_mask_shape",
+            "class": "layers_core.test_layers_core_expanded.TestDropoutLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_positive_inputs",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_negative_inputs",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_zero",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_positive",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "layers_core.test_layers_core_outputs.TestLeakyReluLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_positive",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_negative",
+            "class": "layers_core.test_layers_core_outputs.TestELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_default_init_flattens_per_example",
+            "class": "layers_core.test_layers_core_outputs.TestReshapeLayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_uses_explicit_output_shape",
+            "class": "layers_core.test_layers_core_outputs.TestReshapeLayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_restores_original_input_shape",
+            "class": "layers_core.test_layers_core_outputs.TestReshapeLayer",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_learning_rate",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_requires_positive_learning_rate",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_initialise_keeps_param_list",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_params_in_place",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_reset_is_noop",
+            "class": "learning_rules.test_learning_rules_expanded.TestGradientDescentLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_class_exists",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_momentum_coefficient",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_validates_momentum_coefficient_bounds",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_decreases_with_positive_grad",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_first_step_value",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_momentum_accumulates",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_multiple_steps_stable",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_initialise_creates_zero_momenta",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_reset_zeroes_existing_momentum_buffers",
+            "class": "learning_rules.test_learning_rules_expanded.TestMomentumLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_class_exists",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_instantiation",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_beta_and_epsilon",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_reduces_param_with_positive_grad",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_multiple_steps_stable",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_step_size_adapts",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_reset_clears_state",
+            "class": "learning_rules.test_learning_rules_outputs.TestRMSPropLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_class_exists",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_instantiation",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_beta_coefficients_and_epsilon",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_changes_params",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_update_reduces_param_with_positive_grad",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_bias_correction_first_step",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_multiple_updates_stable",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_reset_clears_state",
+            "class": "learning_rules.test_learning_rules_outputs.TestAdamLearningRule",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_wrapped_layer",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_params_proxy",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_returns_inputs_and_outputs",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_params_matches_layer",
+            "class": "models.test_models_expanded.TestSingleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_init_stores_layers_in_order",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_returns_all_activations",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_output_shape",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_first_activation_is_input",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_params_count",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_grads_wrt_params_shapes",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_params_property",
+            "class": "models.test_models_expanded.TestMultipleLayerModel",
+            "passed": true
+          },
+          {
+            "name": "test_init_sets_constants_and_elu_delegate",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_positive",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_fprop_negative",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_shape",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_bprop_positive",
+            "class": "selu.test_selu_outputs.TestSELULayer",
+            "passed": true
+          },
+          {
+            "name": "test_do_training_epoch_updates_model_params",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserTrainingEpoch",
+            "passed": true
+          },
+          {
+            "name": "test_eval_monitors_uses_evaluation_mode_and_averages_batches",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserMonitoring",
+            "passed": true
+          },
+          {
+            "name": "test_get_epoch_stats_combines_train_and_valid",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserMonitoring",
+            "passed": true
+          },
+          {
+            "name": "test_train_records_initial_and_epoch_stats",
+            "class": "optimisers.test_optimisers_expanded.TestOptimiserTrain",
+            "passed": true
+          }
+        ],
+        "exit_code": 0,
+        "declared_units": [
+          "errors",
+          "layers_batch_conv",
+          "layers_core",
+          "learning_rules",
+          "models",
+          "selu",
+          "optimisers"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    }
+  },
+  "initialization": "PASS",
+  "status": "PASS",
+  "elapsed_seconds": 21.984
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "source_id": "task_mininet_network_simulation",
+  "family": "LoopsBench",
+  "score_family": "L1",
+  "score_keys": [
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "unit_ids": [
+    "mininet",
+    "mininet_wifi",
+    "containernet",
+    "p4_switch",
+    "sdn_controller"
+  ],
+  "runtime_contract_sha256": "57273eba778a2540450f2079e931c62053b74edbfdeb1074ed15a15f039a5ce4",
+  "image": "astudio-dynamic-workflow:036-57273eba778a2540"
+}

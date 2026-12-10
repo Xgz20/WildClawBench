@@ -1,0 +1,19 @@
+{
+  "repo_id": "mininet_network_simulation",
+  "total_units": 5,
+  "num_layers": 3,
+  "nodes": [
+    {"id": "mininet", "layer": 0, "has_tests": true},
+    {"id": "mininet_wifi", "layer": 1, "has_tests": true},
+    {"id": "containernet", "layer": 2, "has_tests": true},
+    {"id": "p4_switch", "layer": 1, "has_tests": true},
+    {"id": "sdn_controller", "layer": 1, "has_tests": true}
+  ],
+  "edges": [
+    {"from": "mininet", "to": "mininet_wifi", "type": "module_dependency", "label": "WiFi extends core Mininet classes"},
+    {"from": "mininet", "to": "containernet", "type": "module_dependency", "label": "Containernet extends core Mininet classes"},
+    {"from": "mininet_wifi", "to": "containernet", "type": "module_dependency", "label": "Containernet builds on WiFi capabilities"},
+    {"from": "mininet", "to": "p4_switch", "type": "module_dependency", "label": "P4 switch extends core Mininet Switch and Topo classes"},
+    {"from": "mininet", "to": "sdn_controller", "type": "module_dependency", "label": "SDN controller manages Mininet network flow tables"}
+  ]
+}

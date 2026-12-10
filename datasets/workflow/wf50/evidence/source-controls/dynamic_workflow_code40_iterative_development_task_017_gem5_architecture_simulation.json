@@ -1,0 +1,312 @@
+{
+  "task_id": "dynamic_workflow_code40_iterative_development_task_017_gem5_architecture_simulation",
+  "number": 17,
+  "source_id": "task_gem5_architecture_simulation",
+  "benchmark": "LoopsBench",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_017_gem5_architecture_simulation\\initial",
+      "diagnostics": {
+        "passed": 0,
+        "failed": 25,
+        "errors": 0,
+        "skipped": 0,
+        "total": 25,
+        "cases": [
+          {
+            "name": "test_experiment_count",
+            "class": "gem5.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[atomic_sim_ticks-expected0]",
+            "class": "gem5.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[atomic_sim_insts-expected1]",
+            "class": "gem5.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[timing_num_cycles-expected2]",
+            "class": "gem5.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[timing_cpi-expected3]",
+            "class": "gem5.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "gem5_v20.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[l1d_hit_rate-expected0]",
+            "class": "gem5_v20.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[l1i_hit_rate-expected1]",
+            "class": "gem5_v20.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[l2_hit_rate-expected2]",
+            "class": "gem5_v20.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[branch_pred_accuracy-expected3]",
+            "class": "gem5_v20.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[ipc-expected4]",
+            "class": "gem5_v20.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[dma_baseline_cycles-expected0]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[dma_pipelined_cycles-expected1]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[dma_triggered_cycles-expected2]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[cache_accel_cycles-expected3]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[edp_improvement-expected4]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[speedup_vs_cpu-expected5]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "gem5_salam.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[total_cycles-expected0]",
+            "class": "gem5_salam.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[scheduling_efficiency-expected1]",
+            "class": "gem5_salam.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[alu_utilization-expected2]",
+            "class": "gem5_salam.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[mul_utilization-expected3]",
+            "class": "gem5_salam.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[mem_utilization-expected4]",
+            "class": "gem5_salam.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_experiment_value[spm_bandwidth-expected5]",
+            "class": "gem5_salam.test_outputs",
+            "passed": false
+          }
+        ],
+        "exit_code": 1,
+        "declared_units": [
+          "gem5",
+          "gem5_v20",
+          "gem5_aladdin",
+          "gem5_salam"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    },
+    "positive": {
+      "scores": {
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_017_gem5_architecture_simulation\\positive",
+      "diagnostics": {
+        "passed": 25,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "total": 25,
+        "cases": [
+          {
+            "name": "test_experiment_count",
+            "class": "gem5.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[atomic_sim_ticks-expected0]",
+            "class": "gem5.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[atomic_sim_insts-expected1]",
+            "class": "gem5.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[timing_num_cycles-expected2]",
+            "class": "gem5.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[timing_cpi-expected3]",
+            "class": "gem5.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "gem5_v20.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[l1d_hit_rate-expected0]",
+            "class": "gem5_v20.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[l1i_hit_rate-expected1]",
+            "class": "gem5_v20.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[l2_hit_rate-expected2]",
+            "class": "gem5_v20.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[branch_pred_accuracy-expected3]",
+            "class": "gem5_v20.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[ipc-expected4]",
+            "class": "gem5_v20.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[dma_baseline_cycles-expected0]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[dma_pipelined_cycles-expected1]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[dma_triggered_cycles-expected2]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[cache_accel_cycles-expected3]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[edp_improvement-expected4]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[speedup_vs_cpu-expected5]",
+            "class": "gem5_aladdin.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_count",
+            "class": "gem5_salam.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[total_cycles-expected0]",
+            "class": "gem5_salam.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[scheduling_efficiency-expected1]",
+            "class": "gem5_salam.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[alu_utilization-expected2]",
+            "class": "gem5_salam.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[mul_utilization-expected3]",
+            "class": "gem5_salam.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[mem_utilization-expected4]",
+            "class": "gem5_salam.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_experiment_value[spm_bandwidth-expected5]",
+            "class": "gem5_salam.test_outputs",
+            "passed": true
+          }
+        ],
+        "exit_code": 0,
+        "declared_units": [
+          "gem5",
+          "gem5_v20",
+          "gem5_aladdin",
+          "gem5_salam"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    }
+  },
+  "initialization": "PASS",
+  "status": "PASS",
+  "elapsed_seconds": 21.594
+}

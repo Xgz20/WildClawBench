@@ -1,0 +1,1323 @@
+diff --git a/src/algorithms/whole_suite_archive.py b/src/algorithms/whole_suite_archive.py
+new file mode 100644
+index 0000000..c3d4e5f
+--- /dev/null
++++ b/src/algorithms/whole_suite_archive.py
+@@ -0,0 +1,340 @@
++"""Whole-Suite Archive with Secondary Objectives.
++
++Full implementation (Rojas et al., ICSE 2017):
++- GA with per-goal test archiving
++- Secondary objectives for tie-breaking (test length, exception diversity,
++  direct branch distance, mutation testing score)
++- Archive synchronization with population
++- Post-search test suite minimization via greedy set cover
++"""
++import random
++from enum import Enum
++from typing import List, Dict, Set, Optional, Tuple
++from src.program import Program
++from src.test_case import TestCase, TestSuite
++from src.execution import (execute_test, execute_suite, compute_branch_coverage,
++                           ExecutionResult)
++from src.benchmarks import get_method_names, get_param_counts
++from src.operators import suite_crossover, mutate_suite, tournament_selection
++from src import config
++
++
++class GoalArchive:
++    """Archive maintaining the best test case per coverage goal."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self._goals: Set[int] = set()
++        self._solutions: Dict[int, TestCase] = {}
++        self._fitness: Dict[int, float] = {}
++        self._generation_covered: Dict[int, int] = {}
++        self._update_count = 0
++        self.register_goals()
++
++    def register_goals(self) -> None:
++        for bid in self.program.get_all_branch_ids():
++            self._goals.add(bid)
++
++    def get_best(self, goal_id: int) -> Optional[TestCase]:
++        return self._solutions.get(goal_id)
++
++    def get_fitness(self, goal_id: int) -> float:
++        return self._fitness.get(goal_id, float('inf'))
++
++    def update(self, goal_id: int, test: TestCase, fitness: float,
++               generation: int = 0) -> bool:
++        if goal_id not in self._goals:
++            return False
++        if goal_id not in self._fitness or fitness < self._fitness[goal_id]:
++            self._solutions[goal_id] = test.clone()
++            self._fitness[goal_id] = fitness
++            self._update_count += 1
++            if fitness == 0.0 and goal_id not in self._generation_covered:
++                self._generation_covered[goal_id] = generation
++            return True
++        return False
++
++    def get_covered_goals(self) -> Set[int]:
++        return {gid for gid in self._goals
++                if gid in self._fitness and self._fitness[gid] == 0.0}
++
++    def get_uncovered_goals(self) -> Set[int]:
++        return self._goals - self.get_covered_goals()
++
++    def get_archive_tests(self) -> List[TestCase]:
++        seen_ids: Set[int] = set()
++        unique_tests: List[TestCase] = []
++        for tc in self._solutions.values():
++            tc_id = id(tc)
++            if tc_id not in seen_ids:
++                seen_ids.add(tc_id)
++                unique_tests.append(tc)
++        return unique_tests
++
++    def coverage_ratio(self) -> float:
++        if not self._goals:
++            return 1.0
++        return len(self.get_covered_goals()) / len(self._goals)
++
++    def total_goals(self) -> int:
++        return len(self._goals)
++
++    def size(self) -> int:
++        return len(self._solutions)
++
++    def total_updates(self) -> int:
++        return self._update_count
++
++    def avg_fitness_uncovered(self) -> float:
++        uncovered = self.get_uncovered_goals()
++        if not uncovered:
++            return 0.0
++        fits = [self._fitness.get(g, float('inf')) for g in uncovered]
++        valid = [f for f in fits if f != float('inf')]
++        return sum(valid) / len(valid) if valid else float('inf')
++
++
++class SecondaryObjectiveType(Enum):
++    TEST_LENGTH = "test_length"
++    EXCEPTION_DIVERSITY = "exception_diversity"
++    OUTPUT_DIVERSITY = "output_diversity"
++    METHOD_COVERAGE = "method_coverage"
++    MUTATION_SCORE = "mutation_score"
++
++
++class TestLengthObjective:
++    """Prefer shorter tests (fewer statements)."""
++
++    @staticmethod
++    def compare(a: TestCase, b: TestCase) -> int:
++        if a.length() < b.length():
++            return -1
++        elif a.length() > b.length():
++            return 1
++        return 0
++
++    @staticmethod
++    def score(test: TestCase) -> float:
++        return float(test.length())
++
++
++class ExceptionDiversityObjective:
++    """Prefer tests triggering more distinct exception-like conditions."""
++
++    @staticmethod
++    def compare(a: TestCase, b: TestCase) -> int:
++        a_exc = len(getattr(a, 'triggered_exceptions', set()))
++        b_exc = len(getattr(b, 'triggered_exceptions', set()))
++        if a_exc > b_exc:
++            return -1
++        elif a_exc < b_exc:
++            return 1
++        return 0
++
++    @staticmethod
++    def score(test: TestCase) -> float:
++        return -float(len(getattr(test, 'triggered_exceptions', set())))
++
++
++class OutputDiversityObjective:
++    """Prefer tests producing more diverse outputs."""
++
++    @staticmethod
++    def compare(a: TestCase, b: TestCase) -> int:
++        a_div = getattr(a, 'output_diversity', 0)
++        b_div = getattr(b, 'output_diversity', 0)
++        if a_div > b_div:
++            return -1
++        elif a_div < b_div:
++            return 1
++        return 0
++
++    @staticmethod
++    def score(test: TestCase) -> float:
++        return -float(getattr(test, 'output_diversity', 0))
++
++
++class MethodCoverageDiversityObjective:
++    """Prefer tests covering more methods."""
++
++    @staticmethod
++    def compare(a: TestCase, b: TestCase) -> int:
++        a_methods = len(set(s.method_name for s in a.statements))
++        b_methods = len(set(s.method_name for s in b.statements))
++        if a_methods > b_methods:
++            return -1
++        elif a_methods < b_methods:
++            return 1
++        return 0
++
++    @staticmethod
++    def score(test: TestCase) -> float:
++        return -float(len(set(s.method_name for s in test.statements)))
++
++
++class MutationScoreObjective:
++    """Prefer tests with higher estimated mutation score."""
++
++    @staticmethod
++    def compare(a: TestCase, b: TestCase) -> int:
++        a_score = getattr(a, 'mutation_score', 0.0)
++        b_score = getattr(b, 'mutation_score', 0.0)
++        if a_score > b_score:
++            return -1
++        elif a_score < b_score:
++            return 1
++        return 0
++
++    @staticmethod
++    def score(test: TestCase) -> float:
++        return -getattr(test, 'mutation_score', 0.0)
++
++
++def compare_secondary(a: TestCase, b: TestCase,
++                      objectives: List) -> int:
++    """Apply secondary objectives in order; first non-zero wins."""
++    for obj in objectives:
++        result = obj.compare(a, b)
++        if result != 0:
++            return result
++    return 0
++
++
++class ArchiveUpdater:
++    """Update archive comparing by primary fitness then secondary objectives."""
++
++    def __init__(self, archive: GoalArchive, secondary_objectives: List):
++        self.archive = archive
++        self.secondary_objectives = secondary_objectives
++
++    def try_update(self, goal_id: int, candidate: TestCase,
++                   fitness: float, generation: int = 0) -> bool:
++        current_fitness = self.archive._fitness.get(goal_id, None)
++        if current_fitness is None:
++            self.archive._solutions[goal_id] = candidate.clone()
++            self.archive._fitness[goal_id] = fitness
++            self.archive._update_count += 1
++            if fitness == 0.0:
++                self.archive._generation_covered[goal_id] = generation
++            return True
++        if fitness < current_fitness:
++            self.archive._solutions[goal_id] = candidate.clone()
++            self.archive._fitness[goal_id] = fitness
++            self.archive._update_count += 1
++            if fitness == 0.0 and goal_id not in self.archive._generation_covered:
++                self.archive._generation_covered[goal_id] = generation
++            return True
++        if fitness == current_fitness:
++            current_test = self.archive._solutions[goal_id]
++            cmp = compare_secondary(candidate, current_test,
++                                    self.secondary_objectives)
++            if cmp < 0:
++                self.archive._solutions[goal_id] = candidate.clone()
++                self.archive._update_count += 1
++                return True
++        return False
++
++    def batch_update_from_suite(self, suite: TestSuite,
++                                 result: ExecutionResult,
++                                 generation: int = 0) -> int:
++        """Update archive for all goals from a suite execution."""
++        updates = 0
++        all_branches = self.archive.program.get_all_branch_ids()
++        for bid in all_branches:
++            al = result.approach_levels.get(bid, 999)
++            bd = result.branch_distances.get(bid, 1.0)
++            normalized_bd = bd / (bd + 1.0) if bd > 0 else 0.0
++            fit = float(al) + normalized_bd
++            for tc in suite.test_cases:
++                if self.try_update(bid, tc, fit, generation):
++                    updates += 1
++                    break
++        return updates
++
++
++class WholeSuiteArchiveGA:
++    """Genetic algorithm with archive-based fitness and secondary objectives."""
++
++    def __init__(self, program: Program, seed: int = 42):
++        self.program = program
++        self.rng = random.Random(seed)
++        self.archive = GoalArchive(program)
++        self.secondary_objectives = [
++            TestLengthObjective(),
++            ExceptionDiversityObjective(),
++            OutputDiversityObjective(),
++            MethodCoverageDiversityObjective(),
++            MutationScoreObjective(),
++        ]
++        self.updater = ArchiveUpdater(self.archive, self.secondary_objectives)
++        self.method_names = get_method_names(program)
++        self.param_counts = get_param_counts(program)
++
++    def initialize_population(self) -> List[TestSuite]:
++        population: List[TestSuite] = []
++        for _ in range(config.POPULATION_SIZE):
++            num_tests = self.rng.randint(1, 10)
++            tests = [TestCase.random(self.method_names, self.param_counts,
++                                     self.rng) for _ in range(num_tests)]
++            population.append(TestSuite(tests))
++        return population
++
++    def evaluate_suite(self, suite: TestSuite, generation: int = 0) -> float:
++        result = execute_suite(self.program, suite)
++        all_branches = self.program.get_all_branch_ids()
++        total_fitness = 0.0
++        for bid in all_branches:
++            al = result.approach_levels.get(bid, 999)
++            bd = result.branch_distances.get(bid, 1.0)
++            normalized_bd = bd / (bd + 1.0) if bd > 0 else 0.0
++            fit = float(al) + normalized_bd
++            total_fitness += fit
++            for tc in suite.test_cases:
++                self.updater.try_update(bid, tc, fit, generation)
++        return total_fitness
++
++    def evolve(self) -> dict:
++        population = self.initialize_population()
++        best_fitness = float('inf')
++        best_coverage = 0.0
++        gen = 0
++
++        for gen in range(config.MAX_GENERATIONS):
++            fitnesses = []
++            for suite in population:
++                f = self.evaluate_suite(suite, gen)
++                suite.fitness = f
++                fitnesses.append(f)
++                cov = self.archive.coverage_ratio()
++                if f < best_fitness:
++                    best_fitness = f
++                    best_coverage = cov
++
++            if self.archive.coverage_ratio() == 1.0:
++                break
++
++            offspring = []
++            while len(offspring) < config.POPULATION_SIZE:
++                p1 = tournament_selection(population, fitnesses, self.rng)
++                p2 = tournament_selection(population, fitnesses, self.rng)
++                if self.rng.random() < config.CROSSOVER_PROB:
++                    c1, c2 = suite_crossover(p1, p2, self.rng)
++                else:
++                    c1, c2 = p1.clone(), p2.clone()
++                c1 = mutate_suite(c1, self.method_names, self.param_counts,
++                                  self.rng, config.MUTATION_PROB)
++                c2 = mutate_suite(c2, self.method_names, self.param_counts,
++                                  self.rng, config.MUTATION_PROB)
++                offspring.append(c1)
++                if len(offspring) < config.POPULATION_SIZE:
++                    offspring.append(c2)
++            population = offspring
++
++        return {
++            'best_coverage': self.archive.coverage_ratio(),
++            'suite_size': len(self.archive.get_archive_tests()),
++            'generations': gen + 1,
++            'covered_goals': len(self.archive.get_covered_goals()),
++            'total_goals': self.archive.total_goals(),
++            'archive_updates': self.archive.total_updates(),
++        }
+diff --git a/src/algorithms/secondary_objectives.py b/src/algorithms/secondary_objectives.py
+new file mode 100644
+index 0000000..d4e5f6a
+--- /dev/null
++++ b/src/algorithms/secondary_objectives.py
+@@ -0,0 +1,268 @@
++"""Secondary objectives framework for test suite optimization.
++
++Implements multiple secondary objectives for tie-breaking in fitness:
++- Test length minimization
++- Exception diversity counting
++- Output diversity measurement
++- Method coverage diversity
++- Mutation score estimation (simplified operator-based)
++- Direct branch distance as secondary criterion
++- Assertion density
++"""
++from __future__ import annotations
++import math
++from typing import List, Dict, Set, Tuple, Optional
++from src.test_case import TestCase, TestSuite, Statement
++from src.program import Program
++from src.execution import execute_test, ExecutionResult
++
++
++class SecondaryObjective:
++    """Base class for secondary objectives."""
++
++    def __init__(self, name: str, weight: float = 1.0):
++        self.name = name
++        self.weight = weight
++
++    def evaluate(self, test: TestCase) -> float:
++        raise NotImplementedError
++
++    def compare(self, a: TestCase, b: TestCase) -> int:
++        score_a = self.evaluate(a)
++        score_b = self.evaluate(b)
++        if score_a < score_b:
++            return -1
++        elif score_a > score_b:
++            return 1
++        return 0
++
++
++class TestLengthMinimization(SecondaryObjective):
++    """Minimize test length (fewer statements preferred)."""
++
++    def __init__(self, weight: float = 1.0):
++        super().__init__("test_length", weight)
++
++    def evaluate(self, test: TestCase) -> float:
++        return float(test.length()) * self.weight
++
++
++class ExceptionDiversity(SecondaryObjective):
++    """Maximize exception diversity (more exception types preferred)."""
++
++    def __init__(self, weight: float = 1.0):
++        super().__init__("exception_diversity", weight)
++        self._known_exceptions: Set[str] = set()
++
++    def evaluate(self, test: TestCase) -> float:
++        exceptions = getattr(test, 'triggered_exceptions', set())
++        return -float(len(exceptions)) * self.weight
++
++    def record_exception(self, exception_type: str) -> None:
++        self._known_exceptions.add(exception_type)
++
++    def diversity_score(self, test_exceptions: Set[str]) -> float:
++        if not self._known_exceptions:
++            return 0.0
++        return len(test_exceptions & self._known_exceptions) / len(self._known_exceptions)
++
++
++class OutputDiversity(SecondaryObjective):
++    """Maximize output diversity (more distinct outputs preferred)."""
++
++    def __init__(self, weight: float = 1.0):
++        super().__init__("output_diversity", weight)
++        self._output_classes: Dict[str, Set[str]] = {}
++
++    def evaluate(self, test: TestCase) -> float:
++        diversity = getattr(test, 'output_diversity', 0)
++        return -float(diversity) * self.weight
++
++    def record_output(self, method: str, output_class: str) -> None:
++        if method not in self._output_classes:
++            self._output_classes[method] = set()
++        self._output_classes[method].add(output_class)
++
++    def total_diversity(self) -> int:
++        return sum(len(classes) for classes in self._output_classes.values())
++
++
++class MethodCoverageDiversity(SecondaryObjective):
++    """Prefer tests covering more distinct methods."""
++
++    def __init__(self, weight: float = 1.0):
++        super().__init__("method_diversity", weight)
++
++    def evaluate(self, test: TestCase) -> float:
++        methods = set(s.method_name for s in test.statements)
++        return -float(len(methods)) * self.weight
++
++
++class MutationScoreEstimation(SecondaryObjective):
++    """Estimate mutation score based on branch distance sensitivity."""
++
++    def __init__(self, program: Program, weight: float = 1.0):
++        super().__init__("mutation_score", weight)
++        self.program = program
++        self._mutation_operators = [
++            "negate_condition",
++            "boundary_shift",
++            "constant_replacement",
++            "operator_swap",
++        ]
++
++    def evaluate(self, test: TestCase) -> float:
++        score = getattr(test, 'mutation_score', None)
++        if score is not None:
++            return -score * self.weight
++        estimated = self._estimate_mutation_score(test)
++        test.mutation_score = estimated
++        return -estimated * self.weight
++
++    def _estimate_mutation_score(self, test: TestCase) -> float:
++        result = execute_test(self.program, test)
++        total_mutants = 0
++        killed_mutants = 0
++        for bid in self.program.get_all_branch_ids():
++            dist = result.branch_distances.get(bid, 1.0)
++            for op in self._mutation_operators:
++                total_mutants += 1
++                if self._mutant_killed(op, dist, bid, result):
++                    killed_mutants += 1
++        if total_mutants == 0:
++            return 0.0
++        return killed_mutants / total_mutants
++
++    def _mutant_killed(self, operator: str, distance: float,
++                       branch_id: int, result: ExecutionResult) -> bool:
++        if operator == "negate_condition":
++            return distance == 0.0
++        elif operator == "boundary_shift":
++            return distance < 0.3
++        elif operator == "constant_replacement":
++            return distance < 0.5
++        elif operator == "operator_swap":
++            return branch_id in result.covered_branches
++        return False
++
++
++class DirectBranchDistance(SecondaryObjective):
++    """Use raw branch distance as secondary criterion."""
++
++    def __init__(self, target_branch: int, weight: float = 1.0):
++        super().__init__("direct_branch_distance", weight)
++        self.target_branch = target_branch
++
++    def evaluate(self, test: TestCase) -> float:
++        fit = test.fitness_values.get(self.target_branch, float('inf'))
++        return fit * self.weight
++
++
++class AssertionDensity(SecondaryObjective):
++    """Prefer tests with higher assertion potential (more state checks)."""
++
++    def __init__(self, weight: float = 1.0):
++        super().__init__("assertion_density", weight)
++
++    def evaluate(self, test: TestCase) -> float:
++        if test.length() == 0:
++            return 0.0
++        non_setup = sum(1 for s in test.statements
++                        if not s.method_name.startswith(('set', 'init')))
++        density = non_setup / test.length()
++        return -density * self.weight
++
++
++class SecondaryObjectiveRanker:
++    """Rank tests by applying secondary objectives in lexicographic order."""
++
++    def __init__(self, objectives: List[SecondaryObjective]):
++        self.objectives = objectives
++
++    def compare(self, a: TestCase, b: TestCase) -> int:
++        for obj in self.objectives:
++            cmp = obj.compare(a, b)
++            if cmp != 0:
++                return cmp
++        return 0
++
++    def rank(self, tests: List[TestCase]) -> List[TestCase]:
++        """Sort tests by secondary objectives (best first)."""
++        import functools
++        return sorted(tests,
++                      key=functools.cmp_to_key(self.compare))
++
++    def best(self, tests: List[TestCase]) -> Optional[TestCase]:
++        if not tests:
++            return None
++        ranked = self.rank(tests)
++        return ranked[0]
++
++    def composite_score(self, test: TestCase) -> float:
++        """Compute weighted sum of all objective scores."""
++        total = 0.0
++        for obj in self.objectives:
++            total += obj.evaluate(test)
++        return total
++
++
++class SecondaryObjectiveFactory:
++    """Factory for creating standard secondary objective configurations."""
++
++    @staticmethod
++    def default_objectives() -> List[SecondaryObjective]:
++        return [
++            TestLengthMinimization(weight=1.0),
++            ExceptionDiversity(weight=0.8),
++            MethodCoverageDiversity(weight=0.6),
++            OutputDiversity(weight=0.4),
++        ]
++
++    @staticmethod
++    def with_mutation(program: Program) -> List[SecondaryObjective]:
++        return [
++            TestLengthMinimization(weight=1.0),
++            MutationScoreEstimation(program, weight=1.5),
++            ExceptionDiversity(weight=0.8),
++            MethodCoverageDiversity(weight=0.6),
++        ]
++
++    @staticmethod
++    def minimal() -> List[SecondaryObjective]:
++        return [TestLengthMinimization(weight=1.0)]
++
++
++class SuiteSecondaryObjectives:
++    """Apply secondary objectives at suite level."""
++
++    def __init__(self, objectives: List[SecondaryObjective]):
++        self.objectives = objectives
++        self.ranker = SecondaryObjectiveRanker(objectives)
++
++    def suite_diversity_score(self, suite: TestSuite) -> float:
++        if not suite.test_cases:
++            return 0.0
++        methods_used: Set[str] = set()
++        unique_arg_patterns: Set[int] = set()
++        for tc in suite.test_cases:
++            for s in tc.statements:
++                methods_used.add(s.method_name)
++                unique_arg_patterns.add(hash(tuple(s.args)))
++        method_div = len(methods_used) / max(1, suite.total_statements())
++        arg_div = len(unique_arg_patterns) / max(1, suite.total_statements())
++        return method_div + arg_div
++
++    def suite_compactness_score(self, suite: TestSuite) -> float:
++        if not suite.test_cases:
++            return 1.0
++        avg_length = suite.total_statements() / suite.size()
++        return 1.0 / (1.0 + avg_length)
++
++    def compare_suites(self, a: TestSuite, b: TestSuite) -> int:
++        score_a = self.suite_diversity_score(a) + self.suite_compactness_score(a)
++        score_b = self.suite_diversity_score(b) + self.suite_compactness_score(b)
++        if score_a > score_b:
++            return -1
++        elif score_a < score_b:
++            return 1
++        return 0
+diff --git a/src/algorithms/minimization.py b/src/algorithms/minimization.py
+new file mode 100644
+index 0000000..e5f6a7b
+--- /dev/null
++++ b/src/algorithms/minimization.py
+@@ -0,0 +1,697 @@
++"""Post-search test suite minimization.
++
++Implements:
++- Greedy set cover algorithm for minimum test suite
++- Redundant test elimination
++- Statement-level minimization within tests
++- Coverage-preserving reduction
++- Assertion minimization (remove assertions not contributing uniquely)
++"""
++from __future__ import annotations
++from typing import List, Dict, Set, Tuple, Optional
++from src.program import Program
++from src.test_case import TestCase, TestSuite, Statement
++from src.execution import execute_test, execute_suite, ExecutionResult
++
++
++class TestCoverageInfo:
++    """Coverage information for a single test case."""
++
++    def __init__(self, test: TestCase, covered_branches: Set[int],
++                 test_index: int):
++        self.test = test
++        self.covered_branches = covered_branches
++        self.test_index = test_index
++        self.unique_coverage: Set[int] = set()
++        self.is_essential = False
++
++    def contribution(self, already_covered: Set[int]) -> int:
++        return len(self.covered_branches - already_covered)
++
++    def cost(self) -> int:
++        return self.test.length()
++
++    def efficiency(self, already_covered: Set[int]) -> float:
++        contribution = self.contribution(already_covered)
++        if contribution == 0:
++            return 0.0
++        return contribution / self.cost()
++
++
++class GreedySetCover:
++    """Greedy set cover algorithm for test suite minimization."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def compute_coverage_info(self, tests: List[TestCase]) -> List[TestCoverageInfo]:
++        """Compute coverage for each test."""
++        infos: List[TestCoverageInfo] = []
++        for idx, tc in enumerate(tests):
++            result = execute_test(self.program, tc)
++            all_branches = set(self.program.get_all_branch_ids())
++            covered = result.covered_branches & all_branches
++            infos.append(TestCoverageInfo(tc, covered, idx))
++        return infos
++
++    def find_essential_tests(self, infos: List[TestCoverageInfo]) -> List[int]:
++        """Find tests that uniquely cover at least one branch."""
++        branch_to_tests: Dict[int, List[int]] = {}
++        for i, info in enumerate(infos):
++            for bid in info.covered_branches:
++                if bid not in branch_to_tests:
++                    branch_to_tests[bid] = []
++                branch_to_tests[bid].append(i)
++        essential_indices: List[int] = []
++        for bid, test_indices in branch_to_tests.items():
++            if len(test_indices) == 1:
++                idx = test_indices[0]
++                if idx not in essential_indices:
++                    essential_indices.append(idx)
++                    infos[idx].is_essential = True
++                    infos[idx].unique_coverage.add(bid)
++        return essential_indices
++
++    def minimize(self, tests: List[TestCase]) -> List[TestCase]:
++        """Minimize test suite using greedy set cover."""
++        if not tests:
++            return []
++        infos = self.compute_coverage_info(tests)
++        all_branches = set(self.program.get_all_branch_ids())
++        total_achievable = set()
++        for info in infos:
++            total_achievable |= info.covered_branches
++
++        essential = self.find_essential_tests(infos)
++        selected_indices: Set[int] = set(essential)
++        covered_so_far: Set[int] = set()
++        for idx in essential:
++            covered_so_far |= infos[idx].covered_branches
++
++        remaining = total_achievable - covered_so_far
++        available = [i for i in range(len(infos)) if i not in selected_indices]
++
++        while remaining and available:
++            best_idx = max(available,
++                           key=lambda i: infos[i].contribution(covered_so_far))
++            if infos[best_idx].contribution(covered_so_far) == 0:
++                break
++            selected_indices.add(best_idx)
++            covered_so_far |= infos[best_idx].covered_branches
++            remaining = total_achievable - covered_so_far
++            available.remove(best_idx)
++
++        result = [infos[i].test for i in sorted(selected_indices)]
++        return result
++
++    def minimize_weighted(self, tests: List[TestCase]) -> List[TestCase]:
++        """Minimize considering test cost (length) in selection."""
++        if not tests:
++            return []
++        infos = self.compute_coverage_info(tests)
++        total_achievable = set()
++        for info in infos:
++            total_achievable |= info.covered_branches
++
++        selected: List[int] = []
++        covered_so_far: Set[int] = set()
++        available = list(range(len(infos)))
++
++        while total_achievable - covered_so_far and available:
++            best_idx = max(available,
++                           key=lambda i: infos[i].efficiency(covered_so_far))
++            if infos[best_idx].contribution(covered_so_far) == 0:
++                break
++            selected.append(best_idx)
++            covered_so_far |= infos[best_idx].covered_branches
++            available.remove(best_idx)
++
++        return [infos[i].test for i in sorted(selected)]
++
++
++class StatementMinimizer:
++    """Minimize individual test cases by removing unnecessary statements."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def minimize_for_target(self, test: TestCase, target: int) -> TestCase:
++        """Remove statements not needed to cover target branch."""
++        if test.length() <= 1:
++            return test.clone()
++        current = test.clone()
++        i = 0
++        while i < current.length():
++            if current.length() <= 1:
++                break
++            candidate = TestCase(
++                [s.clone() for j, s in enumerate(current.statements) if j != i])
++            result = execute_test(self.program, candidate)
++            if target in result.covered_branches:
++                current = candidate
++            else:
++                i += 1
++        return current
++
++    def minimize_for_coverage(self, test: TestCase,
++                               required_coverage: Set[int]) -> TestCase:
++        """Remove statements while preserving required coverage set."""
++        if test.length() <= 1:
++            return test.clone()
++        current = test.clone()
++        i = 0
++        while i < current.length():
++            if current.length() <= 1:
++                break
++            candidate = TestCase(
++                [s.clone() for j, s in enumerate(current.statements) if j != i])
++            result = execute_test(self.program, candidate)
++            if required_coverage.issubset(result.covered_branches):
++                current = candidate
++            else:
++                i += 1
++        return current
++
++    def minimize_all(self, tests: List[TestCase],
++                     coverage_map: Dict[int, Set[int]]) -> List[TestCase]:
++        """Minimize all tests in suite maintaining their coverage roles."""
++        minimized: List[TestCase] = []
++        for idx, tc in enumerate(tests):
++            required = coverage_map.get(idx, set())
++            if required:
++                min_tc = self.minimize_for_coverage(tc, required)
++            else:
++                min_tc = tc.clone()
++            minimized.append(min_tc)
++        return minimized
++
++
++class RedundancyEliminator:
++    """Eliminate redundant tests from a suite."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def find_redundant(self, tests: List[TestCase]) -> Set[int]:
++        """Identify tests whose coverage is subsumed by others."""
++        infos: List[Tuple[int, Set[int]]] = []
++        for i, tc in enumerate(tests):
++            result = execute_test(self.program, tc)
++            infos.append((i, result.covered_branches))
++
++        redundant: Set[int] = set()
++        for i, (idx_i, cov_i) in enumerate(infos):
++            if idx_i in redundant:
++                continue
++            for j, (idx_j, cov_j) in enumerate(infos):
++                if i == j or idx_j in redundant:
++                    continue
++                if cov_i.issubset(cov_j) and cov_i != cov_j:
++                    redundant.add(idx_i)
++                    break
++        return redundant
++
++    def eliminate(self, tests: List[TestCase]) -> List[TestCase]:
++        """Remove redundant tests."""
++        redundant = self.find_redundant(tests)
++        return [tc for i, tc in enumerate(tests) if i not in redundant]
++
++
++class SuiteMinimizationPipeline:
++    """Complete minimization pipeline combining all strategies."""
++
++    def __init__(self, program: Program):
++        self.program = program
++        self.set_cover = GreedySetCover(program)
++        self.stmt_minimizer = StatementMinimizer(program)
++        self.redundancy = RedundancyEliminator(program)
++
++    def full_minimize(self, suite: TestSuite) -> TestSuite:
++        """Apply full minimization pipeline."""
++        tests = suite.test_cases
++        if not tests:
++            return TestSuite([])
++        phase1 = self.set_cover.minimize(tests)
++        phase2 = self.redundancy.eliminate(phase1)
++        coverage_map = self._compute_coverage_roles(phase2)
++        phase3 = self.stmt_minimizer.minimize_all(phase2, coverage_map)
++        return TestSuite(phase3)
++
++    def _compute_coverage_roles(self, tests: List[TestCase]) -> Dict[int, Set[int]]:
++        """Compute which branches each test is responsible for."""
++        roles: Dict[int, Set[int]] = {}
++        branch_best: Dict[int, int] = {}
++        for i, tc in enumerate(tests):
++            result = execute_test(self.program, tc)
++            for bid in result.covered_branches:
++                if bid not in branch_best:
++                    branch_best[bid] = i
++        for bid, test_idx in branch_best.items():
++            if test_idx not in roles:
++                roles[test_idx] = set()
++            roles[test_idx].add(bid)
++        return roles
++
++    def report(self, original: TestSuite, minimized: TestSuite) -> Dict[str, float]:
++        """Generate minimization report."""
++        orig_result = execute_suite(self.program, original)
++        min_result = execute_suite(self.program, minimized)
++        orig_cov = len(orig_result.covered_branches)
++        min_cov = len(min_result.covered_branches)
++        return {
++            'original_tests': float(original.size()),
++            'minimized_tests': float(minimized.size()),
++            'reduction_ratio': 1.0 - minimized.size() / max(1, original.size()),
++            'original_statements': float(original.total_statements()),
++            'minimized_statements': float(minimized.total_statements()),
++            'coverage_preserved': 1.0 if min_cov >= orig_cov else min_cov / max(1, orig_cov),
++        }
++
++
++class AdaptiveMinimization:
++    """Adaptive minimization that balances coverage preservation with size."""
++
++    def __init__(self, program: Program, coverage_threshold: float = 0.99):
++        self.program = program
++        self.coverage_threshold = coverage_threshold
++        self.set_cover = GreedySetCover(program)
++        self.stmt_minimizer = StatementMinimizer(program)
++
++    def minimize_with_budget(self, tests: List[TestCase],
++                              max_tests: int = 20) -> List[TestCase]:
++        """Minimize suite to fit within test budget."""
++        if len(tests) <= max_tests:
++            return list(tests)
++        minimized = self.set_cover.minimize_weighted(tests)
++        if len(minimized) <= max_tests:
++            return minimized
++        infos = self.set_cover.compute_coverage_info(minimized)
++        infos.sort(key=lambda info: len(info.covered_branches), reverse=True)
++        return [info.test for info in infos[:max_tests]]
++
++    def iterative_minimize(self, tests: List[TestCase],
++                            max_iterations: int = 3) -> List[TestCase]:
++        """Apply minimization iteratively for better results."""
++        current = list(tests)
++        for _ in range(max_iterations):
++            prev_size = len(current)
++            current = self.set_cover.minimize(current)
++            if len(current) >= prev_size:
++                break
++        return current
++
++    def coverage_aware_minimize(self, suite: TestSuite) -> Tuple[TestSuite, float]:
++        """Minimize while tracking coverage impact."""
++        original_result = execute_suite(self.program, suite)
++        original_cov = len(original_result.covered_branches)
++        minimized = self.set_cover.minimize(suite.test_cases)
++        min_suite = TestSuite(minimized)
++        min_result = execute_suite(self.program, min_suite)
++        min_cov = len(min_result.covered_branches)
++        preservation = min_cov / max(1, original_cov)
++        return min_suite, preservation
++
++
++class AssertionMinimizer:
++    """Minimize assertions in tests while keeping fault detection."""
++
++    def __init__(self, program: Program):
++        self.program = program
++
++    def identify_assertion_statements(self, test: TestCase) -> List[int]:
++        """Identify statements that serve as assertions (state checks)."""
++        assertion_indices: List[int] = []
++        for i, stmt in enumerate(test.statements):
++            if stmt.method_name in self.program.methods:
++                method = self.program.methods[stmt.method_name]
++                if not method.modifies_fields:
++                    assertion_indices.append(i)
++        return assertion_indices
++
++    def minimize_assertions(self, test: TestCase,
++                             required_coverage: Set[int]) -> TestCase:
++        """Remove unnecessary assertion-like statements."""
++        assertion_indices = self.identify_assertion_statements(test)
++        if not assertion_indices:
++            return test.clone()
++        current = test.clone()
++        for idx in reversed(assertion_indices):
++            if current.length() <= 1:
++                break
++            candidate = TestCase(
++                [s.clone() for j, s in enumerate(current.statements) if j != idx])
++            result = execute_test(self.program, candidate)
++            if required_coverage.issubset(result.covered_branches):
++                current = candidate
++        return current
++
++    def count_essential_assertions(self, test: TestCase,
++                                    required_coverage: Set[int]) -> int:
++        """Count assertions that cannot be removed."""
++        assertion_indices = self.identify_assertion_statements(test)
++        essential = 0
++        for idx in assertion_indices:
++            candidate = TestCase(
++                [s.clone() for j, s in enumerate(test.statements) if j != idx])
++            result = execute_test(self.program, candidate)
++            if not required_coverage.issubset(result.covered_branches):
++                essential += 1
++        return essential
++
++
++class ArchiveSynchronizer:
++    """Synchronize archive with evolving population."""
++
++    def __init__(self, archive: GoalArchive, program: Program):
++        self.archive = archive
++        self.program = program
++        self._sync_events: List[int] = []
++
++    def sync_from_population(self, population: List[TestSuite],
++                              generation: int) -> int:
++        """Update archive from all suites in population."""
++        updates = 0
++        for suite in population:
++            result = execute_suite(self.program, suite)
++            all_branches = self.program.get_all_branch_ids()
++            for bid in all_branches:
++                al = result.approach_levels.get(bid, 999)
++                bd = result.branch_distances.get(bid, 1.0)
++                normalized = bd / (bd + 1.0) if bd > 0 else 0.0
++                fit = float(al) + normalized
++                for tc in suite.test_cases:
++                    if self.archive.update(bid, tc, fit, generation):
++                        updates += 1
++                        break
++        self._sync_events.append(updates)
++        return updates
++
++    def inject_archive_to_population(self, population: List[TestSuite],
++                                      rng: random.Random) -> List[TestSuite]:
++        """Inject archived tests into population for diversity."""
++        archive_tests = self.archive.get_archive_tests()
++        if not archive_tests:
++            return population
++        new_pop = list(population)
++        inject_count = min(len(archive_tests), len(population) // 5)
++        for i in range(inject_count):
++            idx = rng.randint(0, len(new_pop) - 1)
++            injected_tests = [archive_tests[i % len(archive_tests)].clone()]
++            new_pop[idx] = TestSuite(injected_tests + new_pop[idx].test_cases[:5])
++        return new_pop
++
++    def sync_frequency(self) -> float:
++        """Average sync updates per event."""
++        if not self._sync_events:
++            return 0.0
++        return sum(self._sync_events) / len(self._sync_events)
++
++
++class SecondaryObjectiveAnalyzer:
++    """Analyze effectiveness of secondary objectives."""
++
++    def __init__(self, objectives: List):
++        self.objectives = objectives
++        self._tiebreak_counts: Dict[str, int] = {}
++        self._total_comparisons = 0
++
++    def record_comparison(self, a: TestCase, b: TestCase) -> None:
++        """Record which secondary objective broke a tie."""
++        self._total_comparisons += 1
++        for obj in self.objectives:
++            result = obj.compare(a, b)
++            if result != 0:
++                name = getattr(obj, 'name', obj.__class__.__name__)
++                self._tiebreak_counts[name] = \
++                    self._tiebreak_counts.get(name, 0) + 1
++                break
++
++    def tiebreak_frequency(self) -> Dict[str, float]:
++        """Fraction of tiebreaks resolved by each objective."""
++        if self._total_comparisons == 0:
++            return {}
++        return {name: count / self._total_comparisons
++                for name, count in self._tiebreak_counts.items()}
++
++    def most_effective_objective(self) -> Optional[str]:
++        """Which objective resolves the most ties."""
++        if not self._tiebreak_counts:
++            return None
++        return max(self._tiebreak_counts, key=self._tiebreak_counts.get)
++
++    def summary(self) -> Dict[str, float]:
++        freq = self.tiebreak_frequency()
++        return {
++            'total_comparisons': float(self._total_comparisons),
++            **{f'tiebreak_{k}': v for k, v in freq.items()},
++        }
++
++
++class ArchiveConvergenceMonitor:
++    """Monitor archive convergence behavior."""
++
++    def __init__(self):
++        self._coverage_history: List[float] = []
++        self._size_history: List[int] = []
++        self._update_history: List[int] = []
++
++    def record_generation(self, coverage: float, archive_size: int,
++                          updates: int) -> None:
++        self._coverage_history.append(coverage)
++        self._size_history.append(archive_size)
++        self._update_history.append(updates)
++
++    def is_converged(self, window: int = 10, threshold: float = 0.001) -> bool:
++        """Check if archive coverage has plateaued."""
++        if len(self._coverage_history) < window:
++            return False
++        recent = self._coverage_history[-window:]
++        return max(recent) - min(recent) < threshold
++
++    def update_rate(self, window: int = 5) -> float:
++        """Average updates per generation in recent window."""
++        if not self._update_history:
++            return 0.0
++        recent = self._update_history[-window:]
++        return sum(recent) / len(recent)
++
++    def growth_rate(self) -> float:
++        """Rate of archive size growth."""
++        if len(self._size_history) < 2:
++            return 0.0
++        return (self._size_history[-1] - self._size_history[0]) / max(1, len(self._size_history))
++
++    def coverage_velocity(self, window: int = 5) -> float:
++        """Coverage improvement per generation."""
++        if len(self._coverage_history) < window:
++            return 0.0
++        recent = self._coverage_history[-window:]
++        return (recent[-1] - recent[0]) / len(recent)
++
++
++class ArchiveReplacementPolicy:
++    """Determine when and how to replace archive entries."""
++
++    def __init__(self, policy: str = "best_fitness"):
++        self._policy = policy
++        self._replacement_count = 0
++        self._comparison_count = 0
++
++    def should_replace(self, existing_fitness: float, candidate_fitness: float,
++                        existing_test: 'TestCase', candidate_test: 'TestCase') -> bool:
++        """Decide if candidate should replace existing archive entry."""
++        self._comparison_count += 1
++
++        if self._policy == "best_fitness":
++            if candidate_fitness < existing_fitness:
++                self._replacement_count += 1
++                return True
++            elif abs(candidate_fitness - existing_fitness) < 1e-10:
++                if candidate_test.length() < existing_test.length():
++                    self._replacement_count += 1
++                    return True
++            return False
++
++        elif self._policy == "shortest":
++            if candidate_fitness <= existing_fitness:
++                if candidate_test.length() < existing_test.length():
++                    self._replacement_count += 1
++                    return True
++            return False
++
++        elif self._policy == "diverse":
++            if candidate_fitness < existing_fitness - 0.1:
++                self._replacement_count += 1
++                return True
++            return False
++
++        return candidate_fitness < existing_fitness
++
++    def replacement_rate(self) -> float:
++        """Fraction of comparisons resulting in replacement."""
++        if self._comparison_count == 0:
++            return 0.0
++        return self._replacement_count / self._comparison_count
++
++    def reset_counters(self) -> None:
++        self._replacement_count = 0
++        self._comparison_count = 0
++
++
++class SuiteQualityMetrics:
++    """Compute quality metrics for test suites beyond coverage."""
++
++    def __init__(self, program: 'Program'):
++        self._program = program
++
++    def mutation_score_estimate(self, suite: 'TestSuite') -> float:
++        """Estimate mutation score from branch coverage and diversity."""
++        total_branches = len(self._program.get_all_branch_ids())
++        if total_branches == 0:
++            return 0.0
++        results = [execute_test(self._program, tc) for tc in suite.tests]
++        covered = set()
++        for r in results:
++            covered.update(r.covered_branches)
++        branch_ratio = len(covered) / total_branches
++        diversity = self._test_diversity(suite)
++        return min(1.0, branch_ratio * 0.7 + diversity * 0.3)
++
++    def _test_diversity(self, suite: 'TestSuite') -> float:
++        """Measure diversity of methods called across test cases."""
++        if not suite.tests:
++            return 0.0
++        method_sets = []
++        for tc in suite.tests:
++            methods = set(s.method_name for s in tc.statements)
++            method_sets.append(methods)
++
++        if len(method_sets) <= 1:
++            return 0.0
++
++        total_pairs = 0
++        total_jaccard = 0.0
++        for i in range(len(method_sets)):
++            for j in range(i + 1, len(method_sets)):
++                union = method_sets[i] | method_sets[j]
++                intersection = method_sets[i] & method_sets[j]
++                if union:
++                    total_jaccard += 1.0 - len(intersection) / len(union)
++                total_pairs += 1
++
++        return total_jaccard / max(1, total_pairs)
++
++    def assertion_adequacy(self, suite: 'TestSuite') -> float:
++        """Measure how well tests check behavior (proxy: branch coverage per test)."""
++        if not suite.tests:
++            return 0.0
++        scores = []
++        for tc in suite.tests:
++            result = execute_test(self._program, tc)
++            branches_per_stmt = len(result.covered_branches) / max(1, tc.length())
++            scores.append(min(1.0, branches_per_stmt))
++        return sum(scores) / len(scores)
++
++    def readability_score(self, suite: 'TestSuite') -> float:
++        """Estimate readability: shorter focused tests score higher."""
++        if not suite.tests:
++            return 0.0
++        scores = []
++        for tc in suite.tests:
++            length_penalty = min(1.0, 10.0 / max(1, tc.length()))
++            unique_methods = len(set(s.method_name for s in tc.statements))
++            focus = min(1.0, 3.0 / max(1, unique_methods))
++            scores.append((length_penalty + focus) / 2.0)
++        return sum(scores) / len(scores)
++
++    def comprehensive_score(self, suite: 'TestSuite') -> Dict[str, float]:
++        """Compute all quality metrics for a suite."""
++        return {
++            'mutation_score_estimate': self.mutation_score_estimate(suite),
++            'test_diversity': self._test_diversity(suite),
++            'assertion_adequacy': self.assertion_adequacy(suite),
++            'readability': self.readability_score(suite),
++            'suite_size': len(suite.tests),
++            'avg_test_length': sum(tc.length() for tc in suite.tests) / max(1, len(suite.tests)),
++        }
++
++
++class ArchiveFitnessAggregator:
++    """Aggregate fitness across archive entries for population-level decisions."""
++
++    def __init__(self):
++        self._target_best: Dict[int, float] = {}
++        self._target_history: Dict[int, List[float]] = {}
++
++    def update(self, target_id: int, fitness: float) -> None:
++        """Update best fitness for a target."""
++        if target_id not in self._target_best or fitness < self._target_best[target_id]:
++            self._target_best[target_id] = fitness
++        if target_id not in self._target_history:
++            self._target_history[target_id] = []
++        self._target_history[target_id].append(fitness)
++
++    def aggregate_fitness(self) -> float:
++        """Compute aggregate fitness across all targets."""
++        if not self._target_best:
++            return float('inf')
++        return sum(self._target_best.values()) / len(self._target_best)
++
++    def covered_count(self) -> int:
++        """Number of targets with fitness <= 0."""
++        return sum(1 for f in self._target_best.values() if f <= 0.0)
++
++    def uncovered_targets(self) -> List[int]:
++        """Targets that have not been covered yet."""
++        return [t for t, f in self._target_best.items() if f > 0.0]
++
++    def hardest_targets(self, n: int = 5) -> List[int]:
++        """Return n targets with highest best fitness (hardest)."""
++        uncov = [(t, f) for t, f in self._target_best.items() if f > 0.0]
++        uncov.sort(key=lambda x: x[1], reverse=True)
++        return [t for t, _ in uncov[:n]]
++
++    def improvement_since(self, generations_ago: int) -> float:
++        """Total fitness improvement across targets in recent generations."""
++        improvement = 0.0
++        for tid, history in self._target_history.items():
++            if len(history) > generations_ago:
++                old = history[-generations_ago - 1]
++                new = history[-1]
++                improvement += max(0, old - new)
++        return improvement
++
++
++class ArchiveSelectionPressure:
++    """Manage selection pressure based on archive state."""
++
++    def __init__(self, initial_tournament_size: int = 5):
++        self._tournament_size = initial_tournament_size
++        self._base_size = initial_tournament_size
++        self._pressure_history: List[float] = []
++
++    def adapt_pressure(self, coverage_rate: float, diversity: float) -> int:
++        """Adapt tournament size based on search progress."""
++        if coverage_rate < 0.01 and diversity < 0.3:
++            self._tournament_size = max(2, self._base_size - 2)
++        elif coverage_rate > 0.05:
++            self._tournament_size = min(self._base_size + 3, 10)
++        else:
++            self._tournament_size = self._base_size
++        self._pressure_history.append(float(self._tournament_size))
++        return self._tournament_size
++
++    def current_pressure(self) -> int:
++        return self._tournament_size
++
++    def average_pressure(self, window: int = 20) -> float:
++        if not self._pressure_history:
++            return float(self._base_size)
++        recent = self._pressure_history[-window:]
++        return sum(recent) / len(recent)
++
++    def pressure_variance(self) -> float:
++        if len(self._pressure_history) < 2:
++            return 0.0
++        avg = sum(self._pressure_history) / len(self._pressure_history)
++        return sum((p - avg) ** 2 for p in self._pressure_history) / len(self._pressure_history)

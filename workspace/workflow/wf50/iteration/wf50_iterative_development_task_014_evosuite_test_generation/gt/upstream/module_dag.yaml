@@ -1,0 +1,91 @@
+project: "EvoSuite Test Generation Series"
+description: >
+  A chain of 6 modules advancing search-based test generation. EvoSuite establishes
+  whole test suite optimization with a genetic algorithm. MOSA reformulates branch
+  coverage as a many-objective problem with Pareto non-dominated sorting. The
+  Whole-Suite Archive enhances GA with per-goal archiving and secondary objectives.
+  DynaMOSA introduces dynamic many-objective sorting with preference criterion and
+  control dependency graph. aDynaMOSA adds performance-aware test generation with
+  adaptive heuristic switching. EMOTE implements modular testing with relaxed prefix
+  constraints and selective coverage contribution.
+
+nodes:
+  - id: evosuite
+    label: "EvoSuite: Whole Test Suite Generation"
+    path: "src/algorithms/whole_suite.py"
+    description: >
+      Core evolutionary GA that optimizes entire test suites for branch coverage.
+      Fitness is the sum of normalized branch distances across all program branches.
+    files_count: 1
+    loc: 70
+    impl_order: 1
+
+  - id: mosa
+    label: "MOSA: Many-Objective Sorting Algorithm"
+    path: "src/algorithms/mosa.py"
+    description: >
+      Many-objective test generation treating each branch as a separate objective.
+      Uses Pareto non-dominated sorting with preference criterion and crowding distance.
+    files_count: 2
+    loc: 247
+    impl_order: 2
+
+  - id: whole_suite_archive
+    label: "Whole-Suite Archive with Secondary Objectives"
+    path: "src/algorithms/whole_suite_archive.py"
+    description: >
+      Archive-based GA storing best test per coverage goal with secondary objectives
+      (test length, exception diversity, mutation score) and post-search minimization.
+    files_count: 2
+    loc: 275
+    impl_order: 3
+
+  - id: dynamosa
+    label: "DynaMOSA: Dynamic Many-Objective Sorting Algorithm"
+    path: "src/algorithms/dynamosa.py"
+    description: >
+      Many-objective test generation with preference-based sorting, coverage archive,
+      and dynamic target selection via control dependency graph.
+    files_count: 3
+    loc: 190
+    impl_order: 4
+
+  - id: adynamosa
+    label: "aDynaMOSA: Adaptive Performance-Aware DynaMOSA"
+    path: "src/algorithms/adynamosa.py"
+    description: >
+      Extends DynaMOSA with 7 performance proxies, stagnation detection, and
+      adaptive switching between crowding distance and performance heuristic.
+    files_count: 1
+    loc: 180
+    impl_order: 5
+
+  - id: modular_evosuite
+    label: "EMOTE: Effective Modular Testing with EvoSuite"
+    path: "src/algorithms/emote.py"
+    description: >
+      Modular test generation with relaxed prefix constraints allowing non-target
+      setup methods, and selective coverage contribution for fitness computation.
+    files_count: 1
+    loc: 200
+    impl_order: 6
+
+edges:
+  - from: evosuite
+    to: mosa
+    label: "MOSA reformulates branch coverage as many-objective optimization with Pareto sorting"
+  - from: evosuite
+    to: whole_suite_archive
+    label: "Whole-Suite Archive adds per-goal archiving and secondary objectives to GA"
+  - from: evosuite
+    to: dynamosa
+    label: "DynaMOSA replaces whole-suite GA with many-objective individual test optimization"
+  - from: mosa
+    to: adynamosa
+    label: "aDynaMOSA extends MOSA with performance-aware adaptive heuristic"
+  - from: dynamosa
+    to: adynamosa
+    label: "aDynaMOSA adds performance awareness and adaptive heuristic to DynaMOSA"
+  - from: dynamosa
+    to: modular_evosuite
+    label: "EMOTE adds modular testing constraints and selective coverage to DynaMOSA"

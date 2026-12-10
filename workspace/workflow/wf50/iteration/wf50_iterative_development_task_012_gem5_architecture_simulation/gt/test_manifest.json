@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_iterative_development_task_031_gem5_architecture_simulation",
+  "source_count": 5,
+  "files": [
+    {
+      "path": "upstream/run-tests.sh",
+      "sha256": "6c44343b7232985fed46e2be8645c6258daca30788bd60ed400b5b65dc384386",
+      "size": 722,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/gem5/test_outputs.py",
+      "sha256": "fcd6d72b0794368d6ecbc3a8791a641665517299e9721db501c72abbaa12db6f",
+      "size": 1943,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/gem5_aladdin/test_outputs.py",
+      "sha256": "17c0ec02e012606bbc34a012182842d55943e0712d50e4d54c73d681823f026b",
+      "size": 2092,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/gem5_salam/test_outputs.py",
+      "sha256": "4f3a7d87dcf3dfcd2a47b8424ef16dbb7d30d1fd1a091a65146d9cfcb7ed7b96",
+      "size": 2095,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/gem5_v20/test_outputs.py",
+      "sha256": "9b5a04529bb47c39501f614aded9de5c1fbfc7c2a715f4067db8cfbe0fcfa2d0",
+      "size": 2018,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://huggingface.co/datasets/LoopsBench/LoopsBench/tree/51a0187129a1ccc3bfc4038cb14aee51c9a526a9"
+  },
+  "assets": [
+    {
+      "path": "upstream/run-tests.sh",
+      "storage_path": "upstream/run-tests.sh",
+      "sha256": "6c44343b7232985fed46e2be8645c6258daca30788bd60ed400b5b65dc384386",
+      "size": 722
+    },
+    {
+      "path": "upstream/tests/gem5/test_outputs.py",
+      "storage_path": "upstream/tests/gem5/test_outputs.py",
+      "sha256": "fcd6d72b0794368d6ecbc3a8791a641665517299e9721db501c72abbaa12db6f",
+      "size": 1943
+    },
+    {
+      "path": "upstream/tests/gem5_aladdin/test_outputs.py",
+      "storage_path": "upstream/tests/gem5_aladdin/test_outputs.py",
+      "sha256": "17c0ec02e012606bbc34a012182842d55943e0712d50e4d54c73d681823f026b",
+      "size": 2092
+    },
+    {
+      "path": "upstream/tests/gem5_salam/test_outputs.py",
+      "storage_path": "upstream/tests/gem5_salam/test_outputs.py",
+      "sha256": "4f3a7d87dcf3dfcd2a47b8424ef16dbb7d30d1fd1a091a65146d9cfcb7ed7b96",
+      "size": 2095
+    },
+    {
+      "path": "upstream/tests/gem5_v20/test_outputs.py",
+      "storage_path": "upstream/tests/gem5_v20/test_outputs.py",
+      "sha256": "9b5a04529bb47c39501f614aded9de5c1fbfc7c2a715f4067db8cfbe0fcfa2d0",
+      "size": 2018
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "c83557049963ae9baffc50cf15b200a1bf48f940e3185f6c893c087602b6f896",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": true,
+  "scoring_revision": "loops-weighted-v2",
+  "original_test_assertions_changed": false,
+  "adapted_formula": "sum(weight_points * passed_frozen_checkpoints / frozen_checkpoints) / 100",
+  "original_strict_acceptance_retained": true
+}

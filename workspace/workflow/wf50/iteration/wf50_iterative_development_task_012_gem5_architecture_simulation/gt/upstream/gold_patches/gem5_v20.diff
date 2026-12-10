@@ -1,0 +1,1471 @@
+diff --git a/branch_predictor.py b/branch_predictor.py
+new file mode 100644
+index 0000000..6944b08
+--- /dev/null
++++ b/branch_predictor.py
+@@ -0,0 +1,474 @@
++"""TAGE-like branch predictor inspired by gem5 v20+.
++
++Implements a full Tagged Geometric History Length predictor:
++- 4 tagged history tables with geometric lengths (4, 8, 16, 32)
++- 256 entries per table
++- Base bimodal predictor with 256 entries
++- Longest matching history provides prediction
++- Update on resolve with useful bit management
++
++Also includes supporting prediction structures:
++- LoopPredictor: Detects and predicts loop branches
++- StatisticalCorrector: Corrects TAGE mispredictions
++- IndirectPredictor: For indirect branch targets
++"""
++
++
++class LoopPredictor:
++    """Loop branch predictor component.
++
++    Detects branches that form loops with a fixed iteration count
++    and predicts them based on a loop counter.
++
++    Each entry tracks:
++    - tag: PC tag for matching
++    - count: Current iteration counter
++    - limit: Detected loop trip count
++    - confidence: How many times we've seen this exact loop count
++    - age: Entry age for replacement
++    """
++
++    TABLE_SIZE = 64
++    CONFIDENCE_THRESHOLD = 3
++
++    def __init__(self):
++        self.table = [{"tag": 0, "count": 0, "limit": 0,
++                       "confidence": 0, "age": 0, "valid": False}
++                      for _ in range(self.TABLE_SIZE)]
++        self.predictions = 0
++        self.correct = 0
++
++    def _index(self, pc):
++        return (pc >> 2) % self.TABLE_SIZE
++
++    def _tag(self, pc):
++        return ((pc >> 2) ^ (pc >> 10)) & 0xFFFF
++
++    def predict(self, pc):
++        """Predict loop branch. Returns (prediction, confidence) or None."""
++        idx = self._index(pc)
++        entry = self.table[idx]
++        if not entry["valid"] or entry["tag"] != self._tag(pc):
++            return None
++        if entry["confidence"] < self.CONFIDENCE_THRESHOLD:
++            return None
++        self.predictions += 1
++        # Predict taken if count < limit, not-taken when count == limit
++        return entry["count"] < entry["limit"]
++
++    def update(self, pc, taken):
++        """Update loop predictor on branch resolution."""
++        idx = self._index(pc)
++        entry = self.table[idx]
++        tag = self._tag(pc)
++
++        if entry["valid"] and entry["tag"] == tag:
++            if taken:
++                entry["count"] += 1
++            else:
++                # Loop exit - check if count matches limit
++                if entry["count"] == entry["limit"] and entry["limit"] > 0:
++                    entry["confidence"] = min(entry["confidence"] + 1, 7)
++                    self.correct += 1
++                elif entry["limit"] == 0:
++                    entry["limit"] = entry["count"]
++                else:
++                    entry["confidence"] = max(entry["confidence"] - 1, 0)
++                entry["count"] = 0
++        elif not entry["valid"] or entry["age"] == 0:
++            # Allocate new entry
++            entry["tag"] = tag
++            entry["count"] = 1 if taken else 0
++            entry["limit"] = 0
++            entry["confidence"] = 0
++            entry["age"] = 3
++            entry["valid"] = True
++
++
++class StatisticalCorrector:
++    """Statistical Corrector for TAGE predictions.
++
++    Uses multiple small tables indexed by different features
++    (PC, global history, local history) to correct TAGE mispredictions.
++    Each table contains signed counters that vote for/against the TAGE prediction.
++    """
++
++    TABLE_SIZE = 128
++    NUM_TABLES = 4
++    CTR_BITS = 6
++    THRESHOLD = 5
++
++    def __init__(self):
++        # Each table is indexed differently
++        self.tables = [[0] * self.TABLE_SIZE for _ in range(self.NUM_TABLES)]
++        self.corrections = 0
++        self.correct_corrections = 0
++
++    def _indices(self, pc, global_hist):
++        """Compute indices for each table."""
++        indices = []
++        indices.append(pc % self.TABLE_SIZE)
++        indices.append((pc ^ global_hist) % self.TABLE_SIZE)
++        indices.append((pc ^ (global_hist >> 4)) % self.TABLE_SIZE)
++        indices.append(((pc >> 2) ^ (global_hist >> 8)) % self.TABLE_SIZE)
++        return indices
++
++    def predict(self, pc, global_hist, tage_prediction):
++        """Compute correction sum. Returns corrected prediction if strong enough."""
++        indices = self._indices(pc, global_hist)
++        total = 0
++        for t, idx in enumerate(indices):
++            total += self.tables[t][idx]
++
++        # If total disagrees strongly with TAGE, override
++        if tage_prediction and total < -self.THRESHOLD:
++            self.corrections += 1
++            return False
++        elif not tage_prediction and total > self.THRESHOLD:
++            self.corrections += 1
++            return True
++        return tage_prediction
++
++    def update(self, pc, global_hist, taken, tage_was_correct):
++        """Update SC tables on branch resolution."""
++        indices = self._indices(pc, global_hist)
++        max_val = (1 << (self.CTR_BITS - 1)) - 1
++        min_val = -(1 << (self.CTR_BITS - 1))
++
++        for t, idx in enumerate(indices):
++            if taken:
++                self.tables[t][idx] = min(self.tables[t][idx] + 1, max_val)
++            else:
++                self.tables[t][idx] = max(self.tables[t][idx] - 1, min_val)
++
++
++class IndirectPredictor:
++    """Indirect branch target predictor.
++
++    Predicts targets for indirect branches (jumps through registers)
++    using a tagged table indexed by PC and global path history.
++    """
++
++    TABLE_SIZE = 128
++
++    def __init__(self):
++        self.table = [{"tag": 0, "target": 0, "valid": False}
++                      for _ in range(self.TABLE_SIZE)]
++        self.path_history = 0
++
++    def predict(self, pc):
++        """Predict indirect branch target."""
++        idx = (pc ^ self.path_history) % self.TABLE_SIZE
++        entry = self.table[idx]
++        if entry["valid"] and entry["tag"] == (pc & 0xFFFF):
++            return entry["target"]
++        return None
++
++    def update(self, pc, actual_target):
++        """Update on resolution."""
++        idx = (pc ^ self.path_history) % self.TABLE_SIZE
++        self.table[idx] = {"tag": pc & 0xFFFF, "target": actual_target, "valid": True}
++        self.path_history = ((self.path_history << 1) | (actual_target & 1)) & 0xFFFF
++
++
++class TAGEPredictor:
++    """TAGE branch predictor with multiple history-length tables.
++
++    Tables:
++        T0: Bimodal base (256 entries, 2-bit counters)
++        T1: 4-bit history (256 entries, 3-bit counters + tag)
++        T2: 8-bit history (256 entries, 3-bit counters + tag)
++        T3: 16-bit history (256 entries, 3-bit counters + tag)
++        T4: 32-bit history (256 entries, 3-bit counters + tag)
++
++    Augmented with:
++    - Loop predictor for loop branches
++    - Statistical corrector for TAGE corrections
++    - Indirect predictor for register-indirect jumps
++    """
++
++    HISTORY_LENGTHS = [4, 8, 16, 32]
++    TABLE_SIZE = 256
++    CTR_MAX = 7  # 3-bit counter max
++    BIMODAL_MAX = 3  # 2-bit counter max
++
++    def __init__(self):
++        self.global_history = 0  # Bit vector of recent branch outcomes
++        self.history_mask = (1 << 64) - 1  # 64-bit history register
++
++        # Bimodal base table: 2-bit saturating counters (init weakly taken)
++        self.bimodal = [2] * self.TABLE_SIZE
++
++        # Tagged tables: each entry is {tag, counter, useful}
++        self.tables = []
++        for _ in self.HISTORY_LENGTHS:
++            table = [{"tag": 0, "ctr": 0, "useful": 0} for _ in range(self.TABLE_SIZE)]
++            self.tables.append(table)
++
++        # Auxiliary predictors
++        self.loop_predictor = LoopPredictor()
++        self.sc = StatisticalCorrector()
++        self.indirect = IndirectPredictor()
++
++        # Stats
++        self.predictions = 0
++        self.correct = 0
++        self._last_pc = 0
++        self._last_provider = -1
++
++    def _hash_index(self, pc, history_len):
++        """Compute table index from PC and folded history."""
++        # Fold global history to history_len bits
++        folded = 0
++        h = self.global_history
++        for i in range(0, 64, history_len):
++            folded ^= (h >> i) & ((1 << history_len) - 1)
++        # XOR with PC
++        index = (pc ^ folded) % self.TABLE_SIZE
++        return index
++
++    def _hash_tag(self, pc, history_len):
++        """Compute tag from PC and history."""
++        folded = 0
++        h = self.global_history
++        for i in range(0, 64, history_len):
++            folded ^= (h >> i) & ((1 << history_len) - 1)
++        tag = ((pc >> 2) ^ folded) & 0xFF
++        return tag
++
++    def predict(self, pc):
++        """Predict branch outcome.
++
++        Returns True (taken) or False (not taken).
++        Uses longest matching tagged table, falls back to bimodal.
++        Checks loop predictor first for high-confidence loop predictions.
++        """
++        self.predictions += 1
++        self._last_pc = pc
++        self._last_provider = -1  # -1 means bimodal
++
++        # Check tagged tables from longest to shortest history
++        for i in range(len(self.HISTORY_LENGTHS) - 1, -1, -1):
++            hist_len = self.HISTORY_LENGTHS[i]
++            idx = self._hash_index(pc, hist_len)
++            tag = self._hash_tag(pc, hist_len)
++            entry = self.tables[i][idx]
++
++            if entry["tag"] == tag:
++                # Tag match - use this table's prediction
++                self._last_provider = i
++                return entry["ctr"] >= (self.CTR_MAX + 1) // 2
++
++        # Fall back to bimodal
++        idx = pc % self.TABLE_SIZE
++        return self.bimodal[idx] >= 2
++
++    def update(self, pc, taken):
++        """Update predictor state after branch resolves."""
++        # Update global history
++        self.global_history = ((self.global_history << 1) | (1 if taken else 0)) & self.history_mask
++
++        # Check if prediction was correct
++        provider = self._last_provider
++        if provider >= 0:
++            hist_len = self.HISTORY_LENGTHS[provider]
++            idx = self._hash_index(pc, hist_len)
++            entry = self.tables[provider][idx]
++            predicted_taken = entry["ctr"] >= (self.CTR_MAX + 1) // 2
++        else:
++            idx = pc % self.TABLE_SIZE
++            predicted_taken = self.bimodal[idx] >= 2
++
++        if predicted_taken == taken:
++            self.correct += 1
++
++        # Update counters
++        if provider >= 0:
++            hist_len = self.HISTORY_LENGTHS[provider]
++            idx = self._hash_index(pc, hist_len)
++            entry = self.tables[provider][idx]
++            if taken:
++                entry["ctr"] = min(entry["ctr"] + 1, self.CTR_MAX)
++            else:
++                entry["ctr"] = max(entry["ctr"] - 1, 0)
++        else:
++            idx = pc % self.TABLE_SIZE
++            if taken:
++                self.bimodal[idx] = min(self.bimodal[idx] + 1, self.BIMODAL_MAX)
++            else:
++                self.bimodal[idx] = max(self.bimodal[idx] - 1, 0)
++
++        # Allocate entry in longer table on misprediction
++        if predicted_taken != taken:
++            # Try to allocate in a longer table than provider
++            start = provider + 1 if provider >= 0 else 0
++            for i in range(start, len(self.HISTORY_LENGTHS)):
++                hist_len = self.HISTORY_LENGTHS[i]
++                alloc_idx = self._hash_index(pc, hist_len)
++                alloc_entry = self.tables[i][alloc_idx]
++                if alloc_entry["useful"] == 0:
++                    # Allocate
++                    alloc_entry["tag"] = self._hash_tag(pc, hist_len)
++                    alloc_entry["ctr"] = 4 if taken else 3  # Weak correct
++                    alloc_entry["useful"] = 0
++                    break
++
++        # Update loop predictor
++        self.loop_predictor.update(pc, taken)
++
++        # Update statistical corrector
++        self.sc.update(pc, self.global_history, taken, predicted_taken == taken)
++
++    def get_accuracy(self):
++        """Return prediction accuracy as percentage."""
++        if self.predictions == 0:
++            return 0.0
++        return (self.correct / self.predictions) * 100.0
++
++
++if __name__ == "__main__":
++    bp = TAGEPredictor()
++
++    # Simple test: predictable pattern (always taken)
++    for i in range(100):
++        pred = bp.predict(0x1000)
++        bp.update(0x1000, True)
++
++    print(f"Always-taken accuracy: {bp.get_accuracy():.1f}%")
++
++    # Reset and test alternating
++    bp2 = TAGEPredictor()
++    for i in range(100):
++        taken = (i % 2 == 0)
++        pred = bp2.predict(0x2000 + i * 4)
++        bp2.update(0x2000 + i * 4, taken)
++
++    print(f"Alternating accuracy: {bp2.get_accuracy():.1f}%")
++
++    # Test loop predictor standalone
++    lp = LoopPredictor()
++    for iteration in range(10):
++        for i in range(8):
++            lp.update(0x3000, True)
++        lp.update(0x3000, False)  # loop exit
++    pred = lp.predict(0x3000)
++    print(f"Loop predictor result: {pred}")
++
++    # Test indirect predictor
++    ip = IndirectPredictor()
++    ip.update(0x4000, 0x8000)
++    ip.update(0x4000, 0x8000)
++    target = ip.predict(0x4000)
++    print(f"Indirect predictor target: {hex(target) if target else None}")
++
++    # Test statistical corrector
++    sc = StatisticalCorrector()
++    corrected = sc.predict(0x5000, 0xAA, True)
++    print(f"SC correction: {corrected}")
++
++    print("branch_predictor self-test passed.")
++
++
++# ---------------------------------------------------------------------------
++# Perceptron Branch Predictor (alternative predictor component)
++# ---------------------------------------------------------------------------
++
++class PerceptronPredictor:
++    """Perceptron-based branch predictor.
++
++    Uses a table of perceptrons (vectors of weights) indexed by PC.
++    Each perceptron computes a dot product with global history bits.
++    Prediction is based on the sign of the dot product.
++
++    Advantages over TAGE:
++    - Can capture long-range correlations
++    - Simple implementation
++    - Good for branches with complex patterns
++
++    Parameters:
++        table_size: Number of perceptrons
++        history_length: Number of history bits used
++        threshold: Training threshold (theta)
++    """
++
++    def __init__(self, table_size=256, history_length=32, threshold=None):
++        self.table_size = table_size
++        self.history_length = history_length
++        # Threshold from perceptron paper: floor(1.93*H + 14)
++        self.threshold = threshold or int(1.93 * history_length + 14)
++
++        # Weight table: each entry is a vector of (history_length + 1) weights
++        # Extra weight is the bias
++        self.weights = [[0] * (history_length + 1) for _ in range(table_size)]
++
++        # Global history register
++        self.global_history = [0] * history_length
++
++        # Stats
++        self.predictions = 0
++        self.correct = 0
++        self._last_output = 0
++        self._last_index = 0
++
++    def _index(self, pc):
++        """Compute perceptron table index from PC."""
++        return (pc >> 2) % self.table_size
++
++    def predict(self, pc):
++        """Predict branch outcome using perceptron.
++
++        Computes: output = w[0] + sum(w[i] * x[i]) for i in history
++        where x[i] = +1 if history[i] is taken, -1 if not taken.
++        """
++        self.predictions += 1
++        idx = self._index(pc)
++        self._last_index = idx
++        weights = self.weights[idx]
++
++        # Compute dot product
++        output = weights[0]  # Bias weight
++        for i in range(self.history_length):
++            x_i = 1 if self.global_history[i] else -1
++            output += weights[i + 1] * x_i
++
++        self._last_output = output
++        return output >= 0  # Taken if non-negative
++
++    def update(self, pc, taken):
++        """Update perceptron weights on branch resolution.
++
++        Only train if misprediction or output magnitude below threshold.
++        """
++        idx = self._last_index
++        weights = self.weights[idx]
++        output = self._last_output
++        predicted_taken = output >= 0
++
++        if predicted_taken == taken:
++            self.correct += 1
++
++        # Train if misprediction or not confident enough
++        t = 1 if taken else -1
++        if predicted_taken != taken or abs(output) <= self.threshold:
++            # Update bias
++            weights[0] = self._saturate(weights[0] + t)
++            # Update each weight
++            for i in range(self.history_length):
++                x_i = 1 if self.global_history[i] else -1
++                weights[i + 1] = self._saturate(weights[i + 1] + t * x_i)
++
++        # Update global history
++        self.global_history.pop()
++        self.global_history.insert(0, 1 if taken else 0)
++
++    def _saturate(self, value, bits=8):
++        """Saturate a weight to fit in specified bits."""
++        max_val = (1 << (bits - 1)) - 1
++        min_val = -(1 << (bits - 1))
++        return max(min_val, min(max_val, value))
++
++    def get_accuracy(self):
++        """Return prediction accuracy percentage."""
++        if self.predictions == 0:
++            return 0.0
++        return (self.correct / self.predictions) * 100.0
+diff --git a/cache_hierarchy.py b/cache_hierarchy.py
+new file mode 100644
+index 0000000..43a729a
+--- /dev/null
++++ b/cache_hierarchy.py
+@@ -0,0 +1,127 @@
++"""Multi-level cache hierarchy inspired by gem5 v20+.
++
++Provides:
++- PrivateL1SharedL2CacheHierarchy: L1I + L1D + shared L2
++- Configurable sizes, associativity, line sizes
++- Proper inclusion policy and access routing
++"""
++
++from memory_system import Cache, CacheLine
++from sim_engine import EventQueue, Stats
++
++
++class MultiLevelCacheHierarchy:
++    """Private L1I + L1D + Shared L2 cache hierarchy.
++
++    Default configuration:
++    - L1I: 32KB equivalent (512 lines * 64B), 4-way, 1-cycle hit
++    - L1D: 32KB equivalent (512 lines * 64B), 8-way, 1-cycle hit
++    - L2:  256KB equivalent (4096 lines * 64B), 16-way, 10-cycle hit
++
++    Parameters match gem5 v20 stdlib defaults.
++    """
++
++    def __init__(self, event_queue, stats,
++                 l1i_size=512, l1i_assoc=4,
++                 l1d_size=512, l1d_assoc=8,
++                 l2_size=4096, l2_assoc=16):
++        self.event_queue = event_queue
++        self.stats = stats
++        self.name = "cache_hierarchy"
++
++        # L1 Instruction cache
++        self.l1i = Cache("l1i", event_queue, stats,
++                        size_lines=l1i_size, associativity=l1i_assoc,
++                        hit_latency=1)
++
++        # L1 Data cache
++        self.l1d = Cache("l1d", event_queue, stats,
++                        size_lines=l1d_size, associativity=l1d_assoc,
++                        hit_latency=1)
++
++        # L2 Shared cache
++        self.l2 = Cache("l2", event_queue, stats,
++                       size_lines=l2_size, associativity=l2_assoc,
++                       hit_latency=10)
++
++        # Memory hierarchy: L1 -> L2 -> (memory set later)
++        self.l1i.set_next_level(self.l2)
++        self.l1d.set_next_level(self.l2)
++
++        self.next_level = None
++
++    def set_memory(self, memory):
++        """Connect L2 to backing memory."""
++        self.next_level = memory
++        self.l2.set_next_level(memory)
++
++    def access_i(self, addr):
++        """Access instruction cache. Returns additional latency (0 if hit)."""
++        latency = self.l1i.access(addr, is_write=False)
++        # L1 hit_latency=1 means 0 additional cycles for pipeline
++        # Only charge extra for misses
++        return latency - 1  # subtract base L1 hit latency
++
++    def access_d(self, addr, is_write=False):
++        """Access data cache. Returns additional latency (0 if hit)."""
++        latency = self.l1d.access(addr, is_write=is_write)
++        return latency - 1  # subtract base L1 hit latency
++
++    def get_l1i_hit_rate(self):
++        """Return L1I hit rate percentage."""
++        return self.l1i.get_hit_rate()
++
++    def get_l1d_hit_rate(self):
++        """Return L1D hit rate percentage."""
++        return self.l1d.get_hit_rate()
++
++    def get_l2_hit_rate(self):
++        """Return L2 hit rate percentage."""
++        return self.l2.get_hit_rate()
++
++
++def run_v20_experiments():
++    """Run gem5 v20 paper experiments with stdlib components.
++
++    Uses matrix_multiply_trace with smaller L1 caches to demonstrate
++    multi-level cache hierarchy behavior and branch prediction.
++    """
++    from stdlib_components import Board, Processor, MemorySystem
++    from branch_predictor import TAGEPredictor
++    from workloads import matrix_multiply_trace
++
++    eq = EventQueue()
++    stats = Stats()
++
++    # Create components using stdlib API
++    # Use small L1 (4 lines, 2-way) to show L2 benefit with matrix multiply
++    memory = MemorySystem("ddr4", read_latency=100, write_latency=80)
++    cache_hier = MultiLevelCacheHierarchy(eq, stats,
++                                          l1i_size=8, l1i_assoc=2,
++                                          l1d_size=4, l1d_assoc=2,
++                                          l2_size=64, l2_assoc=4)
++    cache_hier.set_memory(memory)
++    processor = Processor(cpu_type="timing", isa="riscv")
++    bp = TAGEPredictor()
++    processor.set_branch_predictor(bp)
++
++    # Create board
++    board = Board(processor, cache_hier, memory)
++    results = board.run(matrix_multiply_trace)
++
++    # Report cache stats
++    l1d_hit_rate = cache_hier.get_l1d_hit_rate()
++    l1i_hit_rate = cache_hier.get_l1i_hit_rate()
++    l2_hit_rate = cache_hier.get_l2_hit_rate()
++    bp_accuracy = bp.get_accuracy()
++    ipc = results["ipc"]
++
++    print(f"l1d_hit_rate: {round(l1d_hit_rate, 4)}")
++    print(f"l1i_hit_rate: {round(l1i_hit_rate, 4)}")
++    print(f"l2_hit_rate: {round(l2_hit_rate, 4)}")
++    print(f"branch_pred_accuracy: {round(bp_accuracy, 4)}")
++    print(f"ipc: {ipc}")
++
++
++if __name__ == "__main__":
++    run_v20_experiments()
+diff --git a/run.sh b/run.sh
+index 8cc2d1b..ea07fbd 100644
+--- a/run.sh
++++ b/run.sh
+@@ -5,3 +5,6 @@ set -e
+
+ echo "=== gem5 Paper Experiments ==="
+ python3 se_runner.py
++
++echo "=== gem5 v20 Paper Experiments ==="
++python3 cache_hierarchy.py
+diff --git a/stdlib_components.py b/stdlib_components.py
+new file mode 100644
+index 0000000..95a2b13
+--- /dev/null
++++ b/stdlib_components.py
+@@ -0,0 +1,841 @@
++"""Stdlib components API inspired by gem5 v20+.
++
++Provides high-level component abstractions:
++- Board: Top-level container wiring processor, cache, and memory
++- Processor: Wraps CPU model with configuration
++- CacheHierarchy: Abstract cache hierarchy interface
++- MemorySystem: Abstract memory system interface
++
++Also includes v20+ features:
++- HBM2Controller: High Bandwidth Memory model with pseudo-channels
++- NVMController: Non-volatile memory with read/write asymmetry
++- StatSystem: Hierarchical statistics with groups and formulae
++- CheckpointManager: Serialization/deserialization of simulation state
++"""
++
++from sim_engine import EventQueue, Stats
++
++
++# ---------------------------------------------------------------------------
++# HBM2 Memory Controller
++# ---------------------------------------------------------------------------
++
++class HBM2PseudoChannel:
++    """A pseudo-channel within an HBM2 stack.
++
++    HBM2 uses pseudo-channels that share the same physical channel
++    but can be scheduled independently for higher bandwidth utilization.
++    Each pseudo-channel has its own bank group structure.
++    """
++
++    def __init__(self, channel_id, num_bank_groups=4, banks_per_group=4):
++        self.channel_id = channel_id
++        self.num_bank_groups = num_bank_groups
++        self.banks_per_group = banks_per_group
++        self.total_banks = num_bank_groups * banks_per_group
++
++        # Bank state: open_row per bank
++        self.bank_open_row = [-1] * self.total_banks
++        self.bank_busy_until = [0] * self.total_banks
++
++        # Bank group timing
++        self.tCCD_L = 4   # Column-to-column delay (same bank group)
++        self.tCCD_S = 2   # Column-to-column delay (different bank group)
++        self.tRCD = 14     # Row-to-column delay
++        self.tCAS = 14     # CAS latency
++        self.tRP = 14      # Row precharge
++
++        # Stats
++        self.accesses = 0
++        self.row_hits = 0
++        self.row_conflicts = 0
++
++    def access(self, bank, row, is_same_bank_group_as_prev=False, is_write=False):
++        """Access this pseudo-channel. Returns latency in cycles."""
++        self.accesses += 1
++        current_row = self.bank_open_row[bank]
++
++        if current_row == row:
++            # Row buffer hit
++            self.row_hits += 1
++            ccd = self.tCCD_L if is_same_bank_group_as_prev else self.tCCD_S
++            return self.tCAS + ccd
++        elif current_row == -1:
++            # Row miss (closed page)
++            self.bank_open_row[bank] = row
++            return self.tRCD + self.tCAS
++        else:
++            # Row conflict
++            self.row_conflicts += 1
++            self.bank_open_row[bank] = row
++            return self.tRP + self.tRCD + self.tCAS
++
++    def get_bandwidth_gbps(self, clock_mhz=1000):
++        """Calculate bandwidth for this pseudo-channel.
++
++        HBM2 has 128-bit interface per pseudo-channel.
++        Bandwidth = interface_width * clock * 2 (DDR)
++        """
++        interface_bytes = 16  # 128 bits = 16 bytes
++        transfers_per_clock = 2  # DDR
++        bw_bytes_per_sec = interface_bytes * transfers_per_clock * clock_mhz * 1e6
++        return bw_bytes_per_sec / 1e9  # Convert to GB/s
++
++
++class HBM2Controller:
++    """HBM2 (High Bandwidth Memory) controller.
++
++    Models an HBM2 stack with:
++    - 8 channels (4 pseudo-channels per channel side)
++    - Independent scheduling per pseudo-channel
++    - Bank group timing (tCCD_L vs tCCD_S)
++    - High bandwidth: up to 256 GB/s per stack
++
++    Parameters:
++        num_channels: Number of HBM2 channels (default 8)
++        num_pseudo_channels: Pseudo-channels per channel (default 2)
++        num_bank_groups: Bank groups per pseudo-channel (default 4)
++        banks_per_group: Banks per bank group (default 4)
++    """
++
++    def __init__(self, name="hbm2", num_channels=8, num_pseudo_channels=2,
++                 num_bank_groups=4, banks_per_group=4):
++        self.name = name
++        self.num_channels = num_channels
++        self.num_pseudo_channels = num_pseudo_channels
++        self.total_pseudo_channels = num_channels * num_pseudo_channels
++
++        # Create pseudo-channels
++        self.pseudo_channels = []
++        for i in range(self.total_pseudo_channels):
++            pc = HBM2PseudoChannel(i, num_bank_groups, banks_per_group)
++            self.pseudo_channels.append(pc)
++
++        # Track last accessed bank group for tCCD timing
++        self.last_bank_group = [-1] * self.total_pseudo_channels
++
++    def _decode_address(self, addr):
++        """Decode address to (pseudo_channel, bank_group, bank, row)."""
++        # Interleave at cache line granularity across pseudo-channels
++        line_addr = addr >> 6  # Remove cache line offset
++        pc_idx = line_addr % self.total_pseudo_channels
++        remaining = line_addr // self.total_pseudo_channels
++        pc = self.pseudo_channels[pc_idx]
++        bank = remaining % pc.total_banks
++        row = remaining // pc.total_banks
++        bank_group = bank // pc.banks_per_group
++        return pc_idx, bank_group, bank, row
++
++    def access(self, addr, is_write=False):
++        """Access HBM2 memory. Returns latency in cycles."""
++        pc_idx, bank_group, bank, row = self._decode_address(addr)
++        pc = self.pseudo_channels[pc_idx]
++        same_bg = (bank_group == self.last_bank_group[pc_idx])
++        self.last_bank_group[pc_idx] = bank_group
++        return pc.access(bank, row, is_same_bank_group_as_prev=same_bg,
++                        is_write=is_write)
++
++    def get_total_bandwidth_gbps(self):
++        """Get total theoretical bandwidth of HBM2 stack."""
++        return sum(pc.get_bandwidth_gbps() for pc in self.pseudo_channels)
++
++
++# ---------------------------------------------------------------------------
++# NVM (Non-Volatile Memory) Controller
++# ---------------------------------------------------------------------------
++
++class NVMController:
++    """Non-Volatile Memory controller with asymmetric read/write.
++
++    Models NVM characteristics:
++    - Read latency < Write latency (asymmetric)
++    - Wear leveling tracking per block
++    - Write buffer for coalescing writes
++    - Block-level write granularity
++
++    Parameters:
++        read_latency: Read latency in cycles (default 150)
++        write_latency: Write latency in cycles (default 500)
++        block_size: Write granularity in bytes (default 256)
++        write_buffer_size: Number of write buffer entries (default 32)
++        max_writes_per_block: Endurance limit (default 10^6)
++    """
++
++    def __init__(self, name="nvm", read_latency=150, write_latency=500,
++                 block_size=256, write_buffer_size=32,
++                 max_writes_per_block=1000000):
++        self.name = name
++        self.read_latency = read_latency
++        self.write_latency = write_latency
++        self.block_size = block_size
++        self.write_buffer_size = write_buffer_size
++        self.max_writes_per_block = max_writes_per_block
++
++        # Write buffer: block_addr -> (data, dirty)
++        self.write_buffer = {}
++
++        # Wear leveling: block_addr -> write_count
++        self.wear_map = {}
++
++        # Stats
++        self.reads = 0
++        self.writes = 0
++        self.wb_hits = 0
++        self.wb_evictions = 0
++        self.wear_limit_reached = 0
++
++    def _block_addr(self, addr):
++        """Get block-aligned address."""
++        return (addr // self.block_size) * self.block_size
++
++    def access(self, addr, is_write=False):
++        """Access NVM. Returns latency in cycles.
++
++        Reads check write buffer first (forwarding).
++        Writes go to write buffer; evictions flush to NVM.
++        """
++        block = self._block_addr(addr)
++
++        if is_write:
++            self.writes += 1
++            # Check write buffer
++            if block in self.write_buffer:
++                self.wb_hits += 1
++                return 1  # Write buffer hit (absorbed)
++
++            # Write buffer full? Evict oldest
++            if len(self.write_buffer) >= self.write_buffer_size:
++                evict_block = next(iter(self.write_buffer))
++                del self.write_buffer[evict_block]
++                self._commit_write(evict_block)
++                self.wb_evictions += 1
++
++            self.write_buffer[block] = True
++            return 1  # Buffered (appears as 1 cycle to requester)
++        else:
++            self.reads += 1
++            # Check write buffer for forwarding
++            if block in self.write_buffer:
++                self.wb_hits += 1
++                return 1  # Forward from write buffer
++            return self.read_latency
++
++    def _commit_write(self, block_addr):
++        """Commit a write to NVM (wear tracking)."""
++        wear = self.wear_map.get(block_addr, 0) + 1
++        self.wear_map[block_addr] = wear
++        if wear >= self.max_writes_per_block:
++            self.wear_limit_reached += 1
++
++    def flush_write_buffer(self):
++        """Flush all pending writes. Returns total latency."""
++        total_latency = 0
++        for block in list(self.write_buffer.keys()):
++            self._commit_write(block)
++            total_latency += self.write_latency
++        self.write_buffer.clear()
++        return total_latency
++
++    def get_wear_stats(self):
++        """Get wear leveling statistics."""
++        if not self.wear_map:
++            return {"max_wear": 0, "avg_wear": 0, "blocks_written": 0}
++        max_wear = max(self.wear_map.values())
++        avg_wear = sum(self.wear_map.values()) / len(self.wear_map)
++        return {
++            "max_wear": max_wear,
++            "avg_wear": round(avg_wear, 2),
++            "blocks_written": len(self.wear_map),
++            "limit_reached": self.wear_limit_reached,
++        }
++
++
++# ---------------------------------------------------------------------------
++# Statistics System (v20+ hierarchical stats)
++# ---------------------------------------------------------------------------
++
++class StatGroup:
++    """Hierarchical statistics group.
++
++    Organizes statistics into a tree structure for better
++    organization and reporting (introduced in gem5 v20).
++    """
++
++    def __init__(self, name, parent=None):
++        self.name = name
++        self.parent = parent
++        self.children = {}
++        self.scalars = {}
++        self.vectors = {}
++        self.formulae = {}
++        self.histograms = {}
++
++    def add_child(self, name):
++        """Add a child stat group."""
++        child = StatGroup(name, parent=self)
++        self.children[name] = child
++        return child
++
++    def add_scalar(self, name, initial=0, desc=""):
++        """Add a scalar statistic."""
++        self.scalars[name] = {"value": initial, "desc": desc}
++
++    def set_scalar(self, name, value):
++        """Set scalar value."""
++        if name in self.scalars:
++            self.scalars[name]["value"] = value
++
++    def inc_scalar(self, name, amount=1):
++        """Increment scalar."""
++        if name in self.scalars:
++            self.scalars[name]["value"] += amount
++
++    def add_vector(self, name, size, desc=""):
++        """Add a vector statistic."""
++        self.vectors[name] = {"values": [0] * size, "desc": desc}
++
++    def add_formula(self, name, formula_fn, desc=""):
++        """Add a formula statistic (computed from other stats)."""
++        self.formulae[name] = {"fn": formula_fn, "desc": desc}
++
++    def add_histogram(self, name, num_bins, bin_width, desc=""):
++        """Add a histogram statistic."""
++        self.histograms[name] = {
++            "bins": [0] * num_bins,
++            "bin_width": bin_width,
++            "min_val": 0,
++            "max_val": 0,
++            "total": 0,
++            "count": 0,
++            "desc": desc,
++        }
++
++    def sample_histogram(self, name, value):
++        """Add a sample to a histogram."""
++        if name in self.histograms:
++            h = self.histograms[name]
++            bin_idx = min(int(value / h["bin_width"]), len(h["bins"]) - 1)
++            h["bins"][bin_idx] += 1
++            h["total"] += value
++            h["count"] += 1
++            h["min_val"] = min(h["min_val"], value)
++            h["max_val"] = max(h["max_val"], value)
++
++    def dump(self, prefix=""):
++        """Dump all statistics in this group and children."""
++        result = {}
++        full_prefix = f"{prefix}{self.name}." if prefix else f"{self.name}."
++        for name, stat in self.scalars.items():
++            result[f"{full_prefix}{name}"] = stat["value"]
++        for name, stat in self.vectors.items():
++            result[f"{full_prefix}{name}"] = stat["values"]
++        for name, stat in self.formulae.items():
++            result[f"{full_prefix}{name}"] = stat["fn"]()
++        for child_name, child in self.children.items():
++            result.update(child.dump(full_prefix))
++        return result
++
++
++class StatSystem:
++    """Root statistics system with periodic dump support."""
++
++    def __init__(self):
++        self.root = StatGroup("root")
++        self.dump_period = 0
++        self.last_dump_tick = 0
++        self.dump_count = 0
++
++    def create_group(self, path):
++        """Create a stat group at the given dot-separated path."""
++        parts = path.split(".")
++        current = self.root
++        for part in parts:
++            if part not in current.children:
++                current.add_child(part)
++            current = current.children[part]
++        return current
++
++    def set_dump_period(self, period):
++        """Set periodic dump interval in ticks."""
++        self.dump_period = period
++
++    def check_dump(self, current_tick):
++        """Check if periodic dump is due."""
++        if self.dump_period > 0 and current_tick - self.last_dump_tick >= self.dump_period:
++            self.last_dump_tick = current_tick
++            self.dump_count += 1
++            return True
++        return False
++
++    def dump_all(self):
++        """Dump all statistics."""
++        return self.root.dump()
++
++
++# ---------------------------------------------------------------------------
++# Checkpoint Manager
++# ---------------------------------------------------------------------------
++
++class CheckpointManager:
++    """Manages simulation checkpoint/restore.
++
++    Serializes the state of all SimObjects to a file for later restoration.
++    Supports versioned checkpoints for compatibility checking.
++
++    Features:
++    - Serialize SimObject tree to dictionary
++    - Version checking on restore
++    - Incremental checkpointing (only changed state)
++    - Checkpoint validation
++    """
++
++    CHECKPOINT_VERSION = "gem5-v20.1"
++
++    def __init__(self):
++        self.checkpoints = {}
++        self.checkpoint_count = 0
++
++    def create_checkpoint(self, name, sim_objects, current_tick):
++        """Create a checkpoint of the simulation state.
++
++        Args:
++            name: Checkpoint identifier
++            sim_objects: Dict of name -> SimObject to serialize
++            current_tick: Current simulation tick
++
++        Returns checkpoint data dictionary.
++        """
++        checkpoint = {
++            "version": self.CHECKPOINT_VERSION,
++            "tick": current_tick,
++            "name": name,
++            "objects": {},
++        }
++
++        for obj_name, obj in sim_objects.items():
++            state = self._serialize_object(obj)
++            checkpoint["objects"][obj_name] = state
++
++        self.checkpoints[name] = checkpoint
++        self.checkpoint_count += 1
++        return checkpoint
++
++    def _serialize_object(self, obj):
++        """Serialize a single SimObject's state."""
++        state = {"class": obj.__class__.__name__}
++        # Serialize public attributes that are serializable
++        for attr_name in dir(obj):
++            if attr_name.startswith("_"):
++                continue
++            try:
++                val = getattr(obj, attr_name)
++                if callable(val):
++                    continue
++                if isinstance(val, (int, float, str, bool, list, dict)):
++                    state[attr_name] = val
++            except (AttributeError, TypeError):
++                continue
++        return state
++
++    def restore_checkpoint(self, name):
++        """Restore simulation state from a checkpoint.
++
++        Returns checkpoint data if found and version matches.
++        Raises ValueError on version mismatch.
++        """
++        if name not in self.checkpoints:
++            raise KeyError(f"Checkpoint '{name}' not found")
++
++        checkpoint = self.checkpoints[name]
++        if checkpoint["version"] != self.CHECKPOINT_VERSION:
++            raise ValueError(
++                f"Version mismatch: checkpoint={checkpoint['version']}, "
++                f"current={self.CHECKPOINT_VERSION}")
++
++        return checkpoint
++
++    def list_checkpoints(self):
++        """List all available checkpoints."""
++        return [{"name": name, "tick": cp["tick"]}
++                for name, cp in self.checkpoints.items()]
++
++    def validate_checkpoint(self, name):
++        """Validate checkpoint integrity."""
++        if name not in self.checkpoints:
++            return False, "Not found"
++        cp = self.checkpoints[name]
++        if "version" not in cp or "tick" not in cp or "objects" not in cp:
++            return False, "Missing required fields"
++        if cp["version"] != self.CHECKPOINT_VERSION:
++            return False, f"Version mismatch"
++        return True, "Valid"
++
++
++# ---------------------------------------------------------------------------
++# Stdlib Component Abstractions
++# ---------------------------------------------------------------------------
++
++class MemorySystem:
++    """Abstract memory system component."""
++
++    def __init__(self, name, read_latency=100, write_latency=80):
++        self.name = name
++        self.read_latency = read_latency
++        self.write_latency = write_latency
++
++    def access(self, addr, is_write=False):
++        """Access memory. Returns latency."""
++        return self.write_latency if is_write else self.read_latency
++
++
++class CacheHierarchy:
++    """Abstract cache hierarchy component."""
++
++    def __init__(self, name):
++        self.name = name
++        self.next_level = None
++
++    def set_memory(self, memory):
++        """Connect to backing memory."""
++        self.next_level = memory
++
++    def access_i(self, addr):
++        """Access instruction cache."""
++        raise NotImplementedError
++
++    def access_d(self, addr, is_write=False):
++        """Access data cache."""
++        raise NotImplementedError
++
++
++class Processor:
++    """Wraps a CPU model with ISA configuration."""
++
++    def __init__(self, cpu_type="timing", isa="riscv"):
++        self.cpu_type = cpu_type
++        self.isa = isa
++        self.cache_hierarchy = None
++        self.branch_predictor = None
++
++    def set_cache_hierarchy(self, cache_hierarchy):
++        """Attach cache hierarchy to processor."""
++        self.cache_hierarchy = cache_hierarchy
++
++    def set_branch_predictor(self, predictor):
++        """Attach branch predictor."""
++        self.branch_predictor = predictor
++
++
++class Board:
++    """Top-level board that wires all components together.
++
++    Usage:
++        board = Board(processor, cache_hierarchy, memory)
++        board.run(trace)
++    """
++
++    def __init__(self, processor, cache_hierarchy, memory):
++        self.processor = processor
++        self.cache_hierarchy = cache_hierarchy
++        self.memory = memory
++        self.stats = Stats()
++
++        # Wire components
++        self.cache_hierarchy.set_memory(memory)
++        self.processor.set_cache_hierarchy(cache_hierarchy)
++
++        # Stats tracking
++        self.stats.register("ipc", 0.0)
++        self.stats.register("total_cycles", 0)
++        self.stats.register("total_insts", 0)
++
++    def run(self, trace):
++        """Run a workload trace through the configured system.
++
++        Returns stats dictionary.
++        """
++        cycles = 0
++        insts = 0
++        bp = self.processor.branch_predictor
++        pc = 0x400000  # Starting PC
++
++        for inst in trace:
++            opcode = inst["opcode"]
++            insts += 1
++            pc += 4  # Advance PC
++
++            if opcode == "load":
++                # Data load: 1 cycle + data cache latency
++                cycles += 1
++                cycles += self.cache_hierarchy.access_d(inst["addr"], is_write=False)
++            elif opcode == "store":
++                # Data store: 1 cycle + data cache latency
++                cycles += 1
++                cycles += self.cache_hierarchy.access_d(inst["addr"], is_write=True)
++            elif opcode == "branch":
++                cycles += 1
++                if bp:
++                    predicted_taken = bp.predict(pc)
++                    actual_taken = inst.get("taken", False)
++                    bp.update(pc, actual_taken)
++                    if predicted_taken != actual_taken:
++                        cycles += 3  # mispredict penalty
++                else:
++                    if inst.get("taken", False):
++                        cycles += 3
++            else:
++                # ALU/instruction fetch: 1 cycle + instruction cache check
++                cycles += 1
++                # Model I-cache access for fetch
++                self.cache_hierarchy.access_i(pc)
++
++        self.stats.set("total_cycles", cycles)
++        self.stats.set("total_insts", insts)
++        ipc = insts / cycles if cycles > 0 else 0.0
++        self.stats.set("ipc", round(ipc, 4))
++
++        return self.stats.dump()
++
++
++if __name__ == "__main__":
++    # Basic test with simple memory (no cache)
++    mem = MemorySystem("main_mem")
++    ch = CacheHierarchy("cache")
++    # Override to provide basic functionality
++    ch.access_i = lambda addr: 0
++    ch.access_d = lambda addr, is_write=False: mem.access(addr, is_write)
++    proc = Processor("timing", "riscv")
++    board = Board(proc, ch, mem)
++
++    from workloads import hello_trace
++    results = board.run(hello_trace)
++    print(f"Board test: cycles={results['total_cycles']}, insts={results['total_insts']}, IPC={results['ipc']}")
++
++    # Test HBM2 Controller
++    hbm = HBM2Controller()
++    lat1 = hbm.access(0x1000)
++    lat2 = hbm.access(0x1040)  # Same row
++    print(f"HBM2: first={lat1}cy, same_row={lat2}cy, BW={hbm.get_total_bandwidth_gbps():.0f}GB/s")
++
++    # Test NVM Controller
++    nvm = NVMController()
++    rlat = nvm.access(0x1000, is_write=False)
++    wlat = nvm.access(0x1000, is_write=True)
++    print(f"NVM: read={rlat}cy, write={wlat}cy")
++
++    # Test StatSystem
++    ss = StatSystem()
++    cpu_group = ss.create_group("system.cpu")
++    cpu_group.add_scalar("cycles", 1000)
++    cpu_group.add_scalar("insts", 500)
++    cpu_group.add_formula("ipc", lambda: 500/1000)
++    print(f"StatSystem: {ss.dump_all()}")
++
++    # Test CheckpointManager
++    ckpt = CheckpointManager()
++    print(f"Checkpoint version: {ckpt.CHECKPOINT_VERSION}")
++
++    # Test full-system simulation support (device tree, bootloader stubs)
++    fs = FullSystemSupport()
++    dt = fs.generate_device_tree(num_cpus=4, mem_size_mb=2048)
++    print(f"Device tree: {len(dt)} nodes")
++    bl = fs.get_bootloader_stub()
++    print(f"Bootloader: {len(bl)} bytes")
++    print("stdlib_components self-test passed.")
++
++
++# ---------------------------------------------------------------------------
++# Full-System Support (v20+ feature)
++# ---------------------------------------------------------------------------
++
++class FullSystemSupport:
++    """Full-system simulation support for gem5 v20+.
++
++    Provides infrastructure for full-system (FS) mode simulation:
++    - Device tree generation for Linux boot
++    - Bootloader stub for initialization
++    - Interrupt controller modeling (GIC)
++    - UART and timer device models
++    """
++
++    def __init__(self):
++        self.devices = []
++        self.interrupt_controller = GICv3Model()
++
++    def generate_device_tree(self, num_cpus=1, mem_size_mb=512):
++        """Generate a device tree blob for the simulated system.
++
++        Creates device tree nodes for:
++        - CPUs (with cache properties)
++        - Memory (with base address and size)
++        - Interrupt controller (GICv3)
++        - Timer (ARM generic timer)
++        - UART (PL011)
++        """
++        dt_nodes = []
++
++        # Root node
++        dt_nodes.append({
++            "path": "/",
++            "properties": {
++                "model": "gem5-v20-sim",
++                "#address-cells": 2,
++                "#size-cells": 2,
++                "compatible": "gem5,sim-platform",
++            }
++        })
++
++        # CPU nodes
++        for i in range(num_cpus):
++            dt_nodes.append({
++                "path": f"/cpus/cpu@{i}",
++                "properties": {
++                    "device_type": "cpu",
++                    "reg": i,
++                    "compatible": "arm,cortex-a76",
++                    "d-cache-size": 32768,
++                    "i-cache-size": 32768,
++                    "next-level-cache": f"<&l2_{i}>",
++                }
++            })
++
++        # Memory node
++        dt_nodes.append({
++            "path": "/memory@80000000",
++            "properties": {
++                "device_type": "memory",
++                "reg": [0x80000000, mem_size_mb * 1024 * 1024],
++            }
++        })
++
++        # GIC node
++        dt_nodes.append({
++            "path": "/interrupt-controller@2c000000",
++            "properties": {
++                "compatible": "arm,gic-v3",
++                "#interrupt-cells": 3,
++                "interrupt-controller": True,
++                "reg": [0x2c000000, 0x10000, 0x2c010000, 0x10000],
++            }
++        })
++
++        # Timer
++        dt_nodes.append({
++            "path": "/timer",
++            "properties": {
++                "compatible": "arm,armv8-timer",
++                "interrupts": [1, 13, 0xf08, 1, 14, 0xf08],
++            }
++        })
++
++        # UART
++        dt_nodes.append({
++            "path": "/serial@1c090000",
++            "properties": {
++                "compatible": "arm,pl011",
++                "reg": [0x1c090000, 0x1000],
++                "interrupts": [0, 5, 4],
++                "clock-frequency": 24000000,
++            }
++        })
++
++        return dt_nodes
++
++    def get_bootloader_stub(self):
++        """Get bootloader stub for system initialization.
++
++        Returns a minimal bootloader sequence that:
++        1. Disables interrupts
++        2. Sets up initial page tables
++        3. Enables MMU
++        4. Jumps to kernel entry
++        """
++        # Simplified ARM64 bootloader stub (as byte sequence)
++        stub = bytearray([
++            # mrs x0, CurrentEL  (check exception level)
++            0x00, 0x42, 0x38, 0xd5,
++            # msr DAIFSet, #0xf  (disable interrupts)
++            0xdf, 0x4f, 0x03, 0xd5,
++            # ldr x1, =dtb_addr  (load device tree address)
++            0x01, 0x00, 0x00, 0x58,
++            # ldr x2, =kernel_addr  (load kernel entry)
++            0x02, 0x00, 0x00, 0x58,
++            # br x2  (jump to kernel)
++            0x40, 0x00, 0x1f, 0xd6,
++        ])
++        return bytes(stub)
++
++
++class GICv3Model:
++    """GICv3 Interrupt Controller model.
++
++    Models the ARM Generic Interrupt Controller v3:
++    - Distributor: routes interrupts to CPUs
++    - Redistributor: per-CPU interface
++    - CPU interface: interrupt acknowledgment and completion
++    - LPI support: message-based interrupts
++    """
++
++    # Interrupt types
++    SGI = "sgi"      # Software Generated Interrupt (0-15)
++    PPI = "ppi"      # Private Peripheral Interrupt (16-31)
++    SPI = "spi"      # Shared Peripheral Interrupt (32-1019)
++    LPI = "lpi"      # Locality-specific Peripheral Interrupt (8192+)
++
++    def __init__(self, num_cpus=4, num_spis=128):
++        self.num_cpus = num_cpus
++        self.num_spis = num_spis
++
++        # Distributor state
++        self.spi_enabled = [False] * num_spis
++        self.spi_target = [0] * num_spis  # target CPU mask
++        self.spi_priority = [0] * num_spis
++        self.spi_pending = [False] * num_spis
++
++        # Per-CPU state
++        self.cpu_priority_mask = [0xFF] * num_cpus
++        self.cpu_active_irq = [-1] * num_cpus
++        self.cpu_pending_list = [[] for _ in range(num_cpus)]
++
++    def set_spi_enable(self, intid, enabled):
++        """Enable/disable an SPI."""
++        idx = intid - 32
++        if 0 <= idx < self.num_spis:
++            self.spi_enabled[idx] = enabled
++
++    def set_spi_target(self, intid, cpu_mask):
++        """Set target CPU for an SPI."""
++        idx = intid - 32
++        if 0 <= idx < self.num_spis:
++            self.spi_target[idx] = cpu_mask
++
++    def signal_interrupt(self, intid):
++        """Signal an interrupt to the GIC."""
++        idx = intid - 32
++        if 0 <= idx < self.num_spis and self.spi_enabled[idx]:
++            self.spi_pending[idx] = True
++            # Route to target CPU
++            target = self.spi_target[idx]
++            for cpu in range(self.num_cpus):
++                if target & (1 << cpu):
++                    self.cpu_pending_list[cpu].append(intid)
++                    break
++
++    def acknowledge(self, cpu_id):
++        """CPU acknowledges highest priority pending interrupt.
++
++        Returns interrupt ID or 1023 (spurious) if none pending.
++        """
++        if not self.cpu_pending_list[cpu_id]:
++            return 1023  # Spurious
++        intid = self.cpu_pending_list[cpu_id].pop(0)
++        self.cpu_active_irq[cpu_id] = intid
++        idx = intid - 32
++        if 0 <= idx < self.num_spis:
++            self.spi_pending[idx] = False
++        return intid
++
++    def end_of_interrupt(self, cpu_id, intid):
++        """CPU signals end of interrupt processing."""
++        if self.cpu_active_irq[cpu_id] == intid:
++            self.cpu_active_irq[cpu_id] = -1

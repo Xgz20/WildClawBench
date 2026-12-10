@@ -1,0 +1,21 @@
+{
+  "repo_id": "evosuite_test_generation",
+  "total_units": 6,
+  "num_layers": 3,
+  "nodes": [
+    {"id": "evosuite", "layer": 0, "has_tests": true},
+    {"id": "mosa", "layer": 1, "has_tests": true},
+    {"id": "whole_suite_archive", "layer": 1, "has_tests": true},
+    {"id": "dynamosa", "layer": 1, "has_tests": true},
+    {"id": "adynamosa", "layer": 2, "has_tests": true},
+    {"id": "modular_evosuite", "layer": 2, "has_tests": true}
+  ],
+  "edges": [
+    {"from": "evosuite", "to": "mosa", "type": "module_dependency", "label": "MOSA reformulates branch coverage as many-objective optimization with Pareto sorting"},
+    {"from": "evosuite", "to": "whole_suite_archive", "type": "module_dependency", "label": "Whole-Suite Archive adds per-goal archiving and secondary objectives to GA"},
+    {"from": "evosuite", "to": "dynamosa", "type": "module_dependency", "label": "DynaMOSA extends whole-suite GA with many-objective optimization"},
+    {"from": "mosa", "to": "adynamosa", "type": "module_dependency", "label": "aDynaMOSA extends MOSA/DynaMOSA with performance-aware adaptive heuristic"},
+    {"from": "dynamosa", "to": "adynamosa", "type": "module_dependency", "label": "aDynaMOSA adds performance-aware adaptive heuristic"},
+    {"from": "dynamosa", "to": "modular_evosuite", "type": "module_dependency", "label": "EMOTE adds modular testing constraints and selective coverage"}
+  ]
+}

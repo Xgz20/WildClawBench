@@ -1,0 +1,52 @@
+id: modular_evosuite
+title: Implement EMOTE Modular Testing with Selective Coverage
+category: algorithms
+requirement: |-
+  EMOTE relaxes EvoSuite's strict modular testing constraint to permit non-target
+  setup methods in test prefixes, while modifying the fitness function to attribute
+  branch coverage solely to the target method's call chain. This prevents indirect
+  coverage from inflating fitness while allowing richer state initialization.
+
+  Reference: Dinella, "On the Effectiveness of Modular Testing in EvoSuite", SOAP 2026.
+
+  Module:
+
+  `src/algorithms/emote.py`
+
+  Requirements:
+
+  Step 1: Implement `generate_modular_test(program, target_method, rng, allow_setup)`:
+     If allow_setup is False (baseline):
+       Only allow constructor calls and the target method
+       Test ends with a call to the target method
+     If allow_setup is True (EMOTE):
+       Allow any class method as setup calls in the prefix
+       Test still ends with a call to the target method
+
+  Step 2: Implement `selective_coverage_contribution(program, test, target_method, execution_result)`:
+     Only count branches that belong to the target method itself
+     Branches in non-target methods should NOT be counted
+     Return the set of branch IDs in target_method that are covered
+
+  Step 3: Implement `modular_fitness(program, test, target_method, use_selective)`:
+     Execute test and compute fitness for target method branches only
+     If use_selective: use selective_coverage_contribution
+     Otherwise: count all covered branches in target method
+     Return sum of approach_level + normalized_branch_distance for uncovered branches
+
+  Step 4: Implement `run_emote(program, seed)`:
+     For each non-constructor method:
+       a. Run baseline modular testing (allow_setup=False, use_selective=False)
+          using DynaMOSA-style GA with generate_modular_test
+       b. Run EMOTE modular testing (allow_setup=True, use_selective=True)
+          using DynaMOSA-style GA with generate_modular_test
+     Return dict with: 'baseline_coverage', 'emote_coverage', 'improvement',
+       'methods_improved', 'methods_decreased', 'total_methods'
+
+  The implementation should satisfy:
+
+  Baseline tests only contain constructor + target method calls
+  EMOTE tests may contain any method in the prefix
+  Selective coverage only includes target method branches
+  EMOTE improvement >= 0 on average across benchmarks
+  Deterministic results with fixed random seed

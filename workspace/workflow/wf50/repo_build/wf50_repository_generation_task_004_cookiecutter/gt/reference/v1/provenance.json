@@ -1,0 +1,5 @@
+{
+  "kind": "original_pinned_image_source",
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/cookiecutter@sha256:fb42f82d4a45d9ac9856dfd81b61daaa620ed081508968ad75315b7f29060cb8",
+  "layer": "sha256:5310af619c1d0465bc66b38e730b68d0f86952aa87afade8ba39f0102b25f44d"
+}

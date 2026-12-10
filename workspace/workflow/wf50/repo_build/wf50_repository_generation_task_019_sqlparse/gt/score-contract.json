@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source_id": "sqlparse",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/sqlparse@sha256:fdc248879569aa72db0c14a15cafb5a57436879a530726d313de83b3c6061138",
+  "declared_test_count": 461,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:fdc248879569aa72db0c14a15cafb5a57436879a530726d313de83b3c6061138",
+  "runtime_contract_sha256": "559308d427b516a1e4031544870201f8a7c7bf07e1315485984f3eeb91c761ed",
+  "runtime_backend": "windows-native"
+}

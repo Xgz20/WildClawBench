@@ -1,0 +1,4 @@
+{
+  ".gitignore": ".gitignore.fixture",
+  "pydantic-core/.gitignore": "pydantic-core/.gitignore.fixture"
+}

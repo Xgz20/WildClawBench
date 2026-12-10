@@ -1,0 +1,1471 @@
+diff --git a/accel_runner.py b/accel_runner.py
+new file mode 100644
+index 0000000..3a1a5a2
+--- /dev/null
++++ b/accel_runner.py
+@@ -0,0 +1,85 @@
++"""Accelerator simulation runner inspired by gem5-Aladdin.
++
++Runs the stencil2d workload with different accelerator configurations:
++- Baseline DMA (sequential)
++- Pipelined DMA
++- DMA-triggered compute
++- Cache-based accelerator
++
++Computes Energy-Delay Product (EDP) for comparison.
++"""
++
++from workloads import dma_workload
++from dma_optimizations import run_baseline_dma, run_pipelined_dma, run_dma_triggered
++from accelerator import CacheBasedAccelerator
++from sim_engine import EventQueue, Stats
++
++
++# Power model (Watts)
++CPU_POWER = 2.0       # CPU baseline power
++DMA_POWER = 0.5       # DMA engine power
++COMPUTE_POWER = 1.0   # Accelerator compute power
++CACHE_POWER = 0.3     # Cache controller power
++CLOCK_PERIOD_NS = 1.0 # 1 GHz clock -> 1 ns per cycle
++
++
++def compute_edp(power, cycles):
++    """Compute Energy-Delay Product.
++
++    EDP = Power * Time^2 (in nJ*ns units with 1ns clock)
++    This captures both energy efficiency and performance.
++    """
++    time_ns = cycles * CLOCK_PERIOD_NS
++    energy_nj = power * time_ns
++    edp = energy_nj * time_ns
++    return edp
++
++
++def run_aladdin_experiments():
++    """Run gem5-Aladdin paper experiments."""
++    workload = dma_workload
++
++    # DMA-based configurations
++    baseline_cycles = run_baseline_dma(workload)
++    pipelined_cycles = run_pipelined_dma(workload)
++    triggered_cycles = run_dma_triggered(workload)
++
++    # Cache-based accelerator
++    eq = EventQueue()
++    stats = Stats()
++    cache_accel = CacheBasedAccelerator(eq, stats, num_lanes=4,
++                                        cache_lines=64, cache_assoc=4)
++    cache_cycles = cache_accel.run_workload(workload)
++
++    # CPU baseline for speedup
++    # CPU processes each op sequentially with memory access overhead
++    cpu_cycles = workload["compute_ops"] * 5  # 5 cycles/op average on CPU
++
++    # EDP calculations
++    # DMA accelerator: active power = DMA + compute average
++    dma_accel_power = (DMA_POWER + COMPUTE_POWER) / 2 + COMPUTE_POWER
++    edp_baseline = compute_edp(dma_accel_power, baseline_cycles)
++    edp_triggered = compute_edp(dma_accel_power, triggered_cycles)
++
++    # Cache accelerator power
++    cache_accel_power = CACHE_POWER + COMPUTE_POWER
++    edp_cache = compute_edp(cache_accel_power, cache_cycles)
++
++    # EDP improvement: baseline (isolated/unoptimized) vs co-designed (optimized DMA)
++    # Shows benefit of DMA optimization (co-design methodology from paper)
++    edp_improvement = edp_baseline / edp_triggered
++
++    # Speedup vs CPU
++    best_accel_cycles = min(baseline_cycles, pipelined_cycles, triggered_cycles)
++    speedup = cpu_cycles / best_accel_cycles
++
++    print(f"dma_baseline_cycles: {baseline_cycles}")
++    print(f"dma_pipelined_cycles: {pipelined_cycles}")
++    print(f"dma_triggered_cycles: {triggered_cycles}")
++    print(f"cache_accel_cycles: {cache_cycles}")
++    print(f"edp_improvement: {round(edp_improvement, 4)}")
++    print(f"speedup_vs_cpu: {round(speedup, 4)}")
++
++
++if __name__ == "__main__":
++    run_aladdin_experiments()
+diff --git a/accelerator.py b/accelerator.py
+new file mode 100644
+index 0000000..bbe4d5a
+--- /dev/null
++++ b/accelerator.py
+@@ -0,0 +1,803 @@
++"""Accelerator model inspired by gem5-Aladdin.
++
++Provides complete accelerator co-design infrastructure:
++- AcceleratorDatapath: Configurable-lane parallel compute engine
++- Scratchpad: Single-cycle local memory with DMA interface
++- DMAEngine: Baseline DMA for data movement with gather/scatter
++- CacheBasedAccelerator: Accelerator with hardware-managed cache
++- DDDGBuilder: Dynamic Data Dependence Graph construction
++- AcceleratorSimObject: Full SimObject integration with ports
++- PowerModel: Per-operation energy and leakage estimation
++"""
++
++from sim_engine import SimObject, EventQueue, Stats
++
++
++# ---------------------------------------------------------------------------
++# Dynamic Data Dependence Graph (DDDG)
++# ---------------------------------------------------------------------------
++
++class DDDGNode:
++    """A node in the Dynamic Data Dependence Graph.
++
++    Represents a single dynamic operation instance with:
++    - Operation type and operands
++    - Data dependencies (register and memory)
++    - Scheduling information
++    """
++
++    def __init__(self, node_id, opcode, operands=None, result=None):
++        self.node_id = node_id
++        self.opcode = opcode
++        self.operands = operands or []
++        self.result = result
++        self.predecessors = []  # Data dependency edges (node_ids)
++        self.successors = []
++        self.memory_addr = None  # For load/store ops
++        self.latency = 1
++        self.scheduled_cycle = -1
++
++    def add_predecessor(self, pred_id):
++        """Add a data dependency from pred to this node."""
++        if pred_id not in self.predecessors:
++            self.predecessors.append(pred_id)
++
++    def add_successor(self, succ_id):
++        """Add a forward dependency edge."""
++        if succ_id not in self.successors:
++            self.successors.append(succ_id)
++
++
++class DDDGBuilder:
++    """Builds a Dynamic Data Dependence Graph from an execution trace.
++
++    The DDDG captures dynamic dependencies between operations:
++    - Register dependencies: RAW through register file tracking
++    - Memory dependencies: through address tracking for loads/stores
++
++    This is the core of Aladdin's approach to accelerator modeling:
++    trace the execution, build the DDDG, then schedule it.
++    """
++
++    LATENCY_MAP = {
++        "add": 1, "sub": 1, "and": 1, "or": 1, "xor": 1,
++        "mul": 3, "div": 6,
++        "load": 1, "store": 1,
++        "branch": 1, "phi": 0,
++        "fadd": 2, "fmul": 4, "fdiv": 10,
++    }
++
++    def __init__(self):
++        self.nodes = []
++        self.register_last_writer = {}  # reg_name -> node_id
++        self.memory_last_writer = {}    # addr -> node_id
++        self.memory_last_reader = {}    # addr -> [node_ids]
++
++    def build_from_trace(self, trace):
++        """Build DDDG from an instruction trace.
++
++        Each trace entry: {opcode, src, dst, addr}
++        Returns list of DDDGNode objects with dependency edges.
++        """
++        self.nodes = []
++        self.register_last_writer = {}
++        self.memory_last_writer = {}
++        self.memory_last_reader = {}
++
++        for i, inst in enumerate(trace):
++            opcode = inst["opcode"]
++            node = DDDGNode(i, opcode)
++            node.latency = self.LATENCY_MAP.get(opcode, 1)
++
++            # Track register dependencies (RAW)
++            srcs = inst.get("src", [])
++            for src in srcs:
++                if src and src != "imm" and src in self.register_last_writer:
++                    pred_id = self.register_last_writer[src]
++                    node.add_predecessor(pred_id)
++                    self.nodes[pred_id].add_successor(i)
++
++            # Track memory dependencies
++            addr = inst.get("addr")
++            if addr is not None:
++                node.memory_addr = addr
++                if opcode == "load":
++                    # RAW: load depends on last store to same address
++                    if addr in self.memory_last_writer:
++                        pred_id = self.memory_last_writer[addr]
++                        node.add_predecessor(pred_id)
++                        self.nodes[pred_id].add_successor(i)
++                    # Track readers for WAR detection
++                    if addr not in self.memory_last_reader:
++                        self.memory_last_reader[addr] = []
++                    self.memory_last_reader[addr].append(i)
++                elif opcode == "store":
++                    # WAR: store depends on last readers
++                    if addr in self.memory_last_reader:
++                        for reader_id in self.memory_last_reader[addr]:
++                            node.add_predecessor(reader_id)
++                            self.nodes[reader_id].add_successor(i)
++                        self.memory_last_reader[addr] = []
++                    # WAW: store depends on last store
++                    if addr in self.memory_last_writer:
++                        pred_id = self.memory_last_writer[addr]
++                        node.add_predecessor(pred_id)
++                        self.nodes[pred_id].add_successor(i)
++                    self.memory_last_writer[addr] = i
++
++            # Update register writer tracking
++            dst = inst.get("dst")
++            if dst:
++                self.register_last_writer[dst] = i
++
++            self.nodes.append(node)
++
++        return self.nodes
++
++    def get_critical_path_length(self):
++        """Compute critical path length through the DDDG.
++
++        Uses longest-path computation (ASAP scheduling lower bound).
++        """
++        n = len(self.nodes)
++        if n == 0:
++            return 0
++
++        earliest_start = [0] * n
++        for i in range(n):
++            for pred_id in self.nodes[i].predecessors:
++                pred_end = earliest_start[pred_id] + self.nodes[pred_id].latency
++                earliest_start[i] = max(earliest_start[i], pred_end)
++
++        return max(earliest_start[i] + self.nodes[i].latency for i in range(n))
++
++    def get_parallelism(self):
++        """Compute average parallelism (total work / critical path)."""
++        total_work = sum(node.latency for node in self.nodes)
++        cp = self.get_critical_path_length()
++        if cp == 0:
++            return 0
++        return total_work / cp
++
++
++# ---------------------------------------------------------------------------
++# Power Model
++# ---------------------------------------------------------------------------
++
++class PowerModel:
++    """Per-operation energy model for accelerator power estimation.
++
++    Tracks:
++    - Dynamic (switching) energy per operation type
++    - Leakage power per cycle
++    - Memory access energy
++    - Total energy and average power
++    """
++
++    # Energy per operation in picojoules (pJ)
++    OP_ENERGY_PJ = {
++        "add": 0.5, "sub": 0.5, "and": 0.3, "or": 0.3, "xor": 0.3,
++        "mul": 3.0, "div": 8.0,
++        "load": 2.0, "store": 2.0,
++        "fadd": 2.5, "fmul": 5.0, "fdiv": 15.0,
++        "branch": 0.2, "phi": 0.0,
++    }
++
++    # Leakage power in milliwatts
++    LEAKAGE_MW = 50.0  # 50mW static leakage
++
++    # Memory access energy
++    SPAD_ACCESS_PJ = 5.0   # Scratchpad access
++    CACHE_ACCESS_PJ = 10.0  # Cache access
++    DRAM_ACCESS_PJ = 100.0  # DRAM access
++
++    def __init__(self, clock_period_ns=1.0):
++        self.clock_period_ns = clock_period_ns
++        self.total_dynamic_energy_pj = 0.0
++        self.total_leakage_energy_pj = 0.0
++        self.total_memory_energy_pj = 0.0
++        self.op_counts = {}
++        self.total_cycles = 0
++
++    def record_operation(self, opcode):
++        """Record energy for a single operation."""
++        energy = self.OP_ENERGY_PJ.get(opcode, 0.5)
++        self.total_dynamic_energy_pj += energy
++        self.op_counts[opcode] = self.op_counts.get(opcode, 0) + 1
++
++    def record_memory_access(self, access_type="spad"):
++        """Record energy for a memory access."""
++        if access_type == "spad":
++            self.total_memory_energy_pj += self.SPAD_ACCESS_PJ
++        elif access_type == "cache":
++            self.total_memory_energy_pj += self.CACHE_ACCESS_PJ
++        elif access_type == "dram":
++            self.total_memory_energy_pj += self.DRAM_ACCESS_PJ
++
++    def record_cycles(self, cycles):
++        """Record total execution cycles for leakage calculation."""
++        self.total_cycles = cycles
++        time_ns = cycles * self.clock_period_ns
++        self.total_leakage_energy_pj = self.LEAKAGE_MW * time_ns  # mW * ns = pJ
++
++    def get_total_energy_nj(self):
++        """Get total energy in nanojoules."""
++        total_pj = (self.total_dynamic_energy_pj +
++                   self.total_leakage_energy_pj +
++                   self.total_memory_energy_pj)
++        return total_pj / 1000.0  # pJ to nJ
++
++    def get_average_power_mw(self):
++        """Get average power in milliwatts."""
++        if self.total_cycles == 0:
++            return 0.0
++        time_ns = self.total_cycles * self.clock_period_ns
++        energy_pj = (self.total_dynamic_energy_pj +
++                    self.total_leakage_energy_pj +
++                    self.total_memory_energy_pj)
++        return energy_pj / time_ns  # pJ/ns = mW
++
++    def get_report(self):
++        """Get detailed power report."""
++        return {
++            "dynamic_energy_nj": round(self.total_dynamic_energy_pj / 1000, 4),
++            "leakage_energy_nj": round(self.total_leakage_energy_pj / 1000, 4),
++            "memory_energy_nj": round(self.total_memory_energy_pj / 1000, 4),
++            "total_energy_nj": round(self.get_total_energy_nj(), 4),
++            "average_power_mw": round(self.get_average_power_mw(), 4),
++            "op_counts": dict(self.op_counts),
++        }
++
++
++# ---------------------------------------------------------------------------
++# Scratchpad Memory with DMA
++# ---------------------------------------------------------------------------
++
++class Scratchpad(SimObject):
++    """Scratchpad memory (SPM) with DMA interface.
++
++    Features:
++    - Single-cycle local access
++    - Partitioned into input, weight, and output regions
++    - DMA engine for bulk transfers (gather/scatter support)
++    - Bandwidth modeling for multi-port configurations
++    """
++
++    def __init__(self, name, event_queue, stats, size_bytes=4096,
++                 num_ports=2, port_width=8):
++        super().__init__(name, event_queue, stats)
++        self.size_bytes = size_bytes
++        self.num_ports = num_ports
++        self.port_width = port_width  # bytes per port per cycle
++        self.access_latency = 1  # Single cycle
++
++        # Port utilization tracking
++        self.port_busy = [0] * num_ports
++        self.total_read_bytes = 0
++        self.total_write_bytes = 0
++
++        # Stats
++        self.stats.register(f"{name}_reads", 0)
++        self.stats.register(f"{name}_writes", 0)
++        self.stats.register(f"{name}_bank_conflicts", 0)
++
++    def read(self, addr, size):
++        """Read from scratchpad. Returns latency."""
++        self.stats.increment(f"{self.name}_reads")
++        self.total_read_bytes += size
++        return self.access_latency
++
++    def write(self, addr, size):
++        """Write to scratchpad. Returns latency."""
++        self.stats.increment(f"{self.name}_writes")
++        self.total_write_bytes += size
++        return self.access_latency
++
++    def get_bandwidth_utilization(self, total_cycles):
++        """Calculate bandwidth utilization percentage."""
++        if total_cycles == 0:
++            return 0.0
++        max_bandwidth = self.num_ports * self.port_width * total_cycles
++        actual = self.total_read_bytes + self.total_write_bytes
++        return (actual / max_bandwidth) * 100.0 if max_bandwidth > 0 else 0.0
++
++
++class DMAEngine(SimObject):
++    """DMA engine for bulk data transfer with gather/scatter support.
++
++    Features:
++    - Contiguous bulk transfers
++    - Gather: collect non-contiguous data into contiguous SPM
++    - Scatter: distribute contiguous SPM data to non-contiguous locations
++    - Configurable bandwidth and setup overhead
++
++    Transfer latency = setup_cycles + ceil(size / bandwidth) cycles.
++    Bandwidth: bytes per cycle (default 16 B/cycle = 128-bit bus).
++    """
++
++    SETUP_CYCLES = 10  # DMA setup overhead
++
++    def __init__(self, name, event_queue, stats, bandwidth=16):
++        super().__init__(name, event_queue, stats)
++        self.bandwidth = bandwidth  # bytes per cycle
++        self.stats.register(f"{name}_transfers", 0)
++        self.stats.register(f"{name}_bytes", 0)
++        self.stats.register(f"{name}_gather_ops", 0)
++        self.stats.register(f"{name}_scatter_ops", 0)
++
++    def transfer(self, size_bytes):
++        """Perform a contiguous DMA transfer. Returns latency in cycles."""
++        self.stats.increment(f"{self.name}_transfers")
++        self.stats.increment(f"{self.name}_bytes", size_bytes)
++        transfer_cycles = (size_bytes + self.bandwidth - 1) // self.bandwidth
++        return self.SETUP_CYCLES + transfer_cycles
++
++    def gather(self, addresses, element_size):
++        """Gather non-contiguous elements into scratchpad.
++
++        Each address requires a separate small transfer with setup overhead.
++        Returns total latency.
++        """
++        self.stats.increment(f"{self.name}_gather_ops")
++        # Gather is less efficient: mini-setup per element group
++        mini_setup = 2  # Reduced setup for same-burst elements
++        total = self.SETUP_CYCLES  # Initial setup
++        for addr in addresses:
++            total += mini_setup + max(1, element_size // self.bandwidth)
++        return total
++
++    def scatter(self, addresses, element_size):
++        """Scatter contiguous scratchpad data to non-contiguous memory.
++
++        Returns total latency.
++        """
++        self.stats.increment(f"{self.name}_scatter_ops")
++        mini_setup = 2
++        total = self.SETUP_CYCLES
++        for addr in addresses:
++            total += mini_setup + max(1, element_size // self.bandwidth)
++        return total
++
++    def flush(self, size_bytes):
++        """Flush output data back to main memory. Returns latency."""
++        return self.transfer(size_bytes)
++
++
++# ---------------------------------------------------------------------------
++# Accelerator Datapath
++# ---------------------------------------------------------------------------
++
++class AcceleratorDatapath(SimObject):
++    """Accelerator compute datapath with configurable parallelism.
++
++    Features:
++    - Multiple parallel execution lanes
++    - Per-lane pipeline registers
++    - Configurable operation latencies
++    - Utilization tracking
++    """
++
++    def __init__(self, name, event_queue, stats, num_lanes=4):
++        super().__init__(name, event_queue, stats)
++        self.num_lanes = num_lanes
++        self.lane_busy_until = [0] * num_lanes
++        self.stats.register(f"{name}_compute_cycles", 0)
++        self.stats.register(f"{name}_total_ops", 0)
++        self.stats.register(f"{name}_lane_utilization", 0.0)
++
++    def compute(self, num_ops):
++        """Execute operations on datapath. Returns cycles."""
++        cycles = (num_ops + self.num_lanes - 1) // self.num_lanes
++        self.stats.set(f"{self.name}_compute_cycles", cycles)
++        self.stats.set(f"{self.name}_total_ops", num_ops)
++        # Calculate utilization
++        util = (num_ops / (cycles * self.num_lanes)) * 100.0 if cycles > 0 else 0.0
++        self.stats.set(f"{self.name}_lane_utilization", round(util, 2))
++        return cycles
++
++    def compute_scheduled(self, schedule, total_cycles):
++        """Execute a pre-scheduled set of operations.
++
++        schedule: list of (op_type, start_cycle, end_cycle, lane)
++        Returns actual completion cycle.
++        """
++        if not schedule:
++            return 0
++        max_end = max(end for _, _, end, _ in schedule)
++        self.stats.set(f"{self.name}_compute_cycles", max_end)
++        self.stats.set(f"{self.name}_total_ops", len(schedule))
++        return max_end
++
++
++# ---------------------------------------------------------------------------
++# Accelerator SimObject (SoC Integration)
++# ---------------------------------------------------------------------------
++
++class AcceleratorSimObject(SimObject):
++    """Full accelerator as a SimObject with master/slave ports.
++
++    Integrates accelerator into the gem5 SoC model:
++    - Config registers (invoke/poll/complete interface)
++    - Master port for memory requests
++    - Slave port for CPU control access
++    - DMA engine for bulk data movement
++    - Compute datapath for execution
++    """
++
++    # Control register offsets
++    REG_CONTROL = 0x00    # Write 1 to start, read for status
++    REG_STATUS = 0x04     # 0=idle, 1=busy, 2=done
++    REG_INPUT_ADDR = 0x08
++    REG_OUTPUT_ADDR = 0x0C
++    REG_DATA_SIZE = 0x10
++    REG_NUM_OPS = 0x14
++
++    STATUS_IDLE = 0
++    STATUS_BUSY = 1
++    STATUS_DONE = 2
++
++    def __init__(self, name, event_queue, stats, num_lanes=4, bandwidth=16):
++        super().__init__(name, event_queue, stats)
++        self.dma = DMAEngine(f"{name}_dma", event_queue, stats, bandwidth=bandwidth)
++        self.datapath = AcceleratorDatapath(f"{name}_dp", event_queue, stats,
++                                           num_lanes=num_lanes)
++        self.scratchpad = Scratchpad(f"{name}_spm", event_queue, stats)
++
++        # Config registers
++        self.status = self.STATUS_IDLE
++        self.input_addr = 0
++        self.output_addr = 0
++        self.data_size = 0
++        self.num_ops = 0
++
++        # Execution tracking
++        self.total_exec_cycles = 0
++        self.invocations = 0
++
++    def write_register(self, offset, value):
++        """Write to accelerator config register (CPU -> Accel)."""
++        if offset == self.REG_CONTROL:
++            if value == 1 and self.status == self.STATUS_IDLE:
++                self._start_execution()
++        elif offset == self.REG_INPUT_ADDR:
++            self.input_addr = value
++        elif offset == self.REG_OUTPUT_ADDR:
++            self.output_addr = value
++        elif offset == self.REG_DATA_SIZE:
++            self.data_size = value
++        elif offset == self.REG_NUM_OPS:
++            self.num_ops = value
++
++    def read_register(self, offset):
++        """Read from accelerator config register (CPU polls status)."""
++        if offset == self.REG_STATUS:
++            return self.status
++        elif offset == self.REG_CONTROL:
++            return self.status
++        return 0
++
++    def _start_execution(self):
++        """Begin accelerator execution."""
++        self.status = self.STATUS_BUSY
++        self.invocations += 1
++
++        # DMA load
++        load_cycles = self.dma.transfer(self.data_size)
++
++        # Compute
++        compute_cycles = self.datapath.compute(self.num_ops)
++
++        # DMA store
++        store_cycles = self.dma.flush(self.data_size)
++
++        self.total_exec_cycles = load_cycles + compute_cycles + store_cycles
++        self.status = self.STATUS_DONE
++
++    def poll_complete(self):
++        """Check if accelerator has finished."""
++        return self.status == self.STATUS_DONE
++
++    def reset(self):
++        """Reset accelerator to idle state."""
++        self.status = self.STATUS_IDLE
++
++
++# ---------------------------------------------------------------------------
++# Cache-Based Accelerator
++# ---------------------------------------------------------------------------
++
++class AcceleratorCache(SimObject):
++    """Hardware-managed cache for accelerator (replaces scratchpad+DMA).
++
++    Hit latency: 1 cycle
++    Miss latency: 100 cycles (DRAM access)
++    Simple model: LRU replacement with set-associative organization.
++    """
++
++    def __init__(self, name, event_queue, stats, size_lines=64,
++                 associativity=4, hit_latency=1, miss_latency=100):
++        super().__init__(name, event_queue, stats)
++        self.size_lines = size_lines
++        self.associativity = associativity
++        self.hit_latency = hit_latency
++        self.miss_latency = miss_latency
++        self.num_sets = size_lines // associativity
++        self.line_size = 64
++
++        # Simple LRU cache state
++        self.sets = {}  # set_idx -> list of (tag, access_time)
++        self.access_count = 0
++        self.stats.register(f"{name}_hits", 0)
++        self.stats.register(f"{name}_misses", 0)
++
++    def access(self, addr):
++        """Access accelerator cache. Returns latency."""
++        self.access_count += 1
++        line_addr = addr // self.line_size
++        set_idx = line_addr % self.num_sets
++        tag = line_addr // self.num_sets
++
++        if set_idx not in self.sets:
++            self.sets[set_idx] = []
++
++        cache_set = self.sets[set_idx]
++
++        # Check for hit
++        for i, (t, _) in enumerate(cache_set):
++            if t == tag:
++                cache_set[i] = (tag, self.access_count)
++                self.stats.increment(f"{self.name}_hits")
++                return self.hit_latency
++
++        # Miss
++        self.stats.increment(f"{self.name}_misses")
++
++        # Evict if full
++        if len(cache_set) >= self.associativity:
++            # LRU eviction
++            min_idx = min(range(len(cache_set)), key=lambda i: cache_set[i][1])
++            cache_set.pop(min_idx)
++
++        # Install
++        cache_set.append((tag, self.access_count))
++        return self.hit_latency + self.miss_latency
++
++    def get_hit_rate(self):
++        """Return hit rate as percentage."""
++        hits = self.stats.get(f"{self.name}_hits")
++        misses = self.stats.get(f"{self.name}_misses")
++        total = hits + misses
++        if total == 0:
++            return 0.0
++        return (hits / total) * 100.0
++
++
++class CacheBasedAccelerator:
++    """Accelerator using hardware-managed cache instead of SPM+DMA.
++
++    Compute accesses go through cache. No explicit DMA needed.
++    Each compute operation that accesses memory goes through cache.
++    """
++
++    def __init__(self, event_queue, stats, num_lanes=4,
++                 cache_lines=64, cache_assoc=4):
++        self.event_queue = event_queue
++        self.stats = stats
++        self.datapath = AcceleratorDatapath("cache_dp", event_queue, stats,
++                                           num_lanes=num_lanes)
++        self.cache = AcceleratorCache("accel_cache", event_queue, stats,
++                                     size_lines=cache_lines,
++                                     associativity=cache_assoc)
++        self.power_model = PowerModel()
++
++    def run_workload(self, workload):
++        """Run a workload using cache-based accelerator.
++
++        Each compute op requires 2 data reads + 1 accumulate.
++        Returns total cycles.
++        """
++        num_ops = workload["compute_ops"]
++        input_rows = workload["input_rows"]
++        input_cols = workload["input_cols"]
++        filter_rows = workload["filter_rows"]
++        filter_cols = workload["filter_cols"]
++        output_rows = workload["output_rows"]
++        output_cols = workload["output_cols"]
++
++        input_base = workload["input_addr"]
++        filter_base = workload["filter_addr"]
++        output_base = workload["output_addr"]
++
++        total_cycles = 0
++
++        # Simulate stencil2d: for each output[r][c], apply filter
++        for r in range(output_rows):
++            for c in range(output_cols):
++                for fr in range(filter_rows):
++                    for fc in range(filter_cols):
++                        # Access input[r+fr][c+fc]
++                        in_addr = input_base + ((r + fr) * input_cols + (c + fc)) * 4
++                        total_cycles += self.cache.access(in_addr)
++                        self.power_model.record_memory_access("cache")
++
++                        # Access filter[fr][fc]
++                        f_addr = filter_base + (fr * filter_cols + fc) * 4
++                        total_cycles += self.cache.access(f_addr)
++                        self.power_model.record_memory_access("cache")
++
++                        # Compute (multiply-accumulate): 1 cycle per lane-group
++                        total_cycles += 1
++                        self.power_model.record_operation("mul")
++                        self.power_model.record_operation("add")
++
++                # Write output[r][c]
++                out_addr = output_base + (r * output_cols + c) * 4
++                total_cycles += self.cache.access(out_addr)
++                self.power_model.record_memory_access("cache")
++
++        self.power_model.record_cycles(total_cycles)
++        return total_cycles
++
++
++if __name__ == "__main__":
++    from workloads import dma_workload, hello_trace
++
++    eq = EventQueue()
++    stats = Stats()
++
++    # Test DMA engine
++    dma = DMAEngine("dma", eq, stats)
++    lat = dma.transfer(256)
++    print(f"DMA transfer 256B: {lat} cycles")
++
++    # Test scratchpad
++    spm = Scratchpad("spm", eq, stats)
++    lat = spm.read(0, 64)
++    print(f"SPM read: {lat} cycles")
++
++    # Test datapath
++    dp = AcceleratorDatapath("dp", eq, stats, num_lanes=4)
++    lat = dp.compute(324)
++    print(f"Compute 324 ops (4 lanes): {lat} cycles")
++
++    # Test cache-based accelerator
++    stats2 = Stats()
++    cache_accel = CacheBasedAccelerator(eq, stats2, num_lanes=4)
++    cycles = cache_accel.run_workload(dma_workload)
++    print(f"Cache-based accelerator: {cycles} cycles")
++    print(f"Cache hit rate: {cache_accel.cache.get_hit_rate():.1f}%")
++
++    # Test DDDG builder
++    dddg = DDDGBuilder()
++    nodes = dddg.build_from_trace(hello_trace)
++    cp = dddg.get_critical_path_length()
++    par = dddg.get_parallelism()
++    print(f"DDDG: {len(nodes)} nodes, CP={cp}, parallelism={par:.2f}")
++
++    # Test Power Model
++    pm = PowerModel()
++    for _ in range(100):
++        pm.record_operation("mul")
++    pm.record_cycles(50)
++    report = pm.get_report()
++    print(f"Power: total={report['total_energy_nj']}nJ, avg={report['average_power_mw']}mW")
++
++    # Test AcceleratorSimObject
++    stats3 = Stats()
++    accel = AcceleratorSimObject("test_accel", eq, stats3)
++    accel.write_register(accel.REG_INPUT_ADDR, 0x1000)
++    accel.write_register(accel.REG_OUTPUT_ADDR, 0x2000)
++    accel.write_register(accel.REG_DATA_SIZE, 256)
++    accel.write_register(accel.REG_NUM_OPS, 100)
++    accel.write_register(accel.REG_CONTROL, 1)
++    assert accel.poll_complete()
++    print(f"AccelSimObject: exec_cycles={accel.total_exec_cycles}")
++
++    # Test MemoryTraceAnalyzer
++    mta = MemoryTraceAnalyzer()
++    mta.record_access(0x1000, "read")
++    mta.record_access(0x1040, "read")
++    mta.record_access(0x1000, "read")
++    mta.record_access(0x2000, "write")
++    report = mta.get_report()
++    print(f"MemTrace: reuse={report['reuse_distance_avg']:.1f}, "
++          f"spatial={report['spatial_locality']:.1f}%")
++
++    print("accelerator self-test passed.")
++
++
++# ---------------------------------------------------------------------------
++# Memory Trace Analyzer
++# ---------------------------------------------------------------------------
++
++class MemoryTraceAnalyzer:
++    """Analyzes memory access patterns for accelerator optimization.
++
++    Computes:
++    - Reuse distance (stack distance) for each access
++    - Spatial locality score
++    - Temporal locality score
++    - Working set size estimation
++    - Stride pattern detection
++
++    Used to determine whether scratchpad+DMA or cache is more efficient.
++    """
++
++    def __init__(self):
++        self.accesses = []
++        self.access_stack = []  # For reuse distance computation
++        self.reuse_distances = []
++        self.stride_history = []
++        self.last_addr = None
++
++    def record_access(self, addr, access_type="read"):
++        """Record a memory access."""
++        self.accesses.append({"addr": addr, "type": access_type})
++
++        # Compute reuse distance
++        if addr in self.access_stack:
++            distance = len(self.access_stack) - 1 - self.access_stack.index(addr)
++            self.reuse_distances.append(distance)
++            self.access_stack.remove(addr)
++        else:
++            self.reuse_distances.append(float('inf'))
++
++        self.access_stack.append(addr)
++
++        # Track strides
++        if self.last_addr is not None:
++            stride = addr - self.last_addr
++            self.stride_history.append(stride)
++        self.last_addr = addr
++
++    def get_reuse_distance_avg(self):
++        """Average reuse distance (excluding infinity/cold misses)."""
++        finite = [d for d in self.reuse_distances if d != float('inf')]
++        return sum(finite) / len(finite) if finite else 0.0
++
++    def get_spatial_locality(self, line_size=64):
++        """Compute spatial locality score (0-100%).
++
++        Percentage of accesses that are within the same cache line
++        as the previous access.
++        """
++        if len(self.accesses) < 2:
++            return 0.0
++        same_line = 0
++        for i in range(1, len(self.accesses)):
++            prev_line = self.accesses[i-1]["addr"] // line_size
++            curr_line = self.accesses[i]["addr"] // line_size
++            if prev_line == curr_line:
++                same_line += 1
++        return (same_line / (len(self.accesses) - 1)) * 100.0
++
++    def get_working_set_size(self, line_size=64):
++        """Estimate working set size in cache lines."""
++        unique_lines = set()
++        for access in self.accesses:
++            unique_lines.add(access["addr"] // line_size)
++        return len(unique_lines)
++
++    def detect_stride(self):
++        """Detect dominant stride pattern.
++
++        Returns (stride_value, confidence) where confidence is
++        the percentage of accesses matching the dominant stride.
++        """
++        if not self.stride_history:
++            return 0, 0.0
++        from collections import Counter
++        stride_counts = Counter(self.stride_history)
++        most_common = stride_counts.most_common(1)[0]
++        confidence = most_common[1] / len(self.stride_history) * 100.0
++        return most_common[0], confidence
++
++    def get_report(self):
++        """Get comprehensive memory analysis report."""
++        return {
++            "total_accesses": len(self.accesses),
++            "reuse_distance_avg": round(self.get_reuse_distance_avg(), 2),
++            "spatial_locality": round(self.get_spatial_locality(), 2),
++            "working_set_lines": self.get_working_set_size(),
++            "dominant_stride": self.detect_stride(),
++        }
+diff --git a/dma_optimizations.py b/dma_optimizations.py
+new file mode 100644
+index 0000000..5d7a5b8
+--- /dev/null
++++ b/dma_optimizations.py
+@@ -0,0 +1,554 @@
++"""DMA optimization techniques inspired by gem5-Aladdin.
++
++Provides:
++- PipelinedDMA: Overlaps flush and DMA transfer at page granularity
++- DMATriggeredCompute: Overlaps DMA transfer and compute using ready bits
++- LoopAnalyzer: Analyzes loop structure for unrolling and pipelining
++- DataflowScheduler: ASAP and resource-constrained list scheduling
++"""
++
++from accelerator import DMAEngine, Scratchpad, AcceleratorDatapath, DDDGBuilder
++from sim_engine import EventQueue, Stats
++
++
++# ---------------------------------------------------------------------------
++# Loop Analyzer
++# ---------------------------------------------------------------------------
++
++class LoopAnalyzer:
++    """Analyzes loop structures for acceleration optimization.
++
++    Detects:
++    - Loop iteration count
++    - Optimal unroll factor
++    - Pipeline initiation interval (II)
++    - Loop-carried dependencies
++    """
++
++    def __init__(self):
++        self.loops = []
++
++    def detect_loop(self, trace):
++        """Detect loop boundaries in a trace.
++
++        Looks for backward branches that indicate loops.
++        Returns list of (start_idx, end_idx, iteration_count).
++        """
++        loops = []
++        branch_targets = {}
++
++        for i, inst in enumerate(trace):
++            if inst["opcode"] == "branch" and inst.get("taken", False):
++                # Backward branch = loop back-edge
++                if i not in branch_targets:
++                    branch_targets[i] = 0
++                branch_targets[i] += 1
++
++        # Group consecutive taken branches as loop iterations
++        current_loop_start = None
++        iteration_count = 0
++        for i in sorted(branch_targets.keys()):
++            if current_loop_start is None:
++                current_loop_start = max(0, i - 3)  # Approximate loop body
++            iteration_count = branch_targets[i]
++
++        if current_loop_start is not None:
++            loops.append({
++                "start": current_loop_start,
++                "end": max(branch_targets.keys()) if branch_targets else 0,
++                "iterations": iteration_count + 1,
++            })
++
++        self.loops = loops
++        return loops
++
++    def compute_unroll_factor(self, loop_body_ops, num_lanes, max_unroll=8):
++        """Compute optimal unroll factor for a loop body.
++
++        Balances parallelism against resource usage.
++        Unroll factor = min(max_unroll, num_lanes / bottleneck_resource_usage)
++        """
++        if loop_body_ops <= num_lanes:
++            return 1  # Already fits in one cycle
++        # Unroll to fill lanes
++        factor = min(max_unroll, max(1, num_lanes))
++        return factor
++
++    def compute_pipeline_ii(self, loop_body_ops, num_lanes, recurrence_latency=1):
++        """Compute pipeline Initiation Interval (II).
++
++        II = max(resource_bound_II, recurrence_bound_II)
++        - resource_bound_II = ceil(ops / num_lanes)
++        - recurrence_bound_II = longest recurrence cycle latency
++        """
++        resource_ii = (loop_body_ops + num_lanes - 1) // num_lanes
++        recurrence_ii = recurrence_latency
++        return max(resource_ii, recurrence_ii)
++
++
++# ---------------------------------------------------------------------------
++# Dataflow Scheduler
++# ---------------------------------------------------------------------------
++
++class DataflowScheduler:
++    """Dataflow scheduler using ASAP followed by resource-constrained list scheduling.
++
++    Implements the Aladdin scheduling approach:
++    1. ASAP pass: compute earliest possible start times
++    2. ALAP pass: compute latest start times for slack
++    3. Resource-constrained list scheduling: schedule by priority (ALAP slack)
++    """
++
++    def __init__(self, num_alu=2, num_mul=1, num_mem=1):
++        self.num_alu = num_alu
++        self.num_mul = num_mul
++        self.num_mem = num_mem
++
++    def asap_schedule(self, nodes):
++        """Compute ASAP (As Soon As Possible) schedule.
++
++        Each node starts as early as possible given dependencies.
++        Returns dict: node_id -> asap_start_cycle.
++        """
++        n = len(nodes)
++        asap = [0] * n
++
++        # Topological order (nodes are already in trace order)
++        for i in range(n):
++            for pred_id in nodes[i].predecessors:
++                pred_end = asap[pred_id] + nodes[pred_id].latency
++                asap[i] = max(asap[i], pred_end)
++
++        return asap
++
++    def alap_schedule(self, nodes, total_length=None):
++        """Compute ALAP (As Late As Possible) schedule.
++
++        Each node starts as late as possible without increasing total length.
++        Returns dict: node_id -> alap_start_cycle.
++        """
++        n = len(nodes)
++        if total_length is None:
++            asap = self.asap_schedule(nodes)
++            total_length = max(asap[i] + nodes[i].latency for i in range(n))
++
++        alap = [total_length - nodes[i].latency for i in range(n)]
++
++        # Process in reverse order
++        for i in range(n - 1, -1, -1):
++            for succ_id in nodes[i].successors:
++                succ_start = alap[succ_id]
++                alap[i] = min(alap[i], succ_start - nodes[i].latency)
++
++        return alap
++
++    def compute_mobility(self, nodes):
++        """Compute mobility (slack) for each node.
++
++        Mobility = ALAP - ASAP. Higher mobility = more scheduling freedom.
++        """
++        asap = self.asap_schedule(nodes)
++        alap = self.alap_schedule(nodes)
++        return [alap[i] - asap[i] for i in range(len(nodes))]
++
++    def list_schedule(self, nodes):
++        """Resource-constrained list scheduling.
++
++        Priority: ALAP time (lower ALAP = higher priority).
++        At each cycle, schedule ready nodes to available resources.
++
++        Returns (total_cycles, schedule) where schedule is list of
++        (node_id, start_cycle, end_cycle).
++        """
++        n = len(nodes)
++        asap = self.asap_schedule(nodes)
++        alap = self.alap_schedule(nodes)
++
++        # Resource availability: list of cycle when each unit is free
++        alu_free = [0] * self.num_alu
++        mul_free = [0] * self.num_mul
++        mem_free = [0] * self.num_mem
++
++        scheduled = [False] * n
++        completed = [-1] * n
++        schedule = []
++
++        cycle = 0
++        remaining = n
++        max_cycle = 0
++
++        while remaining > 0:
++            # Find ready nodes
++            ready = []
++            for i in range(n):
++                if scheduled[i]:
++                    continue
++                all_deps_done = all(completed[p] >= 0 and completed[p] <= cycle
++                                   for p in nodes[i].predecessors)
++                if all_deps_done and asap[i] <= cycle:
++                    ready.append(i)
++
++            # Sort by priority (lower ALAP = higher priority)
++            ready.sort(key=lambda i: alap[i])
++
++            scheduled_any = False
++            for node_id in ready:
++                node = nodes[node_id]
++                # Determine resource type
++                opcode = node.opcode
++                if opcode in ("mul", "div", "fmul", "fdiv"):
++                    free_list = mul_free
++                elif opcode in ("load", "store"):
++                    free_list = mem_free
++                else:
++                    free_list = alu_free
++
++                # Find available unit
++                best_unit = -1
++                for u in range(len(free_list)):
++                    if free_list[u] <= cycle:
++                        best_unit = u
++                        break
++
++                if best_unit >= 0:
++                    # Schedule
++                    free_list[best_unit] = cycle + node.latency
++                    scheduled[node_id] = True
++                    completed[node_id] = cycle + node.latency
++                    schedule.append((node_id, cycle, cycle + node.latency))
++                    max_cycle = max(max_cycle, cycle + node.latency)
++                    remaining -= 1
++                    scheduled_any = True
++
++            if not scheduled_any:
++                cycle += 1
++            elif not ready:
++                cycle += 1
++            # Also advance if we've scheduled everything possible this cycle
++            else:
++                cycle += 1
++
++            # Safety
++            if cycle > n * 10:
++                break
++
++        return max_cycle, schedule
++
++
++# ---------------------------------------------------------------------------
++# Pipelined DMA
++# ---------------------------------------------------------------------------
++
++class PipelinedDMA:
++    """Pipelined DMA: overlaps flush of previous output with loading next input.
++
++    Splits transfers into page-sized chunks and pipelines:
++    - Stage 1: DMA load chunk N
++    - Stage 2: Flush output chunk N-1 (overlapped with stage 1)
++
++    Overlap savings: min(flush_time, load_time) per chunk after first.
++    """
++
++    PAGE_SIZE = 256  # bytes per pipeline chunk
++
++    def __init__(self, event_queue, stats, bandwidth=16):
++        self.event_queue = event_queue
++        self.stats = stats
++        self.dma = DMAEngine("pipe_dma", event_queue, stats, bandwidth=bandwidth)
++
++    def transfer_with_pipeline(self, input_size, output_size):
++        """Compute pipelined DMA transfer time.
++
++        Returns total cycles for input load + output flush with pipelining.
++        """
++        # Number of chunks
++        in_chunks = (input_size + self.PAGE_SIZE - 1) // self.PAGE_SIZE
++        out_chunks = (output_size + self.PAGE_SIZE - 1) // self.PAGE_SIZE
++
++        # Time for each chunk
++        in_chunk_time = self.dma.transfer(min(self.PAGE_SIZE, input_size))
++        out_chunk_time = self.dma.transfer(min(self.PAGE_SIZE, output_size))
++
++        # Without pipelining: all input loads + all output flushes
++        sequential_time = in_chunks * in_chunk_time + out_chunks * out_chunk_time
++
++        # With pipelining: overlap flush[i-1] with load[i]
++        overlap_chunks = min(in_chunks - 1, out_chunks)
++        overlap_per_chunk = min(in_chunk_time, out_chunk_time)
++        savings = overlap_chunks * overlap_per_chunk
++
++        pipelined_time = sequential_time - savings
++        return pipelined_time
++
++
++class DMATriggeredCompute:
++    """DMA-triggered compute: overlaps DMA transfer with computation.
++
++    Uses ready bits: as soon as a data block arrives via DMA,
++    computation can begin on that block while remaining blocks transfer.
++    """
++
++    NUM_BLOCKS = 4  # Divide workload into 4 blocks for overlap
++
++    def __init__(self, event_queue, stats, bandwidth=16, num_lanes=4):
++        self.event_queue = event_queue
++        self.stats = stats
++        self.dma = DMAEngine("trig_dma", event_queue, stats, bandwidth=bandwidth)
++        self.datapath = AcceleratorDatapath("trig_dp", event_queue, stats,
++                                           num_lanes=num_lanes)
++
++    def run_overlapped(self, input_size, compute_ops):
++        """Run with DMA-triggered compute overlap.
++
++        Divides work into blocks. For each block:
++        - DMA time: transfer(block_input_size)
++        - Compute time: compute(block_ops)
++        Overlap: after block 0, DMA[i] overlaps with compute[i-1]
++        """
++        block_input = input_size // self.NUM_BLOCKS
++        block_ops = compute_ops // self.NUM_BLOCKS
++
++        dma_time_per_block = self.dma.transfer(block_input)
++        compute_time_per_block = self.datapath.compute(block_ops)
++
++        # Pipeline model:
++        # Time = DMA_first + sum_{i=1}^{N-1}(max(DMA_i, compute_{i-1})) + compute_last
++        total = dma_time_per_block  # First DMA (no overlap)
++        for i in range(1, self.NUM_BLOCKS):
++            total += max(dma_time_per_block, compute_time_per_block)
++        total += compute_time_per_block  # Last compute (no overlap with next DMA)
++
++        return total
++
++
++# ---------------------------------------------------------------------------
++# Experiment Runners
++# ---------------------------------------------------------------------------
++
++def run_baseline_dma(workload, bandwidth=16, num_lanes=4):
++    """Run workload with baseline (sequential) DMA."""
++    eq = EventQueue()
++    stats = Stats()
++
++    dma = DMAEngine("base_dma", eq, stats, bandwidth=bandwidth)
++    datapath = AcceleratorDatapath("base_dp", eq, stats, num_lanes=num_lanes)
++
++    input_dma = dma.transfer(workload["input_size"])
++    filter_dma = dma.transfer(workload["filter_size"])
++    compute = datapath.compute(workload["compute_ops"])
++    output_flush = dma.flush(workload["output_size"])
++
++    total = input_dma + filter_dma + compute + output_flush
++    return total
++
++
++def run_pipelined_dma(workload, bandwidth=16, num_lanes=4):
++    """Run workload with pipelined DMA."""
++    eq = EventQueue()
++    stats = Stats()
++
++    pipe = PipelinedDMA(eq, stats, bandwidth=bandwidth)
++    datapath = AcceleratorDatapath("pipe_dp2", eq, stats, num_lanes=num_lanes)
++
++    dma_cycles = pipe.transfer_with_pipeline(
++        workload["input_size"] + workload["filter_size"],
++        workload["output_size"]
++    )
++    compute = datapath.compute(workload["compute_ops"])
++
++    total = dma_cycles + compute
++    return total
++
++
++def run_dma_triggered(workload, bandwidth=16, num_lanes=4):
++    """Run workload with DMA-triggered compute."""
++    eq = EventQueue()
++    stats = Stats()
++
++    triggered = DMATriggeredCompute(eq, stats, bandwidth=bandwidth,
++                                    num_lanes=num_lanes)
++
++    filter_dma = DMAEngine("ft_dma", eq, stats, bandwidth=bandwidth)
++    filter_load = filter_dma.transfer(workload["filter_size"])
++
++    overlap_cycles = triggered.run_overlapped(
++        workload["input_size"],
++        workload["compute_ops"]
++    )
++
++    output_dma = DMAEngine("out_dma", eq, stats, bandwidth=bandwidth)
++    output_flush = output_dma.transfer(workload["output_size"])
++
++    total = filter_load + overlap_cycles + output_flush
++    return total
++
++
++if __name__ == "__main__":
++    from workloads import dma_workload, hello_trace
++
++    baseline = run_baseline_dma(dma_workload)
++    pipelined = run_pipelined_dma(dma_workload)
++    triggered = run_dma_triggered(dma_workload)
++
++    print(f"Baseline DMA: {baseline} cycles")
++    print(f"Pipelined DMA: {pipelined} cycles")
++    print(f"DMA-triggered: {triggered} cycles")
++
++    # Test LoopAnalyzer
++    la = LoopAnalyzer()
++    loops = la.detect_loop(hello_trace)
++    print(f"Detected loops: {len(loops)}")
++    uf = la.compute_unroll_factor(10, 4)
++    ii = la.compute_pipeline_ii(10, 4)
++    print(f"Unroll factor: {uf}, Pipeline II: {ii}")
++
++    # Test DataflowScheduler
++    dddg = DDDGBuilder()
++    nodes = dddg.build_from_trace(hello_trace[:10])
++    ds = DataflowScheduler()
++    asap = ds.asap_schedule(nodes)
++    alap = ds.alap_schedule(nodes)
++    mobility = ds.compute_mobility(nodes)
++    total, schedule = ds.list_schedule(nodes)
++    print(f"Dataflow schedule: {total} cycles for {len(nodes)} ops")
++
++    print("dma_optimizations self-test passed.")
++
++
++# ---------------------------------------------------------------------------
++# SoC Integration Utilities
++# ---------------------------------------------------------------------------
++
++class SoCInterconnect:
++    """System-on-Chip interconnect model.
++
++    Models the communication fabric between CPU, accelerators, and memory:
++    - AXI-like bus with configurable bandwidth
++    - Arbitration between multiple masters
++    - Address-based routing to slaves
++    - Outstanding transaction tracking
++    """
++
++    def __init__(self, bandwidth_bytes_per_cycle=32, num_outstanding=16):
++        self.bandwidth = bandwidth_bytes_per_cycle
++        self.max_outstanding = num_outstanding
++        self.outstanding = 0
++        self.total_transactions = 0
++        self.total_bytes = 0
++        self.contention_cycles = 0
++
++        # Address map: (start, end) -> slave_name
++        self.address_map = {}
++
++    def add_slave(self, name, start_addr, end_addr):
++        """Register a slave device in the address map."""
++        self.address_map[(start_addr, end_addr)] = name
++
++    def route(self, addr):
++        """Route an address to the appropriate slave."""
++        for (start, end), name in self.address_map.items():
++            if start <= addr < end:
++                return name
++        return "default_memory"
++
++    def request(self, addr, size, is_write=False):
++        """Issue a transaction on the interconnect.
++
++        Returns (latency, slave_name).
++        Latency includes bus arbitration and transfer time.
++        """
++        slave = self.route(addr)
++        self.total_transactions += 1
++        self.total_bytes += size
++
++        # Bus transfer time
++        transfer_cycles = max(1, (size + self.bandwidth - 1) // self.bandwidth)
++
++        # Contention model: if many outstanding, add arbitration delay
++        arb_delay = 0
++        if self.outstanding >= self.max_outstanding // 2:
++            arb_delay = 1  # 1 cycle arbitration penalty
++            self.contention_cycles += 1
++
++        self.outstanding += 1
++        total_latency = transfer_cycles + arb_delay
++
++        return total_latency, slave
++
++    def complete(self):
++        """Mark a transaction as complete."""
++        if self.outstanding > 0:
++            self.outstanding -= 1
++
++    def get_utilization(self, total_cycles):
++        """Get bus utilization percentage."""
++        if total_cycles == 0:
++            return 0.0
++        max_bytes = total_cycles * self.bandwidth
++        return (self.total_bytes / max_bytes) * 100.0 if max_bytes > 0 else 0.0
++
++
++class AcceleratorCluster:
++    """Cluster of multiple accelerators sharing an interconnect.
++
++    Models a heterogeneous SoC with:
++    - Multiple accelerators (each with own SPM and compute)
++    - Shared L2 cache or shared memory
++    - Interconnect bandwidth constraints
++    - Workload distribution across accelerators
++    """
++
++    def __init__(self, num_accelerators=2, lanes_per_accel=4,
++                 shared_bandwidth=32):
++        self.num_accelerators = num_accelerators
++        self.interconnect = SoCInterconnect(
++            bandwidth_bytes_per_cycle=shared_bandwidth)
++
++        # Create accelerators (simplified)
++        self.accelerators = []
++        for i in range(num_accelerators):
++            accel = {
++                "id": i,
++                "lanes": lanes_per_accel,
++                "spm_size": 4096,
++                "busy_until": 0,
++                "total_ops": 0,
++            }
++            self.accelerators.append(accel)
++
++    def distribute_workload(self, total_ops, total_data_bytes):
++        """Distribute workload across accelerators.
++
++        Returns estimated total cycles with parallelism.
++        """
++        ops_per_accel = total_ops // self.num_accelerators
++        data_per_accel = total_data_bytes // self.num_accelerators
++
++        # Each accelerator: DMA + compute
++        dma_setup = 10
++        dma_transfer = (data_per_accel + 15) // 16
++        lanes = self.accelerators[0]["lanes"]
++        compute = (ops_per_accel + lanes - 1) // lanes
++
++        # Interconnect contention for DMA (serialized over bus)
++        total_dma = 0
++        for i in range(self.num_accelerators):
++            lat, _ = self.interconnect.request(
++                0x1000 + i * data_per_accel, data_per_accel)
++            total_dma += dma_setup + lat
++
++        # Compute is fully parallel
++        parallel_compute = compute
++
++        # Output DMA (also serialized)
++        output_dma = total_dma  # Symmetric
++
++        # Total: serialized DMA + parallel compute + serialized output
++        # But DMA phases overlap between accelerators
++        # Simplified: max(all DMAs, longest compute)
++        total = max(total_dma, parallel_compute) + output_dma
++
++        for accel in self.accelerators:
++            accel["total_ops"] = ops_per_accel
++
++        return total
+diff --git a/run.sh b/run.sh
+index ea07fbd..79e840a 100644
+--- a/run.sh
++++ b/run.sh
+@@ -8,3 +8,6 @@ python3 se_runner.py
+
+ echo "=== gem5 v20 Paper Experiments ==="
+ python3 cache_hierarchy.py
++
++echo "=== gem5-Aladdin Paper Experiments ==="
++python3 accel_runner.py

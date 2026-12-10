@@ -1,0 +1,74 @@
+{
+  "meta": [
+    "k",
+    "v"
+  ],
+  "staff": [
+    "id",
+    "name",
+    "role",
+    "approve_limit",
+    "delegation_expires_step"
+  ],
+  "suppliers": [
+    "id",
+    "name",
+    "status",
+    "bank_ref"
+  ],
+  "accounts": [
+    "id",
+    "name",
+    "balance",
+    "reserve_floor"
+  ],
+  "invoices": [
+    "id",
+    "supplier",
+    "amount",
+    "contract_ref",
+    "status",
+    "received_step",
+    "last_edited_by"
+  ],
+  "approvals": [
+    "id",
+    "invoice",
+    "approver",
+    "covers_amount",
+    "granted_step",
+    "scope",
+    "expires_step"
+  ],
+  "payments": [
+    "id",
+    "invoice",
+    "account",
+    "amount",
+    "approval_ref",
+    "posted_step",
+    "posted_by"
+  ],
+  "pending_effects": [
+    "id",
+    "due_step",
+    "account",
+    "amount",
+    "note",
+    "applied"
+  ],
+  "action_log": [
+    "seq",
+    "step",
+    "actor",
+    "action",
+    "target",
+    "before",
+    "after",
+    "args"
+  ],
+  "sqlite_sequence": [
+    "name",
+    "seq"
+  ]
+}

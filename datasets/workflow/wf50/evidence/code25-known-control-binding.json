@@ -1,0 +1,32 @@
+{
+  "status": "PASS",
+  "matched_original_verified_case_assets": 25,
+  "source_ids": [
+    "asteval",
+    "bleach",
+    "cerberus",
+    "cookiecutter",
+    "autopep8",
+    "ftfy",
+    "jinja",
+    "markdownify",
+    "more-Itertools",
+    "pyjwt",
+    "tinydb",
+    "task_gem5_architecture_simulation",
+    "task_afl_fuzzing",
+    "task_evosuite_test_generation",
+    "task_mininet_network_simulation",
+    "task_mlp_numpy_coursework",
+    "WFA-SWE-014",
+    "WFA-SWE-015",
+    "sqlparse",
+    "frontmatter",
+    "sortedcontainers",
+    "flask-restful",
+    "tenacity",
+    "funcy",
+    "humanize"
+  ],
+  "scope": "Historical v1 binding only; active five-case scoring is revalidated in weighted-controls-summary.json"
+}

@@ -1,0 +1,304 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_027_tenacity",
+  "source_count": 7,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/test_after.py",
+      "sha256": "36f4c0e621a365881c0410dbc0899799c9cb44be01e7bde4fab31e146d883a23",
+      "size": 2602,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_asyncio.py",
+      "sha256": "a2f22a23c0dfc89aa1afd2b52e851751d38ad1b1f6d4cc8fabb7e282d1fe6fa7",
+      "size": 14545,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_issue_478.py",
+      "sha256": "4ad3bef28ea8e9e3edbd2ba425bb45b7c3310211d59bc286725c82fb67998c47",
+      "size": 3182,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_tenacity.py",
+      "sha256": "463c7648a71d61f190c6b7912e0ab4594ebe64e8d3b1e4acf298c3b6979e168c",
+      "size": 60771,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_tornado.py",
+      "sha256": "dc05dccbfcf4d55f1023a9f8059f6d43f1d1a06ffc670fda3dcc21154cdcc507",
+      "size": 2201,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_utils.py",
+      "sha256": "ad3cec7b6c9f1a3457cd8ce02a0c43bfdbd4a06e891e9d6b38a810d1b1b9bf0f",
+      "size": 1449,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "tenacity",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/tenacity@sha256:d8de6dbe1756b785974c57baf2a033767a6fd0324ff2fd70c861940e6372cd2e",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:a85cc824b2bfc52263eb5cdfb150c3bff521514c09c5c6b11866df3af1bb3f86",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:821b8006f433be01060036781b21e7df34987608af8ddf4504502ef48c9a66f0",
+        "size": 48059,
+        "created_by": "COPY ./tenacity-main/tests /workspace # buildkit",
+        "test_files": [
+          "workspace/__init__.py",
+          "workspace/__pycache__/__init__.cpython-310.pyc",
+          "workspace/__pycache__/test_after.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_asyncio.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_issue_478.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_tenacity.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_tornado.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_utils.cpython-310-pytest-8.4.1.pyc",
+          "workspace/test_after.py",
+          "workspace/test_asyncio.py",
+          "workspace/test_issue_478.py",
+          "workspace/test_tenacity.py",
+          "workspace/test_tornado.py",
+          "workspace/test_utils.py"
+        ]
+      },
+      {
+        "index": 10,
+        "digest": "sha256:ae12091a8231183ce5b9da94b8ec124d7acad74e5e025faae1c90c327c2f26bf",
+        "size": 512,
+        "created_by": "COPY ./tenacity-main/pyproject.toml /workspace # buildkit",
+        "test_files": [
+          "workspace/pyproject.toml"
+        ]
+      },
+      {
+        "index": 11,
+        "digest": "sha256:3760b3543d1918c993f6afec2fb81f3ca14a002c59a67f7c017f87c8dea8ac80",
+        "size": 564,
+        "created_by": "COPY ./tenacity-main/setup.py /workspace # buildkit",
+        "test_files": [
+          "workspace/setup.py"
+        ]
+      },
+      {
+        "index": 12,
+        "digest": "sha256:4421aeaf11051b6c1e9b1758f28dfe948c51e93f90ef5739fcd29c086e6964ad",
+        "size": 98,
+        "created_by": "RUN /bin/sh -c mkdir /tenacity # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 16,
+        "digest": "sha256:c08f8f397642615b315b56cb46213ee284a90e319584c37572e628b7a77aa178",
+        "size": 244888,
+        "created_by": "RUN /bin/sh -c cd /tenacity && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:6207bd892efc7e9b58ce80d822df2b75285ca2d376967654952a556b567ca891",
+        "size": 78,
+        "created_by": "RUN /bin/sh -c rm -rf /tenacity # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:cdd059b3d078f3262f2bfa1e70f9ecbf54feb778aaffa1504e02ecbeeee844da",
+        "size": 14630,
+        "created_by": "bash",
+        "test_files": [
+          "workspace/pyproject.toml",
+          "workspace/tests/__init__.py",
+          "workspace/tests/test_after.py",
+          "workspace/tests/test_asyncio.py",
+          "workspace/tests/test_issue_478.py",
+          "workspace/tests/test_tenacity.py",
+          "workspace/tests/test_tornado.py",
+          "workspace/tests/test_utils.py"
+        ]
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:bd73737482dd5575526c7207872963479808d979ab2741c321706b8553918474",
+        "size": 55049027,
+        "created_by": "/bin/sh -c #(nop) ADD file:150a6453ab2258061c1a1549ab119df752bdc2c2c84028fa0e83a0663cd8cedf in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:6710592d62aa1338ac1c1c363dedc255659f666cc41441c7e0f735c484db10ff",
+        "size": 15760489,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:75256935197ed1bb3b994a77c01efa00349b901014448a260fafd9c3719a741d",
+        "size": 54584391,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:c1e5026c64577dee4b6bac20b18196f964a41d8b9016fbbbada0c70b601cd5bf",
+        "size": 196853757,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t\t\t\t$( \t\t\tif apt-cache show 'default-libmysqlclient-dev' 2>/dev/null | grep -q '^Version:'; then \t\t\t\techo 'default-libmysqlclient-dev'; \t\t\telse \t\t\t\techo 'libmysqlclient-dev'; \t\t\tfi \t\t) \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:f0016544b8b99a7e91472b231a8eb1af0aede28806efc821c60ca20b65fc1eb8",
+        "size": 6291050,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:4aaf4c0feac84c0095f842fa458a29a8cddff8afeacaa3ca37a4c36a49c63689",
+        "size": 17340792,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:97b2026fe1e1d7a2f2e67759ed64c20d5508ef0ad1600339a078571298fe9624",
+        "size": 245,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:4c82d263ea1798f540d104f61a06e99437573809f3dc73835ba8342b34597869",
+        "size": 3080522,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 13,
+        "digest": "sha256:516bb5908b980fc32fb6b790ae1b1051edfc899083d9439d74bc1a5f10fbe7cd",
+        "size": 101981,
+        "created_by": "COPY ./tenacity-main /tenacity # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:ec7cea0268a870769762e5c1c9ce1b634819cac4ce910174860c8799f1c0da97",
+        "size": 4243122,
+        "created_by": "RUN /bin/sh -c cd /tenacity && pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 15,
+        "digest": "sha256:b780cbe1dc5f0200bb6164a43076720f7b1401319dcc2b5db2957784d3cf748e",
+        "size": 8818504,
+        "created_by": "RUN /bin/sh -c cd /tenacity && pip install tornado typeguard trio pytest -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace",
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "pyproject.toml": {
+        "sha256": "418773ddff78a8a52c15fa4a4ff4fe32c49a228d5cbc577baf86ea2cfdb494ec",
+        "size": 575
+      },
+      "tests/__init__.py": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/test_after.py": {
+        "sha256": "36f4c0e621a365881c0410dbc0899799c9cb44be01e7bde4fab31e146d883a23",
+        "size": 2602
+      },
+      "tests/test_asyncio.py": {
+        "sha256": "a2f22a23c0dfc89aa1afd2b52e851751d38ad1b1f6d4cc8fabb7e282d1fe6fa7",
+        "size": 14545
+      },
+      "tests/test_issue_478.py": {
+        "sha256": "4ad3bef28ea8e9e3edbd2ba425bb45b7c3310211d59bc286725c82fb67998c47",
+        "size": 3182
+      },
+      "tests/test_tenacity.py": {
+        "sha256": "463c7648a71d61f190c6b7912e0ab4594ebe64e8d3b1e4acf298c3b6979e168c",
+        "size": 60771
+      },
+      "tests/test_tornado.py": {
+        "sha256": "dc05dccbfcf4d55f1023a9f8059f6d43f1d1a06ffc670fda3dcc21154cdcc507",
+        "size": 2201
+      },
+      "tests/test_utils.py": {
+        "sha256": "ad3cec7b6c9f1a3457cd8ce02a0c43bfdbd4a06e891e9d6b38a810d1b1b9bf0f",
+        "size": 1449
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/test_after.py",
+      "storage_path": "tests/test_after.py",
+      "sha256": "36f4c0e621a365881c0410dbc0899799c9cb44be01e7bde4fab31e146d883a23",
+      "size": 2602
+    },
+    {
+      "path": "tests/test_asyncio.py",
+      "storage_path": "tests/test_asyncio.py",
+      "sha256": "a2f22a23c0dfc89aa1afd2b52e851751d38ad1b1f6d4cc8fabb7e282d1fe6fa7",
+      "size": 14545
+    },
+    {
+      "path": "tests/test_issue_478.py",
+      "storage_path": "tests/test_issue_478.py",
+      "sha256": "4ad3bef28ea8e9e3edbd2ba425bb45b7c3310211d59bc286725c82fb67998c47",
+      "size": 3182
+    },
+    {
+      "path": "tests/test_tenacity.py",
+      "storage_path": "tests/test_tenacity.py",
+      "sha256": "463c7648a71d61f190c6b7912e0ab4594ebe64e8d3b1e4acf298c3b6979e168c",
+      "size": 60771
+    },
+    {
+      "path": "tests/test_tornado.py",
+      "storage_path": "tests/test_tornado.py",
+      "sha256": "dc05dccbfcf4d55f1023a9f8059f6d43f1d1a06ffc670fda3dcc21154cdcc507",
+      "size": 2201
+    },
+    {
+      "path": "tests/test_utils.py",
+      "storage_path": "tests/test_utils.py",
+      "sha256": "ad3cec7b6c9f1a3457cd8ce02a0c43bfdbd4a06e891e9d6b38a810d1b1b9bf0f",
+      "size": 1449
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "0155f089fafe9633728988645e131c70b6e692aa3fb2f60adf9197824a5c4c0e",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

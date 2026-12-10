@@ -149,6 +149,7 @@ def describe(repo: Path) -> dict:
         "scenarios": [
             {"id": "general", "display_name": "通用场景", "dataset_required": True},
             {"id": "legal", "display_name": "晓法法律", "dataset_required": True, "runtime_scene": "general"},
+            {"id": "workflow", "display_name": "Workflow", "dataset_required": True, "runtime_scene": "general"},
             {"id": "web", "display_name": "Web站点", "dataset_required": False},
             {"id": "all", "display_name": "通用与Web", "dataset_required": True},
         ],
@@ -214,7 +215,7 @@ def catalog(repo: Path, scenario: str = "general", dataset: str | None = None,
             }
         )
     tasks = []
-    if scenario in {"general", "legal", "all"} and dataset:
+    if scenario in {"general", "legal", "workflow", "all"} and dataset:
         from eval_general_e2e.datasets.catalog import load_registered_dataset
         release = load_registered_dataset(repo, dataset).definition.dataset_id
         if release not in {row["id"] for row in datasets}:

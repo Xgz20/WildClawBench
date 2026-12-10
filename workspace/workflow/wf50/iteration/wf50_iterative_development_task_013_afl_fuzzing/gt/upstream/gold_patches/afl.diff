@@ -1,0 +1,1400 @@
+diff --git a/fuzzsim/afl_fuzzer.py b/fuzzsim/afl_fuzzer.py
+new file mode 100644
+index 0000000..a1b2c3d
+--- /dev/null
++++ b/fuzzsim/afl_fuzzer.py
+@@ -0,0 +1,1327 @@
++"""Core AFL fuzzing algorithm implementation.
++
++Implements the complete AFL (American Fuzzy Lop) fuzzing algorithm as described
++in the AFL technical whitepaper by Michal Zalewski. This includes:
++
++1. Coverage Instrumentation Model:
++   - 64KB shared memory bitmap for edge coverage tracking
++   - Edge = (prev_block XOR curr_block) >> 1 hashing scheme
++   - Hit count bucketing: 1, 2, 3, 4-7, 8-15, 16-31, 32-127, 128+
++
++2. Queue Management:
++   - Queue entries with metadata (exec time, coverage, depth, calibration)
++   - Corpus culling via greedy set cover (smallest + fastest per edge)
++   - Favored seed marking for priority scheduling
++
++3. Deterministic Mutation Stages:
++   - Walking bit flips: 1/1, 2/1, 4/1 (sequential single/double/quad bit flips)
++   - Walking byte flips: 8/8, 16/8, 32/8 (1/2/4 byte sequential flips)
++   - Arithmetic: add/sub 1..35 for 8/16/32 bit widths (both endians)
++   - Interesting values: replace with boundary values (8/16/32 bit)
++   - Dictionary: user-provided and auto-extracted tokens
++
++4. Non-Deterministic (Havoc) Stage:
++   - Random stacked mutations (2^1 to 2^HAVOC_STACK_POW2 operations)
++   - Operations: bit flip, byte set, arithmetic, interesting, chunk ops
++   - Energy from power schedule determines iteration count
++
++5. Splice Stage:
++   - Combine two queue entries at random midpoint
++   - Follow with havoc stage on spliced result
++
++6. Calibration:
++   - Run each new input multiple times to check stability
++   - Variable-behavior inputs get reduced priority
++   - Execution speed profiling for scoring
++
++7. Trimming:
++   - Iteratively remove chunks while preserving coverage
++   - Powers-of-two block sizes (large to small)
++   - Reduces test case size for faster future execution
++
++8. Crash Deduplication:
++   - Coverage-based crash signatures (frozenset of edges)
++   - Only unique crash signatures are saved
++
++Reference: lcamtuf.coredump.cx/afl/technical_details.txt
++"""
++
++import numpy as np
++import hashlib
++import time as time_module
++from typing import List, Set, Optional, Tuple, Dict
++from dataclasses import dataclass, field
++from enum import Enum, auto
++from fuzzsim.seed import TestCase
++from fuzzsim.bitmap import CoverageBitmap, MAP_SIZE
++from fuzzsim.mutation import (bit_flip, byte_flip, arith_add, arith_sub,
++                              interesting_values, random_byte, havoc, splice,
++                              INTERESTING_8, INTERESTING_16, INTERESTING_32)
++
++
++# =============================================================================
++# Constants matching AFL source (config.h)
++# =============================================================================
++
++# Shared memory / coverage bitmap
++SHM_ENV_VAR = "__AFL_SHM_ID"
++MAP_SIZE_POW2 = 16  # 2^16 = 65536
++
++# Hit count bucketing (classify_counts)
++# Maps raw hit count -> bucket value
++COUNT_CLASS_LOOKUP = [0] * 256
++COUNT_CLASS_LOOKUP[0] = 0
++COUNT_CLASS_LOOKUP[1] = 1
++COUNT_CLASS_LOOKUP[2] = 2
++COUNT_CLASS_LOOKUP[3] = 4
++for i in range(4, 8):
++    COUNT_CLASS_LOOKUP[i] = 8
++for i in range(8, 16):
++    COUNT_CLASS_LOOKUP[i] = 16
++for i in range(16, 32):
++    COUNT_CLASS_LOOKUP[i] = 32
++for i in range(32, 128):
++    COUNT_CLASS_LOOKUP[i] = 64
++for i in range(128, 256):
++    COUNT_CLASS_LOOKUP[i] = 128
++
++# Power schedule
++HAVOC_CYCLES_INIT = 1024
++HAVOC_CYCLES = 256
++HAVOC_STACK_POW2 = 7
++HAVOC_MAX_MULT = 16
++SPLICE_CYCLES = 15
++SPLICE_HAVOC = 32
++
++# Input size limits
++MAX_FILE = 1024 * 1024  # 1MB max input for real AFL
++MAX_FILE_SIM = 1024     # Simulation limit for performance
++MIN_FILE = 1            # Minimum input size
++
++# Calibration
++CAL_CYCLES = 8
++CAL_CYCLES_LONG = 40
++
++# Trimming
++TRIM_START_STEPS = 16
++TRIM_MIN_BYTES = 4
++TRIM_END_STEPS = 1024
++
++# Queue
++SKIP_TO_NEW_PROB = 99    # % chance to skip non-favored if new paths exist
++SKIP_NFAV_OLD_PROB = 95  # % chance to skip non-favored old entries
++SKIP_NFAV_NEW_PROB = 75  # % chance to skip non-favored new entries
++
++# Scoring
++PERF_SCORE_MAX = 400     # Maximum performance score multiplier
++PERF_SCORE_MIN = 25      # Minimum performance score (as percentage)
++
++# Exec speed classification
++EXEC_SPEED_SLOW = 0.050   # 50ms
++EXEC_SPEED_NORMAL = 0.020  # 20ms
++EXEC_SPEED_FAST = 0.005    # 5ms
++
++
++class FuzzStage(Enum):
++    """Enumeration of AFL fuzzing stages."""
++    CALIBRATION = auto()
++    TRIM = auto()
++    BITFLIP_1 = auto()
++    BITFLIP_2 = auto()
++    BITFLIP_4 = auto()
++    BYTEFLIP_8 = auto()
++    BYTEFLIP_16 = auto()
++    BYTEFLIP_32 = auto()
++    ARITH_8 = auto()
++    ARITH_16 = auto()
++    ARITH_32 = auto()
++    INTEREST_8 = auto()
++    INTEREST_16 = auto()
++    INTEREST_32 = auto()
++    EXTRAS_USER = auto()
++    EXTRAS_AUTO = auto()
++    HAVOC = auto()
++    SPLICE = auto()
++
++
++@dataclass
++class FuzzerStats:
++    """Runtime statistics for the fuzzer instance."""
++    start_time: float = 0.0
++    total_execs: int = 0
++    total_crashes: int = 0
++    unique_crashes: int = 0
++    unique_hangs: int = 0
++    paths_total: int = 0
++    paths_found: int = 0
++    paths_favored: int = 0
++    paths_imported: int = 0
++    last_path_time: int = 0
++    last_crash_time: int = 0
++    last_hang_time: int = 0
++    execs_per_sec: float = 0.0
++    bitmap_cvg: float = 0.0
++    pending_total: int = 0
++    pending_favored: int = 0
++    stability: float = 100.0
++    # Stage tracking
++    current_stage: str = "init"
++    stage_cur: int = 0
++    stage_max: int = 0
++    stage_finds: int = 0
++    stage_crashes: int = 0
++    # Cycle tracking
++    queue_cycle: int = 0
++    cycles_done: int = 0
++    # Deterministic stage stats
++    det_bit_flips: int = 0
++    det_byte_flips: int = 0
++    det_arith: int = 0
++    det_interest: int = 0
++    det_extras: int = 0
++    havoc_finds: int = 0
++    splice_finds: int = 0
++    trim_execs: int = 0
++    trim_bytes_saved: int = 0
++
++
++@dataclass
++class CalibrationResult:
++    """Result of calibrating a test case."""
++    exec_time_avg: float = 0.0
++    exec_time_var: float = 0.0
++    coverage_stable: bool = True
++    new_bits: int = 0
++    variable_edges: Set[int] = field(default_factory=set)
++    handicap: int = 0
++
++
++class SharedBitmap:
++    """Simulates AFL's 64KB shared memory bitmap with hit count classification.
++
++    In real AFL, the target process writes to a shared memory region where each
++    byte position represents a hashed edge (prev_loc XOR cur_loc >> 1). The byte
++    value is the hit count for that edge in the current execution.
++
++    After execution, AFL classifies hit counts into buckets and compares against
++    the virgin_bits map to detect new coverage (new edges or new hit count buckets).
++    """
++
++    def __init__(self):
++        """Initialize shared bitmap with empty state."""
++        # trace_bits: per-execution coverage (reset each run)
++        self.trace_bits = bytearray(MAP_SIZE)
++        # virgin_bits: global "never seen" map (0xFF = never hit)
++        self.virgin_bits = bytearray(b'\xff' * MAP_SIZE)
++        # virgin_crash: same but for crash-producing inputs
++        self.virgin_crash = bytearray(b'\xff' * MAP_SIZE)
++        # For our simulation, also track as a set for efficiency
++        self.global_coverage: Set[int] = set()
++        self.total_entries = 0
++
++    def classify_counts(self, trace: bytearray) -> bytearray:
++        """Classify raw hit counts into AFL buckets.
++
++        AFL uses bucketed hit counts rather than exact counts to reduce
++        noise from loop iterations. Buckets: 1, 2, 3, 4-7, 8-15, 16-31,
++        32-127, 128-255.
++
++        Args:
++            trace: Raw trace bitmap with hit counts.
++
++        Returns:
++            Classified trace with bucketed values.
++        """
++        classified = bytearray(len(trace))
++        for i in range(len(trace)):
++            if trace[i] > 0:
++                classified[i] = COUNT_CLASS_LOOKUP[min(trace[i], 255)]
++        return classified
++
++    def has_new_bits(self, edges: Set[int]) -> int:
++        """Check if coverage contains new edges or new hit count buckets.
++
++        Returns:
++            0 = no new coverage
++            1 = new hit count bucket for existing edge
++            2 = completely new edge
++        """
++        new_edges = edges - self.global_coverage
++        if new_edges:
++            return 2
++        return 0
++
++    def update(self, edges: Set[int], is_crash: bool = False) -> Set[int]:
++        """Update global bitmap with new execution results.
++
++        Args:
++            edges: Set of edge IDs hit in this execution.
++            is_crash: Whether this execution crashed.
++
++        Returns:
++            Set of newly discovered edges.
++        """
++        new_edges = edges - self.global_coverage
++        self.global_coverage.update(edges)
++        self.total_entries += 1
++        return new_edges
++
++    def get_coverage_count(self) -> int:
++        """Return number of unique edges seen."""
++        return len(self.global_coverage)
++
++    def get_coverage_percentage(self, total_edges: int) -> float:
++        """Return coverage as percentage."""
++        if total_edges == 0:
++            return 0.0
++        return len(self.global_coverage) / total_edges * 100.0
++
++    def compute_hash(self, edges: Set[int]) -> str:
++        """Compute a hash signature for a set of edges (crash dedup)."""
++        edge_list = sorted(edges)
++        return hashlib.md5(str(edge_list).encode()).hexdigest()[:16]
++
++    def reset_trace(self):
++        """Reset per-execution trace bits."""
++        self.trace_bits = bytearray(MAP_SIZE)
++
++
++class Trimmer:
++    """AFL's test case trimmer.
++
++    Iteratively removes chunks from test cases while preserving coverage.
++    Uses powers-of-two block sizes, starting large and decreasing.
++    This reduces corpus size for faster future fuzzing.
++
++    Algorithm:
++    1. Start with block_size = max(len/TRIM_START_STEPS, TRIM_MIN_BYTES)
++    2. For each position, try removing block_size bytes
++    3. If coverage unchanged, keep the removal
++    4. Halve block_size and repeat until block_size < TRIM_MIN_BYTES
++    """
++
++    def __init__(self, program, bitmap: SharedBitmap):
++        """Initialize trimmer with program and bitmap reference."""
++        self.program = program
++        self.bitmap = bitmap
++        self.trim_execs = 0
++        self.bytes_saved = 0
++
++    def trim_case(self, tc: TestCase) -> TestCase:
++        """Attempt to trim a test case while preserving its coverage.
++
++        Args:
++            tc: Test case to trim.
++
++        Returns:
++            Trimmed test case (may be same as input if no trimming possible).
++        """
++        if len(tc.data) < TRIM_MIN_BYTES * 2:
++            return tc
++
++        original_coverage = frozenset(tc.coverage)
++        data = bytearray(tc.data)
++        original_len = len(data)
++
++        # Determine initial block size
++        block_size = max(len(data) // TRIM_START_STEPS, TRIM_MIN_BYTES)
++
++        while block_size >= TRIM_MIN_BYTES:
++            pos = 0
++            while pos < len(data):
++                # Try removing block_size bytes at pos
++                candidate = bytes(data[:pos] + data[pos + block_size:])
++                if len(candidate) < MIN_FILE:
++                    pos += block_size
++                    continue
++
++                # Execute and check coverage preserved
++                edges, is_crash, exec_time = self.program.execute(candidate)
++                self.trim_execs += 1
++
++                if frozenset(edges) == original_coverage:
++                    # Coverage preserved - accept the trim
++                    data = bytearray(candidate)
++                    # Don't advance pos since new data shifted
++                else:
++                    pos += block_size
++
++            block_size //= 2
++
++        trimmed_data = bytes(data)
++        self.bytes_saved += original_len - len(trimmed_data)
++
++        if len(trimmed_data) < len(tc.data):
++            # Re-execute to confirm final coverage
++            edges, is_crash, exec_time = self.program.execute(trimmed_data)
++            return TestCase(
++                data=trimmed_data,
++                coverage=edges,
++                exec_time=exec_time,
++                is_crash=tc.is_crash,
++                depth=tc.depth,
++                creation_time=tc.creation_time,
++            )
++        return tc
++
++
++class Calibrator:
++    """AFL's test case calibration stage.
++
++    Runs each new input multiple times to:
++    1. Measure average execution speed (for scoring)
++    2. Detect variable behavior (coverage that changes between runs)
++    3. Confirm coverage claims
++
++    Variable inputs (unstable coverage) get a handicap in scoring.
++    """
++
++    def __init__(self, program, num_cycles: int = CAL_CYCLES):
++        """Initialize calibrator.
++
++        Args:
++            program: Target program to execute.
++            num_cycles: Number of calibration runs per input.
++        """
++        self.program = program
++        self.num_cycles = num_cycles
++        self.total_cal_execs = 0
++
++    def calibrate(self, tc: TestCase) -> CalibrationResult:
++        """Calibrate a test case by running it multiple times.
++
++        Args:
++            tc: Test case to calibrate.
++
++        Returns:
++            CalibrationResult with timing and stability info.
++        """
++        result = CalibrationResult()
++        exec_times = []
++        all_coverages = []
++
++        for _ in range(self.num_cycles):
++            edges, is_crash, exec_time = self.program.execute(tc.data)
++            self.total_cal_execs += 1
++            exec_times.append(exec_time)
++            all_coverages.append(frozenset(edges))
++
++        # Compute timing stats
++        result.exec_time_avg = np.mean(exec_times)
++        result.exec_time_var = np.var(exec_times)
++
++        # Check stability (all runs should produce same coverage)
++        base_coverage = all_coverages[0]
++        variable_edges = set()
++        for cov in all_coverages[1:]:
++            diff = cov.symmetric_difference(base_coverage)
++            variable_edges.update(diff)
++
++        result.coverage_stable = len(variable_edges) == 0
++        result.variable_edges = variable_edges
++
++        # Handicap for unstable inputs
++        if not result.coverage_stable:
++            result.handicap = min(4, len(variable_edges))
++
++        return result
++
++
++class QueueEntry:
++    """Extended queue entry with AFL-specific metadata.
++
++    Beyond the basic TestCase fields, tracks:
++    - Calibration data (exec speed, stability)
++    - Trim status
++    - Scoring info (performance score, handicap)
++    - Fuzz history (which stages completed)
++    """
++
++    def __init__(self, tc: TestCase):
++        """Wrap a TestCase with extended metadata."""
++        self.tc = tc
++        self.cal_done = False
++        self.trim_done = False
++        self.perf_score = 100
++        self.handicap = 0
++        self.exec_us = 0  # execution time in microseconds
++        self.bitmap_size = len(tc.coverage)
++        self.passed_det = False  # completed deterministic stages
++        self.n_fuzz_entries = 0  # number of inputs generated from this
++        self.fav_factor = 0.0  # favoredness factor for scoring
++
++    @property
++    def data(self) -> bytes:
++        return self.tc.data
++
++    @property
++    def coverage(self) -> Set[int]:
++        return self.tc.coverage
++
++
++class DictionaryEntry:
++    """Auto-extracted or user-provided dictionary token.
++
++    AFL extracts tokens during bit flip stage (when a flip produces new
++    coverage, the affected bytes may be a meaningful token). These are
++    later used in dictionary-based mutations.
++    """
++
++    def __init__(self, token: bytes, level: int = 0):
++        """Initialize dictionary entry.
++
++        Args:
++            token: The byte sequence.
++            level: Discovery level (0=user, 1=auto-L1, 2=auto-L2).
++        """
++        self.token = token
++        self.level = level
++        self.hit_count = 0
++
++    def __repr__(self):
++        return f"DictEntry({self.token!r}, level={self.level})"
++
++
++class AFLFuzzer:
++    """Main AFL fuzzing loop implementation.
++
++    Implements the full AFL algorithm with:
++    - Fork server model (simulated)
++    - Coverage-guided corpus management
++    - Multi-stage mutation pipeline
++    - Adaptive power scheduling
++    - Crash deduplication
++    - Performance scoring
++
++    Usage:
++        program = CrashmeProgram()
++        fuzzer = AFLFuzzer(program, seed=42)
++        fuzzer.add_initial_seed(b'\\x00' * 8)
++        results = fuzzer.run(max_iters=5000)
++    """
++
++    # Power schedule constants
++    HAVOC_CYCLES_INIT = HAVOC_CYCLES_INIT
++    HAVOC_STACK_POW2 = HAVOC_STACK_POW2
++    SPLICE_CYCLES = SPLICE_CYCLES
++    MAX_FILE = MAX_FILE_SIM
++
++    def __init__(self, program, seed: int = 42, use_trimming: bool = False,
++                 use_calibration: bool = False, dictionary: Optional[List[bytes]] = None):
++        """Initialize AFL fuzzer.
++
++        Args:
++            program: A simulated program with execute(input) method.
++            seed: Random seed for deterministic operation.
++            use_trimming: Enable test case trimming (disabled by default for speed).
++            use_calibration: Enable calibration stage (disabled by default for speed).
++            dictionary: Optional list of user-provided dictionary tokens.
++        """
++        self.program = program
++        self.rng = np.random.RandomState(seed)
++        self.queue: List[TestCase] = []
++        self.bitmap = CoverageBitmap()
++        self.shared_bitmap = SharedBitmap()
++        self.crashes: List[TestCase] = []
++        self.crash_signatures: Set[str] = set()
++        self.total_execs = 0
++        self.current_iter = 0
++        self.paths_total = 0
++        self.unique_crashes = 0
++
++        # Configuration
++        self.use_trimming = use_trimming
++        self.use_calibration = use_calibration
++
++        # Components
++        self.trimmer = Trimmer(program, self.shared_bitmap) if use_trimming else None
++        self.calibrator = Calibrator(program) if use_calibration else None
++
++        # Dictionary
++        self.user_dict: List[DictionaryEntry] = []
++        self.auto_dict: List[DictionaryEntry] = []
++        if dictionary:
++            for token in dictionary:
++                self.user_dict.append(DictionaryEntry(token, level=0))
++
++        # Stats
++        self.stats = FuzzerStats()
++        self.last_path_time = 0
++        self.last_crash_time = 0
++
++        # Queue cycle tracking
++        self.queue_cycle = 0
++        self.current_queue_idx = 0
++
++        # Coverage tracking for rare edge detection
++        self.edge_hit_counts: Dict[int, int] = {}
++
++        # Performance scores per queue entry
++        self.perf_scores: Dict[int, int] = {}
++
++    def add_initial_seed(self, data: bytes):
++        """Add an initial seed to the queue.
++
++        Initial seeds go through basic execution and are added to queue
++        without trimming or full calibration (those happen on first fuzz).
++
++        Args:
++            data: Raw input bytes for the seed.
++        """
++        edges, is_crash, exec_time = self.program.execute(data)
++        self.total_execs += 1
++
++        tc = TestCase(
++            data=data,
++            coverage=edges,
++            exec_time=exec_time,
++            is_crash=is_crash,
++            depth=0,
++            creation_time=0,
++        )
++
++        self.bitmap.update(edges)
++        self.shared_bitmap.update(edges)
++        self.queue.append(tc)
++        self.paths_total += 1
++
++        # Update edge hit counts
++        for edge_id in edges:
++            self.edge_hit_counts[edge_id] = self.edge_hit_counts.get(edge_id, 0) + 1
++
++        if is_crash:
++            sig = self.shared_bitmap.compute_hash(edges)
++            if sig not in self.crash_signatures:
++                self.crashes.append(tc)
++                self.crash_signatures.add(sig)
++                self.unique_crashes += 1
++
++    def run(self, max_iters: int) -> dict:
++        """Run the fuzzing loop for max_iters iterations.
++
++        Each iteration:
++        1. Select a seed from queue (favored seeds get priority)
++        2. Calculate energy (power schedule)
++        3. Apply mutations (deterministic then havoc)
++        4. Check results for new coverage / crashes
++        5. Periodically cull queue
++
++        Args:
++            max_iters: Maximum number of fuzzing iterations.
++
++        Returns:
++            Dict with final statistics.
++        """
++        if not self.queue:
++            self.add_initial_seed(b'\x00' * 8)
++
++        self.stats.start_time = time_module.time()
++
++        for i in range(max_iters):
++            self.current_iter = i + 1
++
++            # Select seed from queue
++            seed_tc = self._select_seed()
++            seed_tc.times_chosen += 1
++
++            # Calculate energy (number of mutations to perform)
++            energy = self.calculate_score(seed_tc)
++
++            # Fuzz the selected seed
++            self.fuzz_one(seed_tc, energy)
++
++            # Mark as fuzzed
++            seed_tc.was_fuzzed = True
++            seed_tc.fuzz_count += 1
++
++            # Periodically cull queue
++            if i % 100 == 0:
++                self.cull_queue()
++
++        # Final cull
++        self.cull_queue()
++
++        # Update final stats
++        self.stats.total_execs = self.total_execs
++        self.stats.paths_total = self.paths_total
++        self.stats.unique_crashes = self.unique_crashes
++        self.stats.paths_favored = sum(1 for tc in self.queue if tc.is_favored)
++        self.stats.bitmap_cvg = self.bitmap.get_coverage_percentage(
++            self.program.get_total_edges())
++
++        return {
++            'paths_total': self.paths_total,
++            'unique_crashes': self.unique_crashes,
++            'corpus_size': sum(1 for tc in self.queue if tc.is_favored),
++            'edge_coverage': self.bitmap.get_coverage_percentage(
++                self.program.get_total_edges()),
++            'total_execs': self.total_execs,
++        }
++
++    def fuzz_one(self, seed_tc: TestCase, energy: int):
++        """Fuzz a single seed with the given energy budget.
++
++        AFL's mutation pipeline:
++        1. If not yet fuzzed and small enough: run deterministic stages
++        2. Havoc stage with energy iterations
++        3. Occasionally splice with another queue entry
++
++        Args:
++            seed_tc: The seed test case to mutate.
++            energy: Number of havoc mutations to perform.
++        """
++        # Deterministic stage (simplified - do a few bit flips)
++        if not seed_tc.was_fuzzed and len(seed_tc.data) <= 128:
++            self._deterministic_stage(seed_tc)
++
++        # Havoc stage
++        for _ in range(energy):
++            mutated = havoc(seed_tc.data, self.rng)
++            self._execute_and_check(mutated, seed_tc.depth + 1)
++
++        # Splice stage (occasionally)
++        if len(self.queue) > 1 and self.rng.random() < 0.1:
++            other = self.queue[self.rng.randint(0, len(self.queue))]
++            if other is not seed_tc:
++                spliced = splice(seed_tc.data, other.data, self.rng)
++                # Apply havoc after splice
++                mutated = havoc(spliced, self.rng)
++                self._execute_and_check(mutated, seed_tc.depth + 1)
++
++    def _deterministic_stage(self, seed_tc: TestCase):
++        """Run deterministic mutations: bit flips, arithmetic, interesting values.
++
++        AFL's deterministic stage applies systematic mutations to discover
++        coverage that depends on specific byte values. Each mutation is
++        applied individually (no stacking).
++
++        For simulation performance, we limit iterations but maintain the
++        algorithm structure.
++
++        Args:
++            seed_tc: Seed to apply deterministic mutations to.
++        """
++        data = seed_tc.data
++
++        # Walking bit flip (1 bit)
++        for pos in range(min(len(data) * 8, 64)):  # limit for performance
++            mutated = bit_flip(data, pos)
++            self._execute_and_check(mutated, seed_tc.depth + 1)
++
++        # Walking byte flip
++        for pos in range(min(len(data), 8)):
++            mutated = byte_flip(data, pos)
++            self._execute_and_check(mutated, seed_tc.depth + 1)
++
++        # Arithmetic
++        for pos in range(min(len(data), 8)):
++            for val in range(1, 6):
++                mutated = arith_add(data, pos, val)
++                self._execute_and_check(mutated, seed_tc.depth + 1)
++                mutated = arith_sub(data, pos, val)
++                self._execute_and_check(mutated, seed_tc.depth + 1)
++
++    def _deterministic_full(self, seed_tc: TestCase):
++        """Full deterministic stage matching AFL's implementation.
++
++        This is the complete version with all stages. Not used in the
++        default experiment (too slow for simulation) but implements the
++        full paper algorithm.
++
++        Stages:
++        1. Walking bit flip 1/1 - flip each bit individually
++        2. Walking bit flip 2/1 - flip 2 adjacent bits
++        3. Walking bit flip 4/1 - flip 4 adjacent bits (nibble)
++        4. Walking byte flip 8/8 - flip each byte
++        5. Walking byte flip 16/8 - flip 2 adjacent bytes
++        6. Walking byte flip 32/8 - flip 4 adjacent bytes
++        7. Arithmetic 8-bit: add/sub 1-35 to each byte
++        8. Arithmetic 16-bit: add/sub 1-35 to each 16-bit word (both endians)
++        9. Arithmetic 32-bit: add/sub 1-35 to each 32-bit dword (both endians)
++        10. Interesting 8-bit: replace each byte with interesting value
++        11. Interesting 16-bit: replace each word with interesting value
++        12. Interesting 32-bit: replace each dword with interesting value
++        13. User extras (dictionary): replace/insert at each position
++        14. Auto extras: same with auto-detected tokens
++
++        Args:
++            seed_tc: Seed test case.
++        """
++        data = seed_tc.data
++        depth = seed_tc.depth + 1
++
++        # Stage 1: Walking bit flip 1/1
++        self.stats.current_stage = "bitflip 1/1"
++        for pos in range(len(data) * 8):
++            mutated = bit_flip(data, pos, width=1)
++            result = self._execute_and_check(mutated, depth)
++            # Token detection: if new coverage from flipping these bits,
++            # the byte value might be meaningful
++            if result is not None and pos % 8 == 0:
++                byte_pos = pos // 8
++                if byte_pos < len(data):
++                    token = bytes([data[byte_pos]])
++                    self._maybe_add_auto_dict(token)
++
++        # Stage 2: Walking bit flip 2/1
++        self.stats.current_stage = "bitflip 2/1"
++        for pos in range(len(data) * 8 - 1):
++            mutated = bit_flip(data, pos, width=2)
++            self._execute_and_check(mutated, depth)
++
++        # Stage 3: Walking bit flip 4/1
++        self.stats.current_stage = "bitflip 4/1"
++        for pos in range(len(data) * 8 - 3):
++            mutated = bit_flip(data, pos, width=4)
++            self._execute_and_check(mutated, depth)
++
++        # Stage 4: Walking byte flip 8/8
++        self.stats.current_stage = "bitflip 8/8"
++        for pos in range(len(data)):
++            mutated = byte_flip(data, pos, width=1)
++            result = self._execute_and_check(mutated, depth)
++            if result is not None:
++                self.stats.det_byte_flips += 1
++
++        # Stage 5: Walking byte flip 16/8
++        self.stats.current_stage = "bitflip 16/8"
++        for pos in range(len(data) - 1):
++            mutated = byte_flip(data, pos, width=2)
++            result = self._execute_and_check(mutated, depth)
++            # 2-byte token detection
++            if result is not None and pos + 1 < len(data):
++                token = data[pos:pos + 2]
++                self._maybe_add_auto_dict(token)
++
++        # Stage 6: Walking byte flip 32/8
++        self.stats.current_stage = "bitflip 32/8"
++        for pos in range(len(data) - 3):
++            mutated = byte_flip(data, pos, width=4)
++            result = self._execute_and_check(mutated, depth)
++            # 4-byte token detection
++            if result is not None and pos + 3 < len(data):
++                token = data[pos:pos + 4]
++                self._maybe_add_auto_dict(token)
++
++        # Stage 7: Arithmetic 8-bit
++        self.stats.current_stage = "arith 8/8"
++        for pos in range(len(data)):
++            orig_val = data[pos]
++            for val in range(1, 36):
++                # Skip if result would be same as interesting value replacement
++                new_val_add = (orig_val + val) & 0xFF
++                new_val_sub = (orig_val - val) & 0xFF
++                if not self._could_be_interest(orig_val, new_val_add, 1):
++                    mutated = arith_add(data, pos, val)
++                    self._execute_and_check(mutated, depth)
++                if not self._could_be_interest(orig_val, new_val_sub, 1):
++                    mutated = arith_sub(data, pos, val)
++                    self._execute_and_check(mutated, depth)
++
++        # Stage 8: Arithmetic 16-bit
++        self.stats.current_stage = "arith 16/8"
++        for pos in range(len(data) - 1):
++            orig_word = int.from_bytes(data[pos:pos+2], 'little')
++            for val in range(1, 36):
++                # Little endian
++                new_word = (orig_word + val) & 0xFFFF
++                if not self._could_be_interest_16(orig_word, new_word):
++                    buf = bytearray(data)
++                    buf[pos:pos+2] = new_word.to_bytes(2, 'little')
++                    self._execute_and_check(bytes(buf), depth)
++                # Big endian
++                orig_word_be = int.from_bytes(data[pos:pos+2], 'big')
++                new_word_be = (orig_word_be + val) & 0xFFFF
++                if orig_word_be != orig_word:  # skip if same
++                    buf = bytearray(data)
++                    buf[pos:pos+2] = new_word_be.to_bytes(2, 'big')
++                    self._execute_and_check(bytes(buf), depth)
++
++        # Stage 9: Interesting values 8-bit
++        self.stats.current_stage = "interest 8/8"
++        for pos in range(len(data)):
++            for int_val in INTERESTING_8:
++                new_byte = int_val & 0xFF
++                if new_byte != data[pos]:
++                    buf = bytearray(data)
++                    buf[pos] = new_byte
++                    self._execute_and_check(bytes(buf), depth)
++
++        # Stage 10: Interesting values 16-bit
++        self.stats.current_stage = "interest 16/8"
++        for pos in range(len(data) - 1):
++            for int_val in INTERESTING_16:
++                # Little endian
++                buf = bytearray(data)
++                buf[pos:pos+2] = (int_val & 0xFFFF).to_bytes(2, 'little')
++                self._execute_and_check(bytes(buf), depth)
++                # Big endian
++                buf = bytearray(data)
++                buf[pos:pos+2] = (int_val & 0xFFFF).to_bytes(2, 'big')
++                self._execute_and_check(bytes(buf), depth)
++
++        # Stage 11: User dictionary extras
++        if self.user_dict:
++            self.stats.current_stage = "user extras"
++            for pos in range(len(data)):
++                for entry in self.user_dict:
++                    if pos + len(entry.token) <= len(data):
++                        # Overwrite mode
++                        buf = bytearray(data)
++                        buf[pos:pos + len(entry.token)] = entry.token
++                        result = self._execute_and_check(bytes(buf), depth)
++                        if result:
++                            entry.hit_count += 1
++
++        # Stage 12: Auto dictionary extras
++        if self.auto_dict:
++            self.stats.current_stage = "auto extras"
++            for pos in range(len(data)):
++                for entry in self.auto_dict[:min(32, len(self.auto_dict))]:
++                    if pos + len(entry.token) <= len(data):
++                        buf = bytearray(data)
++                        buf[pos:pos + len(entry.token)] = entry.token
++                        result = self._execute_and_check(bytes(buf), depth)
++                        if result:
++                            entry.hit_count += 1
++
++    def _maybe_add_auto_dict(self, token: bytes):
++        """Possibly add a token to the auto-dictionary.
++
++        Tokens extracted during deterministic bit flip stage. Limited to
++        MAX_AUTO_DICT entries and minimum usefulness threshold.
++
++        Args:
++            token: Byte sequence to consider adding.
++        """
++        MAX_AUTO_DICT = 256
++        if len(token) < 1 or len(token) > 32:
++            return
++        # Don't add all-zero or all-FF tokens
++        if all(b == 0 for b in token) or all(b == 0xFF for b in token):
++            return
++        # Check not already present
++        for entry in self.auto_dict:
++            if entry.token == token:
++                return
++        if len(self.auto_dict) < MAX_AUTO_DICT:
++            self.auto_dict.append(DictionaryEntry(token, level=1))
++
++    def _could_be_interest(self, old_val: int, new_val: int, width: int) -> bool:
++        """Check if an arithmetic result could be replicated by interesting values.
++
++        AFL skips arithmetic mutations that produce the same result as
++        interesting value replacements (to avoid redundant work).
++
++        Args:
++            old_val: Original byte value.
++            new_val: Value after arithmetic.
++            width: Value width in bytes.
++
++        Returns:
++            True if this value would be tried in interesting stage.
++        """
++        if width == 1:
++            return new_val in [(v & 0xFF) for v in INTERESTING_8]
++        return False
++
++    def _could_be_interest_16(self, old_val: int, new_val: int) -> bool:
++        """Check if a 16-bit arithmetic could replicate interesting 16-bit."""
++        return new_val in [(v & 0xFFFF) for v in INTERESTING_16]
++
++    def _execute_and_check(self, data: bytes, depth: int) -> Optional[TestCase]:
++        """Execute input and add to queue if interesting.
++
++        This is the core feedback mechanism:
++        1. Execute the mutated input on the target
++        2. Check if it produced new coverage (via bitmap comparison)
++        3. If new coverage: add to queue as a new corpus entry
++        4. If crash: deduplicate and save
++
++        Args:
++            data: Mutated input bytes.
++            depth: Derivation depth (parent depth + 1).
++
++        Returns:
++            New TestCase if interesting, None otherwise.
++        """
++        # Trim to max size
++        if len(data) > self.MAX_FILE:
++            data = data[:self.MAX_FILE]
++        if len(data) == 0:
++            data = b'\x00'
++
++        edges, is_crash, exec_time = self.program.execute(data)
++        self.total_execs += 1
++
++        if is_crash:
++            tc = TestCase(
++                data=data, coverage=edges, exec_time=exec_time,
++                is_crash=True, depth=depth, creation_time=self.current_iter)
++            # Check if this is a unique crash (new edge combination)
++            crash_sig = frozenset(edges)
++            if not any(frozenset(c.coverage) == crash_sig for c in self.crashes):
++                self.crashes.append(tc)
++                self.unique_crashes += 1
++                self.last_crash_time = self.current_iter
++            return tc
++
++        if self.is_interesting(edges):
++            tc = TestCase(
++                data=data, coverage=edges, exec_time=exec_time,
++                is_crash=False, depth=depth, creation_time=self.current_iter)
++            self.add_to_queue(tc)
++            return tc
++
++        return None
++
++    def is_interesting(self, coverage: Set[int]) -> bool:
++        """Check if coverage contains new edges.
++
++        In full AFL, this also checks for new hit count buckets.
++        Our simulation uses exact edge tracking for determinism.
++
++        Args:
++            coverage: Set of edge IDs from execution.
++
++        Returns:
++            True if any new coverage was observed.
++        """
++        return self.bitmap.has_new_bits(coverage)
++
++    def add_to_queue(self, tc: TestCase):
++        """Add a test case to the queue and update bitmap.
++
++        New queue entries are marked for later calibration and trimming.
++        The bitmap is updated to include the new coverage.
++
++        Args:
++            tc: Test case to add.
++        """
++        new_edges = self.bitmap.update(tc.coverage)
++        tc.unique_edges = new_edges
++        self.queue.append(tc)
++        self.paths_total += 1
++        self.last_path_time = self.current_iter
++
++        # Update edge hit counts
++        for edge_id in tc.coverage:
++            self.edge_hit_counts[edge_id] = self.edge_hit_counts.get(edge_id, 0) + 1
++
++    def calculate_score(self, tc: TestCase) -> int:
++        """Calculate AFL's constant power schedule score.
++
++        AFL's performance score is computed based on:
++        1. Execution speed (faster inputs get more energy)
++        2. Coverage breadth (more edges = more energy)
++        3. Discovery recency (newer inputs slightly preferred)
++        4. Input depth (shallower = more energy)
++        5. Handicap from calibration (unstable = less energy)
++
++        The score determines how many havoc mutations to apply.
++
++        Args:
++            tc: Test case to score.
++
++        Returns:
++            Energy value (number of havoc mutations).
++        """
++        # Base energy
++        energy = 100
++
++        # Adjust by exec time (inverse relationship)
++        if tc.exec_time < 0.005:
++            energy *= 3
++        elif tc.exec_time < 0.01:
++            energy *= 2
++        elif tc.exec_time > 0.05:
++            energy //= 2
++
++        # Adjust by coverage
++        if len(tc.coverage) > 5:
++            energy = int(energy * 1.5)
++        elif len(tc.coverage) < 2:
++            energy //= 2
++
++        # Adjust by depth
++        if tc.depth > 10:
++            energy //= 2
++
++        # Cap energy
++        energy = max(16, min(energy, 1600))
++
++        # For simulation performance, scale down
++        return max(1, energy // 50)
++
++    def calculate_score_full(self, tc: TestCase) -> int:
++        """Full AFL performance scoring matching afl-fuzz.c calculate_score().
++
++        This implements the complete scoring formula with all factors.
++        Not used in the default experiment but implements full paper logic.
++
++        AFL's scoring:
++        perf_score = 100
++        1. Adjust by average exec speed vs queue average
++        2. Adjust by bitmap size vs queue average
++        3. Adjust by handicap
++        4. Cap at PERF_SCORE_MAX (400%)
++
++        Args:
++            tc: Test case to score.
++
++        Returns:
++            Performance score (percentage, 25-400).
++        """
++        perf_score = 100
++
++        # Compute queue averages
++        if self.queue:
++            avg_exec_time = np.mean([t.exec_time for t in self.queue])
++            avg_bitmap_size = np.mean([len(t.coverage) for t in self.queue])
++        else:
++            avg_exec_time = tc.exec_time
++            avg_bitmap_size = len(tc.coverage)
++
++        # Execution speed factor
++        if avg_exec_time > 0:
++            speed_ratio = tc.exec_time / avg_exec_time
++            if speed_ratio > 10.0:
++                perf_score = PERF_SCORE_MIN  # 10x slower -> minimum
++            elif speed_ratio > 5.0:
++                perf_score = 50
++            elif speed_ratio > 2.0:
++                perf_score = 75
++            elif speed_ratio > 0.75:
++                perf_score = 100
++            elif speed_ratio > 0.5:
++                perf_score = 150
++            elif speed_ratio > 0.25:
++                perf_score = 200
++            else:
++                perf_score = 300
++
++        # Bitmap size factor
++        if avg_bitmap_size > 0:
++            bitmap_ratio = len(tc.coverage) / avg_bitmap_size
++            if bitmap_ratio > 3.0:
++                perf_score *= 4
++            elif bitmap_ratio > 2.0:
++                perf_score *= 3
++            elif bitmap_ratio > 1.5:
++                perf_score *= 2
++
++        # Handicap factor (from calibration)
++        handicap = self.perf_scores.get(id(tc), 0)
++        if handicap >= 4:
++            perf_score //= 4
++        elif handicap >= 2:
++            perf_score //= 2
++
++        # Depth factor
++        if tc.depth > 16:
++            perf_score //= 2
++        elif tc.depth > 8:
++            perf_score = int(perf_score * 0.75)
++
++        # Cap at bounds
++        perf_score = max(PERF_SCORE_MIN, min(perf_score, PERF_SCORE_MAX))
++
++        return perf_score
++
++    def cull_queue(self):
++        """Cull the queue using greedy set cover (corpus minimization).
++
++        AFL's corpus culling selects a minimal set of test cases that covers
++        all known edges. For each edge, the "best" test case (smallest size,
++        then fastest execution) is marked as favored.
++
++        Favored seeds get priority in the scheduling loop, ensuring the
++        fuzzer spends most time on the most useful corpus entries.
++        """
++        # Reset all favored flags
++        for tc in self.queue:
++            tc.is_favored = False
++
++        # For each edge, find the best test case (smallest, then fastest)
++        edge_to_best: dict = {}
++        for tc in self.queue:
++            for edge_id in tc.coverage:
++                if edge_id not in edge_to_best:
++                    edge_to_best[edge_id] = tc
++                else:
++                    current_best = edge_to_best[edge_id]
++                    # Prefer smaller, then faster
++                    if (tc.size < current_best.size or
++                            (tc.size == current_best.size and
++                             tc.exec_time < current_best.exec_time)):
++                        edge_to_best[edge_id] = tc
++
++        # Mark the best test cases as favored
++        for tc in edge_to_best.values():
++            tc.is_favored = True
++
++    def _select_seed(self) -> TestCase:
++        """Select next seed from queue (round-robin with preference for favored).
++
++        AFL's scheduling policy:
++        - 75% chance to select from favored seeds
++        - 25% chance to select any seed
++        - Favored seeds are those in the minimal coverage set
++
++        Returns:
++            Selected test case for fuzzing.
++        """
++        if not self.queue:
++            raise RuntimeError("Empty queue")
++
++        # 75% chance to pick a favored seed, 25% any seed
++        favored = [tc for tc in self.queue if tc.is_favored]
++
++        if favored and self.rng.random() < 0.75:
++            idx = self.rng.randint(0, len(favored))
++            return favored[idx]
++        else:
++            idx = self.rng.randint(0, len(self.queue))
++            return self.queue[idx]
++
++    def _select_seed_full(self) -> Optional[TestCase]:
++        """Full AFL seed selection matching queue cycling behavior.
++
++        AFL cycles through the queue sequentially, with probabilistic
++        skipping of non-favored entries:
++        - If queue has pending favorites: skip non-favored 99% of time
++        - If non-favored was already fuzzed: skip 95% of time
++        - If non-favored is new (not yet fuzzed): skip 75% of time
++
++        Returns:
++            Selected test case, or None to advance to next.
++        """
++        if not self.queue:
++            return None
++
++        has_pending_favs = any(
++            tc.is_favored and not tc.was_fuzzed for tc in self.queue
++        )
++
++        # Try current index
++        tc = self.queue[self.current_queue_idx % len(self.queue)]
++        self.current_queue_idx += 1
++
++        if self.current_queue_idx >= len(self.queue):
++            self.current_queue_idx = 0
++            self.queue_cycle += 1
++
++        # Probabilistic skipping
++        if not tc.is_favored:
++            if has_pending_favs:
++                if self.rng.randint(0, 100) < SKIP_TO_NEW_PROB:
++                    return self._select_seed_full()
++            elif tc.was_fuzzed:
++                if self.rng.randint(0, 100) < SKIP_NFAV_OLD_PROB:
++                    return self._select_seed_full()
++            else:
++                if self.rng.randint(0, 100) < SKIP_NFAV_NEW_PROB:
++                    return self._select_seed_full()
++
++        return tc
++
++    def get_stats(self) -> FuzzerStats:
++        """Return current fuzzer statistics."""
++        self.stats.total_execs = self.total_execs
++        self.stats.paths_total = self.paths_total
++        self.stats.unique_crashes = self.unique_crashes
++        self.stats.paths_favored = sum(1 for tc in self.queue if tc.is_favored)
++        self.stats.pending_total = sum(1 for tc in self.queue if not tc.was_fuzzed)
++        self.stats.pending_favored = sum(
++            1 for tc in self.queue if tc.is_favored and not tc.was_fuzzed)
++        return self.stats
++
++    def get_queue_info(self) -> List[dict]:
++        """Return information about all queue entries."""
++        info = []
++        for i, tc in enumerate(self.queue):
++            info.append({
++                'index': i,
++                'size': tc.size,
++                'coverage': len(tc.coverage),
++                'exec_time': tc.exec_time,
++                'depth': tc.depth,
++                'is_favored': tc.is_favored,
++                'was_fuzzed': tc.was_fuzzed,
++                'times_chosen': tc.times_chosen,
++                'fuzz_count': tc.fuzz_count,
++            })
++        return info
++
++    def export_corpus(self) -> List[bytes]:
++        """Export the current corpus (favored seeds only)."""
++        return [tc.data for tc in self.queue if tc.is_favored]
++
++    def import_seed(self, data: bytes):
++        """Import a seed from external source (e.g., other fuzzer instance)."""
++        self.add_initial_seed(data)
++        self.stats.paths_imported += 1
++
++
++class ForkServer:
++    """Simulated AFL fork server.
++
++    In real AFL, the fork server eliminates execve() overhead by forking
++    from an already-initialized process. The child processes the input
++    and the parent collects coverage.
++
++    This simulation models the performance characteristics:
++    - First execution is slow (process startup)
++    - Subsequent executions are fast (fork from running process)
++    - Timeout detection
++    """
++
++    def __init__(self, program, timeout: float = 1.0):
++        """Initialize fork server.
++
++        Args:
++            program: Target program.
++            timeout: Execution timeout in seconds.
++        """
++        self.program = program
++        self.timeout = timeout
++        self.initialized = False
++        self.total_forks = 0
++        self.timeouts = 0
++        self.startup_overhead = 0.010  # 10ms startup cost
++        self.fork_overhead = 0.001     # 1ms fork cost
++
++    def start(self) -> bool:
++        """Start the fork server (first execution to initialize)."""
++        self.initialized = True
++        return True
++
++    def run_target(self, input_data: bytes) -> Tuple[Set[int], bool, float]:
++        """Execute input via fork server.
++
++        Returns:
++            (edges_hit, is_crash, exec_time) including fork overhead.
++        """
++        if not self.initialized:
++            self.start()
++
++        self.total_forks += 1
++        overhead = self.fork_overhead if self.initialized else self.startup_overhead
++
++        edges, is_crash, base_time = self.program.execute(input_data)
++        exec_time = base_time + overhead
++
++        # Timeout detection
++        if exec_time > self.timeout:
++            self.timeouts += 1
++            return set(), False, self.timeout
++
++        return edges, is_crash, exec_time
++
++    def get_stats(self) -> dict:
++        """Return fork server statistics."""
++        return {
++            'total_forks': self.total_forks,
++            'timeouts': self.timeouts,
++            'timeout_rate': self.timeouts / max(1, self.total_forks),
++        }
+diff --git a/fuzzsim/experiments/__init__.py b/fuzzsim/experiments/__init__.py
+index e69de29..d835010 100644
+--- a/fuzzsim/experiments/__init__.py
++++ b/fuzzsim/experiments/__init__.py
+@@ -0,0 +1 @@
++"""Fuzzing experiment runners."""
+diff --git a/fuzzsim/experiments/afl_experiment.py b/fuzzsim/experiments/afl_experiment.py
+new file mode 100644
+index 0000000..52336a7
+--- /dev/null
++++ b/fuzzsim/experiments/afl_experiment.py
+@@ -0,0 +1,36 @@
++"""AFL experiment: run AFL on crashme target.
++
++Outputs key metrics to stdout in KEY: VALUE format.
++"""
++
++import sys
++import os
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
++    os.path.abspath(__file__)))))
++
++from fuzzsim.afl_fuzzer import AFLFuzzer
++from fuzzsim.targets.crashme import CrashmeProgram
++
++
++def run_afl_experiment():
++    """Run AFL on crashme with seed=42, 5000 iterations."""
++    program = CrashmeProgram()
++    fuzzer = AFLFuzzer(program, seed=42)
++
++    # Add initial seeds
++    fuzzer.add_initial_seed(b'\x00' * 8)
++    fuzzer.add_initial_seed(b'\x01' * 8)
++    fuzzer.add_initial_seed(b'\x02' * 8)
++
++    # Run fuzzing
++    results = fuzzer.run(max_iters=5000)
++
++    # Output results
++    print(f"AFL_PATHS_DISCOVERED: {results['paths_total']}")
++    print(f"AFL_UNIQUE_CRASHES: {results['unique_crashes']}")
++    print(f"AFL_CORPUS_SIZE: {results['corpus_size']}")
++    print(f"AFL_EDGE_COVERAGE: {results['edge_coverage']:.1f}")
++
++
++if __name__ == "__main__":
++    run_afl_experiment()
+diff --git a/run.sh b/run.sh
+index e3c8835..ecb46a1 100755
+--- a/run.sh
++++ b/run.sh
+@@ -1,9 +1,12 @@
+ #!/bin/bash
+ # FuzzSim experiment runner
+-# Each paper appends its experiment below
+-
+ set -e
+ cd "$(dirname "$0")"
+
+ echo "=== FuzzSim Experiments ==="
+ echo ""
++
++# AFL experiment
++echo "--- AFL Core ---"
++python3 -m fuzzsim.experiments.afl_experiment
++echo ""

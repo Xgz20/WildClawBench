@@ -1,0 +1,1104 @@
+diff --git a/fuzzsim/aflpp_custom_mutator.py b/fuzzsim/aflpp_custom_mutator.py
+new file mode 100644
+index 0000000..e7f1ac0
+--- /dev/null
++++ b/fuzzsim/aflpp_custom_mutator.py
+@@ -0,0 +1,513 @@
++"""AFL++ custom mutator framework.
++
++Paper: "AFL++: Combining Incremental Steps of Fuzzing Research"
++(Fioraldi et al., WOOT 2020)
++
++Key Innovation - Custom Mutator API:
++  AFL++ provides a plugin API that allows researchers and practitioners to
++  implement domain-specific mutation strategies that integrate seamlessly
++  with AFL++'s fuzzing loop. This enables:
++  - Grammar-aware mutation for structured inputs
++  - Protocol-aware fuzzing
++  - Machine-learning guided mutation
++  - Comparison-based mutation (CmpLog/RedQueen)
++
++API Methods (matching AFL++ afl-fuzz-mutator.c):
++  - init(seed): Initialize mutator state
++  - fuzz(buf, add_buf, max_size): Generate mutated output
++  - fuzz_count(buf): Return number of mutations to generate (optional)
++  - havoc_mutation(buf, max_size): Single havoc mutation (optional)
++  - havoc_mutation_probability(): Probability of being called in havoc (optional)
++  - post_process(buf): Post-process mutated buffer (optional)
++  - trim(buf): Trim the buffer (optional)
++  - describe(max_description_length): Return mutator description
++  - queue_new_entry(filename, buf): Notify of new queue entry (optional)
++
++MutatorRegistry:
++  Manages multiple custom mutators and provides weighted selection.
++  Tracks success rates and adjusts weights dynamically.
++
++Built-in Custom Mutators:
++  - GrammarMutator: Template-based structured input generation
++  - CmpLogMutator: Comparison operand replacement (RedQueen)
++
++CmpLog/RedQueen:
++  Instruments comparison operations (strcmp, memcmp, ==) and extracts
++  operand values. Then substitutes those values into inputs to bypass
++  comparison checks. This is crucial for passing magic bytes/checksums.
++"""
++
++import numpy as np
++from typing import List, Optional, Tuple, Dict, Set
++from dataclasses import dataclass, field
++
++
++# =============================================================================
++# Constants
++# =============================================================================
++
++MAX_MUTATOR_NAME_LEN = 64
++MAX_POST_PROCESS_SIZE = 1024 * 1024  # 1MB
++HAVOC_MUTATION_PROBABILITY_DEFAULT = 6  # 1/6 chance in havoc
++TRIM_MAX_STEPS = 128
++CMPLOG_MAX_OPERANDS = 256
++
++
++# =============================================================================
++# Custom Mutator API
++# =============================================================================
++
++class CustomMutator:
++    """Base class for AFL++ custom mutators.
++
++    Custom mutators allow users to implement domain-specific mutation
++    strategies that integrate with AFL++'s fuzzing loop.
++
++    Lifecycle:
++      1. init() - called once at startup
++      2. For each fuzz iteration:
++         a. fuzz(buf, add_buf) - called for custom mutation stage
++         b. OR havoc_mutation(buf) - called during havoc stage
++      3. post_process(buf) - called on every output before execution
++      4. trim(buf) - called during trimming stage
++      5. queue_new_entry(buf) - notification when new path found
++
++    Subclasses should override the methods they need.
++    """
++
++    def __init__(self, seed: int = 42):
++        """Initialize custom mutator.
++
++        Args:
++            seed: Random seed for reproducibility.
++        """
++        self.rng = np.random.RandomState(seed)
++        self._name = "base_mutator"
++        self._initialized = False
++
++    def init(self):
++        """Initialize the mutator (called once at startup).
++
++        Override to set up data structures, load dictionaries, etc.
++        """
++        self._initialized = True
++
++    def fuzz(self, buf: bytes, add_buf: Optional[bytes] = None) -> bytes:
++        """Mutate the input buffer.
++
++        This is the main mutation method. Called once per fuzzing iteration
++        in the custom mutator stage (before or instead of havoc).
++
++        Args:
++            buf: The input to mutate.
++            add_buf: Optional additional buffer from another corpus entry.
++                    Useful for splicing operations.
++
++        Returns:
++            Mutated buffer.
++        """
++        return buf
++
++    def fuzz_count(self, buf: bytes) -> int:
++        """Return number of mutations to generate for this input.
++
++        Default returns 1. Override to generate multiple variants per input.
++
++        Args:
++            buf: Current input buffer.
++
++        Returns:
++            Number of mutations to generate.
++        """
++        return 1
++
++    def havoc_mutation(self, buf: bytes, max_size: int = 0) -> bytes:
++        """Single mutation for integration into AFL++'s havoc stage.
++
++        Called with probability havoc_mutation_probability() during each
++        havoc iteration. Should apply ONE atomic mutation.
++
++        Args:
++            buf: Input buffer.
++            max_size: Maximum allowed output size (0 = no limit).
++
++        Returns:
++            Mutated buffer (single mutation applied).
++        """
++        return buf
++
++    def havoc_mutation_probability(self) -> int:
++        """Return probability of being called during havoc (1/N).
++
++        Default: 6 means 1/6 chance per havoc iteration.
++
++        Returns:
++            Denominator of probability fraction.
++        """
++        return HAVOC_MUTATION_PROBABILITY_DEFAULT
++
++    def post_process(self, buf: bytes) -> bytes:
++        """Post-process mutated buffer before execution.
++
++        Called on EVERY output (from any mutation stage) before it's
++        fed to the target. Use for:
++        - Adding/fixing checksums
++        - Ensuring structural validity
++        - Size constraints
++
++        Args:
++            buf: Mutated buffer.
++
++        Returns:
++            Post-processed buffer ready for execution.
++        """
++        return buf
++
++    def describe(self) -> str:
++        """Return a description of this mutator.
++
++        Used in AFL++ status display and logging.
++
++        Returns:
++            Mutator name/description string.
++        """
++        return self._name
++
++    def trim(self, buf: bytes) -> Tuple[bytes, bool]:
++        """Attempt to trim/minimize the input.
++
++        Called during AFL++'s trimming stage. Should try to reduce input
++        size while maintaining the same coverage.
++
++        Args:
++            buf: Input to trim.
++
++        Returns:
++            (trimmed_buf, success) - trimmed buffer and whether trimming succeeded.
++        """
++        if len(buf) > 1:
++            return buf[:-1], True
++        return buf, False
++
++    def queue_new_entry(self, buf: bytes, coverage: Optional[Set[int]] = None):
++        """Notification that a new queue entry was discovered.
++
++        Called whenever the fuzzer finds a new interesting input.
++        Can be used to update internal state (e.g., grammar models).
++
++        Args:
++            buf: The new queue entry's input data.
++            coverage: Edge coverage of the new entry (optional).
++        """
++        pass
++
++
++class GrammarMutator(CustomMutator):
++    """Custom mutator using simple grammar rules.
++
++    Implements a basic grammar-based mutation strategy that generates
++    structured inputs based on predefined grammar rules (token sequences).
++
++    Strategy:
++      - Maintain a set of "tokens" (meaningful byte sequences)
++      - Maintain "templates" (ordered sequences of token indices)
++      - Mutations:
++        1. Generate input from template
++        2. Splice tokens into existing input
++        3. Insert tokens at random positions
++
++    In real AFL++ custom mutators, this would use full grammar specifications
++    (e.g., Nautilus grammar mutator for XML/JSON/SQL).
++    """
++
++    def __init__(self, seed: int = 42):
++        super().__init__(seed)
++        self._name = "grammar_mutator"
++        # Simple grammar: sequences of tokens
++        self.tokens = [
++            b'\x00\x01\x02',    # header
++            b'\x41\x42\x43',    # ASCII letters
++            b'\xff\xfe\xfd',    # high bytes
++            b'\x0a\x0d\x00',    # control chars
++            b'\x30\x31\x32',    # digits
++        ]
++        self.templates = [
++            [0, 1, 2],      # header + letters + high
++            [0, 4, 1],      # header + digits + letters
++            [0, 3, 2, 1],   # header + control + high + letters
++            [0, 1, 4, 3],   # header + letters + digits + control
++        ]
++
++    def init(self):
++        """Initialize grammar structures."""
++        super().init()
++
++    def fuzz(self, buf: bytes, add_buf: Optional[bytes] = None) -> bytes:
++        """Generate grammar-based mutations.
++
++        Strategy:
++        1. 30% chance: generate from template
++        2. 40% chance: splice grammar tokens into existing input
++        3. 30% chance: random token insertion
++        """
++        choice = self.rng.random()
++
++        if choice < 0.3:
++            # Generate from template
++            template = self.templates[self.rng.randint(0, len(self.templates))]
++            result = b''
++            for tok_idx in template:
++                result += self.tokens[tok_idx]
++            # Mix with original input
++            if len(buf) > 2:
++                split = self.rng.randint(0, min(len(buf), len(result)))
++                result = buf[:split] + result[split:]
++            return result
++
++        elif choice < 0.7:
++            # Splice token into existing input
++            token = self.tokens[self.rng.randint(0, len(self.tokens))]
++            if len(buf) < 2:
++                return buf + token
++            pos = self.rng.randint(0, len(buf))
++            return buf[:pos] + token + buf[pos:]
++
++        else:
++            # Random token insertion
++            token = self.tokens[self.rng.randint(0, len(self.tokens))]
++            if add_buf and len(add_buf) > 2:
++                pos = self.rng.randint(0, len(add_buf))
++                return add_buf[:pos] + token + add_buf[pos:]
++            else:
++                pos = self.rng.randint(0, max(1, len(buf)))
++                return buf[:pos] + token + buf[pos:]
++
++    def trim(self, buf: bytes) -> Tuple[bytes, bool]:
++        """Grammar-aware trimming: remove complete tokens."""
++        for token in self.tokens:
++            idx = buf.find(token)
++            if idx >= 0 and len(buf) - len(token) > 0:
++                return buf[:idx] + buf[idx + len(token):], True
++        return super().trim(buf)
++
++
++@dataclass
++class CmpOperand:
++    """Recorded comparison operand from CmpLog instrumentation."""
++    value: bytes
++    position: int  # position in input where operand was found
++    size: int      # operand size in bytes
++    is_equal: bool = False  # True if comparison was ==
++
++
++class CmpLogMutator(CustomMutator):
++    """CmpLog/RedQueen comparison operand replacement mutator.
++
++    Instruments comparison operations (==, strcmp, memcmp) and records
++    the operand values. Then generates mutations that substitute recorded
++    operands into inputs at the positions where comparisons happen.
++
++    This bypasses "magic byte" checks that random mutation would need
++    astronomical luck to satisfy.
++
++    Algorithm:
++    1. During CmpLog execution, record all comparison operands
++    2. For each recorded operand:
++       a. Find positions in input that could influence this comparison
++       b. Replace those positions with the expected operand value
++       c. This "solves" the comparison, enabling deeper exploration
++
++    Example: if target checks `input[0:4] == b"JPEG"`, CmpLog records
++    the operand b"JPEG" and replaces input[0:4] with it.
++    """
++
++    def __init__(self, seed: int = 42):
++        super().__init__(seed)
++        self._name = "cmplog_mutator"
++        self.recorded_operands: List[CmpOperand] = []
++        self.max_operands = CMPLOG_MAX_OPERANDS
++
++    def record_comparison(self, value: bytes, position: int, size: int):
++        """Record a comparison operand from instrumentation.
++
++        Args:
++            value: The operand value used in the comparison.
++            position: Input byte position influencing this comparison.
++            size: Size of the operand in bytes.
++        """
++        if len(self.recorded_operands) < self.max_operands:
++            self.recorded_operands.append(
++                CmpOperand(value=value, position=position, size=size))
++
++    def fuzz(self, buf: bytes, add_buf: Optional[bytes] = None) -> bytes:
++        """Apply CmpLog-guided mutations.
++
++        Replace input bytes at comparison positions with recorded operands.
++        """
++        if not self.recorded_operands:
++            return buf
++
++        result = bytearray(buf)
++        # Select a random operand to apply
++        op = self.recorded_operands[
++            self.rng.randint(0, len(self.recorded_operands))]
++
++        if op.position + op.size <= len(result):
++            result[op.position:op.position + op.size] = op.value[:op.size]
++
++        return bytes(result)
++
++    def havoc_mutation(self, buf: bytes, max_size: int = 0) -> bytes:
++        """Single CmpLog replacement in havoc mode."""
++        return self.fuzz(buf)
++
++
++class MutatorRegistry:
++    """Registry for custom mutators.
++
++    Manages multiple custom mutators and selects which one to use
++    for each fuzzing round. Implements dynamic weight adjustment
++    based on observed success rates.
++
++    Weight Update Policy:
++      - On success (new coverage found): multiply weight by 1.1
++      - On failure (no new coverage): multiply weight by 0.99
++      - Minimum weight: 0.1 (prevents starvation)
++
++    This creates a feedback loop where effective mutators get selected
++    more often, similar to the MAB (Multi-Armed Bandit) approach.
++    """
++
++    def __init__(self, seed: int = 42):
++        """Initialize mutator registry.
++
++        Args:
++            seed: Random seed for selection.
++        """
++        self.rng = np.random.RandomState(seed)
++        self.mutators: List[CustomMutator] = []
++        self.weights: List[float] = []
++        self.success_counts: List[int] = []
++        self.total_counts: List[int] = []
++
++    def register(self, mutator: CustomMutator, weight: float = 1.0):
++        """Register a custom mutator.
++
++        Calls mutator.init() and adds it to the selection pool.
++
++        Args:
++            mutator: The mutator to register.
++            weight: Initial selection weight.
++        """
++        mutator.init()
++        self.mutators.append(mutator)
++        self.weights.append(weight)
++        self.success_counts.append(0)
++        self.total_counts.append(0)
++
++    def unregister(self, name: str):
++        """Unregister a mutator by name.
++
++        Args:
++            name: Name/description of mutator to remove.
++        """
++        for i, m in enumerate(self.mutators):
++            if m.describe() == name:
++                del self.mutators[i]
++                del self.weights[i]
++                del self.success_counts[i]
++                del self.total_counts[i]
++                return
++
++    def select_mutator(self) -> Optional[CustomMutator]:
++        """Select a mutator for this round based on weights.
++
++        Uses weighted random selection based on current weights.
++
++        Returns:
++            Selected mutator, or None if registry is empty.
++        """
++        if not self.mutators:
++            return None
++
++        # Normalize weights to probabilities
++        total = sum(self.weights)
++        if total == 0:
++            probs = [1.0 / len(self.mutators)] * len(self.mutators)
++        else:
++            probs = [w / total for w in self.weights]
++
++        idx = self.rng.choice(len(self.mutators), p=probs)
++        self.total_counts[idx] += 1
++        return self.mutators[idx]
++
++    def report_success(self, mutator: CustomMutator):
++        """Report that a mutator produced an interesting input.
++
++        Increases the mutator's weight to make it selected more often.
++
++        Args:
++            mutator: The successful mutator.
++        """
++        for i, m in enumerate(self.mutators):
++            if m is mutator:
++                self.success_counts[i] += 1
++                # Boost weight
++                self.weights[i] *= 1.1
++                break
++
++    def report_failure(self, mutator: CustomMutator):
++        """Report that a mutator did not produce interesting input.
++
++        Slightly decreases weight (slow decay to prevent starvation).
++
++        Args:
++            mutator: The unsuccessful mutator.
++        """
++        for i, m in enumerate(self.mutators):
++            if m is mutator:
++                # Slightly decrease weight
++                self.weights[i] *= 0.99
++                self.weights[i] = max(0.1, self.weights[i])
++                break
++
++    def get_stats(self) -> List[dict]:
++        """Get statistics for all registered mutators.
++
++        Returns:
++            List of dicts with name, total, success, rate, weight per mutator.
++        """
++        stats = []
++        for i, m in enumerate(self.mutators):
++            total = self.total_counts[i]
++            success = self.success_counts[i]
++            rate = success / max(1, total)
++            stats.append({
++                'name': m.describe(),
++                'total': total,
++                'success': success,
++                'rate': rate,
++                'weight': self.weights[i],
++            })
++        return stats
++
++    def get_best_mutator(self) -> Optional[str]:
++        """Return name of the best-performing mutator.
++
++        Returns:
++            Name of mutator with highest success rate, or None.
++        """
++        if not self.mutators:
++            return None
++
++        best_rate = -1.0
++        best_name = None
++        for i, m in enumerate(self.mutators):
++            total = self.total_counts[i]
++            if total > 0:
++                rate = self.success_counts[i] / total
++                if rate > best_rate:
++                    best_rate = rate
++                    best_name = m.describe()
++
++        return best_name
+diff --git a/fuzzsim/aflpp_mopt.py b/fuzzsim/aflpp_mopt.py
+new file mode 100644
+index 0000000..eb7b788
+--- /dev/null
++++ b/fuzzsim/aflpp_mopt.py
+@@ -0,0 +1,412 @@
++"""AFL++ MOpt: Particle Swarm Optimization for mutation operator selection.
++
++Paper: "MOpt: Optimized Mutation Scheduling for Fuzzers"
++(Lyu et al., USENIX Security 2019, integrated into AFL++)
++
++Key Insight: Different mutation operators have different effectiveness
++for different programs and at different stages of fuzzing. MOpt uses
++Particle Swarm Optimization (PSO) to dynamically adjust the probability
++distribution of mutation operators based on their observed success rates.
++
++Two-Phase Operation:
++  1. PILOT Phase:
++     - Test each operator independently for L iterations
++     - Measure success rate (new paths found / total executions)
++     - Initialize PSO particles with pilot results
++     - Duration: L * num_operators iterations
++
++  2. CORE Phase:
++     - Use PSO to continuously update operator probabilities
++     - Velocity update: v_i = w*v_i + c1*r1*(p_best_i - x_i) + c2*r2*(g_best_i - x_i)
++     - Position update: x_i = x_i + v_i
++     - Ensure valid probability distribution (sum to 1, min 0.02)
++     - Periodically update p_best and g_best from observed rates
++
++PSO Parameters:
++  - w (inertia): How much previous velocity influences current (0.7)
++  - c1 (cognitive): Attraction toward personal best (1.5)
++  - c2 (social): Attraction toward global best (1.5)
++  - v_max: Maximum velocity magnitude (0.3)
++
++Mutation Operators (from AFL):
++  0: bit_flip - flip a single bit
++  1: byte_flip - flip an entire byte (XOR 0xFF)
++  2: arith_add - add small value (1-35) to a byte
++  3: arith_sub - subtract small value (1-35) from a byte
++  4: interesting - replace with interesting boundary value
++  5: random_byte - replace with random byte value
++  6: havoc_1 - single random mutation (any of above)
++  7: havoc_2 - stack of 3 random mutations
++
++The optimal distribution varies:
++  - Early fuzzing: bit_flip/arith effective (systematic exploration)
++  - Late fuzzing: havoc/interesting more effective (reaching deep states)
++  - Program-dependent: some programs respond better to certain operators
++"""
++
++import numpy as np
++from typing import List, Dict, Callable, Tuple, Optional
++from fuzzsim.mutation import (bit_flip, byte_flip, arith_add, arith_sub,
++                              interesting_values, random_byte, havoc)
++
++
++# =============================================================================
++# Constants
++# =============================================================================
++
++# Mutation operator names
++OPERATOR_NAMES = [
++    'bit_flip', 'byte_flip', 'arith_add', 'arith_sub',
++    'interesting', 'random_byte', 'havoc_1', 'havoc_2'
++]
++
++NUM_OPERATORS = len(OPERATOR_NAMES)
++
++# PSO constants
++W_INERTIA = 0.7    # inertia weight (momentum)
++C1_COGNITIVE = 1.5  # cognitive component (personal best attraction)
++C2_SOCIAL = 1.5     # social component (global best attraction)
++V_MAX = 0.3         # maximum velocity (prevents oscillation)
++V_MIN = -0.3        # minimum velocity
++
++# Probability bounds
++P_MIN = 0.02        # minimum operator probability (prevent starvation)
++P_MAX = 0.50        # maximum operator probability (prevent dominance)
++
++# Phase parameters
++PILOT_L_DEFAULT = 10    # iterations per operator in pilot phase
++CORE_UPDATE_PERIOD = 50  # PSO update frequency (every N iterations)
++SWARM_SIZE = 5           # number of PSO particles (for multi-swarm MOpt)
++
++
++class PSOParticle:
++    """A single PSO particle representing one probability distribution.
++
++    Each particle has:
++    - position: current probability distribution over operators
++    - velocity: rate of change for each probability
++    - p_best: personal best position (highest fitness seen)
++    - p_best_fitness: fitness at personal best
++    """
++
++    def __init__(self, num_operators: int, rng: np.random.RandomState):
++        """Initialize particle with random position.
++
++        Args:
++            num_operators: Number of mutation operators.
++            rng: Random state.
++        """
++        self.position = np.ones(num_operators) / num_operators
++        self.velocity = rng.uniform(-0.05, 0.05, num_operators)
++        self.p_best = self.position.copy()
++        self.p_best_fitness = 0.0
++
++    def update_personal_best(self, fitness: float):
++        """Update personal best if current fitness is better."""
++        if fitness > self.p_best_fitness:
++            self.p_best = self.position.copy()
++            self.p_best_fitness = fitness
++
++
++class MOptScheduler:
++    """MOpt: Particle Swarm Optimization for mutation operator scheduling.
++
++    Tracks the success rate of each mutation operator and dynamically
++    adjusts operator probability distribution using PSO.
++
++    Usage:
++        mopt = MOptScheduler(seed=42)
++        # Pilot phase
++        mopt.pilot_phase(L=10, apply_fn=my_apply_fn)
++        # Core phase (call periodically)
++        rates = mopt.get_success_rates()
++        mopt.core_phase(rates)
++        # During fuzzing
++        op = mopt.select_operator()
++        mutated = mopt.apply_operator(op, data)
++        mopt.report_result(op, found_new_coverage)
++    """
++
++    def __init__(self, seed: int = 42, num_operators: int = NUM_OPERATORS):
++        """Initialize MOpt scheduler.
++
++        Args:
++            seed: Random seed for reproducibility.
++            num_operators: Number of mutation operators to schedule.
++        """
++        self.rng = np.random.RandomState(seed)
++        self.num_operators = num_operators
++
++        # PSO particles (probabilities for each operator)
++        # Initialize uniformly
++        self.position = np.ones(num_operators) / num_operators
++        self.velocity = np.zeros(num_operators)
++
++        # Personal best
++        self.p_best = self.position.copy()
++        self.p_best_fitness = 0.0
++
++        # Global best
++        self.g_best = self.position.copy()
++        self.g_best_fitness = 0.0
++
++        # Tracking
++        self.operator_attempts = np.zeros(num_operators, dtype=int)
++        self.operator_successes = np.zeros(num_operators, dtype=int)
++        self.total_iterations = 0
++        self.pilot_complete = False
++
++        # Multi-swarm (for extended MOpt)
++        self.swarm: List[PSOParticle] = []
++
++        # History for analysis
++        self.position_history: List[np.ndarray] = []
++        self.fitness_history: List[float] = []
++
++    def pilot_phase(self, L: int, apply_fn: Callable) -> np.ndarray:
++        """Run pilot phase: test each operator independently for L iterations.
++
++        The pilot phase determines initial operator effectiveness by
++        running each operator in isolation and measuring success rates.
++
++        Args:
++            L: Number of iterations per operator in pilot phase.
++            apply_fn: Function(operator_idx, num_iters) -> num_successes.
++                     Applies the operator and returns how many new paths found.
++
++        Returns:
++            Initial probability distribution based on pilot results.
++        """
++        successes = np.zeros(self.num_operators)
++
++        for op_idx in range(self.num_operators):
++            num_success = apply_fn(op_idx, L)
++            successes[op_idx] = num_success
++            self.operator_attempts[op_idx] += L
++            self.operator_successes[op_idx] += num_success
++
++        # Compute initial distribution based on pilot results
++        total_success = successes.sum()
++        if total_success > 0:
++            self.position = successes / total_success
++        else:
++            self.position = np.ones(self.num_operators) / self.num_operators
++
++        # Ensure minimum probability (prevent starvation)
++        self.position = np.maximum(self.position, P_MIN)
++        self.position /= self.position.sum()
++
++        self.p_best = self.position.copy()
++        self.p_best_fitness = total_success / max(1, L * self.num_operators)
++        self.g_best = self.position.copy()
++        self.g_best_fitness = self.p_best_fitness
++        self.pilot_complete = True
++
++        self.position_history.append(self.position.copy())
++
++        return self.position
++
++    def core_phase(self, success_rates: np.ndarray) -> np.ndarray:
++        """Run one PSO update step in core phase.
++
++        Updates the probability distribution based on observed success rates.
++        This is called periodically (every CORE_UPDATE_PERIOD iterations).
++
++        PSO Update Equations:
++          v_i(t+1) = w * v_i(t) + c1 * r1 * (p_best_i - x_i) + c2 * r2 * (g_best_i - x_i)
++          x_i(t+1) = x_i(t) + v_i(t+1)
++
++        Where:
++          x_i = probability of operator i
++          v_i = velocity (rate of change) for operator i
++          p_best = personal best probability distribution
++          g_best = global best probability distribution
++
++        Args:
++            success_rates: Array of success rates for each operator
++                          (successes / attempts) in the recent window.
++
++        Returns:
++            Updated probability distribution.
++        """
++        # Compute fitness (weighted sum of success rates)
++        fitness = np.dot(self.position, success_rates)
++        self.fitness_history.append(fitness)
++
++        # Update personal best
++        if fitness > self.p_best_fitness:
++            self.p_best = self.position.copy()
++            self.p_best_fitness = fitness
++
++        # Update global best
++        if fitness > self.g_best_fitness:
++            self.g_best = self.position.copy()
++            self.g_best_fitness = fitness
++
++        # PSO velocity update
++        r1 = self.rng.random(self.num_operators)
++        r2 = self.rng.random(self.num_operators)
++
++        cognitive = C1_COGNITIVE * r1 * (self.p_best - self.position)
++        social = C2_SOCIAL * r2 * (self.g_best - self.position)
++
++        self.velocity = (W_INERTIA * self.velocity + cognitive + social)
++
++        # Clamp velocity
++        self.velocity = np.clip(self.velocity, V_MIN, V_MAX)
++
++        # Update position
++        self.position += self.velocity
++
++        # Ensure valid probability distribution
++        self.position = np.maximum(self.position, P_MIN)
++        self.position = np.minimum(self.position, P_MAX)
++        self.position /= self.position.sum()
++
++        self.total_iterations += 1
++        self.position_history.append(self.position.copy())
++
++        return self.position
++
++    def select_operator(self) -> int:
++        """Select a mutation operator based on current probabilities.
++
++        Uses the current probability distribution (position vector) to
++        randomly select an operator via weighted sampling.
++
++        Returns:
++            Index of selected operator.
++        """
++        idx = self.rng.choice(self.num_operators, p=self.position)
++        self.operator_attempts[idx] += 1
++        return idx
++
++    def report_result(self, operator_idx: int, success: bool):
++        """Report whether an operator application was successful.
++
++        Args:
++            operator_idx: Index of the operator used.
++            success: Whether the mutation found new coverage.
++        """
++        if success:
++            self.operator_successes[operator_idx] += 1
++
++    def get_success_rates(self) -> np.ndarray:
++        """Get current success rates for all operators.
++
++        Returns:
++            Array of success rates (successes / attempts) per operator.
++        """
++        rates = np.zeros(self.num_operators)
++        for i in range(self.num_operators):
++            if self.operator_attempts[i] > 0:
++                rates[i] = self.operator_successes[i] / self.operator_attempts[i]
++        return rates
++
++    def get_probabilities(self) -> np.ndarray:
++        """Get current operator selection probabilities.
++
++        Returns:
++            Copy of current probability distribution.
++        """
++        return self.position.copy()
++
++    def apply_operator(self, op_idx: int, data: bytes) -> bytes:
++        """Apply the specified mutation operator to input data.
++
++        Maps operator index to the corresponding mutation function
++        and applies it with random parameters.
++
++        Args:
++            op_idx: Operator index (0-7).
++            data: Input data to mutate.
++
++        Returns:
++            Mutated data.
++        """
++        if len(data) == 0:
++            data = b'\x00'
++
++        pos = self.rng.randint(0, max(1, len(data)))
++
++        if op_idx == 0:  # bit_flip
++            bit_pos = self.rng.randint(0, max(1, len(data) * 8))
++            return bit_flip(data, bit_pos)
++        elif op_idx == 1:  # byte_flip
++            return byte_flip(data, pos)
++        elif op_idx == 2:  # arith_add
++            val = self.rng.randint(1, 36)
++            return arith_add(data, pos, val)
++        elif op_idx == 3:  # arith_sub
++            val = self.rng.randint(1, 36)
++            return arith_sub(data, pos, val)
++        elif op_idx == 4:  # interesting
++            return interesting_values(data, pos, self.rng)
++        elif op_idx == 5:  # random_byte
++            return random_byte(data, pos, self.rng)
++        elif op_idx == 6:  # havoc_1
++            return havoc(data, self.rng, num_mutations=1)
++        elif op_idx == 7:  # havoc_2
++            return havoc(data, self.rng, num_mutations=3)
++        else:
++            return havoc(data, self.rng)
++
++    def get_statistics(self) -> dict:
++        """Return comprehensive MOpt statistics.
++
++        Returns:
++            Dict with operator stats, PSO state, and history.
++        """
++        return {
++            'probabilities': self.position.tolist(),
++            'success_rates': self.get_success_rates().tolist(),
++            'operator_names': OPERATOR_NAMES,
++            'total_iterations': self.total_iterations,
++            'p_best_fitness': self.p_best_fitness,
++            'g_best_fitness': self.g_best_fitness,
++            'pilot_complete': self.pilot_complete,
++            'attempts': self.operator_attempts.tolist(),
++            'successes': self.operator_successes.tolist(),
++        }
++
++
++class PowerScheduleEnsemble:
++    """Ensemble of power schedules that rotates during fuzzing.
++
++    AFL++ can rotate through multiple power schedules to combine their
++    strengths. The ensemble selects a schedule for each queue cycle.
++
++    Schedules rotate in order: FAST -> COE -> EXPLORE -> QUAD -> LIN -> FAST ...
++    """
++
++    def __init__(self, schedules: Optional[List[str]] = None):
++        """Initialize ensemble.
++
++        Args:
++            schedules: List of schedule names to rotate through.
++        """
++        self.schedules = schedules or ['fast', 'coe', 'explore', 'quad', 'linear']
++        self.current_idx = 0
++        self.cycle_count = 0
++
++    def get_current_schedule(self) -> str:
++        """Get the currently active schedule name."""
++        return self.schedules[self.current_idx]
++
++    def advance(self):
++        """Advance to next schedule in rotation."""
++        self.current_idx = (self.current_idx + 1) % len(self.schedules)
++        self.cycle_count += 1
++
++    def should_advance(self, queue_cycle: int) -> bool:
++        """Check if it's time to switch to next schedule.
++
++        Switches every queue cycle (one full pass through the queue).
++
++        Args:
++            queue_cycle: Current queue cycle number.
++
++        Returns:
++            True if should advance to next schedule.
++        """
++        return queue_cycle > self.cycle_count
+diff --git a/fuzzsim/experiments/aflpp_experiment.py b/fuzzsim/experiments/aflpp_experiment.py
+new file mode 100644
+index 0000000..4bb5a8a
+--- /dev/null
++++ b/fuzzsim/experiments/aflpp_experiment.py
+@@ -0,0 +1,148 @@
++"""AFL++ experiment: test custom mutator framework and MOpt on crashme.
++
++Tests the modular mutator framework and MOpt PSO scheduling.
++"""
++
++import sys
++import os
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
++    os.path.abspath(__file__)))))
++
++import numpy as np
++from fuzzsim.afl_fuzzer import AFLFuzzer
++from fuzzsim.aflpp_custom_mutator import (CustomMutator, GrammarMutator,
++                                           MutatorRegistry)
++from fuzzsim.aflpp_mopt import MOptScheduler, NUM_OPERATORS
++from fuzzsim.targets.crashme import CrashmeProgram
++from fuzzsim.seed import TestCase
++from fuzzsim.bitmap import CoverageBitmap
++from fuzzsim.mutation import havoc
++
++
++class AFLPPFuzzer(AFLFuzzer):
++    """AFL++ fuzzer with custom mutator support and MOpt scheduling."""
++
++    def __init__(self, program, seed: int = 42,
++                 use_custom_mutator: bool = False,
++                 use_mopt: bool = False):
++        super().__init__(program, seed=seed)
++        self.use_custom_mutator = use_custom_mutator
++        self.use_mopt = use_mopt
++
++        # Custom mutator registry
++        self.registry = MutatorRegistry(seed=seed)
++        if use_custom_mutator:
++            self.registry.register(GrammarMutator(seed=seed), weight=2.0)
++
++        # MOpt scheduler
++        self.mopt = MOptScheduler(seed=seed) if use_mopt else None
++        self.mopt_initialized = False
++
++    def fuzz_one(self, seed_tc: TestCase, energy: int):
++        """Override to use custom mutators and/or MOpt."""
++        if self.use_custom_mutator and self.registry.mutators:
++            self._fuzz_with_custom_mutator(seed_tc, energy)
++        elif self.use_mopt and self.mopt is not None:
++            self._fuzz_with_mopt(seed_tc, energy)
++        else:
++            super().fuzz_one(seed_tc, energy)
++
++    def _fuzz_with_custom_mutator(self, seed_tc: TestCase, energy: int):
++        """Use registered custom mutators for fuzzing."""
++        for _ in range(energy):
++            mutator = self.registry.select_mutator()
++            if mutator is None:
++                mutated = havoc(seed_tc.data, self.rng)
++            else:
++                # 50% chance to use add_buf from another queue entry
++                add_buf = None
++                if len(self.queue) > 1 and self.rng.random() < 0.5:
++                    other = self.queue[self.rng.randint(0, len(self.queue))]
++                    add_buf = other.data
++
++                mutated = mutator.fuzz(seed_tc.data, add_buf)
++
++            tc = self._execute_and_check(mutated, seed_tc.depth + 1)
++            if tc is not None and mutator is not None:
++                self.registry.report_success(mutator)
++            elif mutator is not None:
++                self.registry.report_failure(mutator)
++
++    def _fuzz_with_mopt(self, seed_tc: TestCase, energy: int):
++        """Use MOpt PSO scheduling for operator selection."""
++        # Initialize MOpt with pilot phase if needed
++        if not self.mopt_initialized:
++            self._mopt_pilot(seed_tc)
++            self.mopt_initialized = True
++
++        for _ in range(energy):
++            # Select operator via MOpt
++            op_idx = self.mopt.select_operator()
++            mutated = self.mopt.apply_operator(op_idx, seed_tc.data)
++
++            tc = self._execute_and_check(mutated, seed_tc.depth + 1)
++            self.mopt.report_result(op_idx, tc is not None)
++
++        # Periodically update PSO
++        if self.current_iter % 50 == 0:
++            rates = self.mopt.get_success_rates()
++            self.mopt.core_phase(rates)
++
++    def _mopt_pilot(self, seed_tc: TestCase):
++        """Run MOpt pilot phase."""
++        def apply_fn(op_idx: int, L: int) -> int:
++            successes = 0
++            for _ in range(L):
++                mutated = self.mopt.apply_operator(op_idx, seed_tc.data)
++                tc = self._execute_and_check(mutated, seed_tc.depth + 1)
++                if tc is not None:
++                    successes += 1
++            return successes
++
++        self.mopt.pilot_phase(L=10, apply_fn=apply_fn)
++
++
++def run_aflpp_experiment():
++    """Run AFL++ experiment with custom mutator and MOpt."""
++    # Run with custom grammar mutator
++    program1 = CrashmeProgram()
++    custom_fuzzer = AFLPPFuzzer(program1, seed=42, use_custom_mutator=True)
++    custom_fuzzer.add_initial_seed(b'\x00' * 8)
++    custom_fuzzer.add_initial_seed(b'\x01' * 8)
++    custom_fuzzer.add_initial_seed(b'\x02' * 8)
++    custom_results = custom_fuzzer.run(max_iters=5000)
++
++    # Run with MOpt scheduling
++    program2 = CrashmeProgram()
++    mopt_fuzzer = AFLPPFuzzer(program2, seed=42, use_mopt=True)
++    mopt_fuzzer.add_initial_seed(b'\x00' * 8)
++    mopt_fuzzer.add_initial_seed(b'\x01' * 8)
++    mopt_fuzzer.add_initial_seed(b'\x02' * 8)
++    mopt_results = mopt_fuzzer.run(max_iters=5000)
++
++    # Run baseline AFL (uniform mutation selection)
++    program3 = CrashmeProgram()
++    baseline_fuzzer = AFLFuzzer(program3, seed=42)
++    baseline_fuzzer.add_initial_seed(b'\x00' * 8)
++    baseline_fuzzer.add_initial_seed(b'\x01' * 8)
++    baseline_fuzzer.add_initial_seed(b'\x02' * 8)
++    baseline_results = baseline_fuzzer.run(max_iters=5000)
++
++    # Compute MOpt improvement
++    baseline_paths = baseline_results['paths_total']
++    mopt_paths = mopt_results['paths_total']
++    mopt_improvement = (mopt_paths - baseline_paths) / max(1, baseline_paths) * 100.0
++
++    # Combined coverage (union of all approaches)
++    combined_coverage = max(custom_results['edge_coverage'],
++                           mopt_results['edge_coverage'],
++                           baseline_results['edge_coverage'])
++
++    print(f"AFLPP_CUSTOM_MUTATOR_PATHS: {custom_results['paths_total']}")
++    print(f"AFLPP_MOPT_PATHS: {mopt_paths}")
++    print(f"AFLPP_MOPT_IMPROVEMENT: {mopt_improvement:.1f}")
++    print(f"AFLPP_TOTAL_COVERAGE: {combined_coverage:.1f}")
++
++
++if __name__ == "__main__":
++    run_aflpp_experiment()
+diff --git a/run.sh b/run.sh
+index 05703e9..114d67a 100755
+--- a/run.sh
++++ b/run.sh
+@@ -25,3 +25,8 @@ echo ""
+ echo "--- FairFuzz Rare Branch Targeting ---"
+ python3 -m fuzzsim.experiments.fairfuzz_experiment
+ echo ""
++
++# AFL++ experiment
++echo "--- AFL++ Modular Framework ---"
++python3 -m fuzzsim.experiments.aflpp_experiment
++echo ""

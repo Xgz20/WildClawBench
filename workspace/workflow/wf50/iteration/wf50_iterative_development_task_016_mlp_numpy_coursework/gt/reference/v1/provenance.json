@@ -1,0 +1,30 @@
+[
+  {
+    "unit": "errors",
+    "sha256": "7e3e298ed82e48f29eb0aaa27f9d08c2aa5a0deaf064a92e73fc49b2cce60a56"
+  },
+  {
+    "unit": "layers_batch_conv",
+    "sha256": "aba7d0bc1e1bd2d2b6e812c062da90911d209685885583439a4f8a27994b36e4"
+  },
+  {
+    "unit": "layers_core",
+    "sha256": "b07d400c9b877be1e2e3875cbd1da4816102c82a3f8a0a355841635c6e5a7da3"
+  },
+  {
+    "unit": "learning_rules",
+    "sha256": "887e2d23a0446b0b5f4ab811c9522e15fa150b30478ee9ec67a16c5e2724d70f"
+  },
+  {
+    "unit": "models",
+    "sha256": "e681209518ebd9e9cf8cea2a60fbcf34da7e84826754d9fd7653dc04b93c1ea1"
+  },
+  {
+    "unit": "selu",
+    "sha256": "6abf1dbeb7c06828e017f04c4c1779c5177ec2cc50f6f05db718c6c68c56fc36"
+  },
+  {
+    "unit": "optimisers",
+    "sha256": "2b74adb596f1724538dcdca87c3b3916b63f0d9871838e9b930efff505f4a47e"
+  }
+]

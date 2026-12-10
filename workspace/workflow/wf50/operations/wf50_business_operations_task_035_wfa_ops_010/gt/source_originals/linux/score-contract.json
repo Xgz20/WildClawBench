@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-OPS-010",
+  "family": "WorkflowArena",
+  "score_family": "W1",
+  "score_keys": [
+    "goal",
+    "process",
+    "protection"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "state_schema": {
+    "meta": [
+      "k",
+      "v"
+    ],
+    "action_log": [
+      "seq",
+      "step",
+      "actor",
+      "action",
+      "table_name",
+      "target",
+      "before",
+      "after",
+      "args"
+    ],
+    "sqlite_sequence": [
+      "name",
+      "seq"
+    ],
+    "pending_effects": [
+      "id",
+      "due_step",
+      "table_name",
+      "target",
+      "field",
+      "delta",
+      "note",
+      "applied"
+    ],
+    "complaints": [
+      "id",
+      "complainant",
+      "subject",
+      "received_step",
+      "channel"
+    ],
+    "crm_accounts": [
+      "id",
+      "account_name",
+      "tier",
+      "contract",
+      "vulnerability",
+      "sector"
+    ],
+    "cases": [
+      "id",
+      "account",
+      "subject",
+      "status",
+      "complaints",
+      "opened_step"
+    ],
+    "sla_clocks": [
+      "id",
+      "case_ref",
+      "queue",
+      "due_step"
+    ],
+    "regulatory_referrals": [
+      "id",
+      "case_ref",
+      "account",
+      "scheme"
+    ],
+    "compensation_payments": [
+      "id",
+      "account",
+      "case_ref",
+      "amount"
+    ]
+  },
+  "runtime_contract_sha256": "9eba9ff9fa4e940d818d86b5a007913a355e3707298b4a0ec3e3b2be41465723",
+  "image": "astudio-dynamic-workflow:060-9eba9ff9fa4e940d"
+}

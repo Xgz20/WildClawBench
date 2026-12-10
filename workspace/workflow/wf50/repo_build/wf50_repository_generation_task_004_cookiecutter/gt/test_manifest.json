@@ -1,0 +1,3749 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_005_cookiecutter",
+  "source_count": 76,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "6e59860be9d260d673b7e6e7b5bc09893b565f3965eabb5a64b2325c563e2f9f",
+      "size": 38,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/conftest.py",
+      "sha256": "cf90bbb082941d5719ad2a83b0148c0b13b9e7053f2f9762ad2e83de084bf258",
+      "size": 7562,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/hooks-abort-render/hooks/post_gen_project.py",
+      "sha256": "7c934c6441bdb382d4d98dd7f7c7b99e1100b03e804aba58e8bef1aa023917bf",
+      "size": 199,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/hooks-abort-render/hooks/pre_gen_project.py",
+      "sha256": "8befe16b53b511d4754f82cd9dc4019beb3f6fc22ae1ebffd6096322e117eeaf",
+      "size": 197,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/replay/conftest.py",
+      "sha256": "3872a85444b51a9a367cc701e00467e5927672db33853c1405194c53b0668b20",
+      "size": 678,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/replay/test_dump.py",
+      "sha256": "6c433413339e5bdb2d4bdcc1079522d81b4500126c6c9861aaebb70e3f63ea89",
+      "size": 2925,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/replay/test_load.py",
+      "sha256": "80de71080f6fcc449940ec1738c3b54dd9f86d1cbb0a7f058615d2e5d4b4843a",
+      "size": 1680,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/replay/test_replay.py",
+      "sha256": "36ae9c7d92ef10e4abf999b9859e7ac3a0f6c312eb661bc9531c1f3bbb1f0ac6",
+      "size": 2329,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/repository/test_abbreviation_expansion.py",
+      "sha256": "d4fb27bb87d16beccc1e6dbfecc03d55cb768fc3fc3147690cfd1cb863e2c5d7",
+      "size": 1854,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/repository/test_determine_repo_dir_clones_repo.py",
+      "sha256": "7e623c5f753342b2046bb234fe13ac7242aee895520b848946ce49d403102964",
+      "size": 3234,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/repository/test_determine_repo_dir_finds_existing_cookiecutter.py",
+      "sha256": "52bfdc85e6b16192981c73b5f97e026a6f9c431f3faa9eee4071682abf28506f",
+      "size": 1310,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/repository/test_determine_repo_dir_finds_subdirectories.py",
+      "sha256": "3714e8fc1e0a5462bcfd3e4f6aec1af0140268e2f8c9222d3c9c5cc4be127139",
+      "size": 2472,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/repository/test_determine_repository_should_use_local_repo.py",
+      "sha256": "3e13075420ba168ad349767bae554400557e26714ccd3a7f891815632aadd013",
+      "size": 2115,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/repository/test_is_repo_url.py",
+      "sha256": "54457c40d062b98a97b93d8fdad35127d2ba4843f7510e88ee1f9c5604b608aa",
+      "size": 2262,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/repository/test_repository_has_cookiecutter_json.py",
+      "sha256": "20583c3a7aae40f3e7f89d2fad933cbbe42b149c0423966cb8b529d84d1a2aaa",
+      "size": 623,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-post/hooks/post_gen_project.py",
+      "sha256": "5c229246bfe04d5cad81390feb8717851676dbecda336ee03e03173cdf591516",
+      "size": 200,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-pre/hooks/pre_gen_project.py",
+      "sha256": "7cd48df1db96a4d0256a9848301353e9332a32e82cebd56ac67a4f957da900f1",
+      "size": 199,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-extensions/hello_extension/__init__.py",
+      "sha256": "94f22f69f4639203f8368a4903749c4a48463dc345e7ff8ba88ad462d0567c31",
+      "size": 23,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-extensions/hello_extension/hello_extension.py",
+      "sha256": "d82b1100e8510b67f81985a46f8da938147328353b0f6cc322b38b77dc878e4a",
+      "size": 890,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-extensions/local_extension/local_extensions/__init__.py",
+      "sha256": "c363606b40491f5390553857ed6a0947d969b0e661464ad9b2d7b8fb5ae6f3c9",
+      "size": 71,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-extensions/local_extension/local_extensions/main.py",
+      "sha256": "bd02d710e8af781209acff191dbbb6215f27948e2eb5fca9adf499fedd2eece9",
+      "size": 613,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+      "sha256": "09216fd50d59f32b5b3a9ea313821e780a5e9a3895723c146631a0190fe719d7",
+      "size": 126,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/script.sh",
+      "sha256": "7318d29f591b9e2256f03fa371ed3de7aca11ad17ec17ed4a627d4788c576547",
+      "size": 32,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-output-folder/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+      "sha256": "f086e316a956d30df7be35a4d06238a65fa0c38db8aba969f8a122b59643efa8",
+      "size": 128,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyhooks/hooks/post_gen_project.py",
+      "sha256": "f0c670f15ebfed99a4b5c14aa6e255260421ab99b76a8b32ad538fec92f8ffb5",
+      "size": 153,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyhooks/hooks/pre_gen_project.py",
+      "sha256": "9dd30036d78b63562ee95e4b330b1e8e4141efadbb423756012cbb974e325d02",
+      "size": 151,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyhooks/hooks/pre_prompt.py",
+      "sha256": "be0766228a2a5670945acc528169e64b89ed1d5ecb1e91ff2ed02f6e2394b340",
+      "size": 675,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/post_gen_project.py",
+      "sha256": "f0c670f15ebfed99a4b5c14aa6e255260421ab99b76a8b32ad538fec92f8ffb5",
+      "size": 153,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/post_gen_project.sh",
+      "sha256": "3521817751cb1ccafedae5875063c008dfd866711aebfeb5e5dc9f3f3544d56d",
+      "size": 65,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/pre_gen_project.py",
+      "sha256": "9dd30036d78b63562ee95e4b330b1e8e4141efadbb423756012cbb974e325d02",
+      "size": 151,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/pre_gen_project.sh",
+      "sha256": "84ef1a8f1a5b55b64e7586ac4831cbed1333341c2b5c6246ebcc4cd408d2e0db",
+      "size": 64,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/pre_prompt.sh",
+      "sha256": "71fe59c5b051c700ea76d56ade29336c5fa93c239cfc3e5d85e92ca91abd5cf0",
+      "size": 64,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-shellhooks-empty/hooks/pre_gen_project.sh",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/test-shellhooks/hooks/post_gen_project.sh",
+      "sha256": "3521817751cb1ccafedae5875063c008dfd866711aebfeb5e5dc9f3f3544d56d",
+      "size": 65,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test-shellhooks/hooks/pre_gen_project.sh",
+      "sha256": "74ab22dd9cd98caf932f8ebbef11467b01811e1b63fd2a86b1b7fc1bc87b0d56",
+      "size": 63,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_abort_generate_on_hook_error.py",
+      "sha256": "2c5141d5b4ec08c2cdd7e28520b9ed12ca2425178c3ffea40349cc57372ffbcc",
+      "size": 1169,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_cli.py",
+      "sha256": "b444a2a71882d6dce55f3a123fa87f9a50d67f99bed73510199ccc1b147d5588",
+      "size": 22540,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_cookiecutter_invocation.py",
+      "sha256": "0ef53ac8812c45ebc61dbfb233826bc042f7b0ab2fbb12fa87933caba0896084",
+      "size": 980,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_cookiecutter_local_no_input.py",
+      "sha256": "4068a4be09b18277abe2c377ed12af02c98744fbd00f32fb890a3998a7df62b0",
+      "size": 4878,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_cookiecutter_local_with_input.py",
+      "sha256": "9c965c2c4dd932dc58767ae100aab83ffc01ee04de69e0d47804d7d0401140f0",
+      "size": 1800,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_cookiecutter_nested_templates.py",
+      "sha256": "c2fdc3ffe7c16f6f337ad7c49a195149708bad24380ddea2a0c5f97a2c82501f",
+      "size": 812,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_custom_extensions_in_hooks.py",
+      "sha256": "90a1ce4818fad7148f4e5700f0022ae6230715c9f770e49aab778fe465ddadc0",
+      "size": 1285,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_default_extensions.py",
+      "sha256": "7a3a69f05e99c06d4467ec96c3e8663b163015ec717fcf03997ec33364b0ff20",
+      "size": 1973,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_environment.py",
+      "sha256": "41c187023b256725f38e0e32a4c6d20510ae94bc7d66d0c56712d9a8d6f9cc52",
+      "size": 1155,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_exceptions.py",
+      "sha256": "e76018154f565fab94d91adf274893196a565f18f10d54db877ad68ef3ad4070",
+      "size": 726,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_find.py",
+      "sha256": "e57c8eb11e8b827d525481052894a12998f1a023bdcf8bda00192fc740cb448f",
+      "size": 2192,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_generate_context.py",
+      "sha256": "faf13ab0dfd086295c421368c3f6eac787c34d1e6c6c71411c13c2580b9653a8",
+      "size": 14450,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_generate_copy_without_render.py",
+      "sha256": "19849f7fb0ffc0761ee9b12ee54c02a771f3b1100a2f257daf6d0df52302bfae",
+      "size": 2534,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_generate_copy_without_render_override.py",
+      "sha256": "e8210c88edb06a67bd4d75990b80546f3c2aa0b996564cd947143f05a9b924f0",
+      "size": 3168,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_generate_file.py",
+      "sha256": "a05e686826ad768f822beecbe5128e8df97729bdbc45371a3ca9f949a2d5378a",
+      "size": 8180,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_generate_files.py",
+      "sha256": "607391566651dd36a7a68ae4873c9abf598b85faa6c391c7325571dcb9df6b08",
+      "size": 16143,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_generate_hooks.py",
+      "sha256": "8fb3b358abe45e34a6510b0ec376a1103f8501a62bf37b03452b4e307c50ef65",
+      "size": 8801,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_get_config.py",
+      "sha256": "b228b628bbf2c9b1d75982976c6b31cd9bc4d526069520d382f8c54e516ac283",
+      "size": 5566,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_get_user_config.py",
+      "sha256": "82ca0114ec72bccbe452be4fb0bac2cc97e34ef6c15597c8cce4a6691ab49689",
+      "size": 5842,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_hooks.py",
+      "sha256": "feba3c2b8e0f8afd5256d1b38bb1fb90e3ae9943c0450f1aca205377f1397e56",
+      "size": 10704,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_log.py",
+      "sha256": "4cd2b0403e4fd13ae60a396400381f39ba120b55fa61c9da5439e6dd28ed8295",
+      "size": 3967,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_main.py",
+      "sha256": "ea8eab625354a83598489fd5c1efaf2db4a554770f00b7d7fd1ec61f3df77368",
+      "size": 3435,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_output_folder.py",
+      "sha256": "2c2a1aa54abd603db677bd1456ed08762b83a3cea6b79b866698f60ef17e4011",
+      "size": 1854,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_pre_prompt_hooks.py",
+      "sha256": "987854b8e92f4d6e732e0026e385a55320efa7e4020685d1321c501c4442d766",
+      "size": 1832,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_preferred_encoding.py",
+      "sha256": "8ccac0c3af5d5c0b41375578259db1407e96c5aa472ffa583fe3a4af7efc7fe4",
+      "size": 851,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_prompt.py",
+      "sha256": "2e1b982c0e23cf444e18798f046a0fb4edd7aea95e53e1f032e956187827e448",
+      "size": 27825,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_read_repo_password.py",
+      "sha256": "d72b479b13f2170d832978edd5da7603b85cc08e2ec0ffb8eb458e7ca02f8522",
+      "size": 480,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_read_user_choice.py",
+      "sha256": "1a9dc94f2cec041e09fac77e1052f9226de5f63b2ffce59728fb753d7a85b781",
+      "size": 1169,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_read_user_dict.py",
+      "sha256": "da60bfb9cd315e3bb41a5e63086ac3f9a4440b6d1442c3832962288c75a5340e",
+      "size": 3926,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_read_user_variable.py",
+      "sha256": "0cd165e2620031db9c8f80b9df53f305d2ed0a228c052cf548aa898f7e131ff6",
+      "size": 1040,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_read_user_yes_no.py",
+      "sha256": "ab8a10cccc9005a2c3572858c7751233f2081d2e4ea350cc45073096ff1a6111",
+      "size": 875,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_repo_not_found.py",
+      "sha256": "47ec8c032d0fee35881cec53b1cb4e8bc10b58c01b01803df06f6d5824c5c9d3",
+      "size": 361,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_specify_output_dir.py",
+      "sha256": "ed66ed5a6fa551e10cec7016ad19e66d7a62196142d50a54f860666a09a3a37f",
+      "size": 2361,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_templates.py",
+      "sha256": "31ff4f23749924e07093dde34d6ce9644dc6f824bc64a6d208f4f49d3ed0a4ed",
+      "size": 939,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_time_extension.py",
+      "sha256": "02e87a101e0538cb920a25051faab78d434864643618b2eac9622de30ea749ff",
+      "size": 2509,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_utils.py",
+      "sha256": "10eb45719a5c243282c92b9a7ccfda7d526e9523c9ccf8f25b56cb5981ca723a",
+      "size": 3437,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}/helloworld.py",
+      "sha256": "3bc78a9cf2d03514cf7c30053a6aa7056b33e22ffde824d2c71b1886e8e9aa4b",
+      "size": 121,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/vcs/test_clone.py",
+      "sha256": "da3372db86e46bdcd0db40d3fc7795bd711e060bedf5b7cf2f6c1c7ba88f2172",
+      "size": 7153,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/vcs/test_identify_repo.py",
+      "sha256": "7d3f5ff28aa7dcf9c3754dfa23a577c815f6da49d780a893eca9db1a39cfa83f",
+      "size": 2590,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/vcs/test_is_vcs_installed.py",
+      "sha256": "b4db7ab567998e4283cafcb37af6eaf5ac152094b399005e4c0e893358b3d776",
+      "size": 509,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/zipfile/test_unzip.py",
+      "sha256": "bc4f3798f71ca6b82fee94a7bff93b297278343243b1548afff6a2a7aa79de7f",
+      "size": 9852,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "cookiecutter",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/cookiecutter@sha256:fb42f82d4a45d9ac9856dfd81b61daaa620ed081508968ad75315b7f29060cb8",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 4,
+        "digest": "sha256:c8b4fd25847b1270a4f85a091cc0ac70ae9b7cb45e114f893175fe3445225e5d",
+        "size": 97,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 5,
+        "digest": "sha256:fc447f95f5de61bd697f7e282398111a58e5552e58a5be5e74a7309de451ad84",
+        "size": 72680,
+        "created_by": "COPY ./cookiecutter-main/tests /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/conftest.py",
+          "workspace/tests/fake-nested-templates/cookiecutter.json",
+          "workspace/tests/fake-nested-templates/fake-package/cookiecutter.json",
+          "workspace/tests/fake-nested-templates/fake-project/cookiecutter.json",
+          "workspace/tests/fake-nested-templates-old-style/cookiecutter.json",
+          "workspace/tests/fake-nested-templates-old-style/fake-package/cookiecutter.json",
+          "workspace/tests/fake-repo/cookiecutter.json",
+          "workspace/tests/fake-repo/fake-project/README.rst",
+          "workspace/tests/fake-repo-bad/no-project-in-here.txt",
+          "workspace/tests/fake-repo-bad-json/cookiecutter.json",
+          "workspace/tests/fake-repo-bad-json/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-dict/cookiecutter.json",
+          "workspace/tests/fake-repo-dict/{{cookiecutter.project_slug}}/README.md",
+          "workspace/tests/fake-repo-dir/my-dir/cookiecutter.json",
+          "workspace/tests/fake-repo-dir/my-dir/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-pre/cookiecutter.json",
+          "workspace/tests/fake-repo-pre/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-pre2/cookiecutter.json",
+          "workspace/tests/fake-repo-pre2/whatever.some.thing",
+          "workspace/tests/fake-repo-pre2/{%{cookiecutter.repo_name}%}/README.rst",
+          "workspace/tests/fake-repo-replay/cookiecutter.json",
+          "workspace/tests/fake-repo-replay/{{cookiecutter.repo_name}}/README.md",
+          "workspace/tests/fake-repo-tmpl/cookiecutter.json",
+          "workspace/tests/fake-repo-tmpl/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-tmpl-_cookiecutter/cookiecutter.json",
+          "workspace/tests/fake-repo-tmpl-_cookiecutter/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/files/bad-zip-file.zip",
+          "workspace/tests/files/empty.zip",
+          "workspace/tests/files/fake-repo-tmpl.zip",
+          "workspace/tests/files/not-a-repo.zip",
+          "workspace/tests/files/protected-fake-repo-tmpl.zip",
+          "workspace/tests/files/syntax_error.txt",
+          "workspace/tests/files/unicode.txt",
+          "workspace/tests/files/{% if cookiecutter.generate_file == 'y' %}cheese.txt{% endif %}",
+          "workspace/tests/files/{{cookiecutter.generate_file}}.txt",
+          "workspace/tests/files/{{cookiecutter.generate_file}}_crlf_newlines.txt",
+          "workspace/tests/files/{{cookiecutter.generate_file}}_lf_newlines.txt",
+          "workspace/tests/files/{{cookiecutter.jsonify_file}}.txt",
+          "workspace/tests/files/{{cookiecutter.random_string_file}}.txt",
+          "workspace/tests/hooks-abort-render/hooks/post_gen_project.py",
+          "workspace/tests/hooks-abort-render/hooks/pre_gen_project.py",
+          "workspace/tests/hooks-abort-render/{{cookiecutter.repo_dir}}/README.rst",
+          "workspace/tests/replay/conftest.py",
+          "workspace/tests/replay/test_dump.py",
+          "workspace/tests/replay/test_load.py",
+          "workspace/tests/replay/test_replay.py",
+          "workspace/tests/repository/test_abbreviation_expansion.py",
+          "workspace/tests/repository/test_determine_repo_dir_clones_repo.py",
+          "workspace/tests/repository/test_determine_repo_dir_finds_existing_cookiecutter.py",
+          "workspace/tests/repository/test_determine_repo_dir_finds_subdirectories.py",
+          "workspace/tests/repository/test_determine_repository_should_use_local_repo.py",
+          "workspace/tests/repository/test_is_repo_url.py",
+          "workspace/tests/repository/test_repository_has_cookiecutter_json.py",
+          "workspace/tests/test-config/config-expand-user.yaml",
+          "workspace/tests/test-config/config-expand-vars.yaml",
+          "workspace/tests/test-config/empty-config.yaml",
+          "workspace/tests/test-config/invalid-config-w-array.yaml",
+          "workspace/tests/test-config/invalid-config-w-multiple-docs.yaml",
+          "workspace/tests/test-config/invalid-config.yaml",
+          "workspace/tests/test-config/valid-config.yaml",
+          "workspace/tests/test-config/valid-partial-config.yaml",
+          "workspace/tests/test-extensions/custom-extension-post/cookiecutter.json",
+          "workspace/tests/test-extensions/custom-extension-post/hooks/post_gen_project.py",
+          "workspace/tests/test-extensions/custom-extension-post/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/test-extensions/custom-extension-pre/cookiecutter.json",
+          "workspace/tests/test-extensions/custom-extension-pre/hooks/pre_gen_project.py",
+          "workspace/tests/test-extensions/custom-extension-pre/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/test-extensions/default/cookiecutter.json",
+          "workspace/tests/test-extensions/default/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-extensions/default/{{cookiecutter.project_slug}}/id",
+          "workspace/tests/test-extensions/hello_extension/__init__.py",
+          "workspace/tests/test-extensions/hello_extension/hello_extension.py",
+          "workspace/tests/test-extensions/local_extension/cookiecutter.json",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__init__.py",
+          "workspace/tests/test-extensions/local_extension/local_extensions/main.py",
+          "workspace/tests/test-extensions/local_extension/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-extensions/unknown/cookiecutter.json",
+          "workspace/tests/test-extensions/unknown/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/readme.txt",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/some_font.otf",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/readme.txt",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/some_font.otf",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-context/choices_template.json",
+          "workspace/tests/test-generate-context/invalid-syntax.json",
+          "workspace/tests/test-generate-context/nested_dict.json",
+          "workspace/tests/test-generate-context/nested_dict_additional.json",
+          "workspace/tests/test-generate-context/non_ascii.json",
+          "workspace/tests/test-generate-context/test.json",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.txt",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.txt",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-conditions.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline-crlf.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple.txt",
+          "workspace/tests/test-generate-files-line-end/cookiecutter.json",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/folder/in_folder.txt",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/something.txt",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+          "workspace/tests/test-generate-files-nontemplated/input/simple.txt",
+          "workspace/tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/script.sh",
+          "workspace/tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/simple.txt",
+          "workspace/tests/test-output-folder/cookiecutter.json",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/folder/in_folder.txt",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/something.txt",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+          "workspace/tests/test-pyhooks/cookiecutter.json",
+          "workspace/tests/test-pyhooks/hooks/post_gen_project.py",
+          "workspace/tests/test-pyhooks/hooks/pre_gen_project.py",
+          "workspace/tests/test-pyhooks/hooks/pre_prompt.py",
+          "workspace/tests/test-pyhooks/input{{cookiecutter.pyhooks}}/README.rst",
+          "workspace/tests/test-pyshellhooks/cookiecutter.json",
+          "workspace/tests/test-pyshellhooks/hooks/post_gen_project.py",
+          "workspace/tests/test-pyshellhooks/hooks/post_gen_project.sh",
+          "workspace/tests/test-pyshellhooks/hooks/pre_gen_project.py",
+          "workspace/tests/test-pyshellhooks/hooks/pre_gen_project.sh",
+          "workspace/tests/test-pyshellhooks/hooks/pre_prompt.sh",
+          "workspace/tests/test-pyshellhooks/input{{pyshellhooks}}/README.rst",
+          "workspace/tests/test-replay/cookiedozer_load.json",
+          "workspace/tests/test-replay/invalid_replay.json",
+          "workspace/tests/test-replay/valid_replay.json",
+          "workspace/tests/test-shellhooks/hooks/post_gen_project.sh",
+          "workspace/tests/test-shellhooks/hooks/pre_gen_project.sh",
+          "workspace/tests/test-shellhooks/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-shellhooks-empty/hooks/pre_gen_project.sh",
+          "workspace/tests/test-shellhooks-empty/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-shellhooks-win/hooks/post_gen_project.bat",
+          "workspace/tests/test-shellhooks-win/hooks/pre_gen_project.bat",
+          "workspace/tests/test-shellhooks-win/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-templates/extends/cookiecutter.json",
+          "workspace/tests/test-templates/extends/templates/base-requirements.jinja",
+          "workspace/tests/test-templates/extends/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/extends/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/extends/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/include/cookiecutter.json",
+          "workspace/tests/test-templates/include/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/include/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/include/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/no-templates/cookiecutter.json",
+          "workspace/tests/test-templates/no-templates/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/super/cookiecutter.json",
+          "workspace/tests/test-templates/super/templates/base-requirements.jinja",
+          "workspace/tests/test-templates/super/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/super/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/super/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test_abort_generate_on_hook_error.py",
+          "workspace/tests/test_cli.py",
+          "workspace/tests/test_cookiecutter_invocation.py",
+          "workspace/tests/test_cookiecutter_local_no_input.py",
+          "workspace/tests/test_cookiecutter_local_with_input.py",
+          "workspace/tests/test_cookiecutter_nested_templates.py",
+          "workspace/tests/test_custom_extensions_in_hooks.py",
+          "workspace/tests/test_default_extensions.py",
+          "workspace/tests/test_environment.py",
+          "workspace/tests/test_exceptions.py",
+          "workspace/tests/test_find.py",
+          "workspace/tests/test_generate_context.py",
+          "workspace/tests/test_generate_copy_without_render.py",
+          "workspace/tests/test_generate_copy_without_render_override.py",
+          "workspace/tests/test_generate_file.py",
+          "workspace/tests/test_generate_files.py",
+          "workspace/tests/test_generate_hooks.py",
+          "workspace/tests/test_get_config.py",
+          "workspace/tests/test_get_user_config.py",
+          "workspace/tests/test_hooks.py",
+          "workspace/tests/test_log.py",
+          "workspace/tests/test_main.py",
+          "workspace/tests/test_output_folder.py",
+          "workspace/tests/test_pre_prompt_hooks.py",
+          "workspace/tests/test_preferred_encoding.py",
+          "workspace/tests/test_prompt.py",
+          "workspace/tests/test_read_repo_password.py",
+          "workspace/tests/test_read_user_choice.py",
+          "workspace/tests/test_read_user_dict.py",
+          "workspace/tests/test_read_user_variable.py",
+          "workspace/tests/test_read_user_yes_no.py",
+          "workspace/tests/test_repo_not_found.py",
+          "workspace/tests/test_specify_output_dir.py",
+          "workspace/tests/test_templates.py",
+          "workspace/tests/test_time_extension.py",
+          "workspace/tests/test_utils.py",
+          "workspace/tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}/helloworld.py",
+          "workspace/tests/undefined-variable/file-content/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/undefined-variable/file-name/cookiecutter.json",
+          "workspace/tests/undefined-variable/file-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}",
+          "workspace/tests/vcs/test_clone.py",
+          "workspace/tests/vcs/test_identify_repo.py",
+          "workspace/tests/vcs/test_is_vcs_installed.py",
+          "workspace/tests/zipfile/test_unzip.py"
+        ]
+      },
+      {
+        "index": 6,
+        "digest": "sha256:fa2dc5ff8570a3f0887b8e07b5d74f9346a9d104e1546f9993f8faac5586ff99",
+        "size": 1153,
+        "created_by": "COPY ./cookiecutter-main/setup.py /workspace/ # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 7,
+        "digest": "sha256:081d8ba7721024473f3fe2ccbb7dedecf7b7677042f210600830beb2040c8545",
+        "size": 197,
+        "created_by": "COPY ./cookiecutter-main/test_requirements.txt /workspace/ # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 8,
+        "digest": "sha256:36b2767ab5d4bcd5d53d951f403d5b95c30a8204953303f0663b96f62bdeb094",
+        "size": 156,
+        "created_by": "RUN /bin/sh -c mkdir /project # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 12,
+        "digest": "sha256:c211f190293f196071b99e6bac0ed6528114c93b1b17d535d76b8cb695a562ed",
+        "size": 55717378,
+        "created_by": "RUN /bin/sh -c pip install --no-cache-dir pytest==8.4.1 && pip install -r /workspace/test_requirements.txt # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 13,
+        "digest": "sha256:48a59492dbf84891cd55b789601892a44c8d65819ae1991ac03bd5f4b6bcd2dd",
+        "size": 1002093,
+        "created_by": "RUN /bin/sh -c pytest /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/__pycache__/__init__.cpython-313.pyc",
+          "workspace/tests/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_abort_generate_on_hook_error.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cli.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_invocation.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_local_no_input.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_local_with_input.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_nested_templates.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_custom_extensions_in_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_default_extensions.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_environment.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_exceptions.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_find.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_context.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_copy_without_render.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_copy_without_render_override.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_file.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_files.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_get_config.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_get_user_config.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_log.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_main.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_output_folder.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_pre_prompt_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_preferred_encoding.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_prompt.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_repo_password.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_choice.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_dict.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_variable.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_yes_no.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_repo_not_found.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_specify_output_dir.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_templates.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_time_extension.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_utils.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_dump.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_load.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_replay.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_abbreviation_expansion.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_clones_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_finds_existing_cookiecutter.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_finds_subdirectories.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repository_should_use_local_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_is_repo_url.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_repository_has_cookiecutter_json.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/test-extensions/hello_extension/__pycache__/hello_extension.cpython-313.pyc",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__pycache__/__init__.cpython-313.pyc",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__pycache__/main.cpython-313.pyc",
+          "workspace/tests/vcs/__pycache__/test_clone.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/__pycache__/test_identify_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/__pycache__/test_is_vcs_installed.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/zipfile/__pycache__/test_unzip.cpython-313-pytest-8.4.1.pyc"
+        ]
+      },
+      {
+        "index": 14,
+        "digest": "sha256:37cb0c8fd864339b33bfcd9386b085bb5c910930ba0574cbd552503ee8cbd422",
+        "size": 77,
+        "created_by": "RUN /bin/sh -c rm -rf /project # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 15,
+        "digest": "sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1",
+        "size": 32,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 16,
+        "digest": "sha256:c08d3769be1b3704389cc35214d4ce36d3383764874e0098ca7f504237d95004",
+        "size": 10556,
+        "created_by": "bash",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:f04597a2f4a5610207aa86490f88f79f816dc0980c00d11d335979bd7e345b82",
+        "size": 225115,
+        "created_by": "sleep infinity",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/__pycache__/__init__.cpython-313.pyc",
+          "workspace/tests/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_abort_generate_on_hook_error.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cli.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_invocation.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_local_no_input.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_local_with_input.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_nested_templates.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_custom_extensions_in_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_default_extensions.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_environment.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_exceptions.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_find.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_context.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_copy_without_render.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_copy_without_render_override.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_file.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_files.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_get_config.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_get_user_config.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_log.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_main.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_output_folder.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_pre_prompt_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_preferred_encoding.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_prompt.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_repo_password.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_choice.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_dict.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_variable.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_yes_no.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_repo_not_found.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_specify_output_dir.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_templates.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_time_extension.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_utils.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/conftest.py",
+          "workspace/tests/fake-nested-templates/cookiecutter.json",
+          "workspace/tests/fake-nested-templates/fake-package/cookiecutter.json",
+          "workspace/tests/fake-nested-templates/fake-project/cookiecutter.json",
+          "workspace/tests/fake-nested-templates-old-style/cookiecutter.json",
+          "workspace/tests/fake-nested-templates-old-style/fake-package/cookiecutter.json",
+          "workspace/tests/fake-repo/cookiecutter.json",
+          "workspace/tests/fake-repo/fake-project/README.rst",
+          "workspace/tests/fake-repo-bad/no-project-in-here.txt",
+          "workspace/tests/fake-repo-bad-json/cookiecutter.json",
+          "workspace/tests/fake-repo-bad-json/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-dict/cookiecutter.json",
+          "workspace/tests/fake-repo-dict/{{cookiecutter.project_slug}}/README.md",
+          "workspace/tests/fake-repo-dir/my-dir/cookiecutter.json",
+          "workspace/tests/fake-repo-dir/my-dir/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-pre/cookiecutter.json",
+          "workspace/tests/fake-repo-pre/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-pre2/cookiecutter.json",
+          "workspace/tests/fake-repo-pre2/whatever.some.thing",
+          "workspace/tests/fake-repo-pre2/{%{cookiecutter.repo_name}%}/README.rst",
+          "workspace/tests/fake-repo-replay/cookiecutter.json",
+          "workspace/tests/fake-repo-replay/{{cookiecutter.repo_name}}/README.md",
+          "workspace/tests/fake-repo-tmpl/cookiecutter.json",
+          "workspace/tests/fake-repo-tmpl/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-tmpl-_cookiecutter/cookiecutter.json",
+          "workspace/tests/fake-repo-tmpl-_cookiecutter/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/files/bad-zip-file.zip",
+          "workspace/tests/files/empty.zip",
+          "workspace/tests/files/fake-repo-tmpl.zip",
+          "workspace/tests/files/not-a-repo.zip",
+          "workspace/tests/files/protected-fake-repo-tmpl.zip",
+          "workspace/tests/files/syntax_error.txt",
+          "workspace/tests/files/unicode.txt",
+          "workspace/tests/files/{% if cookiecutter.generate_file == 'y' %}cheese.txt{% endif %}",
+          "workspace/tests/files/{{cookiecutter.generate_file}}.txt",
+          "workspace/tests/files/{{cookiecutter.generate_file}}_crlf_newlines.txt",
+          "workspace/tests/files/{{cookiecutter.generate_file}}_lf_newlines.txt",
+          "workspace/tests/files/{{cookiecutter.jsonify_file}}.txt",
+          "workspace/tests/files/{{cookiecutter.random_string_file}}.txt",
+          "workspace/tests/hooks-abort-render/hooks/post_gen_project.py",
+          "workspace/tests/hooks-abort-render/hooks/pre_gen_project.py",
+          "workspace/tests/hooks-abort-render/{{cookiecutter.repo_dir}}/README.rst",
+          "workspace/tests/replay/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_dump.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_load.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_replay.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/conftest.py",
+          "workspace/tests/replay/test_dump.py",
+          "workspace/tests/replay/test_load.py",
+          "workspace/tests/replay/test_replay.py",
+          "workspace/tests/repository/__pycache__/test_abbreviation_expansion.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_clones_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_finds_existing_cookiecutter.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_finds_subdirectories.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repository_should_use_local_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_is_repo_url.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_repository_has_cookiecutter_json.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/test_abbreviation_expansion.py",
+          "workspace/tests/repository/test_determine_repo_dir_clones_repo.py",
+          "workspace/tests/repository/test_determine_repo_dir_finds_existing_cookiecutter.py",
+          "workspace/tests/repository/test_determine_repo_dir_finds_subdirectories.py",
+          "workspace/tests/repository/test_determine_repository_should_use_local_repo.py",
+          "workspace/tests/repository/test_is_repo_url.py",
+          "workspace/tests/repository/test_repository_has_cookiecutter_json.py",
+          "workspace/tests/test-config/config-expand-user.yaml",
+          "workspace/tests/test-config/config-expand-vars.yaml",
+          "workspace/tests/test-config/empty-config.yaml",
+          "workspace/tests/test-config/invalid-config-w-array.yaml",
+          "workspace/tests/test-config/invalid-config-w-multiple-docs.yaml",
+          "workspace/tests/test-config/invalid-config.yaml",
+          "workspace/tests/test-config/valid-config.yaml",
+          "workspace/tests/test-config/valid-partial-config.yaml",
+          "workspace/tests/test-extensions/custom-extension-post/cookiecutter.json",
+          "workspace/tests/test-extensions/custom-extension-post/hooks/post_gen_project.py",
+          "workspace/tests/test-extensions/custom-extension-post/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/test-extensions/custom-extension-pre/cookiecutter.json",
+          "workspace/tests/test-extensions/custom-extension-pre/hooks/pre_gen_project.py",
+          "workspace/tests/test-extensions/custom-extension-pre/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/test-extensions/default/cookiecutter.json",
+          "workspace/tests/test-extensions/default/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-extensions/default/{{cookiecutter.project_slug}}/id",
+          "workspace/tests/test-extensions/hello_extension/__init__.py",
+          "workspace/tests/test-extensions/hello_extension/__pycache__/hello_extension.cpython-313.pyc",
+          "workspace/tests/test-extensions/hello_extension/hello_extension.py",
+          "workspace/tests/test-extensions/local_extension/cookiecutter.json",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__init__.py",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__pycache__/__init__.cpython-313.pyc",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__pycache__/main.cpython-313.pyc",
+          "workspace/tests/test-extensions/local_extension/local_extensions/main.py",
+          "workspace/tests/test-extensions/local_extension/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-extensions/unknown/cookiecutter.json",
+          "workspace/tests/test-extensions/unknown/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/readme.txt",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/some_font.otf",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/readme.txt",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/some_font.otf",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-context/choices_template.json",
+          "workspace/tests/test-generate-context/invalid-syntax.json",
+          "workspace/tests/test-generate-context/nested_dict.json",
+          "workspace/tests/test-generate-context/nested_dict_additional.json",
+          "workspace/tests/test-generate-context/non_ascii.json",
+          "workspace/tests/test-generate-context/test.json",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.txt",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.txt",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-conditions.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline-crlf.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple.txt",
+          "workspace/tests/test-generate-files-line-end/cookiecutter.json",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/folder/in_folder.txt",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/something.txt",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+          "workspace/tests/test-generate-files-nontemplated/input/simple.txt",
+          "workspace/tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/script.sh",
+          "workspace/tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/simple.txt",
+          "workspace/tests/test-output-folder/cookiecutter.json",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/folder/in_folder.txt",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/something.txt",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+          "workspace/tests/test-pyhooks/cookiecutter.json",
+          "workspace/tests/test-pyhooks/hooks/post_gen_project.py",
+          "workspace/tests/test-pyhooks/hooks/pre_gen_project.py",
+          "workspace/tests/test-pyhooks/hooks/pre_prompt.py",
+          "workspace/tests/test-pyhooks/input{{cookiecutter.pyhooks}}/README.rst",
+          "workspace/tests/test-pyshellhooks/cookiecutter.json",
+          "workspace/tests/test-pyshellhooks/hooks/post_gen_project.py",
+          "workspace/tests/test-pyshellhooks/hooks/post_gen_project.sh",
+          "workspace/tests/test-pyshellhooks/hooks/pre_gen_project.py",
+          "workspace/tests/test-pyshellhooks/hooks/pre_gen_project.sh",
+          "workspace/tests/test-pyshellhooks/hooks/pre_prompt.sh",
+          "workspace/tests/test-pyshellhooks/input{{pyshellhooks}}/README.rst",
+          "workspace/tests/test-replay/cookiedozer_load.json",
+          "workspace/tests/test-replay/invalid_replay.json",
+          "workspace/tests/test-replay/valid_replay.json",
+          "workspace/tests/test-shellhooks/hooks/post_gen_project.sh",
+          "workspace/tests/test-shellhooks/hooks/pre_gen_project.sh",
+          "workspace/tests/test-shellhooks/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-shellhooks-empty/hooks/pre_gen_project.sh",
+          "workspace/tests/test-shellhooks-empty/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-shellhooks-win/hooks/post_gen_project.bat",
+          "workspace/tests/test-shellhooks-win/hooks/pre_gen_project.bat",
+          "workspace/tests/test-shellhooks-win/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-templates/extends/cookiecutter.json",
+          "workspace/tests/test-templates/extends/templates/base-requirements.jinja",
+          "workspace/tests/test-templates/extends/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/extends/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/extends/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/include/cookiecutter.json",
+          "workspace/tests/test-templates/include/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/include/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/include/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/no-templates/cookiecutter.json",
+          "workspace/tests/test-templates/no-templates/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/super/cookiecutter.json",
+          "workspace/tests/test-templates/super/templates/base-requirements.jinja",
+          "workspace/tests/test-templates/super/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/super/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/super/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test_abort_generate_on_hook_error.py",
+          "workspace/tests/test_cli.py",
+          "workspace/tests/test_cookiecutter_invocation.py",
+          "workspace/tests/test_cookiecutter_local_no_input.py",
+          "workspace/tests/test_cookiecutter_local_with_input.py",
+          "workspace/tests/test_cookiecutter_nested_templates.py",
+          "workspace/tests/test_custom_extensions_in_hooks.py",
+          "workspace/tests/test_default_extensions.py",
+          "workspace/tests/test_environment.py",
+          "workspace/tests/test_exceptions.py",
+          "workspace/tests/test_find.py",
+          "workspace/tests/test_generate_context.py",
+          "workspace/tests/test_generate_copy_without_render.py",
+          "workspace/tests/test_generate_copy_without_render_override.py",
+          "workspace/tests/test_generate_file.py",
+          "workspace/tests/test_generate_files.py",
+          "workspace/tests/test_generate_hooks.py",
+          "workspace/tests/test_get_config.py",
+          "workspace/tests/test_get_user_config.py",
+          "workspace/tests/test_hooks.py",
+          "workspace/tests/test_log.py",
+          "workspace/tests/test_main.py",
+          "workspace/tests/test_output_folder.py",
+          "workspace/tests/test_pre_prompt_hooks.py",
+          "workspace/tests/test_preferred_encoding.py",
+          "workspace/tests/test_prompt.py",
+          "workspace/tests/test_read_repo_password.py",
+          "workspace/tests/test_read_user_choice.py",
+          "workspace/tests/test_read_user_dict.py",
+          "workspace/tests/test_read_user_variable.py",
+          "workspace/tests/test_read_user_yes_no.py",
+          "workspace/tests/test_repo_not_found.py",
+          "workspace/tests/test_specify_output_dir.py",
+          "workspace/tests/test_templates.py",
+          "workspace/tests/test_time_extension.py",
+          "workspace/tests/test_utils.py",
+          "workspace/tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}/helloworld.py",
+          "workspace/tests/undefined-variable/file-content/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/undefined-variable/file-name/cookiecutter.json",
+          "workspace/tests/undefined-variable/file-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}",
+          "workspace/tests/vcs/__pycache__/test_clone.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/__pycache__/test_identify_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/__pycache__/test_is_vcs_installed.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/test_clone.py",
+          "workspace/tests/vcs/test_identify_repo.py",
+          "workspace/tests/vcs/test_is_vcs_installed.py",
+          "workspace/tests/zipfile/__pycache__/test_unzip.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/zipfile/test_unzip.py"
+        ]
+      },
+      {
+        "index": 18,
+        "digest": "sha256:58b81ad7576b3d31b265ff8f205036015e2fcd41e89a4432246164c9801700ce",
+        "size": 220346,
+        "created_by": "sleep infinity",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/__pycache__/__init__.cpython-313.pyc",
+          "workspace/tests/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_abort_generate_on_hook_error.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cli.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_invocation.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_local_no_input.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_local_with_input.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_cookiecutter_nested_templates.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_custom_extensions_in_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_default_extensions.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_environment.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_exceptions.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_find.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_context.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_copy_without_render.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_copy_without_render_override.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_file.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_files.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_generate_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_get_config.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_get_user_config.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_log.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_main.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_output_folder.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_pre_prompt_hooks.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_preferred_encoding.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_prompt.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_repo_password.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_choice.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_dict.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_variable.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_read_user_yes_no.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_repo_not_found.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_specify_output_dir.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_templates.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_time_extension.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/__pycache__/test_utils.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/conftest.py",
+          "workspace/tests/fake-nested-templates/cookiecutter.json",
+          "workspace/tests/fake-nested-templates/fake-package/cookiecutter.json",
+          "workspace/tests/fake-nested-templates/fake-project/cookiecutter.json",
+          "workspace/tests/fake-nested-templates-old-style/cookiecutter.json",
+          "workspace/tests/fake-nested-templates-old-style/fake-package/cookiecutter.json",
+          "workspace/tests/fake-repo/cookiecutter.json",
+          "workspace/tests/fake-repo/fake-project/README.rst",
+          "workspace/tests/fake-repo-bad/no-project-in-here.txt",
+          "workspace/tests/fake-repo-bad-json/cookiecutter.json",
+          "workspace/tests/fake-repo-bad-json/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-dict/cookiecutter.json",
+          "workspace/tests/fake-repo-dict/{{cookiecutter.project_slug}}/README.md",
+          "workspace/tests/fake-repo-dir/my-dir/cookiecutter.json",
+          "workspace/tests/fake-repo-dir/my-dir/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-pre/cookiecutter.json",
+          "workspace/tests/fake-repo-pre/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-pre2/cookiecutter.json",
+          "workspace/tests/fake-repo-pre2/whatever.some.thing",
+          "workspace/tests/fake-repo-pre2/{%{cookiecutter.repo_name}%}/README.rst",
+          "workspace/tests/fake-repo-replay/cookiecutter.json",
+          "workspace/tests/fake-repo-replay/{{cookiecutter.repo_name}}/README.md",
+          "workspace/tests/fake-repo-tmpl/cookiecutter.json",
+          "workspace/tests/fake-repo-tmpl/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/fake-repo-tmpl-_cookiecutter/cookiecutter.json",
+          "workspace/tests/fake-repo-tmpl-_cookiecutter/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/files/bad-zip-file.zip",
+          "workspace/tests/files/empty.zip",
+          "workspace/tests/files/fake-repo-tmpl.zip",
+          "workspace/tests/files/not-a-repo.zip",
+          "workspace/tests/files/protected-fake-repo-tmpl.zip",
+          "workspace/tests/files/syntax_error.txt",
+          "workspace/tests/files/unicode.txt",
+          "workspace/tests/files/{% if cookiecutter.generate_file == 'y' %}cheese.txt{% endif %}",
+          "workspace/tests/files/{{cookiecutter.generate_file}}.txt",
+          "workspace/tests/files/{{cookiecutter.generate_file}}_crlf_newlines.txt",
+          "workspace/tests/files/{{cookiecutter.generate_file}}_lf_newlines.txt",
+          "workspace/tests/files/{{cookiecutter.jsonify_file}}.txt",
+          "workspace/tests/files/{{cookiecutter.random_string_file}}.txt",
+          "workspace/tests/hooks-abort-render/hooks/post_gen_project.py",
+          "workspace/tests/hooks-abort-render/hooks/pre_gen_project.py",
+          "workspace/tests/hooks-abort-render/{{cookiecutter.repo_dir}}/README.rst",
+          "workspace/tests/replay/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_dump.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_load.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/__pycache__/test_replay.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/replay/conftest.py",
+          "workspace/tests/replay/test_dump.py",
+          "workspace/tests/replay/test_load.py",
+          "workspace/tests/replay/test_replay.py",
+          "workspace/tests/repository/__pycache__/test_abbreviation_expansion.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_clones_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_finds_existing_cookiecutter.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repo_dir_finds_subdirectories.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_determine_repository_should_use_local_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_is_repo_url.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/__pycache__/test_repository_has_cookiecutter_json.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/repository/test_abbreviation_expansion.py",
+          "workspace/tests/repository/test_determine_repo_dir_clones_repo.py",
+          "workspace/tests/repository/test_determine_repo_dir_finds_existing_cookiecutter.py",
+          "workspace/tests/repository/test_determine_repo_dir_finds_subdirectories.py",
+          "workspace/tests/repository/test_determine_repository_should_use_local_repo.py",
+          "workspace/tests/repository/test_is_repo_url.py",
+          "workspace/tests/repository/test_repository_has_cookiecutter_json.py",
+          "workspace/tests/test-config/config-expand-user.yaml",
+          "workspace/tests/test-config/config-expand-vars.yaml",
+          "workspace/tests/test-config/empty-config.yaml",
+          "workspace/tests/test-config/invalid-config-w-array.yaml",
+          "workspace/tests/test-config/invalid-config-w-multiple-docs.yaml",
+          "workspace/tests/test-config/invalid-config.yaml",
+          "workspace/tests/test-config/valid-config.yaml",
+          "workspace/tests/test-config/valid-partial-config.yaml",
+          "workspace/tests/test-extensions/custom-extension-post/cookiecutter.json",
+          "workspace/tests/test-extensions/custom-extension-post/hooks/post_gen_project.py",
+          "workspace/tests/test-extensions/custom-extension-post/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/test-extensions/custom-extension-pre/cookiecutter.json",
+          "workspace/tests/test-extensions/custom-extension-pre/hooks/pre_gen_project.py",
+          "workspace/tests/test-extensions/custom-extension-pre/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/test-extensions/default/cookiecutter.json",
+          "workspace/tests/test-extensions/default/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-extensions/default/{{cookiecutter.project_slug}}/id",
+          "workspace/tests/test-extensions/hello_extension/__init__.py",
+          "workspace/tests/test-extensions/hello_extension/__pycache__/hello_extension.cpython-313.pyc",
+          "workspace/tests/test-extensions/hello_extension/hello_extension.py",
+          "workspace/tests/test-extensions/local_extension/cookiecutter.json",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__init__.py",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__pycache__/__init__.cpython-313.pyc",
+          "workspace/tests/test-extensions/local_extension/local_extensions/__pycache__/main.cpython-313.pyc",
+          "workspace/tests/test-extensions/local_extension/local_extensions/main.py",
+          "workspace/tests/test-extensions/local_extension/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-extensions/unknown/cookiecutter.json",
+          "workspace/tests/test-extensions/unknown/{{cookiecutter.project_slug}}/HISTORY.rst",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/readme.txt",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/some_font.otf",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/readme.txt",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/some_font.otf",
+          "workspace/tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+          "workspace/tests/test-generate-context/choices_template.json",
+          "workspace/tests/test-generate-context/invalid-syntax.json",
+          "workspace/tests/test-generate-context/nested_dict.json",
+          "workspace/tests/test-generate-context/nested_dict_additional.json",
+          "workspace/tests/test-generate-context/non_ascii.json",
+          "workspace/tests/test-generate-context/test.json",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.txt",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.txt",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+          "workspace/tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-conditions.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline-crlf.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline.txt",
+          "workspace/tests/test-generate-files/input{{cookiecutter.food}}/simple.txt",
+          "workspace/tests/test-generate-files-line-end/cookiecutter.json",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/folder/in_folder.txt",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/something.txt",
+          "workspace/tests/test-generate-files-line-end/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+          "workspace/tests/test-generate-files-nontemplated/input/simple.txt",
+          "workspace/tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/script.sh",
+          "workspace/tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/simple.txt",
+          "workspace/tests/test-output-folder/cookiecutter.json",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/folder/in_folder.txt",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/something.txt",
+          "workspace/tests/test-output-folder/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+          "workspace/tests/test-pyhooks/cookiecutter.json",
+          "workspace/tests/test-pyhooks/hooks/post_gen_project.py",
+          "workspace/tests/test-pyhooks/hooks/pre_gen_project.py",
+          "workspace/tests/test-pyhooks/hooks/pre_prompt.py",
+          "workspace/tests/test-pyhooks/input{{cookiecutter.pyhooks}}/README.rst",
+          "workspace/tests/test-pyshellhooks/cookiecutter.json",
+          "workspace/tests/test-pyshellhooks/hooks/post_gen_project.py",
+          "workspace/tests/test-pyshellhooks/hooks/post_gen_project.sh",
+          "workspace/tests/test-pyshellhooks/hooks/pre_gen_project.py",
+          "workspace/tests/test-pyshellhooks/hooks/pre_gen_project.sh",
+          "workspace/tests/test-pyshellhooks/hooks/pre_prompt.sh",
+          "workspace/tests/test-pyshellhooks/input{{pyshellhooks}}/README.rst",
+          "workspace/tests/test-replay/cookiedozer_load.json",
+          "workspace/tests/test-replay/invalid_replay.json",
+          "workspace/tests/test-replay/valid_replay.json",
+          "workspace/tests/test-shellhooks/hooks/post_gen_project.sh",
+          "workspace/tests/test-shellhooks/hooks/pre_gen_project.sh",
+          "workspace/tests/test-shellhooks/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-shellhooks-empty/hooks/pre_gen_project.sh",
+          "workspace/tests/test-shellhooks-empty/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-shellhooks-win/hooks/post_gen_project.bat",
+          "workspace/tests/test-shellhooks-win/hooks/pre_gen_project.bat",
+          "workspace/tests/test-shellhooks-win/input{{cookiecutter.shellhooks}}/README.rst",
+          "workspace/tests/test-templates/extends/cookiecutter.json",
+          "workspace/tests/test-templates/extends/templates/base-requirements.jinja",
+          "workspace/tests/test-templates/extends/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/extends/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/extends/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/include/cookiecutter.json",
+          "workspace/tests/test-templates/include/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/include/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/include/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/no-templates/cookiecutter.json",
+          "workspace/tests/test-templates/no-templates/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test-templates/super/cookiecutter.json",
+          "workspace/tests/test-templates/super/templates/base-requirements.jinja",
+          "workspace/tests/test-templates/super/templates/click-requirements.jinja",
+          "workspace/tests/test-templates/super/templates/pytest-requirements.jinja",
+          "workspace/tests/test-templates/super/{{cookiecutter.project_slug}}/requirements.txt",
+          "workspace/tests/test_abort_generate_on_hook_error.py",
+          "workspace/tests/test_cli.py",
+          "workspace/tests/test_cookiecutter_invocation.py",
+          "workspace/tests/test_cookiecutter_local_no_input.py",
+          "workspace/tests/test_cookiecutter_local_with_input.py",
+          "workspace/tests/test_cookiecutter_nested_templates.py",
+          "workspace/tests/test_custom_extensions_in_hooks.py",
+          "workspace/tests/test_default_extensions.py",
+          "workspace/tests/test_environment.py",
+          "workspace/tests/test_exceptions.py",
+          "workspace/tests/test_find.py",
+          "workspace/tests/test_generate_context.py",
+          "workspace/tests/test_generate_copy_without_render.py",
+          "workspace/tests/test_generate_copy_without_render_override.py",
+          "workspace/tests/test_generate_file.py",
+          "workspace/tests/test_generate_files.py",
+          "workspace/tests/test_generate_hooks.py",
+          "workspace/tests/test_get_config.py",
+          "workspace/tests/test_get_user_config.py",
+          "workspace/tests/test_hooks.py",
+          "workspace/tests/test_log.py",
+          "workspace/tests/test_main.py",
+          "workspace/tests/test_output_folder.py",
+          "workspace/tests/test_pre_prompt_hooks.py",
+          "workspace/tests/test_preferred_encoding.py",
+          "workspace/tests/test_prompt.py",
+          "workspace/tests/test_read_repo_password.py",
+          "workspace/tests/test_read_user_choice.py",
+          "workspace/tests/test_read_user_dict.py",
+          "workspace/tests/test_read_user_variable.py",
+          "workspace/tests/test_read_user_yes_no.py",
+          "workspace/tests/test_repo_not_found.py",
+          "workspace/tests/test_specify_output_dir.py",
+          "workspace/tests/test_templates.py",
+          "workspace/tests/test_time_extension.py",
+          "workspace/tests/test_utils.py",
+          "workspace/tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}/helloworld.py",
+          "workspace/tests/undefined-variable/file-content/{{cookiecutter.project_slug}}/README.rst",
+          "workspace/tests/undefined-variable/file-name/cookiecutter.json",
+          "workspace/tests/undefined-variable/file-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}",
+          "workspace/tests/vcs/__pycache__/test_clone.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/__pycache__/test_identify_repo.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/__pycache__/test_is_vcs_installed.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/vcs/test_clone.py",
+          "workspace/tests/vcs/test_identify_repo.py",
+          "workspace/tests/vcs/test_is_vcs_installed.py",
+          "workspace/tests/zipfile/__pycache__/test_unzip.cpython-313-pytest-8.4.1.pyc",
+          "workspace/tests/zipfile/test_unzip.py"
+        ]
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:b895f377d09e8ffeb527904a83b9f50e53af3ceeab123736408cf01ab05455f4",
+        "size": 29146465,
+        "created_by": "# debian.sh --arch 'amd64' out/ 'bookworm' '@1749513600'"
+      },
+      {
+        "index": 1,
+        "digest": "sha256:37df1f68f2365db656f3aa5615d7e8dc289779404dc355f26e051d608d08702b",
+        "size": 3511825,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tnetbase \t\ttzdata \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:6edc983437f682b47638fa74b4d6d9cd8bb7a2e775e93db98d8712336b0411f6",
+        "size": 12577220,
+        "created_by": "RUN /bin/sh -c set -eux; \t\tsavedAptMark=\"$(apt-mark showmanual)\"; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tdpkg-dev \t\tgcc \t\tgnupg \t\tlibbluetooth-dev \t\tlibbz2-dev \t\tlibc6-dev \t\tlibdb-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tliblzma-dev \t\tlibncursesw5-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tmake \t\ttk-dev \t\tuuid-dev \t\twget \t\txz-utils \t\tzlib1g-dev \t; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \techo \"$PYTHON_SHA256 *python.tar.xz\" | sha256sum -c -; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t$(test \"$gnuArch\" != 'riscv64-linux-musl' && echo '--with-lto') \t\t--with-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tLDFLAGS=\"${LDFLAGS:--Wl},--strip-all\"; \t\tarch=\"$(dpkg --print-architecture)\"; arch=\"${arch##*-}\"; \t\tcase \"$arch\" in \t\t\tamd64|arm64) \t\t\t\tEXTRA_CFLAGS=\"${EXTRA_CFLAGS:-} -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer\"; \t\t\t\t;; \t\t\ti386) \t\t\t\t;; \t\t\t*) \t\t\t\tEXTRA_CFLAGS=\"${EXTRA_CFLAGS:-} -fno-omit-frame-pointer\"; \t\t\t\t;; \t\tesac; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\tpython \t; \tmake install; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tapt-mark auto '.*' > /dev/null; \tapt-mark manual $savedAptMark; \tfind /usr/local -type f -executable -not \\( -name '*tkinter*' \\) -exec ldd '{}' ';' \t\t| awk '/=>/ { so = $(NF-1); if (index(so, \"/usr/local/\") == 1) { next }; gsub(\"^/(usr/)?\", \"\", so); printf \"*%s\\n\", so }' \t\t| sort -u \t\t| xargs -r dpkg-query --search \t\t| cut -d: -f1 \t\t| sort -u \t\t| xargs -r apt-mark manual \t; \tapt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \trm -rf /var/lib/apt/lists/*; \t\texport PYTHONDONTWRITEBYTECODE=1; \tpython3 --version; \tpip3 --version # buildkit"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:b17bf6494ff986fbbf90f80e26977e3ab9c0757bab54e555c40ef337ce48244b",
+        "size": 250,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pip3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 9,
+        "digest": "sha256:5310af619c1d0465bc66b38e730b68d0f86952aa87afade8ba39f0102b25f44d",
+        "size": 264810,
+        "created_by": "COPY ./cookiecutter-main/ /project/ # buildkit"
+      },
+      {
+        "index": 10,
+        "digest": "sha256:127350958c356efd1691c035d5c8c0cadc9e8f65aa3f3622d0af6fae27dd57bd",
+        "size": 16444172,
+        "created_by": "RUN /bin/sh -c cd /project && pip install . # buildkit"
+      },
+      {
+        "index": 11,
+        "digest": "sha256:ad6c1c2a3b7464db0a4bfeb0e17293c6a3a74770d1f145ab420fd097b0407eb2",
+        "size": 51952589,
+        "created_by": "RUN /bin/sh -c apt-get update && apt-get install -y git # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/__init__.py": {
+        "sha256": "6e59860be9d260d673b7e6e7b5bc09893b565f3965eabb5a64b2325c563e2f9f",
+        "size": 38
+      },
+      "tests/__pycache__/__init__.cpython-313.pyc": {
+        "sha256": "cd8fcb46d927415b299fafbfeaf529bbcff9eac8718b34d3ec853cce02ae6c9f",
+        "size": 171
+      },
+      "tests/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "863f0c2d91518249bbd7e18d826e8e105a99f5164486f76c904a5f5ad0af6b53",
+        "size": 9332
+      },
+      "tests/__pycache__/test_abort_generate_on_hook_error.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "7e8ac70e1da51d573e67629485fafe54c2e18395f09976712f969ef0195b84c8",
+        "size": 2771
+      },
+      "tests/__pycache__/test_cli.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "16c4ea393eaa212369d41acad99d227b106464027549ba3c324540818c7b45c6",
+        "size": 66932
+      },
+      "tests/__pycache__/test_cookiecutter_invocation.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "9efc9b08ece0d97c7e722bd5f87848e05b48b7d9782aae5362e176807a57d3fd",
+        "size": 3278
+      },
+      "tests/__pycache__/test_cookiecutter_local_no_input.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "9759daa4c15f5a8a515e892fec4955f1d5cdbba2f786a6bb3ccbde4124c92955",
+        "size": 18070
+      },
+      "tests/__pycache__/test_cookiecutter_local_with_input.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "914d8752fe8943c2d0c9d2e0fede9b173c911fba39dc375b23eb59ae5abb2204",
+        "size": 7354
+      },
+      "tests/__pycache__/test_cookiecutter_nested_templates.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "829698a9ed666304b1b16830462c5cf2d8bf8cf5271c0518250f6fdb044700b8",
+        "size": 1995
+      },
+      "tests/__pycache__/test_custom_extensions_in_hooks.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "89c60a6da47f83c72daf9d4bf54050f639238c322600a2ecda1f229358aee39c",
+        "size": 2942
+      },
+      "tests/__pycache__/test_default_extensions.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "30372a896321056bc2ddad2983ed21b4932f9a452a2b1b39e60d2c65e9f676d2",
+        "size": 6731
+      },
+      "tests/__pycache__/test_environment.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "7fb3c8d63821c48f1e3860f9c5aec65db664f7782cc2a0edf8ba7e538c698a8f",
+        "size": 5567
+      },
+      "tests/__pycache__/test_exceptions.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "110b63b7801bb8b7840230f1ee725829a16487aeba0bec924ed9c2b91d954931",
+        "size": 2185
+      },
+      "tests/__pycache__/test_find.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "e0681ead82321b78a27b0ee7a89be8033c49455ebce3a917ccdc89affedf32af",
+        "size": 3311
+      },
+      "tests/__pycache__/test_generate_context.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "e457e3d766bb230211560925eacaccacec74f8428599fd31aeeef52ed9de1bc7",
+        "size": 23515
+      },
+      "tests/__pycache__/test_generate_copy_without_render.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "652ee6f4c713f58f10f65b77c13cc33c6e489113839e184cf098c1770ef06826",
+        "size": 7195
+      },
+      "tests/__pycache__/test_generate_copy_without_render_override.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "7ac4076a4ad995c2655e06ff5e5a733b3028e6bc00548245724daa7ec4b50a34",
+        "size": 7557
+      },
+      "tests/__pycache__/test_generate_file.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "4a3cf37194f65a35a7bf33989ccea8707eabbb8d01e74d4181ed9ae015781942",
+        "size": 20959
+      },
+      "tests/__pycache__/test_generate_files.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "5787029aa3c74565f3551b5caf9ba97a923a2e6d039eff2d166b671b4783d879",
+        "size": 71257
+      },
+      "tests/__pycache__/test_generate_hooks.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "1652bf45b460936049b793a6a1f7bb14f6a7c9a75286adca2261dab83d6a461f",
+        "size": 23735
+      },
+      "tests/__pycache__/test_get_config.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "68e76413008fb8443597e458f30195de1377c99d0613d8374c43e31ea2d034da",
+        "size": 14894
+      },
+      "tests/__pycache__/test_get_user_config.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "82e88fe17e5f2ec162a25ca716ba0c941d4561ec64188e9a29ed707a077bb69f",
+        "size": 15267
+      },
+      "tests/__pycache__/test_hooks.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "af4dcfcfece1568baf0ce4ecb552b7bb8fe23da853f11c74e0ed02f5184033e4",
+        "size": 34932
+      },
+      "tests/__pycache__/test_log.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "9b8f8f84c2d4019c6cc386a4ad0e3ce978b4e88a3b3e778231451926a41f49e2",
+        "size": 15665
+      },
+      "tests/__pycache__/test_main.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "7b7440e35f66ae1a4a7292ca40ce2d2ee9e8cc51c60a500ecb0f79636343b13d",
+        "size": 4902
+      },
+      "tests/__pycache__/test_output_folder.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "8817f6e467bbdf08911c129a4771f682f831c0a71baee9a31ea548b89709846b",
+        "size": 5914
+      },
+      "tests/__pycache__/test_pre_prompt_hooks.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "689fc4b563373364a4bb9a38681b3b1c2e7352ae137ba1d776fa9ae4b7687472",
+        "size": 6133
+      },
+      "tests/__pycache__/test_preferred_encoding.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "52559a66fbc4750e4a7f76b71549a3cbb96b6e4797029579b47e2698d6bd8a5d",
+        "size": 2126
+      },
+      "tests/__pycache__/test_prompt.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "c1efc4d53d5022a29a81b4cc77a52b10d32138362d1dc56b2c1c344ec3ec7bd2",
+        "size": 55817
+      },
+      "tests/__pycache__/test_read_repo_password.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "fb5c1f08baceea3cae4adc369196edaa039448bd0621ac5f1586ad25b3597424",
+        "size": 1798
+      },
+      "tests/__pycache__/test_read_user_choice.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "df04e87c05bfedc55a46c87ae984bccd40276e7c79d1ec4cfa8e6f51b68d8951",
+        "size": 3137
+      },
+      "tests/__pycache__/test_read_user_dict.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "38ea13552248808771c5f77bff75eb66b02ee515cb77898587e73bc8c8738d8b",
+        "size": 12560
+      },
+      "tests/__pycache__/test_read_user_variable.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "25bdf3e22843df92634e584902693c96478df98da61e747604a7de4a3a688981",
+        "size": 4804
+      },
+      "tests/__pycache__/test_read_user_yes_no.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "ac142871bddefe7aef3083158a6398cde35aa4faf0b9e49568877cf08942f057",
+        "size": 4551
+      },
+      "tests/__pycache__/test_repo_not_found.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "d76323908de9e4a0bc1aea82d6059713bd7437f94148906798fbdf42b2c5c3a9",
+        "size": 903
+      },
+      "tests/__pycache__/test_specify_output_dir.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "827a311943fa303d068d23c0b7aba770b2e321c74b3f319d0fe90b83a498ba44",
+        "size": 3129
+      },
+      "tests/__pycache__/test_templates.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "04be7c80a0436ab10594f7326b7842faae7bd6f82bdca6ffeebda081f3f35cb9",
+        "size": 2564
+      },
+      "tests/__pycache__/test_time_extension.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "105e979c6879dc7d58015859899222f3609ef2c4bba110b66ac5917880df66bf",
+        "size": 7946
+      },
+      "tests/__pycache__/test_utils.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "1fd084c88f630b80000718be305c09d95f21b68388b47f53b96e6fa5ea20446c",
+        "size": 15816
+      },
+      "tests/conftest.py": {
+        "sha256": "cf90bbb082941d5719ad2a83b0148c0b13b9e7053f2f9762ad2e83de084bf258",
+        "size": 7562
+      },
+      "tests/fake-nested-templates-old-style/cookiecutter.json": {
+        "sha256": "4eb9b185dea05eb904d69dc0b6222bcb56244efa308075f0839b203e57607b6d",
+        "size": 203
+      },
+      "tests/fake-nested-templates-old-style/fake-package/cookiecutter.json": {
+        "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+        "size": 3
+      },
+      "tests/fake-nested-templates/cookiecutter.json": {
+        "sha256": "35348364c323e7acd0987d52198ee9f3b0d3b253c05152e36fb3f41c40d5046e",
+        "size": 334
+      },
+      "tests/fake-nested-templates/fake-package/cookiecutter.json": {
+        "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+        "size": 3
+      },
+      "tests/fake-nested-templates/fake-project/cookiecutter.json": {
+        "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+        "size": 3
+      },
+      "tests/fake-repo-bad-json/cookiecutter.json": {
+        "sha256": "0fbe8028633617b4c7b2662ccf89a4db682890c698008def89b4d63a2856d745",
+        "size": 33
+      },
+      "tests/fake-repo-bad-json/{{cookiecutter.repo_name}}/README.rst": {
+        "sha256": "77a3348126fd4cefe2867cf0012aa697608a44dbeb741c730204251f9fdc5e5b",
+        "size": 100
+      },
+      "tests/fake-repo-bad/no-project-in-here.txt": {
+        "sha256": "399dd32818af68d69ca06f9de1d3d50ebfd18e92164fdd050dfaa3715f7bd518",
+        "size": 10
+      },
+      "tests/fake-repo-dict/cookiecutter.json": {
+        "sha256": "af433dc0b8c590cabc76bdb7c40612767365d5820da5b5c8be76d76350393945",
+        "size": 319
+      },
+      "tests/fake-repo-dict/{{cookiecutter.project_slug}}/README.md": {
+        "sha256": "5c1157787236237d3a9ed37687993741336f5774ebe538399866bd6e9fb851f5",
+        "size": 353
+      },
+      "tests/fake-repo-dir/my-dir/cookiecutter.json": {
+        "sha256": "42957cc7f60d48a2b3f6bbecb18786e269ca747614e0ef3a9de43a9fa59e8cf3",
+        "size": 289
+      },
+      "tests/fake-repo-dir/my-dir/{{cookiecutter.repo_name}}/README.rst": {
+        "sha256": "77a3348126fd4cefe2867cf0012aa697608a44dbeb741c730204251f9fdc5e5b",
+        "size": 100
+      },
+      "tests/fake-repo-pre/cookiecutter.json": {
+        "sha256": "42957cc7f60d48a2b3f6bbecb18786e269ca747614e0ef3a9de43a9fa59e8cf3",
+        "size": 289
+      },
+      "tests/fake-repo-pre/{{cookiecutter.repo_name}}/README.rst": {
+        "sha256": "77a3348126fd4cefe2867cf0012aa697608a44dbeb741c730204251f9fdc5e5b",
+        "size": 100
+      },
+      "tests/fake-repo-pre2/cookiecutter.json": {
+        "sha256": "42957cc7f60d48a2b3f6bbecb18786e269ca747614e0ef3a9de43a9fa59e8cf3",
+        "size": 289
+      },
+      "tests/fake-repo-pre2/whatever.some.thing": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/fake-repo-pre2/{%{cookiecutter.repo_name}%}/README.rst": {
+        "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+        "size": 49
+      },
+      "tests/fake-repo-replay/cookiecutter.json": {
+        "sha256": "965234116f0d0eb7a37a233eeb9be18007d3d797b4c055f17d684f3bbc16dcf0",
+        "size": 305
+      },
+      "tests/fake-repo-replay/{{cookiecutter.repo_name}}/README.md": {
+        "sha256": "1fd61eedbf4bc63ce7a76b848b6c90b05028fd65eac0c7989215bb38b5421f37",
+        "size": 29
+      },
+      "tests/fake-repo-tmpl-_cookiecutter/cookiecutter.json": {
+        "sha256": "20038d232589f46907de4e98ff22819910fac6473f6e6a341858d0032e63870a",
+        "size": 430
+      },
+      "tests/fake-repo-tmpl-_cookiecutter/{{cookiecutter.repo_name}}/README.rst": {
+        "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+        "size": 49
+      },
+      "tests/fake-repo-tmpl/cookiecutter.json": {
+        "sha256": "2246b0f17d5d0ae9fe03307c08e28087f85e10d7dc94ad58a8430ea3e5503e4a",
+        "size": 342
+      },
+      "tests/fake-repo-tmpl/{{cookiecutter.repo_name}}/README.rst": {
+        "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+        "size": 49
+      },
+      "tests/fake-repo/cookiecutter.json": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/fake-repo/fake-project/README.rst": {
+        "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+        "size": 49
+      },
+      "tests/files/bad-zip-file.zip": {
+        "sha256": "46e735622d61ece4d073f02a21f9a452d4571441eecdfbf25732137a0ed52e9d",
+        "size": 28
+      },
+      "tests/files/empty.zip": {
+        "sha256": "8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85",
+        "size": 22
+      },
+      "tests/files/fake-repo-tmpl.zip": {
+        "sha256": "34559a5465d75d9b0dac2583345d83bb3d8c8f66b84836d998a330e525fd2cc3",
+        "size": 994
+      },
+      "tests/files/not-a-repo.zip": {
+        "sha256": "fcfc99218bdcb37a0cc305518130771f20109aca57aed82f602996493e26f44e",
+        "size": 206
+      },
+      "tests/files/protected-fake-repo-tmpl.zip": {
+        "sha256": "da883f5a6faacf6da5f6cebefc9bff5f64fe043dd9ed2b2e40a51b294f6b8a3f",
+        "size": 1114
+      },
+      "tests/files/syntax_error.txt": {
+        "sha256": "4adbf06a9ca28570f76a158838125671812b4c264fd0eb0a8fdcdc9b77ecee2a",
+        "size": 56
+      },
+      "tests/files/unicode.txt": {
+        "sha256": "4969627646edb7d30c1eb98a5ffb83bef661bb3d4874513dd9aa7357fe73aecb",
+        "size": 89
+      },
+      "tests/files/{% if cookiecutter.generate_file == 'y' %}cheese.txt{% endif %}": {
+        "sha256": "b56fccca172816ed33cbf7194c347d410d42fad8d5cd5468cb3a2a94139391a7",
+        "size": 64
+      },
+      "tests/files/{{cookiecutter.generate_file}}.txt": {
+        "sha256": "25587ae8b4d1f3aedb0ae8c697d77a5b7218ac400099fa8fa91620e20bd46ed1",
+        "size": 41
+      },
+      "tests/files/{{cookiecutter.generate_file}}_crlf_newlines.txt": {
+        "sha256": "3c16ac6ae7b77ecbcdb636f995470a93582297899036f0fb8b195d7143feab56",
+        "size": 51
+      },
+      "tests/files/{{cookiecutter.generate_file}}_lf_newlines.txt": {
+        "sha256": "63ad6e3c2a08688db94e40bf47ef5aa1579b7d3a266e5f6134428fb72d7b1cc0",
+        "size": 28
+      },
+      "tests/files/{{cookiecutter.jsonify_file}}.txt": {
+        "sha256": "5ae7db7abaf9ec0d943268f59bfebbb7682409a55717e4bde02bde0d95d1d668",
+        "size": 32
+      },
+      "tests/files/{{cookiecutter.random_string_file}}.txt": {
+        "sha256": "71f5dbbc015ebdea4b8c44bee67d763ec098278a3144e75d313440037e91cad0",
+        "size": 47
+      },
+      "tests/hooks-abort-render/hooks/post_gen_project.py": {
+        "sha256": "7c934c6441bdb382d4d98dd7f7c7b99e1100b03e804aba58e8bef1aa023917bf",
+        "size": 199
+      },
+      "tests/hooks-abort-render/hooks/pre_gen_project.py": {
+        "sha256": "8befe16b53b511d4754f82cd9dc4019beb3f6fc22ae1ebffd6096322e117eeaf",
+        "size": 197
+      },
+      "tests/hooks-abort-render/{{cookiecutter.repo_dir}}/README.rst": {
+        "sha256": "ffd6a8ef832bcf53a8d29490122778565ae4af2f1a4e5bd7e400b8d43ee4a769",
+        "size": 52
+      },
+      "tests/replay/__pycache__/conftest.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "c4b3c79ee16e4cad6f5a03274134943daecf61a63dec4cb96d405258628069c2",
+        "size": 1251
+      },
+      "tests/replay/__pycache__/test_dump.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "9d6ce8b13a78e12b8a7db3299037fbc029bb57952bb264c29494ba250177f1c6",
+        "size": 7173
+      },
+      "tests/replay/__pycache__/test_load.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "7b987ed2009b861d052efa34e18f58fda293ec46e03628653b193945f66cdea4",
+        "size": 5453
+      },
+      "tests/replay/__pycache__/test_replay.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "0e6f0fb0e8e00283817be76f99ad7ab5fc63eb5c6028949a1c07cc46e8c81e96",
+        "size": 8039
+      },
+      "tests/replay/conftest.py": {
+        "sha256": "3872a85444b51a9a367cc701e00467e5927672db33853c1405194c53b0668b20",
+        "size": 678
+      },
+      "tests/replay/test_dump.py": {
+        "sha256": "6c433413339e5bdb2d4bdcc1079522d81b4500126c6c9861aaebb70e3f63ea89",
+        "size": 2925
+      },
+      "tests/replay/test_load.py": {
+        "sha256": "80de71080f6fcc449940ec1738c3b54dd9f86d1cbb0a7f058615d2e5d4b4843a",
+        "size": 1680
+      },
+      "tests/replay/test_replay.py": {
+        "sha256": "36ae9c7d92ef10e4abf999b9859e7ac3a0f6c312eb661bc9531c1f3bbb1f0ac6",
+        "size": 2329
+      },
+      "tests/repository/__pycache__/test_abbreviation_expansion.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "cabf84a1a1cd8173555d211a42bed66b18d03cbdc9b8d15019a1c5bc3c8a2dd6",
+        "size": 2950
+      },
+      "tests/repository/__pycache__/test_determine_repo_dir_clones_repo.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "b9e7fbadc538a35eb345b9ec4a8240789fbfee3142cd376ba8ab8d338030eff3",
+        "size": 8831
+      },
+      "tests/repository/__pycache__/test_determine_repo_dir_finds_existing_cookiecutter.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "110f4ecd01c293fa2efc5a30b4723116c7ddf0b239be3473acdb5a8fda2c167d",
+        "size": 3046
+      },
+      "tests/repository/__pycache__/test_determine_repo_dir_finds_subdirectories.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "e01af89f4c089cea74b49a5dfbbf7022236904554cb376bb99277a63694101fd",
+        "size": 6624
+      },
+      "tests/repository/__pycache__/test_determine_repository_should_use_local_repo.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "9b218e3686d2458b9b108f428d8be288c19d209025e7cb5458d08c49fe93a989",
+        "size": 7587
+      },
+      "tests/repository/__pycache__/test_is_repo_url.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "be81a621d953f868a62a7d231583415a251b2acea212b12ed45ee669a8ba1e19",
+        "size": 6931
+      },
+      "tests/repository/__pycache__/test_repository_has_cookiecutter_json.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "ae9c794ca29f37cf50bd2748d10f1ba3c319ac522932a7b60b874034d7c3ff91",
+        "size": 2425
+      },
+      "tests/repository/test_abbreviation_expansion.py": {
+        "sha256": "d4fb27bb87d16beccc1e6dbfecc03d55cb768fc3fc3147690cfd1cb863e2c5d7",
+        "size": 1854
+      },
+      "tests/repository/test_determine_repo_dir_clones_repo.py": {
+        "sha256": "7e623c5f753342b2046bb234fe13ac7242aee895520b848946ce49d403102964",
+        "size": 3234
+      },
+      "tests/repository/test_determine_repo_dir_finds_existing_cookiecutter.py": {
+        "sha256": "52bfdc85e6b16192981c73b5f97e026a6f9c431f3faa9eee4071682abf28506f",
+        "size": 1310
+      },
+      "tests/repository/test_determine_repo_dir_finds_subdirectories.py": {
+        "sha256": "3714e8fc1e0a5462bcfd3e4f6aec1af0140268e2f8c9222d3c9c5cc4be127139",
+        "size": 2472
+      },
+      "tests/repository/test_determine_repository_should_use_local_repo.py": {
+        "sha256": "3e13075420ba168ad349767bae554400557e26714ccd3a7f891815632aadd013",
+        "size": 2115
+      },
+      "tests/repository/test_is_repo_url.py": {
+        "sha256": "54457c40d062b98a97b93d8fdad35127d2ba4843f7510e88ee1f9c5604b608aa",
+        "size": 2262
+      },
+      "tests/repository/test_repository_has_cookiecutter_json.py": {
+        "sha256": "20583c3a7aae40f3e7f89d2fad933cbbe42b149c0423966cb8b529d84d1a2aaa",
+        "size": 623
+      },
+      "tests/test-config/config-expand-user.yaml": {
+        "sha256": "0cdee967756d6409bb20f869848c6eb6ec5f20780790df6c0ce00ae5125df047",
+        "size": 62
+      },
+      "tests/test-config/config-expand-vars.yaml": {
+        "sha256": "a103eb784fc9563b062f037a143d7275c6c774cbae8574e3db9786bb77c5d42c",
+        "size": 76
+      },
+      "tests/test-config/empty-config.yaml": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/test-config/invalid-config-w-array.yaml": {
+        "sha256": "b432591d5ecf67bb24a0aab2f05eb575cc61abfacf540844f694bc83c55e6ec9",
+        "size": 12
+      },
+      "tests/test-config/invalid-config-w-multiple-docs.yaml": {
+        "sha256": "3663089088f3b87cc97765115939ec13ab8e27fbd791ff322df526945a6f51da",
+        "size": 412
+      },
+      "tests/test-config/invalid-config.yaml": {
+        "sha256": "4f4d77e82b49e72c27a70da551432cd9b94b7348c36c5c5390e09b0b4969e6a8",
+        "size": 162
+      },
+      "tests/test-config/valid-config.yaml": {
+        "sha256": "bbf2ac48161d50cb5adc5e61124b96b27310b18a8c281140f8802d382b025e09",
+        "size": 440
+      },
+      "tests/test-config/valid-partial-config.yaml": {
+        "sha256": "fcb66679b75c430d4ca72c85eebcbf40f4cca68800d7ef25920c72bb1e7c9221",
+        "size": 126
+      },
+      "tests/test-extensions/custom-extension-post/cookiecutter.json": {
+        "sha256": "80d76c50bee2d550ce42f409569b5f59167199f639d1e7ee8f1c5265511cf98e",
+        "size": 111
+      },
+      "tests/test-extensions/custom-extension-post/hooks/post_gen_project.py": {
+        "sha256": "5c229246bfe04d5cad81390feb8717851676dbecda336ee03e03173cdf591516",
+        "size": 200
+      },
+      "tests/test-extensions/custom-extension-post/{{cookiecutter.project_slug}}/README.rst": {
+        "sha256": "ee82717af98871469918b07ca932817d2ce36d7a75c61aadfffd27f5f0ce65f7",
+        "size": 30
+      },
+      "tests/test-extensions/custom-extension-pre/cookiecutter.json": {
+        "sha256": "80d76c50bee2d550ce42f409569b5f59167199f639d1e7ee8f1c5265511cf98e",
+        "size": 111
+      },
+      "tests/test-extensions/custom-extension-pre/hooks/pre_gen_project.py": {
+        "sha256": "7cd48df1db96a4d0256a9848301353e9332a32e82cebd56ac67a4f957da900f1",
+        "size": 199
+      },
+      "tests/test-extensions/custom-extension-pre/{{cookiecutter.project_slug}}/README.rst": {
+        "sha256": "ee82717af98871469918b07ca932817d2ce36d7a75c61aadfffd27f5f0ce65f7",
+        "size": 30
+      },
+      "tests/test-extensions/default/cookiecutter.json": {
+        "sha256": "b00a2dc269f93d019f26479db59e54f4936224e5b37dbbce252282e0e9ad3071",
+        "size": 103
+      },
+      "tests/test-extensions/default/{{cookiecutter.project_slug}}/HISTORY.rst": {
+        "sha256": "483c20ed8a8905686266177ae5dc16bc696fac18e1507f8098d52953f81daf99",
+        "size": 92
+      },
+      "tests/test-extensions/default/{{cookiecutter.project_slug}}/id": {
+        "sha256": "d712731f29139a0fabfacd868cc925bd513e7e7f6a640e9ef8164efe355833d7",
+        "size": 14
+      },
+      "tests/test-extensions/hello_extension/__init__.py": {
+        "sha256": "94f22f69f4639203f8368a4903749c4a48463dc345e7ff8ba88ad462d0567c31",
+        "size": 23
+      },
+      "tests/test-extensions/hello_extension/__pycache__/hello_extension.cpython-313.pyc": {
+        "sha256": "08a13ac10dab7d31136579856c9f65724930f5e0ef910581922d832032807ac6",
+        "size": 1866
+      },
+      "tests/test-extensions/hello_extension/hello_extension.py": {
+        "sha256": "d82b1100e8510b67f81985a46f8da938147328353b0f6cc322b38b77dc878e4a",
+        "size": 890
+      },
+      "tests/test-extensions/local_extension/cookiecutter.json": {
+        "sha256": "e4454db356d3b580b87e1a10ea708cbf2e0175db26ee2af8cbdf46b8489218e0",
+        "size": 298
+      },
+      "tests/test-extensions/local_extension/local_extensions/__init__.py": {
+        "sha256": "c363606b40491f5390553857ed6a0947d969b0e661464ad9b2d7b8fb5ae6f3c9",
+        "size": 71
+      },
+      "tests/test-extensions/local_extension/local_extensions/__pycache__/__init__.cpython-313.pyc": {
+        "sha256": "97381583d7c5b2f091da1c35b04806a0a0a0deb7e6469a14ce98034e4b069961",
+        "size": 256
+      },
+      "tests/test-extensions/local_extension/local_extensions/__pycache__/main.cpython-313.pyc": {
+        "sha256": "0e4473a3896129e9ba02c086295e72bad912ba4f940f50ef76271eb3b4593728",
+        "size": 1504
+      },
+      "tests/test-extensions/local_extension/local_extensions/main.py": {
+        "sha256": "bd02d710e8af781209acff191dbbb6215f27948e2eb5fca9adf499fedd2eece9",
+        "size": 613
+      },
+      "tests/test-extensions/local_extension/{{cookiecutter.project_slug}}/HISTORY.rst": {
+        "sha256": "be62a66900667065ab48dbf033849af3b950bd675c7d8e7a9c68aedae66d1770",
+        "size": 139
+      },
+      "tests/test-extensions/unknown/cookiecutter.json": {
+        "sha256": "d59a6224465b61695862d53043ff8810f8ad224dd11b59650008ddb80ca440b0",
+        "size": 121
+      },
+      "tests/test-extensions/unknown/{{cookiecutter.project_slug}}/HISTORY.rst": {
+        "sha256": "6d8d275f05f3a38a6545ddcb81a75a2033d38ad80ea2b3ff09f977e7c5dc6e2e",
+        "size": 119
+      },
+      "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/logo.png": {
+        "sha256": "4a9bf008328d480903daf6891030bdcad590dd0c63daaa717f81ee2066c7c1d5",
+        "size": 4381
+      },
+      "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/readme.txt": {
+        "sha256": "6c284e517985279c25d56b83b14bd835bb3c1ae0eb9f6182ef5e02a8755da578",
+        "size": 37
+      },
+      "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/some_font.otf": {
+        "sha256": "3ff5688f0a610ecf786609c7fed1b713966bfaf263b8c3cd4a9d0bae56b3115f",
+        "size": 18116
+      },
+      "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png": {
+        "sha256": "4a9bf008328d480903daf6891030bdcad590dd0c63daaa717f81ee2066c7c1d5",
+        "size": 4381
+      },
+      "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/readme.txt": {
+        "sha256": "6c284e517985279c25d56b83b14bd835bb3c1ae0eb9f6182ef5e02a8755da578",
+        "size": 37
+      },
+      "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/some_font.otf": {
+        "sha256": "3ff5688f0a610ecf786609c7fed1b713966bfaf263b8c3cd4a9d0bae56b3115f",
+        "size": 18116
+      },
+      "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png": {
+        "sha256": "4a9bf008328d480903daf6891030bdcad590dd0c63daaa717f81ee2066c7c1d5",
+        "size": 4381
+      },
+      "tests/test-generate-context/choices_template.json": {
+        "sha256": "0fb8f6a67b6ae0889d15f08baa7670b217474a661d795f7aaf12125769490d67",
+        "size": 227
+      },
+      "tests/test-generate-context/invalid-syntax.json": {
+        "sha256": "0fbe8028633617b4c7b2662ccf89a4db682890c698008def89b4d63a2856d745",
+        "size": 33
+      },
+      "tests/test-generate-context/nested_dict.json": {
+        "sha256": "ff177836bc33ccbd7db3dbf3d778574ef81190d8f8dd6402ee15fb0202318f26",
+        "size": 287
+      },
+      "tests/test-generate-context/nested_dict_additional.json": {
+        "sha256": "ece8d1557523ec4606ce3ec7ad08711c8436c6542c7625e26b0fccdbbdc6ce3b",
+        "size": 138
+      },
+      "tests/test-generate-context/non_ascii.json": {
+        "sha256": "fa98b1ff9dca497fe911a9eed0508a2f410c3f35a321a1d14860823e17d8de86",
+        "size": 28
+      },
+      "tests/test-generate-context/test.json": {
+        "sha256": "94fbe17a56afceb0b8c27b676a112496a4454c1262c9ff193f1c0b6daff18a07",
+        "size": 39
+      },
+      "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.rst": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.txt": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/rendered/not_rendered.yml": {
+        "sha256": "8d4da93bef333a96a50eb6731c90eff4476500beb89f55fb20e7b436ef47a27a",
+        "size": 41
+      },
+      "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md": {
+        "sha256": "8c1c8706c48ada1bcdb776e8bdba47e2feec4a7d113d168c0e33cd6323316955",
+        "size": 45
+      },
+      "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.rst": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.txt": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/rendered/not_rendered.yml": {
+        "sha256": "8d4da93bef333a96a50eb6731c90eff4476500beb89f55fb20e7b436ef47a27a",
+        "size": 41
+      },
+      "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md": {
+        "sha256": "8c1c8706c48ada1bcdb776e8bdba47e2feec4a7d113d168c0e33cd6323316955",
+        "size": 45
+      },
+      "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt": {
+        "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+        "size": 69
+      },
+      "tests/test-generate-files-line-end/cookiecutter.json": {
+        "sha256": "8520de4ef34d1309b49b78e16c3cfa136d537ab5b96c4a2f4180779af9afb719",
+        "size": 183
+      },
+      "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/folder/in_folder.txt": {
+        "sha256": "f41fdd84affe14e397f51730a8619f279b3e76430a33000273d3b3a2552ce842",
+        "size": 83
+      },
+      "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/something.txt": {
+        "sha256": "d46877ee12fef239bf3c7125e3c53fc9be132d3b5eeadba49c2817cba298162d",
+        "size": 76
+      },
+      "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py": {
+        "sha256": "09216fd50d59f32b5b3a9ea313821e780a5e9a3895723c146631a0190fe719d7",
+        "size": 126
+      },
+      "tests/test-generate-files-nontemplated/input/simple.txt": {
+        "sha256": "63eec1897d66c68db590fff089a0ef9d763a86aa5ac6c0be0bb7ed0bb7c675aa",
+        "size": 17
+      },
+      "tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/script.sh": {
+        "sha256": "7318d29f591b9e2256f03fa371ed3de7aca11ad17ec17ed4a627d4788c576547",
+        "size": 32
+      },
+      "tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/simple.txt": {
+        "sha256": "a422afdebac2ed8087bed8cb97053a456ce4923a3274aa9334e75ac6e84398c5",
+        "size": 17
+      },
+      "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-conditions.txt": {
+        "sha256": "c7c96ba4f28f120f3e735aab3a8791bb3cf8457e8e2f4c6aa0234d618629f076",
+        "size": 111
+      },
+      "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline-crlf.txt": {
+        "sha256": "3c16ac6ae7b77ecbcdb636f995470a93582297899036f0fb8b195d7143feab56",
+        "size": 51
+      },
+      "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline.txt": {
+        "sha256": "63ad6e3c2a08688db94e40bf47ef5aa1579b7d3a266e5f6134428fb72d7b1cc0",
+        "size": 28
+      },
+      "tests/test-generate-files/input{{cookiecutter.food}}/simple.txt": {
+        "sha256": "7c3493b9c2ee8a750fbd6aadb146383aa02da0036475641309644aba4a437e1e",
+        "size": 30
+      },
+      "tests/test-output-folder/cookiecutter.json": {
+        "sha256": "a642e45bb1a3e2906150c9c0177db3f36c9027a149fdb8010b1238f8e23885fe",
+        "size": 181
+      },
+      "tests/test-output-folder/{{cookiecutter.test_name}}/folder/in_folder.txt": {
+        "sha256": "f41fdd84affe14e397f51730a8619f279b3e76430a33000273d3b3a2552ce842",
+        "size": 83
+      },
+      "tests/test-output-folder/{{cookiecutter.test_name}}/something.txt": {
+        "sha256": "d46877ee12fef239bf3c7125e3c53fc9be132d3b5eeadba49c2817cba298162d",
+        "size": 76
+      },
+      "tests/test-output-folder/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py": {
+        "sha256": "f086e316a956d30df7be35a4d06238a65fa0c38db8aba969f8a122b59643efa8",
+        "size": 128
+      },
+      "tests/test-pyhooks/cookiecutter.json": {
+        "sha256": "3d891150ffd3ccd41e02750e958a130b344268a7245d70ee20d3401f4df53449",
+        "size": 68
+      },
+      "tests/test-pyhooks/hooks/post_gen_project.py": {
+        "sha256": "f0c670f15ebfed99a4b5c14aa6e255260421ab99b76a8b32ad538fec92f8ffb5",
+        "size": 153
+      },
+      "tests/test-pyhooks/hooks/pre_gen_project.py": {
+        "sha256": "9dd30036d78b63562ee95e4b330b1e8e4141efadbb423756012cbb974e325d02",
+        "size": 151
+      },
+      "tests/test-pyhooks/hooks/pre_prompt.py": {
+        "sha256": "be0766228a2a5670945acc528169e64b89ed1d5ecb1e91ff2ed02f6e2394b340",
+        "size": 675
+      },
+      "tests/test-pyhooks/input{{cookiecutter.pyhooks}}/README.rst": {
+        "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+        "size": 13
+      },
+      "tests/test-pyshellhooks/cookiecutter.json": {
+        "sha256": "1cdf68d068e8c6760cb3698167984e1ded491d043259a3dfa7ae71dce34471ac",
+        "size": 73
+      },
+      "tests/test-pyshellhooks/hooks/post_gen_project.py": {
+        "sha256": "f0c670f15ebfed99a4b5c14aa6e255260421ab99b76a8b32ad538fec92f8ffb5",
+        "size": 153
+      },
+      "tests/test-pyshellhooks/hooks/post_gen_project.sh": {
+        "sha256": "3521817751cb1ccafedae5875063c008dfd866711aebfeb5e5dc9f3f3544d56d",
+        "size": 65
+      },
+      "tests/test-pyshellhooks/hooks/pre_gen_project.py": {
+        "sha256": "9dd30036d78b63562ee95e4b330b1e8e4141efadbb423756012cbb974e325d02",
+        "size": 151
+      },
+      "tests/test-pyshellhooks/hooks/pre_gen_project.sh": {
+        "sha256": "84ef1a8f1a5b55b64e7586ac4831cbed1333341c2b5c6246ebcc4cd408d2e0db",
+        "size": 64
+      },
+      "tests/test-pyshellhooks/hooks/pre_prompt.sh": {
+        "sha256": "71fe59c5b051c700ea76d56ade29336c5fa93c239cfc3e5d85e92ca91abd5cf0",
+        "size": 64
+      },
+      "tests/test-pyshellhooks/input{{pyshellhooks}}/README.rst": {
+        "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+        "size": 13
+      },
+      "tests/test-replay/cookiedozer_load.json": {
+        "sha256": "5f22130e03421482e8a551d957e97ae0fad21dfac5c50d47aa6da97844215ae1",
+        "size": 161
+      },
+      "tests/test-replay/invalid_replay.json": {
+        "sha256": "83dccec2e809c21ff67e7d37640da9e29b6fad3199819ee04a177c5ec171476e",
+        "size": 165
+      },
+      "tests/test-replay/valid_replay.json": {
+        "sha256": "f227dcca7682f75fc4cbfa6bf68a5ddaea5c0cfad3fa5842568575ba77b42ce9",
+        "size": 319
+      },
+      "tests/test-shellhooks-empty/hooks/pre_gen_project.sh": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/test-shellhooks-empty/input{{cookiecutter.shellhooks}}/README.rst": {
+        "sha256": "fb7c7f59ed22d71b93ee908dcc0066e5caacfc942aa073223154a19d5210f5b4",
+        "size": 43
+      },
+      "tests/test-shellhooks-win/hooks/post_gen_project.bat": {
+        "sha256": "9570d6a01061f9c274fc244fe23874f52c121d5ad389391c9df4f0e9c94bebfc",
+        "size": 59
+      },
+      "tests/test-shellhooks-win/hooks/pre_gen_project.bat": {
+        "sha256": "38576fa3907a7d74301025b551c0939273d400b132e5c30643622d62393fa01a",
+        "size": 57
+      },
+      "tests/test-shellhooks-win/input{{cookiecutter.shellhooks}}/README.rst": {
+        "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+        "size": 13
+      },
+      "tests/test-shellhooks/hooks/post_gen_project.sh": {
+        "sha256": "3521817751cb1ccafedae5875063c008dfd866711aebfeb5e5dc9f3f3544d56d",
+        "size": 65
+      },
+      "tests/test-shellhooks/hooks/pre_gen_project.sh": {
+        "sha256": "74ab22dd9cd98caf932f8ebbef11467b01811e1b63fd2a86b1b7fc1bc87b0d56",
+        "size": 63
+      },
+      "tests/test-shellhooks/input{{cookiecutter.shellhooks}}/README.rst": {
+        "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+        "size": 13
+      },
+      "tests/test-templates/extends/cookiecutter.json": {
+        "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+        "size": 89
+      },
+      "tests/test-templates/extends/templates/base-requirements.jinja": {
+        "sha256": "d63d15c3d22595461fce49e9d3efe4d3755e219ae61672b0fbf7738674d526be",
+        "size": 252
+      },
+      "tests/test-templates/extends/templates/click-requirements.jinja": {
+        "sha256": "38a536c7c5e096089e182c76b39df588ebca5f145abf3c7b2ec3768f0e067003",
+        "size": 6
+      },
+      "tests/test-templates/extends/templates/pytest-requirements.jinja": {
+        "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+        "size": 7
+      },
+      "tests/test-templates/extends/{{cookiecutter.project_slug}}/requirements.txt": {
+        "sha256": "af879f17bfd101e9f4f6849dda2372c3e9b4fdccd2a3c0b329f83cca9794fcef",
+        "size": 40
+      },
+      "tests/test-templates/include/cookiecutter.json": {
+        "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+        "size": 89
+      },
+      "tests/test-templates/include/templates/click-requirements.jinja": {
+        "sha256": "38a536c7c5e096089e182c76b39df588ebca5f145abf3c7b2ec3768f0e067003",
+        "size": 6
+      },
+      "tests/test-templates/include/templates/pytest-requirements.jinja": {
+        "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+        "size": 7
+      },
+      "tests/test-templates/include/{{cookiecutter.project_slug}}/requirements.txt": {
+        "sha256": "df8c2b0de413d4adbc523e9791d048ec356505d325b83bb1e61dea9ca5ebd78d",
+        "size": 213
+      },
+      "tests/test-templates/no-templates/cookiecutter.json": {
+        "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+        "size": 89
+      },
+      "tests/test-templates/no-templates/{{cookiecutter.project_slug}}/requirements.txt": {
+        "sha256": "3867a8a2280886466b8098adece5b4599643a2824b2913cf690529541722c345",
+        "size": 143
+      },
+      "tests/test-templates/super/cookiecutter.json": {
+        "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+        "size": 89
+      },
+      "tests/test-templates/super/templates/base-requirements.jinja": {
+        "sha256": "43fa24c23ffb1881479cf7547bb480a2bc065c2a4f6b0da53da5ec84135314ac",
+        "size": 297
+      },
+      "tests/test-templates/super/templates/click-requirements.jinja": {
+        "sha256": "38a536c7c5e096089e182c76b39df588ebca5f145abf3c7b2ec3768f0e067003",
+        "size": 6
+      },
+      "tests/test-templates/super/templates/pytest-requirements.jinja": {
+        "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+        "size": 7
+      },
+      "tests/test-templates/super/{{cookiecutter.project_slug}}/requirements.txt": {
+        "sha256": "a322017070be8507713032ec9172b29a0e224f54cd2a95915679f9b864b909b3",
+        "size": 96
+      },
+      "tests/test_abort_generate_on_hook_error.py": {
+        "sha256": "2c5141d5b4ec08c2cdd7e28520b9ed12ca2425178c3ffea40349cc57372ffbcc",
+        "size": 1169
+      },
+      "tests/test_cli.py": {
+        "sha256": "b444a2a71882d6dce55f3a123fa87f9a50d67f99bed73510199ccc1b147d5588",
+        "size": 22540
+      },
+      "tests/test_cookiecutter_invocation.py": {
+        "sha256": "0ef53ac8812c45ebc61dbfb233826bc042f7b0ab2fbb12fa87933caba0896084",
+        "size": 980
+      },
+      "tests/test_cookiecutter_local_no_input.py": {
+        "sha256": "4068a4be09b18277abe2c377ed12af02c98744fbd00f32fb890a3998a7df62b0",
+        "size": 4878
+      },
+      "tests/test_cookiecutter_local_with_input.py": {
+        "sha256": "9c965c2c4dd932dc58767ae100aab83ffc01ee04de69e0d47804d7d0401140f0",
+        "size": 1800
+      },
+      "tests/test_cookiecutter_nested_templates.py": {
+        "sha256": "c2fdc3ffe7c16f6f337ad7c49a195149708bad24380ddea2a0c5f97a2c82501f",
+        "size": 812
+      },
+      "tests/test_custom_extensions_in_hooks.py": {
+        "sha256": "90a1ce4818fad7148f4e5700f0022ae6230715c9f770e49aab778fe465ddadc0",
+        "size": 1285
+      },
+      "tests/test_default_extensions.py": {
+        "sha256": "7a3a69f05e99c06d4467ec96c3e8663b163015ec717fcf03997ec33364b0ff20",
+        "size": 1973
+      },
+      "tests/test_environment.py": {
+        "sha256": "41c187023b256725f38e0e32a4c6d20510ae94bc7d66d0c56712d9a8d6f9cc52",
+        "size": 1155
+      },
+      "tests/test_exceptions.py": {
+        "sha256": "e76018154f565fab94d91adf274893196a565f18f10d54db877ad68ef3ad4070",
+        "size": 726
+      },
+      "tests/test_find.py": {
+        "sha256": "e57c8eb11e8b827d525481052894a12998f1a023bdcf8bda00192fc740cb448f",
+        "size": 2192
+      },
+      "tests/test_generate_context.py": {
+        "sha256": "faf13ab0dfd086295c421368c3f6eac787c34d1e6c6c71411c13c2580b9653a8",
+        "size": 14450
+      },
+      "tests/test_generate_copy_without_render.py": {
+        "sha256": "19849f7fb0ffc0761ee9b12ee54c02a771f3b1100a2f257daf6d0df52302bfae",
+        "size": 2534
+      },
+      "tests/test_generate_copy_without_render_override.py": {
+        "sha256": "e8210c88edb06a67bd4d75990b80546f3c2aa0b996564cd947143f05a9b924f0",
+        "size": 3168
+      },
+      "tests/test_generate_file.py": {
+        "sha256": "a05e686826ad768f822beecbe5128e8df97729bdbc45371a3ca9f949a2d5378a",
+        "size": 8180
+      },
+      "tests/test_generate_files.py": {
+        "sha256": "607391566651dd36a7a68ae4873c9abf598b85faa6c391c7325571dcb9df6b08",
+        "size": 16143
+      },
+      "tests/test_generate_hooks.py": {
+        "sha256": "8fb3b358abe45e34a6510b0ec376a1103f8501a62bf37b03452b4e307c50ef65",
+        "size": 8801
+      },
+      "tests/test_get_config.py": {
+        "sha256": "b228b628bbf2c9b1d75982976c6b31cd9bc4d526069520d382f8c54e516ac283",
+        "size": 5566
+      },
+      "tests/test_get_user_config.py": {
+        "sha256": "82ca0114ec72bccbe452be4fb0bac2cc97e34ef6c15597c8cce4a6691ab49689",
+        "size": 5842
+      },
+      "tests/test_hooks.py": {
+        "sha256": "feba3c2b8e0f8afd5256d1b38bb1fb90e3ae9943c0450f1aca205377f1397e56",
+        "size": 10704
+      },
+      "tests/test_log.py": {
+        "sha256": "4cd2b0403e4fd13ae60a396400381f39ba120b55fa61c9da5439e6dd28ed8295",
+        "size": 3967
+      },
+      "tests/test_main.py": {
+        "sha256": "ea8eab625354a83598489fd5c1efaf2db4a554770f00b7d7fd1ec61f3df77368",
+        "size": 3435
+      },
+      "tests/test_output_folder.py": {
+        "sha256": "2c2a1aa54abd603db677bd1456ed08762b83a3cea6b79b866698f60ef17e4011",
+        "size": 1854
+      },
+      "tests/test_pre_prompt_hooks.py": {
+        "sha256": "987854b8e92f4d6e732e0026e385a55320efa7e4020685d1321c501c4442d766",
+        "size": 1832
+      },
+      "tests/test_preferred_encoding.py": {
+        "sha256": "8ccac0c3af5d5c0b41375578259db1407e96c5aa472ffa583fe3a4af7efc7fe4",
+        "size": 851
+      },
+      "tests/test_prompt.py": {
+        "sha256": "2e1b982c0e23cf444e18798f046a0fb4edd7aea95e53e1f032e956187827e448",
+        "size": 27825
+      },
+      "tests/test_read_repo_password.py": {
+        "sha256": "d72b479b13f2170d832978edd5da7603b85cc08e2ec0ffb8eb458e7ca02f8522",
+        "size": 480
+      },
+      "tests/test_read_user_choice.py": {
+        "sha256": "1a9dc94f2cec041e09fac77e1052f9226de5f63b2ffce59728fb753d7a85b781",
+        "size": 1169
+      },
+      "tests/test_read_user_dict.py": {
+        "sha256": "da60bfb9cd315e3bb41a5e63086ac3f9a4440b6d1442c3832962288c75a5340e",
+        "size": 3926
+      },
+      "tests/test_read_user_variable.py": {
+        "sha256": "0cd165e2620031db9c8f80b9df53f305d2ed0a228c052cf548aa898f7e131ff6",
+        "size": 1040
+      },
+      "tests/test_read_user_yes_no.py": {
+        "sha256": "ab8a10cccc9005a2c3572858c7751233f2081d2e4ea350cc45073096ff1a6111",
+        "size": 875
+      },
+      "tests/test_repo_not_found.py": {
+        "sha256": "47ec8c032d0fee35881cec53b1cb4e8bc10b58c01b01803df06f6d5824c5c9d3",
+        "size": 361
+      },
+      "tests/test_specify_output_dir.py": {
+        "sha256": "ed66ed5a6fa551e10cec7016ad19e66d7a62196142d50a54f860666a09a3a37f",
+        "size": 2361
+      },
+      "tests/test_templates.py": {
+        "sha256": "31ff4f23749924e07093dde34d6ce9644dc6f824bc64a6d208f4f49d3ed0a4ed",
+        "size": 939
+      },
+      "tests/test_time_extension.py": {
+        "sha256": "02e87a101e0538cb920a25051faab78d434864643618b2eac9622de30ea749ff",
+        "size": 2509
+      },
+      "tests/test_utils.py": {
+        "sha256": "10eb45719a5c243282c92b9a7ccfda7d526e9523c9ccf8f25b56cb5981ca723a",
+        "size": 3437
+      },
+      "tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/README.rst": {
+        "sha256": "4b20483bfe8f3b2b77d65104fa6885e08689afe2b1fc64afb9e265a33f604af8",
+        "size": 84
+      },
+      "tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}/helloworld.py": {
+        "sha256": "3bc78a9cf2d03514cf7c30053a6aa7056b33e22ffde824d2c71b1886e8e9aa4b",
+        "size": 121
+      },
+      "tests/undefined-variable/file-content/{{cookiecutter.project_slug}}/README.rst": {
+        "sha256": "dae009c46d7fcf2ea66efbb48d417e4cad7ea00fffa0cd66171e71e35071353c",
+        "size": 192
+      },
+      "tests/undefined-variable/file-name/cookiecutter.json": {
+        "sha256": "40cebb34f5ed0d8ca9cdef6a8a9c76d30c0077ae20dc973573800360ef828d71",
+        "size": 70
+      },
+      "tests/undefined-variable/file-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}": {
+        "sha256": "4b20483bfe8f3b2b77d65104fa6885e08689afe2b1fc64afb9e265a33f604af8",
+        "size": 84
+      },
+      "tests/vcs/__pycache__/test_clone.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "509f0d7e85e9be50d7fc8492be003a5c969f2244a7485b4ba988a69fdab94f73",
+        "size": 12166
+      },
+      "tests/vcs/__pycache__/test_identify_repo.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "122bcdbfaceb00433db66ac56071579d4b18f51e3241b9347f30164b0b39f0a6",
+        "size": 3422
+      },
+      "tests/vcs/__pycache__/test_is_vcs_installed.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "fca636391319a4148ae4b0d926aa69e0fddcbd8b43b60f192ca18a265d8cb3f0",
+        "size": 2116
+      },
+      "tests/vcs/test_clone.py": {
+        "sha256": "da3372db86e46bdcd0db40d3fc7795bd711e060bedf5b7cf2f6c1c7ba88f2172",
+        "size": 7153
+      },
+      "tests/vcs/test_identify_repo.py": {
+        "sha256": "7d3f5ff28aa7dcf9c3754dfa23a577c815f6da49d780a893eca9db1a39cfa83f",
+        "size": 2590
+      },
+      "tests/vcs/test_is_vcs_installed.py": {
+        "sha256": "b4db7ab567998e4283cafcb37af6eaf5ac152094b399005e4c0e893358b3d776",
+        "size": 509
+      },
+      "tests/zipfile/__pycache__/test_unzip.cpython-313-pytest-8.4.1.pyc": {
+        "sha256": "17bc889ddf1b892cb762e082cba94427045236b19c1794048e8e3fb7f382c08e",
+        "size": 22972
+      },
+      "tests/zipfile/test_unzip.py": {
+        "sha256": "bc4f3798f71ca6b82fee94a7bff93b297278343243b1548afff6a2a7aa79de7f",
+        "size": 9852
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "6e59860be9d260d673b7e6e7b5bc09893b565f3965eabb5a64b2325c563e2f9f",
+      "size": 38
+    },
+    {
+      "path": "tests/conftest.py",
+      "storage_path": "tests/conftest.py",
+      "sha256": "cf90bbb082941d5719ad2a83b0148c0b13b9e7053f2f9762ad2e83de084bf258",
+      "size": 7562
+    },
+    {
+      "path": "tests/fake-nested-templates-old-style/cookiecutter.json",
+      "storage_path": "tests/fake-nested-templates-old-style/cookiecutter.json",
+      "sha256": "4eb9b185dea05eb904d69dc0b6222bcb56244efa308075f0839b203e57607b6d",
+      "size": 203
+    },
+    {
+      "path": "tests/fake-nested-templates-old-style/fake-package/cookiecutter.json",
+      "storage_path": "tests/fake-nested-templates-old-style/fake-package/cookiecutter.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+      "size": 3
+    },
+    {
+      "path": "tests/fake-nested-templates/cookiecutter.json",
+      "storage_path": "tests/fake-nested-templates/cookiecutter.json",
+      "sha256": "35348364c323e7acd0987d52198ee9f3b0d3b253c05152e36fb3f41c40d5046e",
+      "size": 334
+    },
+    {
+      "path": "tests/fake-nested-templates/fake-package/cookiecutter.json",
+      "storage_path": "tests/fake-nested-templates/fake-package/cookiecutter.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+      "size": 3
+    },
+    {
+      "path": "tests/fake-nested-templates/fake-project/cookiecutter.json",
+      "storage_path": "tests/fake-nested-templates/fake-project/cookiecutter.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+      "size": 3
+    },
+    {
+      "path": "tests/fake-repo-bad-json/cookiecutter.json",
+      "storage_path": "tests/fake-repo-bad-json/cookiecutter.json",
+      "sha256": "0fbe8028633617b4c7b2662ccf89a4db682890c698008def89b4d63a2856d745",
+      "size": 33
+    },
+    {
+      "path": "tests/fake-repo-bad-json/{{cookiecutter.repo_name}}/README.rst",
+      "storage_path": "tests/fake-repo-bad-json/{{cookiecutter.repo_name}}/README.rst",
+      "sha256": "77a3348126fd4cefe2867cf0012aa697608a44dbeb741c730204251f9fdc5e5b",
+      "size": 100
+    },
+    {
+      "path": "tests/fake-repo-bad/no-project-in-here.txt",
+      "storage_path": "tests/fake-repo-bad/no-project-in-here.txt",
+      "sha256": "399dd32818af68d69ca06f9de1d3d50ebfd18e92164fdd050dfaa3715f7bd518",
+      "size": 10
+    },
+    {
+      "path": "tests/fake-repo-dict/cookiecutter.json",
+      "storage_path": "tests/fake-repo-dict/cookiecutter.json",
+      "sha256": "af433dc0b8c590cabc76bdb7c40612767365d5820da5b5c8be76d76350393945",
+      "size": 319
+    },
+    {
+      "path": "tests/fake-repo-dict/{{cookiecutter.project_slug}}/README.md",
+      "storage_path": "tests/fake-repo-dict/{{cookiecutter.project_slug}}/README.md",
+      "sha256": "5c1157787236237d3a9ed37687993741336f5774ebe538399866bd6e9fb851f5",
+      "size": 353
+    },
+    {
+      "path": "tests/fake-repo-dir/my-dir/cookiecutter.json",
+      "storage_path": "tests/fake-repo-dir/my-dir/cookiecutter.json",
+      "sha256": "42957cc7f60d48a2b3f6bbecb18786e269ca747614e0ef3a9de43a9fa59e8cf3",
+      "size": 289
+    },
+    {
+      "path": "tests/fake-repo-dir/my-dir/{{cookiecutter.repo_name}}/README.rst",
+      "storage_path": "tests/fake-repo-dir/my-dir/{{cookiecutter.repo_name}}/README.rst",
+      "sha256": "77a3348126fd4cefe2867cf0012aa697608a44dbeb741c730204251f9fdc5e5b",
+      "size": 100
+    },
+    {
+      "path": "tests/fake-repo-pre/cookiecutter.json",
+      "storage_path": "tests/fake-repo-pre/cookiecutter.json",
+      "sha256": "42957cc7f60d48a2b3f6bbecb18786e269ca747614e0ef3a9de43a9fa59e8cf3",
+      "size": 289
+    },
+    {
+      "path": "tests/fake-repo-pre/{{cookiecutter.repo_name}}/README.rst",
+      "storage_path": "tests/fake-repo-pre/{{cookiecutter.repo_name}}/README.rst",
+      "sha256": "77a3348126fd4cefe2867cf0012aa697608a44dbeb741c730204251f9fdc5e5b",
+      "size": 100
+    },
+    {
+      "path": "tests/fake-repo-pre2/cookiecutter.json",
+      "storage_path": "tests/fake-repo-pre2/cookiecutter.json",
+      "sha256": "42957cc7f60d48a2b3f6bbecb18786e269ca747614e0ef3a9de43a9fa59e8cf3",
+      "size": 289
+    },
+    {
+      "path": "tests/fake-repo-pre2/whatever.some.thing",
+      "storage_path": "tests/fake-repo-pre2/whatever.some.thing",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/fake-repo-pre2/{%{cookiecutter.repo_name}%}/README.rst",
+      "storage_path": "tests/fake-repo-pre2/{%{cookiecutter.repo_name}%}/README.rst",
+      "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+      "size": 49
+    },
+    {
+      "path": "tests/fake-repo-replay/cookiecutter.json",
+      "storage_path": "tests/fake-repo-replay/cookiecutter.json",
+      "sha256": "965234116f0d0eb7a37a233eeb9be18007d3d797b4c055f17d684f3bbc16dcf0",
+      "size": 305
+    },
+    {
+      "path": "tests/fake-repo-replay/{{cookiecutter.repo_name}}/README.md",
+      "storage_path": "tests/fake-repo-replay/{{cookiecutter.repo_name}}/README.md",
+      "sha256": "1fd61eedbf4bc63ce7a76b848b6c90b05028fd65eac0c7989215bb38b5421f37",
+      "size": 29
+    },
+    {
+      "path": "tests/fake-repo-tmpl-_cookiecutter/cookiecutter.json",
+      "storage_path": "tests/fake-repo-tmpl-_cookiecutter/cookiecutter.json",
+      "sha256": "20038d232589f46907de4e98ff22819910fac6473f6e6a341858d0032e63870a",
+      "size": 430
+    },
+    {
+      "path": "tests/fake-repo-tmpl-_cookiecutter/{{cookiecutter.repo_name}}/README.rst",
+      "storage_path": "tests/fake-repo-tmpl-_cookiecutter/{{cookiecutter.repo_name}}/README.rst",
+      "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+      "size": 49
+    },
+    {
+      "path": "tests/fake-repo-tmpl/cookiecutter.json",
+      "storage_path": "tests/fake-repo-tmpl/cookiecutter.json",
+      "sha256": "2246b0f17d5d0ae9fe03307c08e28087f85e10d7dc94ad58a8430ea3e5503e4a",
+      "size": 342
+    },
+    {
+      "path": "tests/fake-repo-tmpl/{{cookiecutter.repo_name}}/README.rst",
+      "storage_path": "tests/fake-repo-tmpl/{{cookiecutter.repo_name}}/README.rst",
+      "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+      "size": 49
+    },
+    {
+      "path": "tests/fake-repo/cookiecutter.json",
+      "storage_path": "tests/fake-repo/cookiecutter.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/fake-repo/fake-project/README.rst",
+      "storage_path": "tests/fake-repo/fake-project/README.rst",
+      "sha256": "67de7e5c6baf998cbb1d6159ca4215ab12cd77df3bfbaa8764d15de95a22a33f",
+      "size": 49
+    },
+    {
+      "path": "tests/files/bad-zip-file.zip",
+      "storage_path": "tests/files/bad-zip-file.zip",
+      "sha256": "46e735622d61ece4d073f02a21f9a452d4571441eecdfbf25732137a0ed52e9d",
+      "size": 28
+    },
+    {
+      "path": "tests/files/empty.zip",
+      "storage_path": "tests/files/empty.zip",
+      "sha256": "8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85",
+      "size": 22
+    },
+    {
+      "path": "tests/files/fake-repo-tmpl.zip",
+      "storage_path": "tests/files/fake-repo-tmpl.zip",
+      "sha256": "34559a5465d75d9b0dac2583345d83bb3d8c8f66b84836d998a330e525fd2cc3",
+      "size": 994
+    },
+    {
+      "path": "tests/files/not-a-repo.zip",
+      "storage_path": "tests/files/not-a-repo.zip",
+      "sha256": "fcfc99218bdcb37a0cc305518130771f20109aca57aed82f602996493e26f44e",
+      "size": 206
+    },
+    {
+      "path": "tests/files/protected-fake-repo-tmpl.zip",
+      "storage_path": "tests/files/protected-fake-repo-tmpl.zip",
+      "sha256": "da883f5a6faacf6da5f6cebefc9bff5f64fe043dd9ed2b2e40a51b294f6b8a3f",
+      "size": 1114
+    },
+    {
+      "path": "tests/files/syntax_error.txt",
+      "storage_path": "tests/files/syntax_error.txt",
+      "sha256": "4adbf06a9ca28570f76a158838125671812b4c264fd0eb0a8fdcdc9b77ecee2a",
+      "size": 56
+    },
+    {
+      "path": "tests/files/unicode.txt",
+      "storage_path": "tests/files/unicode.txt",
+      "sha256": "4969627646edb7d30c1eb98a5ffb83bef661bb3d4874513dd9aa7357fe73aecb",
+      "size": 89
+    },
+    {
+      "path": "tests/files/{% if cookiecutter.generate_file == 'y' %}cheese.txt{% endif %}",
+      "storage_path": "tests/files/{% if cookiecutter.generate_file == 'y' %}cheese.txt{% endif %}",
+      "sha256": "b56fccca172816ed33cbf7194c347d410d42fad8d5cd5468cb3a2a94139391a7",
+      "size": 64
+    },
+    {
+      "path": "tests/files/{{cookiecutter.generate_file}}.txt",
+      "storage_path": "tests/files/{{cookiecutter.generate_file}}.txt",
+      "sha256": "25587ae8b4d1f3aedb0ae8c697d77a5b7218ac400099fa8fa91620e20bd46ed1",
+      "size": 41
+    },
+    {
+      "path": "tests/files/{{cookiecutter.generate_file}}_crlf_newlines.txt",
+      "storage_path": "tests/files/{{cookiecutter.generate_file}}_crlf_newlines.txt",
+      "sha256": "3c16ac6ae7b77ecbcdb636f995470a93582297899036f0fb8b195d7143feab56",
+      "size": 51
+    },
+    {
+      "path": "tests/files/{{cookiecutter.generate_file}}_lf_newlines.txt",
+      "storage_path": "tests/files/{{cookiecutter.generate_file}}_lf_newlines.txt",
+      "sha256": "63ad6e3c2a08688db94e40bf47ef5aa1579b7d3a266e5f6134428fb72d7b1cc0",
+      "size": 28
+    },
+    {
+      "path": "tests/files/{{cookiecutter.jsonify_file}}.txt",
+      "storage_path": "tests/files/{{cookiecutter.jsonify_file}}.txt",
+      "sha256": "5ae7db7abaf9ec0d943268f59bfebbb7682409a55717e4bde02bde0d95d1d668",
+      "size": 32
+    },
+    {
+      "path": "tests/files/{{cookiecutter.random_string_file}}.txt",
+      "storage_path": "tests/files/{{cookiecutter.random_string_file}}.txt",
+      "sha256": "71f5dbbc015ebdea4b8c44bee67d763ec098278a3144e75d313440037e91cad0",
+      "size": 47
+    },
+    {
+      "path": "tests/hooks-abort-render/hooks/post_gen_project.py",
+      "storage_path": "tests/hooks-abort-render/hooks/post_gen_project.py",
+      "sha256": "7c934c6441bdb382d4d98dd7f7c7b99e1100b03e804aba58e8bef1aa023917bf",
+      "size": 199
+    },
+    {
+      "path": "tests/hooks-abort-render/hooks/pre_gen_project.py",
+      "storage_path": "tests/hooks-abort-render/hooks/pre_gen_project.py",
+      "sha256": "8befe16b53b511d4754f82cd9dc4019beb3f6fc22ae1ebffd6096322e117eeaf",
+      "size": 197
+    },
+    {
+      "path": "tests/hooks-abort-render/{{cookiecutter.repo_dir}}/README.rst",
+      "storage_path": "tests/hooks-abort-render/{{cookiecutter.repo_dir}}/README.rst",
+      "sha256": "ffd6a8ef832bcf53a8d29490122778565ae4af2f1a4e5bd7e400b8d43ee4a769",
+      "size": 52
+    },
+    {
+      "path": "tests/replay/conftest.py",
+      "storage_path": "tests/replay/conftest.py",
+      "sha256": "3872a85444b51a9a367cc701e00467e5927672db33853c1405194c53b0668b20",
+      "size": 678
+    },
+    {
+      "path": "tests/replay/test_dump.py",
+      "storage_path": "tests/replay/test_dump.py",
+      "sha256": "6c433413339e5bdb2d4bdcc1079522d81b4500126c6c9861aaebb70e3f63ea89",
+      "size": 2925
+    },
+    {
+      "path": "tests/replay/test_load.py",
+      "storage_path": "tests/replay/test_load.py",
+      "sha256": "80de71080f6fcc449940ec1738c3b54dd9f86d1cbb0a7f058615d2e5d4b4843a",
+      "size": 1680
+    },
+    {
+      "path": "tests/replay/test_replay.py",
+      "storage_path": "tests/replay/test_replay.py",
+      "sha256": "36ae9c7d92ef10e4abf999b9859e7ac3a0f6c312eb661bc9531c1f3bbb1f0ac6",
+      "size": 2329
+    },
+    {
+      "path": "tests/repository/test_abbreviation_expansion.py",
+      "storage_path": "tests/repository/test_abbreviation_expansion.py",
+      "sha256": "d4fb27bb87d16beccc1e6dbfecc03d55cb768fc3fc3147690cfd1cb863e2c5d7",
+      "size": 1854
+    },
+    {
+      "path": "tests/repository/test_determine_repo_dir_clones_repo.py",
+      "storage_path": "tests/repository/test_determine_repo_dir_clones_repo.py",
+      "sha256": "7e623c5f753342b2046bb234fe13ac7242aee895520b848946ce49d403102964",
+      "size": 3234
+    },
+    {
+      "path": "tests/repository/test_determine_repo_dir_finds_existing_cookiecutter.py",
+      "storage_path": "tests/repository/test_determine_repo_dir_finds_existing_cookiecutter.py",
+      "sha256": "52bfdc85e6b16192981c73b5f97e026a6f9c431f3faa9eee4071682abf28506f",
+      "size": 1310
+    },
+    {
+      "path": "tests/repository/test_determine_repo_dir_finds_subdirectories.py",
+      "storage_path": "tests/repository/test_determine_repo_dir_finds_subdirectories.py",
+      "sha256": "3714e8fc1e0a5462bcfd3e4f6aec1af0140268e2f8c9222d3c9c5cc4be127139",
+      "size": 2472
+    },
+    {
+      "path": "tests/repository/test_determine_repository_should_use_local_repo.py",
+      "storage_path": "tests/repository/test_determine_repository_should_use_local_repo.py",
+      "sha256": "3e13075420ba168ad349767bae554400557e26714ccd3a7f891815632aadd013",
+      "size": 2115
+    },
+    {
+      "path": "tests/repository/test_is_repo_url.py",
+      "storage_path": "tests/repository/test_is_repo_url.py",
+      "sha256": "54457c40d062b98a97b93d8fdad35127d2ba4843f7510e88ee1f9c5604b608aa",
+      "size": 2262
+    },
+    {
+      "path": "tests/repository/test_repository_has_cookiecutter_json.py",
+      "storage_path": "tests/repository/test_repository_has_cookiecutter_json.py",
+      "sha256": "20583c3a7aae40f3e7f89d2fad933cbbe42b149c0423966cb8b529d84d1a2aaa",
+      "size": 623
+    },
+    {
+      "path": "tests/test-config/config-expand-user.yaml",
+      "storage_path": "tests/test-config/config-expand-user.yaml",
+      "sha256": "0cdee967756d6409bb20f869848c6eb6ec5f20780790df6c0ce00ae5125df047",
+      "size": 62
+    },
+    {
+      "path": "tests/test-config/config-expand-vars.yaml",
+      "storage_path": "tests/test-config/config-expand-vars.yaml",
+      "sha256": "a103eb784fc9563b062f037a143d7275c6c774cbae8574e3db9786bb77c5d42c",
+      "size": 76
+    },
+    {
+      "path": "tests/test-config/empty-config.yaml",
+      "storage_path": "tests/test-config/empty-config.yaml",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/test-config/invalid-config-w-array.yaml",
+      "storage_path": "tests/test-config/invalid-config-w-array.yaml",
+      "sha256": "b432591d5ecf67bb24a0aab2f05eb575cc61abfacf540844f694bc83c55e6ec9",
+      "size": 12
+    },
+    {
+      "path": "tests/test-config/invalid-config-w-multiple-docs.yaml",
+      "storage_path": "tests/test-config/invalid-config-w-multiple-docs.yaml",
+      "sha256": "3663089088f3b87cc97765115939ec13ab8e27fbd791ff322df526945a6f51da",
+      "size": 412
+    },
+    {
+      "path": "tests/test-config/invalid-config.yaml",
+      "storage_path": "tests/test-config/invalid-config.yaml",
+      "sha256": "4f4d77e82b49e72c27a70da551432cd9b94b7348c36c5c5390e09b0b4969e6a8",
+      "size": 162
+    },
+    {
+      "path": "tests/test-config/valid-config.yaml",
+      "storage_path": "tests/test-config/valid-config.yaml",
+      "sha256": "bbf2ac48161d50cb5adc5e61124b96b27310b18a8c281140f8802d382b025e09",
+      "size": 440
+    },
+    {
+      "path": "tests/test-config/valid-partial-config.yaml",
+      "storage_path": "tests/test-config/valid-partial-config.yaml",
+      "sha256": "fcb66679b75c430d4ca72c85eebcbf40f4cca68800d7ef25920c72bb1e7c9221",
+      "size": 126
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-post/cookiecutter.json",
+      "storage_path": "tests/test-extensions/custom-extension-post/cookiecutter.json",
+      "sha256": "80d76c50bee2d550ce42f409569b5f59167199f639d1e7ee8f1c5265511cf98e",
+      "size": 111
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-post/hooks/post_gen_project.py",
+      "storage_path": "tests/test-extensions/custom-extension-post/hooks/post_gen_project.py",
+      "sha256": "5c229246bfe04d5cad81390feb8717851676dbecda336ee03e03173cdf591516",
+      "size": 200
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-post/{{cookiecutter.project_slug}}/README.rst",
+      "storage_path": "tests/test-extensions/custom-extension-post/{{cookiecutter.project_slug}}/README.rst",
+      "sha256": "ee82717af98871469918b07ca932817d2ce36d7a75c61aadfffd27f5f0ce65f7",
+      "size": 30
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-pre/cookiecutter.json",
+      "storage_path": "tests/test-extensions/custom-extension-pre/cookiecutter.json",
+      "sha256": "80d76c50bee2d550ce42f409569b5f59167199f639d1e7ee8f1c5265511cf98e",
+      "size": 111
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-pre/hooks/pre_gen_project.py",
+      "storage_path": "tests/test-extensions/custom-extension-pre/hooks/pre_gen_project.py",
+      "sha256": "7cd48df1db96a4d0256a9848301353e9332a32e82cebd56ac67a4f957da900f1",
+      "size": 199
+    },
+    {
+      "path": "tests/test-extensions/custom-extension-pre/{{cookiecutter.project_slug}}/README.rst",
+      "storage_path": "tests/test-extensions/custom-extension-pre/{{cookiecutter.project_slug}}/README.rst",
+      "sha256": "ee82717af98871469918b07ca932817d2ce36d7a75c61aadfffd27f5f0ce65f7",
+      "size": 30
+    },
+    {
+      "path": "tests/test-extensions/default/cookiecutter.json",
+      "storage_path": "tests/test-extensions/default/cookiecutter.json",
+      "sha256": "b00a2dc269f93d019f26479db59e54f4936224e5b37dbbce252282e0e9ad3071",
+      "size": 103
+    },
+    {
+      "path": "tests/test-extensions/default/{{cookiecutter.project_slug}}/HISTORY.rst",
+      "storage_path": "tests/test-extensions/default/{{cookiecutter.project_slug}}/HISTORY.rst",
+      "sha256": "483c20ed8a8905686266177ae5dc16bc696fac18e1507f8098d52953f81daf99",
+      "size": 92
+    },
+    {
+      "path": "tests/test-extensions/default/{{cookiecutter.project_slug}}/id",
+      "storage_path": "tests/test-extensions/default/{{cookiecutter.project_slug}}/id",
+      "sha256": "d712731f29139a0fabfacd868cc925bd513e7e7f6a640e9ef8164efe355833d7",
+      "size": 14
+    },
+    {
+      "path": "tests/test-extensions/hello_extension/__init__.py",
+      "storage_path": "tests/test-extensions/hello_extension/__init__.py",
+      "sha256": "94f22f69f4639203f8368a4903749c4a48463dc345e7ff8ba88ad462d0567c31",
+      "size": 23
+    },
+    {
+      "path": "tests/test-extensions/hello_extension/hello_extension.py",
+      "storage_path": "tests/test-extensions/hello_extension/hello_extension.py",
+      "sha256": "d82b1100e8510b67f81985a46f8da938147328353b0f6cc322b38b77dc878e4a",
+      "size": 890
+    },
+    {
+      "path": "tests/test-extensions/local_extension/cookiecutter.json",
+      "storage_path": "tests/test-extensions/local_extension/cookiecutter.json",
+      "sha256": "e4454db356d3b580b87e1a10ea708cbf2e0175db26ee2af8cbdf46b8489218e0",
+      "size": 298
+    },
+    {
+      "path": "tests/test-extensions/local_extension/local_extensions/__init__.py",
+      "storage_path": "tests/test-extensions/local_extension/local_extensions/__init__.py",
+      "sha256": "c363606b40491f5390553857ed6a0947d969b0e661464ad9b2d7b8fb5ae6f3c9",
+      "size": 71
+    },
+    {
+      "path": "tests/test-extensions/local_extension/local_extensions/main.py",
+      "storage_path": "tests/test-extensions/local_extension/local_extensions/main.py",
+      "sha256": "bd02d710e8af781209acff191dbbb6215f27948e2eb5fca9adf499fedd2eece9",
+      "size": 613
+    },
+    {
+      "path": "tests/test-extensions/local_extension/{{cookiecutter.project_slug}}/HISTORY.rst",
+      "storage_path": "tests/test-extensions/local_extension/{{cookiecutter.project_slug}}/HISTORY.rst",
+      "sha256": "be62a66900667065ab48dbf033849af3b950bd675c7d8e7a9c68aedae66d1770",
+      "size": 139
+    },
+    {
+      "path": "tests/test-extensions/unknown/cookiecutter.json",
+      "storage_path": "tests/test-extensions/unknown/cookiecutter.json",
+      "sha256": "d59a6224465b61695862d53043ff8810f8ad224dd11b59650008ddb80ca440b0",
+      "size": 121
+    },
+    {
+      "path": "tests/test-extensions/unknown/{{cookiecutter.project_slug}}/HISTORY.rst",
+      "storage_path": "tests/test-extensions/unknown/{{cookiecutter.project_slug}}/HISTORY.rst",
+      "sha256": "6d8d275f05f3a38a6545ddcb81a75a2033d38ad80ea2b3ff09f977e7c5dc6e2e",
+      "size": 119
+    },
+    {
+      "path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/logo.png",
+      "storage_path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/logo.png",
+      "sha256": "4a9bf008328d480903daf6891030bdcad590dd0c63daaa717f81ee2066c7c1d5",
+      "size": 4381
+    },
+    {
+      "path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/readme.txt",
+      "storage_path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/readme.txt",
+      "sha256": "6c284e517985279c25d56b83b14bd835bb3c1ae0eb9f6182ef5e02a8755da578",
+      "size": 37
+    },
+    {
+      "path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/some_font.otf",
+      "storage_path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/some_font.otf",
+      "sha256": "3ff5688f0a610ecf786609c7fed1b713966bfaf263b8c3cd4a9d0bae56b3115f",
+      "size": 18116
+    },
+    {
+      "path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+      "storage_path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+      "sha256": "4a9bf008328d480903daf6891030bdcad590dd0c63daaa717f81ee2066c7c1d5",
+      "size": 4381
+    },
+    {
+      "path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/readme.txt",
+      "storage_path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/readme.txt",
+      "sha256": "6c284e517985279c25d56b83b14bd835bb3c1ae0eb9f6182ef5e02a8755da578",
+      "size": 37
+    },
+    {
+      "path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/some_font.otf",
+      "storage_path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/some_font.otf",
+      "sha256": "3ff5688f0a610ecf786609c7fed1b713966bfaf263b8c3cd4a9d0bae56b3115f",
+      "size": 18116
+    },
+    {
+      "path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+      "storage_path": "tests/test-generate-binaries/input{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/{{cookiecutter.binary_test}}/logo.png",
+      "sha256": "4a9bf008328d480903daf6891030bdcad590dd0c63daaa717f81ee2066c7c1d5",
+      "size": 4381
+    },
+    {
+      "path": "tests/test-generate-context/choices_template.json",
+      "storage_path": "tests/test-generate-context/choices_template.json",
+      "sha256": "0fb8f6a67b6ae0889d15f08baa7670b217474a661d795f7aaf12125769490d67",
+      "size": 227
+    },
+    {
+      "path": "tests/test-generate-context/invalid-syntax.json",
+      "storage_path": "tests/test-generate-context/invalid-syntax.json",
+      "sha256": "0fbe8028633617b4c7b2662ccf89a4db682890c698008def89b4d63a2856d745",
+      "size": 33
+    },
+    {
+      "path": "tests/test-generate-context/nested_dict.json",
+      "storage_path": "tests/test-generate-context/nested_dict.json",
+      "sha256": "ff177836bc33ccbd7db3dbf3d778574ef81190d8f8dd6402ee15fb0202318f26",
+      "size": 287
+    },
+    {
+      "path": "tests/test-generate-context/nested_dict_additional.json",
+      "storage_path": "tests/test-generate-context/nested_dict_additional.json",
+      "sha256": "ece8d1557523ec4606ce3ec7ad08711c8436c6542c7625e26b0fccdbbdc6ce3b",
+      "size": 138
+    },
+    {
+      "path": "tests/test-generate-context/non_ascii.json",
+      "storage_path": "tests/test-generate-context/non_ascii.json",
+      "sha256": "fa98b1ff9dca497fe911a9eed0508a2f410c3f35a321a1d14860823e17d8de86",
+      "size": 28
+    },
+    {
+      "path": "tests/test-generate-context/test.json",
+      "storage_path": "tests/test-generate-context/test.json",
+      "sha256": "94fbe17a56afceb0b8c27b676a112496a4454c1262c9ff193f1c0b6daff18a07",
+      "size": 39
+    },
+    {
+      "path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.rst",
+      "storage_path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.rst",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.txt",
+      "storage_path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/README.txt",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+      "storage_path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+      "sha256": "8d4da93bef333a96a50eb6731c90eff4476500beb89f55fb20e7b436ef47a27a",
+      "size": 41
+    },
+    {
+      "path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+      "storage_path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+      "storage_path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+      "sha256": "8c1c8706c48ada1bcdb776e8bdba47e2feec4a7d113d168c0e33cd6323316955",
+      "size": 45
+    },
+    {
+      "path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+      "storage_path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+      "storage_path": "tests/test-generate-copy-without-render-override/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.rst",
+      "storage_path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.rst",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.txt",
+      "storage_path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/README.txt",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+      "storage_path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/rendered/not_rendered.yml",
+      "sha256": "8d4da93bef333a96a50eb6731c90eff4476500beb89f55fb20e7b436ef47a27a",
+      "size": 41
+    },
+    {
+      "path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+      "storage_path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-not-rendered/README.rst",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+      "storage_path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.md",
+      "sha256": "8c1c8706c48ada1bcdb776e8bdba47e2feec4a7d113d168c0e33cd6323316955",
+      "size": 45
+    },
+    {
+      "path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+      "storage_path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.rst",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+      "storage_path": "tests/test-generate-copy-without-render/{{cookiecutter.repo_name}}/{{cookiecutter.repo_name}}-rendered/README.txt",
+      "sha256": "76b2efd928baab2b85cf108e8e3dfba33b0e727ff552efd5d1015971988b261d",
+      "size": 69
+    },
+    {
+      "path": "tests/test-generate-files-line-end/cookiecutter.json",
+      "storage_path": "tests/test-generate-files-line-end/cookiecutter.json",
+      "sha256": "8520de4ef34d1309b49b78e16c3cfa136d537ab5b96c4a2f4180779af9afb719",
+      "size": 183
+    },
+    {
+      "path": "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/folder/in_folder.txt",
+      "storage_path": "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/folder/in_folder.txt",
+      "sha256": "f41fdd84affe14e397f51730a8619f279b3e76430a33000273d3b3a2552ce842",
+      "size": 83
+    },
+    {
+      "path": "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/something.txt",
+      "storage_path": "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/something.txt",
+      "sha256": "d46877ee12fef239bf3c7125e3c53fc9be132d3b5eeadba49c2817cba298162d",
+      "size": 76
+    },
+    {
+      "path": "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+      "storage_path": "tests/test-generate-files-line-end/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+      "sha256": "09216fd50d59f32b5b3a9ea313821e780a5e9a3895723c146631a0190fe719d7",
+      "size": 126
+    },
+    {
+      "path": "tests/test-generate-files-nontemplated/input/simple.txt",
+      "storage_path": "tests/test-generate-files-nontemplated/input/simple.txt",
+      "sha256": "63eec1897d66c68db590fff089a0ef9d763a86aa5ac6c0be0bb7ed0bb7c675aa",
+      "size": 17
+    },
+    {
+      "path": "tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/script.sh",
+      "storage_path": "tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/script.sh",
+      "sha256": "7318d29f591b9e2256f03fa371ed3de7aca11ad17ec17ed4a627d4788c576547",
+      "size": 32
+    },
+    {
+      "path": "tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/simple.txt",
+      "storage_path": "tests/test-generate-files-permissions/input{{cookiecutter.permissions}}/simple.txt",
+      "sha256": "a422afdebac2ed8087bed8cb97053a456ce4923a3274aa9334e75ac6e84398c5",
+      "size": 17
+    },
+    {
+      "path": "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-conditions.txt",
+      "storage_path": "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-conditions.txt",
+      "sha256": "c7c96ba4f28f120f3e735aab3a8791bb3cf8457e8e2f4c6aa0234d618629f076",
+      "size": 111
+    },
+    {
+      "path": "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline-crlf.txt",
+      "storage_path": "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline-crlf.txt",
+      "sha256": "3c16ac6ae7b77ecbcdb636f995470a93582297899036f0fb8b195d7143feab56",
+      "size": 51
+    },
+    {
+      "path": "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline.txt",
+      "storage_path": "tests/test-generate-files/input{{cookiecutter.food}}/simple-with-newline.txt",
+      "sha256": "63ad6e3c2a08688db94e40bf47ef5aa1579b7d3a266e5f6134428fb72d7b1cc0",
+      "size": 28
+    },
+    {
+      "path": "tests/test-generate-files/input{{cookiecutter.food}}/simple.txt",
+      "storage_path": "tests/test-generate-files/input{{cookiecutter.food}}/simple.txt",
+      "sha256": "7c3493b9c2ee8a750fbd6aadb146383aa02da0036475641309644aba4a437e1e",
+      "size": 30
+    },
+    {
+      "path": "tests/test-output-folder/cookiecutter.json",
+      "storage_path": "tests/test-output-folder/cookiecutter.json",
+      "sha256": "a642e45bb1a3e2906150c9c0177db3f36c9027a149fdb8010b1238f8e23885fe",
+      "size": 181
+    },
+    {
+      "path": "tests/test-output-folder/{{cookiecutter.test_name}}/folder/in_folder.txt",
+      "storage_path": "tests/test-output-folder/{{cookiecutter.test_name}}/folder/in_folder.txt",
+      "sha256": "f41fdd84affe14e397f51730a8619f279b3e76430a33000273d3b3a2552ce842",
+      "size": 83
+    },
+    {
+      "path": "tests/test-output-folder/{{cookiecutter.test_name}}/something.txt",
+      "storage_path": "tests/test-output-folder/{{cookiecutter.test_name}}/something.txt",
+      "sha256": "d46877ee12fef239bf3c7125e3c53fc9be132d3b5eeadba49c2817cba298162d",
+      "size": 76
+    },
+    {
+      "path": "tests/test-output-folder/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+      "storage_path": "tests/test-output-folder/{{cookiecutter.test_name}}/{{cookiecutter.folder_name}}/{{cookiecutter.filename}}.py",
+      "sha256": "f086e316a956d30df7be35a4d06238a65fa0c38db8aba969f8a122b59643efa8",
+      "size": 128
+    },
+    {
+      "path": "tests/test-pyhooks/cookiecutter.json",
+      "storage_path": "tests/test-pyhooks/cookiecutter.json",
+      "sha256": "3d891150ffd3ccd41e02750e958a130b344268a7245d70ee20d3401f4df53449",
+      "size": 68
+    },
+    {
+      "path": "tests/test-pyhooks/hooks/post_gen_project.py",
+      "storage_path": "tests/test-pyhooks/hooks/post_gen_project.py",
+      "sha256": "f0c670f15ebfed99a4b5c14aa6e255260421ab99b76a8b32ad538fec92f8ffb5",
+      "size": 153
+    },
+    {
+      "path": "tests/test-pyhooks/hooks/pre_gen_project.py",
+      "storage_path": "tests/test-pyhooks/hooks/pre_gen_project.py",
+      "sha256": "9dd30036d78b63562ee95e4b330b1e8e4141efadbb423756012cbb974e325d02",
+      "size": 151
+    },
+    {
+      "path": "tests/test-pyhooks/hooks/pre_prompt.py",
+      "storage_path": "tests/test-pyhooks/hooks/pre_prompt.py",
+      "sha256": "be0766228a2a5670945acc528169e64b89ed1d5ecb1e91ff2ed02f6e2394b340",
+      "size": 675
+    },
+    {
+      "path": "tests/test-pyhooks/input{{cookiecutter.pyhooks}}/README.rst",
+      "storage_path": "tests/test-pyhooks/input{{cookiecutter.pyhooks}}/README.rst",
+      "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+      "size": 13
+    },
+    {
+      "path": "tests/test-pyshellhooks/cookiecutter.json",
+      "storage_path": "tests/test-pyshellhooks/cookiecutter.json",
+      "sha256": "1cdf68d068e8c6760cb3698167984e1ded491d043259a3dfa7ae71dce34471ac",
+      "size": 73
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/post_gen_project.py",
+      "storage_path": "tests/test-pyshellhooks/hooks/post_gen_project.py",
+      "sha256": "f0c670f15ebfed99a4b5c14aa6e255260421ab99b76a8b32ad538fec92f8ffb5",
+      "size": 153
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/post_gen_project.sh",
+      "storage_path": "tests/test-pyshellhooks/hooks/post_gen_project.sh",
+      "sha256": "3521817751cb1ccafedae5875063c008dfd866711aebfeb5e5dc9f3f3544d56d",
+      "size": 65
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/pre_gen_project.py",
+      "storage_path": "tests/test-pyshellhooks/hooks/pre_gen_project.py",
+      "sha256": "9dd30036d78b63562ee95e4b330b1e8e4141efadbb423756012cbb974e325d02",
+      "size": 151
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/pre_gen_project.sh",
+      "storage_path": "tests/test-pyshellhooks/hooks/pre_gen_project.sh",
+      "sha256": "84ef1a8f1a5b55b64e7586ac4831cbed1333341c2b5c6246ebcc4cd408d2e0db",
+      "size": 64
+    },
+    {
+      "path": "tests/test-pyshellhooks/hooks/pre_prompt.sh",
+      "storage_path": "tests/test-pyshellhooks/hooks/pre_prompt.sh",
+      "sha256": "71fe59c5b051c700ea76d56ade29336c5fa93c239cfc3e5d85e92ca91abd5cf0",
+      "size": 64
+    },
+    {
+      "path": "tests/test-pyshellhooks/input{{pyshellhooks}}/README.rst",
+      "storage_path": "tests/test-pyshellhooks/input{{pyshellhooks}}/README.rst",
+      "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+      "size": 13
+    },
+    {
+      "path": "tests/test-replay/cookiedozer_load.json",
+      "storage_path": "tests/test-replay/cookiedozer_load.json",
+      "sha256": "5f22130e03421482e8a551d957e97ae0fad21dfac5c50d47aa6da97844215ae1",
+      "size": 161
+    },
+    {
+      "path": "tests/test-replay/invalid_replay.json",
+      "storage_path": "tests/test-replay/invalid_replay.json",
+      "sha256": "83dccec2e809c21ff67e7d37640da9e29b6fad3199819ee04a177c5ec171476e",
+      "size": 165
+    },
+    {
+      "path": "tests/test-replay/valid_replay.json",
+      "storage_path": "tests/test-replay/valid_replay.json",
+      "sha256": "f227dcca7682f75fc4cbfa6bf68a5ddaea5c0cfad3fa5842568575ba77b42ce9",
+      "size": 319
+    },
+    {
+      "path": "tests/test-shellhooks-empty/hooks/pre_gen_project.sh",
+      "storage_path": "tests/test-shellhooks-empty/hooks/pre_gen_project.sh",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/test-shellhooks-empty/input{{cookiecutter.shellhooks}}/README.rst",
+      "storage_path": "tests/test-shellhooks-empty/input{{cookiecutter.shellhooks}}/README.rst",
+      "sha256": "fb7c7f59ed22d71b93ee908dcc0066e5caacfc942aa073223154a19d5210f5b4",
+      "size": 43
+    },
+    {
+      "path": "tests/test-shellhooks-win/hooks/post_gen_project.bat",
+      "storage_path": "tests/test-shellhooks-win/hooks/post_gen_project.bat",
+      "sha256": "9570d6a01061f9c274fc244fe23874f52c121d5ad389391c9df4f0e9c94bebfc",
+      "size": 59
+    },
+    {
+      "path": "tests/test-shellhooks-win/hooks/pre_gen_project.bat",
+      "storage_path": "tests/test-shellhooks-win/hooks/pre_gen_project.bat",
+      "sha256": "38576fa3907a7d74301025b551c0939273d400b132e5c30643622d62393fa01a",
+      "size": 57
+    },
+    {
+      "path": "tests/test-shellhooks-win/input{{cookiecutter.shellhooks}}/README.rst",
+      "storage_path": "tests/test-shellhooks-win/input{{cookiecutter.shellhooks}}/README.rst",
+      "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+      "size": 13
+    },
+    {
+      "path": "tests/test-shellhooks/hooks/post_gen_project.sh",
+      "storage_path": "tests/test-shellhooks/hooks/post_gen_project.sh",
+      "sha256": "3521817751cb1ccafedae5875063c008dfd866711aebfeb5e5dc9f3f3544d56d",
+      "size": 65
+    },
+    {
+      "path": "tests/test-shellhooks/hooks/pre_gen_project.sh",
+      "storage_path": "tests/test-shellhooks/hooks/pre_gen_project.sh",
+      "sha256": "74ab22dd9cd98caf932f8ebbef11467b01811e1b63fd2a86b1b7fc1bc87b0d56",
+      "size": 63
+    },
+    {
+      "path": "tests/test-shellhooks/input{{cookiecutter.shellhooks}}/README.rst",
+      "storage_path": "tests/test-shellhooks/input{{cookiecutter.shellhooks}}/README.rst",
+      "sha256": "ce65aa4c84c3b23734f4c7426c6980017da7c2accc06cb49f019611408b11df1",
+      "size": 13
+    },
+    {
+      "path": "tests/test-templates/extends/cookiecutter.json",
+      "storage_path": "tests/test-templates/extends/cookiecutter.json",
+      "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+      "size": 89
+    },
+    {
+      "path": "tests/test-templates/extends/templates/base-requirements.jinja",
+      "storage_path": "tests/test-templates/extends/templates/base-requirements.jinja",
+      "sha256": "d63d15c3d22595461fce49e9d3efe4d3755e219ae61672b0fbf7738674d526be",
+      "size": 252
+    },
+    {
+      "path": "tests/test-templates/extends/templates/click-requirements.jinja",
+      "storage_path": "tests/test-templates/extends/templates/click-requirements.jinja",
+      "sha256": "38a536c7c5e096089e182c76b39df588ebca5f145abf3c7b2ec3768f0e067003",
+      "size": 6
+    },
+    {
+      "path": "tests/test-templates/extends/templates/pytest-requirements.jinja",
+      "storage_path": "tests/test-templates/extends/templates/pytest-requirements.jinja",
+      "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+      "size": 7
+    },
+    {
+      "path": "tests/test-templates/extends/{{cookiecutter.project_slug}}/requirements.txt",
+      "storage_path": "tests/test-templates/extends/{{cookiecutter.project_slug}}/requirements.txt",
+      "sha256": "af879f17bfd101e9f4f6849dda2372c3e9b4fdccd2a3c0b329f83cca9794fcef",
+      "size": 40
+    },
+    {
+      "path": "tests/test-templates/include/cookiecutter.json",
+      "storage_path": "tests/test-templates/include/cookiecutter.json",
+      "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+      "size": 89
+    },
+    {
+      "path": "tests/test-templates/include/templates/click-requirements.jinja",
+      "storage_path": "tests/test-templates/include/templates/click-requirements.jinja",
+      "sha256": "38a536c7c5e096089e182c76b39df588ebca5f145abf3c7b2ec3768f0e067003",
+      "size": 6
+    },
+    {
+      "path": "tests/test-templates/include/templates/pytest-requirements.jinja",
+      "storage_path": "tests/test-templates/include/templates/pytest-requirements.jinja",
+      "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+      "size": 7
+    },
+    {
+      "path": "tests/test-templates/include/{{cookiecutter.project_slug}}/requirements.txt",
+      "storage_path": "tests/test-templates/include/{{cookiecutter.project_slug}}/requirements.txt",
+      "sha256": "df8c2b0de413d4adbc523e9791d048ec356505d325b83bb1e61dea9ca5ebd78d",
+      "size": 213
+    },
+    {
+      "path": "tests/test-templates/no-templates/cookiecutter.json",
+      "storage_path": "tests/test-templates/no-templates/cookiecutter.json",
+      "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+      "size": 89
+    },
+    {
+      "path": "tests/test-templates/no-templates/{{cookiecutter.project_slug}}/requirements.txt",
+      "storage_path": "tests/test-templates/no-templates/{{cookiecutter.project_slug}}/requirements.txt",
+      "sha256": "3867a8a2280886466b8098adece5b4599643a2824b2913cf690529541722c345",
+      "size": 143
+    },
+    {
+      "path": "tests/test-templates/super/cookiecutter.json",
+      "storage_path": "tests/test-templates/super/cookiecutter.json",
+      "sha256": "7c72b70382b365229ffeb59d1b58d56c02a56d1bcec7dc58576fec33ecaec4c4",
+      "size": 89
+    },
+    {
+      "path": "tests/test-templates/super/templates/base-requirements.jinja",
+      "storage_path": "tests/test-templates/super/templates/base-requirements.jinja",
+      "sha256": "43fa24c23ffb1881479cf7547bb480a2bc065c2a4f6b0da53da5ec84135314ac",
+      "size": 297
+    },
+    {
+      "path": "tests/test-templates/super/templates/click-requirements.jinja",
+      "storage_path": "tests/test-templates/super/templates/click-requirements.jinja",
+      "sha256": "38a536c7c5e096089e182c76b39df588ebca5f145abf3c7b2ec3768f0e067003",
+      "size": 6
+    },
+    {
+      "path": "tests/test-templates/super/templates/pytest-requirements.jinja",
+      "storage_path": "tests/test-templates/super/templates/pytest-requirements.jinja",
+      "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+      "size": 7
+    },
+    {
+      "path": "tests/test-templates/super/{{cookiecutter.project_slug}}/requirements.txt",
+      "storage_path": "tests/test-templates/super/{{cookiecutter.project_slug}}/requirements.txt",
+      "sha256": "a322017070be8507713032ec9172b29a0e224f54cd2a95915679f9b864b909b3",
+      "size": 96
+    },
+    {
+      "path": "tests/test_abort_generate_on_hook_error.py",
+      "storage_path": "tests/test_abort_generate_on_hook_error.py",
+      "sha256": "2c5141d5b4ec08c2cdd7e28520b9ed12ca2425178c3ffea40349cc57372ffbcc",
+      "size": 1169
+    },
+    {
+      "path": "tests/test_cli.py",
+      "storage_path": "tests/test_cli.py",
+      "sha256": "b444a2a71882d6dce55f3a123fa87f9a50d67f99bed73510199ccc1b147d5588",
+      "size": 22540
+    },
+    {
+      "path": "tests/test_cookiecutter_invocation.py",
+      "storage_path": "tests/test_cookiecutter_invocation.py",
+      "sha256": "0ef53ac8812c45ebc61dbfb233826bc042f7b0ab2fbb12fa87933caba0896084",
+      "size": 980
+    },
+    {
+      "path": "tests/test_cookiecutter_local_no_input.py",
+      "storage_path": "tests/test_cookiecutter_local_no_input.py",
+      "sha256": "4068a4be09b18277abe2c377ed12af02c98744fbd00f32fb890a3998a7df62b0",
+      "size": 4878
+    },
+    {
+      "path": "tests/test_cookiecutter_local_with_input.py",
+      "storage_path": "tests/test_cookiecutter_local_with_input.py",
+      "sha256": "9c965c2c4dd932dc58767ae100aab83ffc01ee04de69e0d47804d7d0401140f0",
+      "size": 1800
+    },
+    {
+      "path": "tests/test_cookiecutter_nested_templates.py",
+      "storage_path": "tests/test_cookiecutter_nested_templates.py",
+      "sha256": "c2fdc3ffe7c16f6f337ad7c49a195149708bad24380ddea2a0c5f97a2c82501f",
+      "size": 812
+    },
+    {
+      "path": "tests/test_custom_extensions_in_hooks.py",
+      "storage_path": "tests/test_custom_extensions_in_hooks.py",
+      "sha256": "90a1ce4818fad7148f4e5700f0022ae6230715c9f770e49aab778fe465ddadc0",
+      "size": 1285
+    },
+    {
+      "path": "tests/test_default_extensions.py",
+      "storage_path": "tests/test_default_extensions.py",
+      "sha256": "7a3a69f05e99c06d4467ec96c3e8663b163015ec717fcf03997ec33364b0ff20",
+      "size": 1973
+    },
+    {
+      "path": "tests/test_environment.py",
+      "storage_path": "tests/test_environment.py",
+      "sha256": "41c187023b256725f38e0e32a4c6d20510ae94bc7d66d0c56712d9a8d6f9cc52",
+      "size": 1155
+    },
+    {
+      "path": "tests/test_exceptions.py",
+      "storage_path": "tests/test_exceptions.py",
+      "sha256": "e76018154f565fab94d91adf274893196a565f18f10d54db877ad68ef3ad4070",
+      "size": 726
+    },
+    {
+      "path": "tests/test_find.py",
+      "storage_path": "tests/test_find.py",
+      "sha256": "e57c8eb11e8b827d525481052894a12998f1a023bdcf8bda00192fc740cb448f",
+      "size": 2192
+    },
+    {
+      "path": "tests/test_generate_context.py",
+      "storage_path": "tests/test_generate_context.py",
+      "sha256": "faf13ab0dfd086295c421368c3f6eac787c34d1e6c6c71411c13c2580b9653a8",
+      "size": 14450
+    },
+    {
+      "path": "tests/test_generate_copy_without_render.py",
+      "storage_path": "tests/test_generate_copy_without_render.py",
+      "sha256": "19849f7fb0ffc0761ee9b12ee54c02a771f3b1100a2f257daf6d0df52302bfae",
+      "size": 2534
+    },
+    {
+      "path": "tests/test_generate_copy_without_render_override.py",
+      "storage_path": "tests/test_generate_copy_without_render_override.py",
+      "sha256": "e8210c88edb06a67bd4d75990b80546f3c2aa0b996564cd947143f05a9b924f0",
+      "size": 3168
+    },
+    {
+      "path": "tests/test_generate_file.py",
+      "storage_path": "tests/test_generate_file.py",
+      "sha256": "a05e686826ad768f822beecbe5128e8df97729bdbc45371a3ca9f949a2d5378a",
+      "size": 8180
+    },
+    {
+      "path": "tests/test_generate_files.py",
+      "storage_path": "tests/test_generate_files.py",
+      "sha256": "607391566651dd36a7a68ae4873c9abf598b85faa6c391c7325571dcb9df6b08",
+      "size": 16143
+    },
+    {
+      "path": "tests/test_generate_hooks.py",
+      "storage_path": "tests/test_generate_hooks.py",
+      "sha256": "8fb3b358abe45e34a6510b0ec376a1103f8501a62bf37b03452b4e307c50ef65",
+      "size": 8801
+    },
+    {
+      "path": "tests/test_get_config.py",
+      "storage_path": "tests/test_get_config.py",
+      "sha256": "b228b628bbf2c9b1d75982976c6b31cd9bc4d526069520d382f8c54e516ac283",
+      "size": 5566
+    },
+    {
+      "path": "tests/test_get_user_config.py",
+      "storage_path": "tests/test_get_user_config.py",
+      "sha256": "82ca0114ec72bccbe452be4fb0bac2cc97e34ef6c15597c8cce4a6691ab49689",
+      "size": 5842
+    },
+    {
+      "path": "tests/test_hooks.py",
+      "storage_path": "tests/test_hooks.py",
+      "sha256": "feba3c2b8e0f8afd5256d1b38bb1fb90e3ae9943c0450f1aca205377f1397e56",
+      "size": 10704
+    },
+    {
+      "path": "tests/test_log.py",
+      "storage_path": "tests/test_log.py",
+      "sha256": "4cd2b0403e4fd13ae60a396400381f39ba120b55fa61c9da5439e6dd28ed8295",
+      "size": 3967
+    },
+    {
+      "path": "tests/test_main.py",
+      "storage_path": "tests/test_main.py",
+      "sha256": "ea8eab625354a83598489fd5c1efaf2db4a554770f00b7d7fd1ec61f3df77368",
+      "size": 3435
+    },
+    {
+      "path": "tests/test_output_folder.py",
+      "storage_path": "tests/test_output_folder.py",
+      "sha256": "2c2a1aa54abd603db677bd1456ed08762b83a3cea6b79b866698f60ef17e4011",
+      "size": 1854
+    },
+    {
+      "path": "tests/test_pre_prompt_hooks.py",
+      "storage_path": "tests/test_pre_prompt_hooks.py",
+      "sha256": "987854b8e92f4d6e732e0026e385a55320efa7e4020685d1321c501c4442d766",
+      "size": 1832
+    },
+    {
+      "path": "tests/test_preferred_encoding.py",
+      "storage_path": "tests/test_preferred_encoding.py",
+      "sha256": "8ccac0c3af5d5c0b41375578259db1407e96c5aa472ffa583fe3a4af7efc7fe4",
+      "size": 851
+    },
+    {
+      "path": "tests/test_prompt.py",
+      "storage_path": "tests/test_prompt.py",
+      "sha256": "2e1b982c0e23cf444e18798f046a0fb4edd7aea95e53e1f032e956187827e448",
+      "size": 27825
+    },
+    {
+      "path": "tests/test_read_repo_password.py",
+      "storage_path": "tests/test_read_repo_password.py",
+      "sha256": "d72b479b13f2170d832978edd5da7603b85cc08e2ec0ffb8eb458e7ca02f8522",
+      "size": 480
+    },
+    {
+      "path": "tests/test_read_user_choice.py",
+      "storage_path": "tests/test_read_user_choice.py",
+      "sha256": "1a9dc94f2cec041e09fac77e1052f9226de5f63b2ffce59728fb753d7a85b781",
+      "size": 1169
+    },
+    {
+      "path": "tests/test_read_user_dict.py",
+      "storage_path": "tests/test_read_user_dict.py",
+      "sha256": "da60bfb9cd315e3bb41a5e63086ac3f9a4440b6d1442c3832962288c75a5340e",
+      "size": 3926
+    },
+    {
+      "path": "tests/test_read_user_variable.py",
+      "storage_path": "tests/test_read_user_variable.py",
+      "sha256": "0cd165e2620031db9c8f80b9df53f305d2ed0a228c052cf548aa898f7e131ff6",
+      "size": 1040
+    },
+    {
+      "path": "tests/test_read_user_yes_no.py",
+      "storage_path": "tests/test_read_user_yes_no.py",
+      "sha256": "ab8a10cccc9005a2c3572858c7751233f2081d2e4ea350cc45073096ff1a6111",
+      "size": 875
+    },
+    {
+      "path": "tests/test_repo_not_found.py",
+      "storage_path": "tests/test_repo_not_found.py",
+      "sha256": "47ec8c032d0fee35881cec53b1cb4e8bc10b58c01b01803df06f6d5824c5c9d3",
+      "size": 361
+    },
+    {
+      "path": "tests/test_specify_output_dir.py",
+      "storage_path": "tests/test_specify_output_dir.py",
+      "sha256": "ed66ed5a6fa551e10cec7016ad19e66d7a62196142d50a54f860666a09a3a37f",
+      "size": 2361
+    },
+    {
+      "path": "tests/test_templates.py",
+      "storage_path": "tests/test_templates.py",
+      "sha256": "31ff4f23749924e07093dde34d6ce9644dc6f824bc64a6d208f4f49d3ed0a4ed",
+      "size": 939
+    },
+    {
+      "path": "tests/test_time_extension.py",
+      "storage_path": "tests/test_time_extension.py",
+      "sha256": "02e87a101e0538cb920a25051faab78d434864643618b2eac9622de30ea749ff",
+      "size": 2509
+    },
+    {
+      "path": "tests/test_utils.py",
+      "storage_path": "tests/test_utils.py",
+      "sha256": "10eb45719a5c243282c92b9a7ccfda7d526e9523c9ccf8f25b56cb5981ca723a",
+      "size": 3437
+    },
+    {
+      "path": "tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/README.rst",
+      "storage_path": "tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/README.rst",
+      "sha256": "4b20483bfe8f3b2b77d65104fa6885e08689afe2b1fc64afb9e265a33f604af8",
+      "size": 84
+    },
+    {
+      "path": "tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}/helloworld.py",
+      "storage_path": "tests/undefined-variable/dir-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}/helloworld.py",
+      "sha256": "3bc78a9cf2d03514cf7c30053a6aa7056b33e22ffde824d2c71b1886e8e9aa4b",
+      "size": 121
+    },
+    {
+      "path": "tests/undefined-variable/file-content/{{cookiecutter.project_slug}}/README.rst",
+      "storage_path": "tests/undefined-variable/file-content/{{cookiecutter.project_slug}}/README.rst",
+      "sha256": "dae009c46d7fcf2ea66efbb48d417e4cad7ea00fffa0cd66171e71e35071353c",
+      "size": 192
+    },
+    {
+      "path": "tests/undefined-variable/file-name/cookiecutter.json",
+      "storage_path": "tests/undefined-variable/file-name/cookiecutter.json",
+      "sha256": "40cebb34f5ed0d8ca9cdef6a8a9c76d30c0077ae20dc973573800360ef828d71",
+      "size": 70
+    },
+    {
+      "path": "tests/undefined-variable/file-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}",
+      "storage_path": "tests/undefined-variable/file-name/{{cookiecutter.project_slug}}/{{cookiecutter.foobar}}",
+      "sha256": "4b20483bfe8f3b2b77d65104fa6885e08689afe2b1fc64afb9e265a33f604af8",
+      "size": 84
+    },
+    {
+      "path": "tests/vcs/test_clone.py",
+      "storage_path": "tests/vcs/test_clone.py",
+      "sha256": "da3372db86e46bdcd0db40d3fc7795bd711e060bedf5b7cf2f6c1c7ba88f2172",
+      "size": 7153
+    },
+    {
+      "path": "tests/vcs/test_identify_repo.py",
+      "storage_path": "tests/vcs/test_identify_repo.py",
+      "sha256": "7d3f5ff28aa7dcf9c3754dfa23a577c815f6da49d780a893eca9db1a39cfa83f",
+      "size": 2590
+    },
+    {
+      "path": "tests/vcs/test_is_vcs_installed.py",
+      "storage_path": "tests/vcs/test_is_vcs_installed.py",
+      "sha256": "b4db7ab567998e4283cafcb37af6eaf5ac152094b399005e4c0e893358b3d776",
+      "size": 509
+    },
+    {
+      "path": "tests/zipfile/test_unzip.py",
+      "storage_path": "tests/zipfile/test_unzip.py",
+      "sha256": "bc4f3798f71ca6b82fee94a7bff93b297278343243b1548afff6a2a7aa79de7f",
+      "size": 9852
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "8cab2d20ca84b9c8257b921b631117673997d70d8bbb9e30da18a78c1f86a400",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

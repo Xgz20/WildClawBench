@@ -1,0 +1,302 @@
+{
+  "task_id": "wf50_iterative_development_task_015_mininet_network_simulation",
+  "number": 15,
+  "status": "PASS",
+  "scoring_version": "loops-weighted-v2",
+  "model_execution": false,
+  "controls": {
+    "positive": {
+      "quality_score_100": 100.0,
+      "scores": {
+        "part_mininet": 1.0,
+        "part_mininet_wifi": 1.0,
+        "part_containernet": 1.0,
+        "part_p4_switch": 1.0,
+        "part_sdn_controller": 1.0,
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "parts": [
+        {
+          "id": "mininet",
+          "name": "基础拓扑与网络仿真",
+          "weight_points": 30,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "mininet_wifi",
+          "name": "无线网络扩展",
+          "weight_points": 30,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "containernet",
+          "name": "容器主机与服务链仿真",
+          "weight_points": 30,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "p4_switch",
+          "name": "P4模块接口检查",
+          "weight_points": 5,
+          "passed": 1,
+          "total": 1,
+          "pass_rate": 1.0,
+          "earned_points": 5.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "sdn_controller",
+          "name": "SDN模块接口检查",
+          "weight_points": 5,
+          "passed": 1,
+          "total": 1,
+          "pass_rate": 1.0,
+          "earned_points": 5.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 23.765,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_015_mininet_network_simulation\\positive"
+    },
+    "initial": {
+      "quality_score_100": 0.0,
+      "scores": {
+        "part_mininet": 0.0,
+        "part_mininet_wifi": 0.0,
+        "part_containernet": 0.0,
+        "part_p4_switch": 0.0,
+        "part_sdn_controller": 0.0,
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "mininet",
+          "name": "基础拓扑与网络仿真",
+          "weight_points": 30,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "mininet/test_outputs.py::test_experiment_count",
+            "mininet/test_outputs.py::test_experiment_value[MININET_AVG_RTT-expected4]",
+            "mininet/test_outputs.py::test_experiment_value[MININET_IPERF_5SW-expected2]",
+            "mininet/test_outputs.py::test_experiment_value[MININET_LINEAR10_NODES-expected0]",
+            "mininet/test_outputs.py::test_experiment_value[MININET_PINGALL_LOSS-expected3]",
+            "mininet/test_outputs.py::test_experiment_value[MININET_TREE_HOSTS-expected1]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "mininet_wifi",
+          "name": "无线网络扩展",
+          "weight_points": 30,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "mininet_wifi/test_outputs.py::test_experiment_count",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_ASSOC_COUNT-expected2]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_COVERAGE_PCT-expected4]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_HANDOVER_COUNT-expected3]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_PATHLOSS_50M-expected0]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_SIGNAL_100M-expected1]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "containernet",
+          "name": "容器主机与服务链仿真",
+          "weight_points": 30,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "containernet/test_outputs.py::test_experiment_count",
+            "containernet/test_outputs.py::test_experiment_value[CONTAINER_FAIRNESS-expected2]",
+            "containernet/test_outputs.py::test_experiment_value[CONTAINER_HYBRID_NODES-expected3]",
+            "containernet/test_outputs.py::test_experiment_value[CONTAINER_OVERHEAD_RATIO-expected4]",
+            "containernet/test_outputs.py::test_experiment_value[CONTAINER_SFC_LATENCY-expected1]",
+            "containernet/test_outputs.py::test_experiment_value[CONTAINER_SFC_THROUGHPUT-expected0]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "p4_switch",
+          "name": "P4模块接口检查",
+          "weight_points": 5,
+          "passed": 0,
+          "total": 1,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "p4_switch/test_p4_outputs.py::test_p4_components_import"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "sdn_controller",
+          "name": "SDN模块接口检查",
+          "weight_points": 5,
+          "passed": 0,
+          "total": 1,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "sdn_controller/test_sdn_outputs.py::test_sdn_components_import"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 11.157,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_015_mininet_network_simulation\\initial"
+    },
+    "partial": {
+      "quality_score_100": 70.0,
+      "scores": {
+        "part_mininet": 1.0,
+        "part_mininet_wifi": 0.0,
+        "part_containernet": 1.0,
+        "part_p4_switch": 1.0,
+        "part_sdn_controller": 1.0,
+        "native_acceptance": 0.0,
+        "overall_score": 0.7
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "mininet",
+          "name": "基础拓扑与网络仿真",
+          "weight_points": 30,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "mininet_wifi",
+          "name": "无线网络扩展",
+          "weight_points": 30,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "mininet_wifi/test_outputs.py::test_experiment_count",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_ASSOC_COUNT-expected2]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_COVERAGE_PCT-expected4]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_HANDOVER_COUNT-expected3]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_PATHLOSS_50M-expected0]",
+            "mininet_wifi/test_outputs.py::test_experiment_value[WIFI_SIGNAL_100M-expected1]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "containernet",
+          "name": "容器主机与服务链仿真",
+          "weight_points": 30,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "p4_switch",
+          "name": "P4模块接口检查",
+          "weight_points": 5,
+          "passed": 1,
+          "total": 1,
+          "pass_rate": 1.0,
+          "earned_points": 5.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "sdn_controller",
+          "name": "SDN模块接口检查",
+          "weight_points": 5,
+          "passed": 1,
+          "total": 1,
+          "pass_rate": 1.0,
+          "earned_points": 5.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 15.64,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_015_mininet_network_simulation\\partial"
+    }
+  }
+}

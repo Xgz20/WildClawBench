@@ -1,0 +1,33 @@
+--- b/mlp/layers.py
++++ a/mlp/layers.py
+@@ -777,13 +777,16 @@
+     """Layer implementing an element-wise rectified linear transformation."""
+     #α01 ≈ 1.6733 and λ01 ≈ 1.0507
+     def __init__(self):
+-        pass  # TODO: implement
++        self.alpha = 1.6733
++        self.lamda = 1.0507
++        self.elu = ELULayer(alpha=self.alpha)
+     def fprop(self, inputs):
+         """Forward propagates activations through the layer transformation.
+ 
+         For inputs `x` and outputs `y` this corresponds to `y = max(0, x)`.
+         """
+-        pass  # TODO: implement
++        outputs = self.lamda * self.elu.fprop(inputs)
++        return outputs
+ 
+     def bprop(self, inputs, outputs, grads_wrt_outputs):
+         """Back propagates gradients through a layer.
+@@ -791,7 +794,10 @@
+         Given gradients with respect to the outputs of the layer calculates the
+         gradients with respect to the layer inputs.
+         """
+-        pass  # TODO: implement
++        scaled_outputs = outputs / self.lamda
++        gradients = self.lamda * self.elu.bprop(inputs=inputs, outputs=scaled_outputs,
++                                                grads_wrt_outputs=grads_wrt_outputs)
++        return gradients
+ 
+     def __repr__(self):
+         return 'SELULayer'
