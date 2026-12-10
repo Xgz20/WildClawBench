@@ -361,6 +361,22 @@ def _row(source, item, core):
                     checkpoint_values['values'].setdefault('llm_judge.'+key,checkpoint_values['values'][key])
             judge = {'protocol':grading.get('protocol'),'template_revision_id':(verified or {}).get('template_revision_id'),'template_sha256':grading.get('template_sha256'),'context_sha256':grading.get('context_sha256'), 'receipt_schema': receipt.get('schema', 'legacy-cli-score'),
                      **{key: receipt.get('config', {}).get(key) for key in ('harness', 'model', 'reasoning_effort')}}
+            if grading.get('protocol') == 'general-e2e-per-case/v1':
+                folder = checked(item['score_file'], roots).parent
+                runtime = receipt['scoring']
+                path = core.resolve_file(folder, runtime['verified_score'], 'case session score')
+                standard_ref = {'path': str(path), 'sha256': runtime['verified_score_sha256']}
+                standard = document(standard_ref, roots)
+                if (standard['identity']['task_id'] != item['task_id'] or standard['result'].get('valid') is not True
+                        or standard['result'].get('total_score') != score):
+                    raise ValueError('REPORT_CLI_CASE_SESSION_SCORE_DRIFT')
+                files.append(standard_ref)
+                checkpoint_values = core.report_views.checkpoints(standard, path, core.resolve_file, core.sha256_file)
+                for ref in checkpoint_values['sources']:
+                    extra = core.resolve_file(path.parent, ref['path'], 'checkpoint source')
+                    reference = {'path': str(extra), 'sha256': ref['sha256']}
+                    checked(reference, roots)
+                    files.append(reference)
             if scene=='web':web_metrics=report_web.measurement(receipt,source['kind'])
         else:
             if (receipt.get('identity', {}).get('task_id') != item['task_id']
@@ -591,7 +607,7 @@ def build(snapshot):
         configurations.append([label, source['kind'], '大模型 API' if source['scorer'].get('transport') == 'api' else source['scorer'].get('harness'), source['scorer'].get('model'),
             source['scorer'].get('reasoning_effort'),source['scorer'].get('transport'),' / '.join(protocols),
             (source['scorer'].get('judge_template') or {}).get('template_revision_id') or ' / '.join(actual_templates) or '用例/场景冻结模板',
-            ' / '.join(actual_template_hashes) or (source['scorer'].get('judge_template') or {}).get('template_sha256'),source['dataset'].get('release'),source['id']])
+            ' / '.join(actual_template_hashes) or (source['scorer'].get('judge_template') or {}).get('template_sha256'),source['dataset'].get('release'), comparison_validity.session_label(source['scorer']), source['id']])
         units.append({'unit_id': source['id'], 'label': label, 'kind': source['kind'], 'harness': source['harness'],
             'model': model, 'scorer': source['scorer'], 'source': source['selection'], 'score': stats,
             'execution_mode':'automatic','resources':core.resource_summary(cases),'judge_groups':core.judge_groups(cases)})
@@ -623,9 +639,12 @@ def build(snapshot):
         '资源覆盖': _table(['比较对象', '指标', '完整总量', '已知小计', '状态', '完整轮次', '涉及轮次'], resources,
             notes=['只使用原执行回执中的显式字段，缺失资源与细分能力不推测、不补零。']),
         '来源索引': _table(['来源ID', '用例ID', '轮次', '原产物路径', 'SHA-256'], lineage),
-        '评分配置': _table(['比较对象', '执行方式', '评分Harness', '配置评分模型', '推理强度', '评分通道', '实际裁判协议','评分模板版本','模板摘要','数据集发行','来源ID'], configurations,
+        '评分配置': _table(['比较对象', '执行方式', '评分Harness', '配置评分模型', '推理强度', '评分通道', '实际裁判协议','评分模板版本','模板摘要','数据集发行','裁判会话组织方式','来源ID'], configurations,
             notes=['此表保留评分配置，不表示纯规则任务也调用了模型；逐轮实际裁判身份保留于 JSON。']),
     }
+    modes = {unit['scorer'].get('judge_session_mode') for unit in units}
+    if {'per_case', 'per_request'} <= modes:
+        views['评分配置']['notes'].append('本次比较包含不同的裁判会话组织方式，分数差异可能受评分流程影响。')
     matrix = []
     by_case = {(row['unit_id'], row['task_id']): row for row in tasks}
     for task_id in frozen['task_ids']:

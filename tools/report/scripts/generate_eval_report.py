@@ -283,9 +283,12 @@ class TaskRecord:
         all_run_dirs = sorted(p for p in task_dir.iterdir() if p.is_dir())
         # Platform inputs already contain one selected attempt per original round.
         scores_by_dir = {p: _load_json(p / "score.json") for p in all_run_dirs}
+        self.judge_session_modes = set()
         self.retry_rounds = []
         for score in scores_by_dir.values():
             source = score.get('_platform_source') or {}
+            if mode := source.get('judge_session_mode'):
+                self.judge_session_modes.add(mode)
             if 'retry_attempts' in source:
                 from src import report_retries
                 version = source['execution_version']
@@ -2486,6 +2489,9 @@ def write_report_metadata_sheet(
     for unit in sorted(units, key=lambda item: item.unit):
         ws.append(["单元", unit.unit, unit.unit_display, "model_id", unit.model])
         ws.append(["单元", unit.unit, unit.unit_display, "harness_id", unit.harness])
+        modes = sorted({mode for task in unit.tasks for mode in task.judge_session_modes})
+        if modes:
+            ws.append(["评分", unit.unit, unit.unit_display, "裁判会话组织方式", ", ".join(modes)])
         ws.append([
             "单元", unit.unit, unit.unit_display, "detail_sheet",
             detail_sheet_title(unit.unit),
@@ -2847,6 +2853,7 @@ def build_summary(
         first_token = _first_token_metrics(u.tasks)
         run_summaries.append({
             "run_label": u.unit_display,
+            "judge_session_modes": sorted({mode for task in u.tasks for mode in task.judge_session_modes}),
             "unit_id": u.unit,
             "model": u.model,
             "harness": u.harness,
@@ -3147,6 +3154,15 @@ def render_markdown(summary: dict) -> str:
             f"{item['evaluation_anomaly_count']} |"
         )
     lines.append("")
+
+    session_rows = [(r['run_label'], r['judge_session_modes']) for r in summary['run_summaries'] if r.get('judge_session_modes')]
+    if session_rows:
+        from src.comparison_validity import session_label
+        lines.append(_md_table(['评测单元', '裁判会话组织方式'], [
+            [name, '、'.join(session_label({'judge_session_mode': mode}) for mode in modes)] for name, modes in session_rows]))
+        if len({mode for _, modes in session_rows for mode in modes}) > 1:
+            lines.append('本次比较包含不同的裁判会话组织方式，分数差异可能受评分流程影响。')
+        lines.append("")
 
     provenance = summary.get("provenance_consistency", {})
     if provenance:

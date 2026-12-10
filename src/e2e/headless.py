@@ -13,6 +13,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
+from ..utils.scoring_deadline import limit_scoring_timeout
 from .artifacts import extract_zip, inventory, remove_temporary_tree, _protect_office_inode, OFFICE_SUFFIXES
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .engine import load_batch, verify_ready
@@ -219,7 +220,7 @@ def _finish_verification(config, state, work, worker, name, job_id, api_key):
     state['artifacts'] = artifacts
     state.update(verified=True, verification=verification, phase='completed', score_sha256=file_sha256(final_score))
 
-def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path, job_id: str, api_key: str) -> dict:
+def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path, job_id: str, api_key: str, *, prepared_context=None) -> dict:
     root.mkdir(parents=True, exist_ok=True)
     control, work = root / 'control', root / 'work'
     control.mkdir(mode=0o700, exist_ok=True)
@@ -245,7 +246,8 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
     if state['phase'] == 'execution_unscored':
         return _result_row(item, state, work)
     if state.get('phase') == 'completed' and state.get('container_released'):
-        verify_ready(batch, item, manifest)
+        if prepared_context is None:
+            verify_ready(batch, item, manifest)
         if digest(inventory(work / 'context', allow_symlinks=True)) != state['source_context_sha256'] or digest(inventory(work / 'skills')) != state['skills_sha256']:
             raise E2EError('SCORING_SOURCE_CONTEXT_DRIFT')
         _check_files(work, state['immutable'])
@@ -264,14 +266,21 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
         task = next(row for row in manifest['tasks'] if row['task_id'] == item['task_id'])
         if task['scene'] != 'general':
             raise E2EError('HEADLESS_GENERAL_ONLY')
-        verify_ready(batch, item, manifest)
-        if not (work / 'context/handoff.json').exists():
+        if prepared_context is None:
+            verify_ready(batch, item, manifest)
+        if not (work / 'request.json').exists():
             repo = Path(__file__).resolve().parents[2]
-            registered = [row.get('context', {}).get('supplemental_verifier')
-                          for row in BatchStore(batch).scoring_rows() if row['key'] == item['key']]
-            verifier = None if any(registered) else repo / 'tools/report/skills/general-e2e/collect-general-e2e'
-            context = export_scoring_context(batch, item['key'], work / 'context',
-                       verification_skill=verifier)
+            if prepared_context is not None:
+                context = prepared_context
+            elif (work / 'context/handoff.json').is_file():
+                context = read_json(work / 'context/handoff.json')
+            else:
+                registered = [row.get('context', {}).get('supplemental_verifier')
+                              for row in BatchStore(batch).scoring_rows() if row['key'] == item['key']]
+                verifier = None if any(registered) else repo / 'tools/report/skills/general-e2e/collect-general-e2e'
+                context = export_scoring_context(batch, item['key'], work / 'context', verification_skill=verifier)
+            if (work / 'skills').exists():
+                remove_temporary_tree(work / 'skills')
             shutil.copytree(context['installed_skills'], work / 'skills', ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
             if config.get('score_skill_dir'):
                 source = Path(config['score_skill_dir'])
@@ -283,10 +292,10 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
                 _install_score_skill(source, target, work / 'score-skill-packages')
             request = {**config, 'task_id': item['task_id'], 'scene': 'general',
                        'scoring_attempt_id': 'headless-' + job_id[-32:]}
-            atomic_json(work / 'request.json', request, create=True)
             state['source_context_sha256'] = digest(inventory(work / 'context', allow_symlinks=True))
             state['skills_sha256'] = digest(inventory(work / 'skills'))
             atomic_json(state_file, state)
+            atomic_json(work / 'request.json', request, create=True)
         if digest(inventory(work / 'context', allow_symlinks=True)) != state['source_context_sha256'] or digest(inventory(work / 'skills')) != state['skills_sha256']:
             raise E2EError('SCORING_SOURCE_CONTEXT_DRIFT')
         if not state.get('worker_completed'):
@@ -319,7 +328,7 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
             info = owned(config, name, job_id)
             state.update(container_id=info['Id'], container_started_at=info['State'].get('StartedAt'))
             atomic_json(state_file, state)
-            deadline = time.monotonic() + config['timeout_seconds'] + config['rule_timeout_seconds'] + 900
+            deadline = time.monotonic() + limit_scoring_timeout(config['timeout_seconds'] + config['rule_timeout_seconds'] + 900)
             while True:
                 info = owned(config, name, job_id)
                 if not info:

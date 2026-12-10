@@ -27,7 +27,7 @@ def describe():
             'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
                             'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
                             'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1',
-                            'cli-rule-review-checkpoint-chain-v1']}
+                            'cli-rule-review-checkpoint-chain-v1','cli-per-case-scoring-v1']}
 
 
 def workspace_inventory(root):
@@ -61,7 +61,8 @@ def docker(*args, timeout=300, cleanup=False):
 
 
 def freeze_input(container, output, task, transcript):
-    root = Path(output) / 'scoring-input'
+    output = Path(output)
+    root = output / 'scoring-input'
     root.mkdir()
     docker('cp', container + ':/tmp_workspace/.', root / 'workspace')
     if transcript:
@@ -73,6 +74,12 @@ def freeze_input(container, output, task, transcript):
     from .execution_evidence import freeze_prompt
     prompt_proof = freeze_prompt(output, root, task, rows)
     image = json.loads(docker('inspect', container))[0]['Image']
+    markdown = Path(task['file_path']) if task.get('file_path') else None
+    if not task.get('dataset_selection') and markdown and markdown.is_file() and not markdown.is_symlink():
+        shutil.copyfile(markdown, root / 'task.md')
+    status = output / 'execution_status.json'
+    if status.is_file() and not status.is_symlink():
+        shutil.copyfile(status, root / 'execution_status.json')
     atomic_json(root / 'task.json', task)
     files = input_inventory(root)
     atomic_json(root / 'manifest.json', {
@@ -436,12 +443,20 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
     if observed != manifest['files']:
         raise RuntimeError('CLI_SCORING_INPUT_DRIFT')
     task = read_json(source / 'task.json')
+    from .cli_scoring_inputs import read_scoring_transcript
     if (source / 'execution-prompt.json').exists() or (source / 'execution-prompt.md').exists():
-        from .cli_scoring_inputs import read_scoring_transcript
         from .execution_evidence import verify_frozen_prompt
         proof = verify_frozen_prompt(source, task, read_scoring_transcript(source / 'transcript.jsonl'))
         if proof != manifest.get('execution_prompt'):
             raise ValueError('CLI_SCORING_EXECUTION_PROMPT_DRIFT')
+    mode = config.get('judge_session_mode', 'per_request')
+    if mode not in {'per_case', 'per_request'}:
+        raise ValueError('CLI_JUDGE_SESSION_MODE_INVALID')
+    if mode == 'per_case':
+        from .cli_case_session import score_case
+        rows = read_scoring_transcript(source / 'transcript.jsonl')
+        return score_case(source, output, task, manifest, scoring_transcript(source, output, rows),
+                          config, agentcube_config)
     if task.get('managed_scoring') or config.get('judge_instructions'):
         from .managed_cases.scoring import score as managed_score
         return managed_score(source,output,config,agentcube_config)
@@ -450,7 +465,6 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
     for previous in previous_attempts:
         for request_digest, (response, audit_path) in _rule_review_checkpoints(previous, config, manifest).items():
             checkpoints.setdefault(request_digest, (response, audit_path, previous))
-    from .cli_scoring_inputs import read_scoring_transcript
     # A missing directory/file is an evaluator evidence fault, never a valid
     # zero for an apparently empty candidate response.
     rows = read_scoring_transcript(source / 'transcript.jsonl')
@@ -587,6 +601,8 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
             raise ValueError('RULE_EVALUATOR_UNSUPPORTED: '+str(result['error']))
         if config['transport'] != 'api':
             scoring['judge_call_count'] = len(handled) - reused_reviews
+        if config.get('judge_session_mode') == 'per_request':
+            scoring['judge_session_mode'] = 'per_request'
         if reused_reviews:
             scoring['rule_review_reused_count'] = reused_reviews
         if transcript.parent == output:

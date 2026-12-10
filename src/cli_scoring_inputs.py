@@ -109,6 +109,7 @@ def recover_codex_input(item, recovery_root):
         receipt = {'schema': SCHEMA, 'source_manifest_sha256': original_sha,
                    'source_native_path': native.relative_to(source).as_posix(),
                    'source_native_sha256': archive_sha, 'transcript_sha256': file_sha256(normalized),
+                   'execution_status_sha256': file_sha256(source.parent / 'execution_status.json'),
                    'task_id': item['task_id'], 'execution_task_id': item['execution_task_id'],
                    'execution_version': item['execution_version'], 'model': item['model'], 'harness': 'codex'}
         identity = digest(receipt)
@@ -118,7 +119,8 @@ def recover_codex_input(item, recovery_root):
             if parent.is_symlink() or destination.is_symlink():
                 raise ValueError('CLI_SCORING_RECOVERY_PATH_INVALID')
             saved = read_json(_regular(destination / 'manifest.json'))
-            if (saved.get('recovery') != receipt or saved.get('image') != manifest.get('image')
+            if (file_sha256(_regular(parent / 'execution_status.json')) != receipt['execution_status_sha256']
+                    or saved.get('recovery') != receipt or saved.get('image') != manifest.get('image')
                     or [r for r in input_inventory(destination) if r['path'] != 'manifest.json'] != saved.get('files')
                     or file_sha256(destination / 'transcript.jsonl') != receipt['transcript_sha256']
                     or file_sha256(destination / 'task.json') != file_sha256(source / 'task.json')
@@ -147,6 +149,9 @@ def recover_codex_input(item, recovery_root):
                     'files': input_inventory(prepared)})
                 # Atomic publication; interrupted preparation leaves no usable
                 # partial version. A retry validates an already published copy.
+                shutil.copyfile(source.parent / 'execution_status.json', Path(staging) / 'execution_status.json')
+                if file_sha256(Path(staging) / 'execution_status.json') != receipt['execution_status_sha256']:
+                    raise ValueError('CLI_SCORING_RECOVERY_EXECUTION_MISMATCH')
                 Path(staging).rename(parent)
     if (file_sha256(source / 'manifest.json') != original_sha
             or [r for r in input_inventory(source) if r['path'] != 'manifest.json'] != manifest['files']):

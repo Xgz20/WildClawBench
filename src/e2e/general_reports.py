@@ -18,7 +18,7 @@ from .handoff import export_scoring_context
 from .headless import _check_files
 from .store import BatchStore, controller_lock
 from .trace import normalize_rollout, resource_metrics, ADAPTER
-from .. import confirmed_candidate_failure, report_retries
+from .. import comparison_validity, confirmed_candidate_failure, report_retries
 
 REPORT_SCHEMA = 'wildclawbench.platform-general-report/v1'
 SCORE_TABLES = {'总览', '分类对比', '难度对比', 'Agent能力对比', '模态对比'}
@@ -397,6 +397,7 @@ def build_report(definition: dict, staging: Path):
         if original_unit['harness']=='workbuddy': summary['execution_options']={'max_mode':original_unit.get('max_mode',False)}
         summary['scorer'] = {key: result['config'].get(key) for key in ['harness', 'model', 'reasoning_effort', 'concurrency', 'timeout_seconds', 'api_format', 'image_id']}
         summary['scorer']['judge_template']=result['config'].get('judge_instructions')
+        summary['scorer']['judge_session_mode'] = source.get('judge_session_mode')
         summary['source'] = {'batch_id': result['batch_id'], 'unit_id': source['unit_id'], 'run_index': source['run_index'],
                              'score_operation_id': source['id'], 'agent_invocation_count': sum(bool(row.get('agent_used')) for row in result['executions'] if row['unit_id'] == source['unit_id'] and row['run_index'] == source['run_index'])}
         units.append(summary)
@@ -443,9 +444,9 @@ def build_report(definition: dict, staging: Path):
         profile = unit['scorer']
         configuration.append([unit['unit_id'], data['presentation']['unit_labels'][unit['unit_id']],
             unit['source']['batch_id'], unit['source']['score_operation_id'], profile['harness'], profile['model'],
-            profile['reasoning_effort'], profile.get('concurrency'), profile.get('timeout_seconds'), profile.get('image_id'), unit['source']['agent_invocation_count']])
+            profile['reasoning_effort'], profile.get('concurrency'), profile.get('timeout_seconds'), profile.get('image_id'), unit['source']['agent_invocation_count'], comparison_validity.session_label(profile)])
     data['presentation']['tables']['评分配置'] = {
-        'headers': ['报告单元ID', '被测模型@Harness', '原执行批次', '评分操作', '评分Harness', '评分模型', '推理强度', '评分并发数', '评分超时（秒）', '评分镜像SHA', '实际模型评分任务数'],
+        'headers': ['报告单元ID', '被测模型@Harness', '原执行批次', '评分操作', '评分Harness', '评分模型', '推理强度', '评分并发数', '评分超时（秒）', '评分镜像SHA', '实际模型评分任务数', '裁判会话组织方式'],
         'rows': configuration, 'formats': {},
         'notes': ['评分 Harness 与被测 Harness 分开记录。纯自动规则任务不调用评分模型；规则与语义组件均按原冻结契约验分。']}
     if definition.get('group_rounds'):

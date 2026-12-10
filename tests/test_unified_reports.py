@@ -304,6 +304,14 @@ echo true
         self.assertEqual(table['rows'][1][7:9], [2, 'a' * 64])
         self.assertEqual(table['rows'][0][2], '大模型 API')
 
+    def test_mixed_judge_session_modes_are_visible_in_the_unified_report(self):
+        for source in self.sources:
+            source['scorer']['judge_session_mode'] = 'per_case' if source['kind'] == 'e2e' else 'per_request'
+        table = reports.build(reports.prepare(self.spec))['presentation']['tables']['评分配置']
+        column = table['headers'].index('裁判会话组织方式')
+        self.assertEqual({row[column] for row in table['rows']}, {'按用例组织会话', '按裁判请求组织会话'})
+        self.assertTrue(any('包含不同的裁判会话组织方式' in note for note in table['notes']))
+
     def test_dataset_task_scope_and_contract_conflicts_are_rejected(self):
         self.sources[1]['dataset']['release'] = 'different'
         with self.assertRaisesRegex(ValueError, 'VERSION_MISMATCH'):
