@@ -13,6 +13,7 @@ import socket
 from urllib.parse import urlsplit
 
 from .common import E2EError, digest, file_sha256, inside, read_json
+from .scenarios import workflow_warmup
 from .preparation import (
     canonical_script,
     normalize_plan,
@@ -394,7 +395,13 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
                 members[task["bundle"]["execution_contract_path"]].data
             )
             for key in ("env", "skills", "warmup"):
-                if str(contract.get(key, "")).strip().casefold() not in {
+                value = str(contract.get(key, "")).strip()
+                if key == "warmup" and workflow_warmup(task, value):
+                    path = "tasks/" + task["task_id"] + "/execution/exec/prepare.py"
+                    if path not in members or members[path].kind != "file":
+                        issues.append({"task_id": task["task_id"], "code": "WF50_WARMUP_FILE_MISSING"})
+                    continue
+                if value.casefold() not in {
                     "",
                     "none",
                     "null",

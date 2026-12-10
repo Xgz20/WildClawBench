@@ -97,6 +97,22 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
         evidence.append(_artifact(child_proof, staging / "trace"))
     index = write_trace(staging / "trace", staging / outcome["native_path"], binding,
                         binding_artifacts=evidence)
+    if workflow_capture := binding.get("workflow_capture"):
+        trajectories = []
+        for member in workflow_capture["trajectories"]:
+            name = Path(member["source_name"]).name
+            origin = inside(staging, (Path(outcome["native_path"]).parent / name).as_posix())
+            if file_sha256(origin) != member["sha256"]:
+                raise E2EError("WF50_NATIVE_TRAJECTORY_DRIFT")
+            relative = "trace/workflow-native/" + name
+            destination = inside(staging, relative)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(origin, destination)
+            trajectories.append({"path": relative, "sha256": member["sha256"]})
+        atomic_json(staging / "metadata/workflow-evidence.json", {
+            "attempt_id": item["attempt_id"], "main_thread_id": workflow_capture["main_thread_id"],
+            "complete": workflow_capture["complete"], "trajectories": trajectories,
+        })
     (staging / "final-response.md").write_text(binding["final_response"], encoding="utf-8")
     sources = [_artifact(staging / "metadata/report.json", staging), _artifact(staging / "trace/trace-index.json", staging),
                _artifact(staging / "trace/raw" / Path(outcome["native_path"]).name, staging)]

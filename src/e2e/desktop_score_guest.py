@@ -78,12 +78,19 @@ def prepare_general(work, target, tooling, request):
         shutil.rmtree(preparation)
     run("verify", "--attempt-root", attempt)
     contract = json.loads((attempt / "private/contract.json").read_text(encoding="utf-8"))
+    workflow_python = None
+    if request.get("workflow_rules_only"):
+        if contract["grading_type"] != "automated":
+            raise ValueError("WF50_RULES_ONLY_REQUIRED")
+        from workflow_windows_runtime import interpreter
+        workflow_python = interpreter(attempt / "private/gt", request["timeout_seconds"])
     general_runtime = prepare_runtime(target, tooling, request["timeout_seconds"], contract=contract)
     if contract["grading_type"] != "automated":
         return False, general_runtime
     if not (attempt / "score.json").is_file():
         if not (attempt / "rule-component.json").is_file():
-            run("run-rules", "--attempt-root", attempt, "--runtime-python", general_runtime["python"])
+            extra = ["--workflow-test-python", workflow_python, "--timeout-seconds", request["timeout_seconds"]] if workflow_python else []
+            run("run-rules", "--attempt-root", attempt, "--runtime-python", general_runtime["python"], *extra)
         if not (attempt / "semantic").exists():
             # The frozen Skill records "not-required" for automated cases.
             # finalize/verify-score still require that standard audit receipt.

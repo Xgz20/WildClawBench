@@ -224,6 +224,8 @@ class ClaudeCodeAgent(BaseAgent):
             timeout_seconds=spec.timeout_seconds,
             image=self.image,
         )
+        if str(spec.task.get("task_id", "")).startswith("wf50_"):
+            write_execution_status(spec.output_dir, workflow_dataset="wf50")
 
         try:
             write_execution_status(spec.output_dir, status="starting_container")
@@ -244,7 +246,10 @@ class ClaudeCodeAgent(BaseAgent):
                 container_skills_root=CLAUDECODE_SKILLS_DIR,
             )
             write_execution_status(spec.output_dir, status="preparing_warmup")
-            run_warmup(task_id, spec.task.get("warmup", ""))
+            warmup = spec.task.get("warmup", "")
+            if str(spec.task.get("task_id", "")).startswith("wf50_") and warmup.strip() == "python -X utf8 prepare.py":
+                warmup = "cd /tmp_workspace && python3 -I -X utf8 prepare.py"
+            run_warmup(task_id, warmup)
             write_execution_status(spec.output_dir, status="snapshotting_workspace")
             snapshot_workspace_state(task_id)
             write_execution_status(spec.output_dir, status="preparing_harness_input")
@@ -335,6 +340,7 @@ class ClaudeCodeAgent(BaseAgent):
         log_dest.mkdir(parents=True, exist_ok=True)
         self._copy_file_from_container(task_id, "/claude_code/log/chat.json", log_dest / "chat.json")
         self._copy_dir_from_container(task_id, "/claude_code/log/.", log_dest)
+        self._collect_workflow_receipt(output_dir, log_dest)
         self._sync_agent_log_from_claude_logs(task_id, output_dir, log_dest)
 
         # Keep the native JSONL log under claude_code_log and expose the
@@ -960,6 +966,43 @@ PY"""
         )
         totals["cost_usd"] = round(self._estimate_cost(totals), 6)
         return totals
+
+    @staticmethod
+    def _collect_workflow_receipt(output_dir: Path, log_dest: Path):
+        # Only native structured outcomes are copied. Text/tool messages and
+        # unrelated files inside the candidate repository cannot define counts.
+        status = output_dir / "execution_status.json"
+        try:
+            if json.loads(status.read_text(encoding="utf-8")).get("workflow_dataset") != "wf50":
+                return
+            native = log_dest / "execution-result.json"
+            if native.is_file():
+                if native.stat().st_size > 32 * 1024 * 1024:
+                    return
+                receipt = json.loads(native.read_text(encoding="utf-8-sig"))
+            else:
+                chat = log_dest / "chat.json"
+                if not chat.is_file() or chat.stat().st_size > 64 * 1024 * 1024:
+                    return
+                outputs = []
+                with chat.open(encoding="utf-8-sig") as stream:
+                    for line in stream:
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            continue
+                        if isinstance(event, dict) and event.get("type") == "result" and "native_workflow_runs" in event:
+                            outputs.append(event)
+                if len(outputs) != 1:
+                    return
+                receipt = outputs[0]
+            if isinstance(receipt, dict) and isinstance(receipt.get("native_workflow_runs"), list):
+                (output_dir / "execution-result.json").write_text(json.dumps({
+                    key: receipt[key] for key in ("native_workflow_runs", "workflow_token_usage", "session_id")
+                    if key in receipt
+                }, ensure_ascii=False), encoding="utf-8")
+        except (OSError, UnicodeError, ValueError):
+            return
 
     def _extract_usage_from_usage_json(self, usage_path: Path) -> dict[str, Any]:
         totals = {

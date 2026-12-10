@@ -2859,6 +2859,7 @@ class _WorkerExecutor:
         html_runtime: dict | None = None,
         research_source_binding: dict | None = None,
         workspace_path_profile: str | None = None,
+        workflow_test_python: Path | None = None,
     ) -> None:
         self.attempt_root = attempt_root
         self.runtime_python = runtime_python
@@ -2870,6 +2871,7 @@ class _WorkerExecutor:
         self.html_runtime = html_runtime
         self.research_source_binding = research_source_binding
         self.workspace_path_profile = workspace_path_profile
+        self.workflow_test_python = workflow_test_python
         if office_render_runtime is not None and (office_runtime is None or office_render_runtime.get("office_runtime") != office_runtime):
             raise ScoringRuntimeError("OFFICE_RENDER_RUNTIME_CONFLICT")
         self.audit: dict[str, Any] = {}
@@ -2917,6 +2919,8 @@ class _WorkerExecutor:
         derived = work_root / "derived"
         derived.mkdir()
         env["GENERAL_E2E_RULE_EVIDENCE_DIR"] = str(derived)
+        if self.workflow_test_python is not None:
+            env["WCB_WF50_TEST_PYTHON"] = str(self.workflow_test_python)
         if self.research_source_binding is not None:
             env["GENERAL_E2E_RESEARCH_SOURCE_BUNDLE"] = str(self.attempt_root / self.research_source_binding["path"])
             env["GENERAL_E2E_RESEARCH_SOURCE_BUNDLE_SHA256"] = self.research_source_binding["manifest_sha256"]
@@ -3896,6 +3900,7 @@ def run_rules_attempt(
     timeout_seconds: float,
     playwright_browsers_path: Path | None = None,
     office_runtime_lock_path: Path | None = None,
+    workflow_test_python: Path | None = None,
 ) -> dict[str, Any]:
     attempt_root = attempt_root.expanduser().resolve(strict=True)
     verify_attempt(attempt_root)
@@ -3904,6 +3909,13 @@ def run_rules_attempt(
     manifest = _read_json(attempt_root / "attempt-manifest.json")
     contract_path = _resolve_within(attempt_root, manifest["paths"]["contract"], "contract")
     contract = _read_json(contract_path, code="SCORING_CONTRACT_INVALID")
+    if workflow_test_python is not None:
+        if (not str(contract.get("task_id", "")).startswith("wf50_")
+                or contract.get("grading_type") != "automated" or os.name != "nt"):
+            raise ScoringRuntimeError("WF50_SCORING_RUNTIME_SCOPE_INVALID")
+        workflow_test_python = workflow_test_python.resolve(strict=True)
+        if not workflow_test_python.is_file():
+            raise ScoringRuntimeError("WF50_WINDOWS_CASE_RUNTIME_MISSING")
     requirements = contract.get("scoring_runtime") or {}
     if (not isinstance(requirements, dict) or set(requirements) - {"office", "office_render", "html_render", "research_sources"}
             or any(type(value) is not bool for value in requirements.values())
@@ -4001,6 +4013,7 @@ def run_rules_attempt(
         html_runtime=html_runtime,
         research_source_binding=research_binding,
         workspace_path_profile=manifest.get("runtime", {}).get("workspace_path_profile"),
+        workflow_test_python=workflow_test_python,
     )
     run_rules, grading_error_type = _import_grading_core()
     transcript_relative = manifest["paths"].get("transcript")
@@ -8000,6 +8013,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--timeout-seconds", type=float, default=120.0)
     run.add_argument("--playwright-browsers-path", type=Path)
     run.add_argument("--office-runtime-lock", type=Path)
+    run.add_argument("--workflow-test-python", type=Path)
 
     office = subparsers.add_parser("bootstrap-office")
     office.add_argument("--executable", required=True, type=Path)
@@ -8160,6 +8174,7 @@ def main(argv: list[str] | None = None) -> int:
                 timeout_seconds=args.timeout_seconds,
                 playwright_browsers_path=args.playwright_browsers_path,
                 office_runtime_lock_path=args.office_runtime_lock,
+                workflow_test_python=args.workflow_test_python,
             )
         elif args.command == 'prepare-rule-review':
             result=rule_review_runtime.prepare(sys.modules[__name__],attempt_root=args.attempt_root,

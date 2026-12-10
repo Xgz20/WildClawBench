@@ -22,6 +22,7 @@ from .utils.eval_provenance import _path_tree_sha256
 from .e2e.artifacts import inventory
 from . import report_layouts, report_observations, report_web, report_retries
 from . import comparison_validity
+from . import workflow_report
 
 SPEC = 'wildclawbench.unified-report-spec/v1'
 SNAPSHOT = 'wildclawbench.unified-report-snapshot/v1'
@@ -44,6 +45,7 @@ def describe():
             'presentation_sha256':file_sha256(Path(report_layouts.__file__)),
             'observation_adapter_sha256':file_sha256(Path(report_observations.__file__)),
             'web_adapter_sha256':file_sha256(Path(report_web.__file__)),
+            'workflow_adapter_sha256': file_sha256(Path(workflow_report.__file__)),
             'comparison_schema':comparison_validity.SCHEMA,
             'comparison_adapter_sha256':file_sha256(Path(comparison_validity.__file__)),
             'web_reference_sha256':file_sha256(Path(report_web.reader().__file__)),
@@ -387,7 +389,7 @@ def _row(source, item, core):
         if type(score) not in (int, float) or not math.isfinite(score) or not 0 <= score <= 1 or (not native_web and score != item['total_score']):
             raise ValueError('REPORT_SCORE_VALUE_MISMATCH')
         files.append(item['score_file'])
-        if not confirmed and scene=='general' and (definition['grading_type'] == 'automated' or receipt.get('scoring', {}).get('method') == 'rules'):
+        if not confirmed and scene in {'general', 'workflow'} and (definition['grading_type'] == 'automated' or receipt.get('scoring', {}).get('method') == 'rules'):
             judge = {'protocol': 'not-required', 'model': None, 'reasoning_effort': None}
     elif state not in {'unscored', 'evaluation_error'} or item.get('total_score') is not None:
         raise ValueError('REPORT_SCORE_STATE_INVALID')
@@ -457,6 +459,27 @@ def _row(source, item, core):
         'lineage': {**item.get('lineage', {}), 'source_kind': source['kind'], 'source_id': source['id'],
             'source_batch_id': source['id'].split('-s')[0], 'source_unit_id': source['id'],
             'score_operation_id': source['id'], 'contract_sha256': digest(definition), 'materials': material_hashes, 'files': files}}
+    if (source.get('dataset') or {}).get('id') == workflow_report.DATASET:
+        if native_ref := item.get('workflow_resource_metrics'):
+            native = document(native_ref, roots)
+            identity = native.get('identity') or {}
+            if identity.get('task_id') != item['task_id'] or identity.get('attempt_id') != item['execution_attempt_id']:
+                raise ValueError('REPORT_EXECUTION_RESOURCE_IDENTITY')
+            resource['agent_duration_seconds'] = core.metric_observation(native, 'agent_duration_seconds')
+        evidence = item.get('workflow_evidence') or {}
+        if receipt_ref := evidence.get('claude_receipt'):
+            row['workflow'] = workflow_report.claude_observation(document(receipt_ref, roots))
+        elif evidence.get('astudio_trajectories'):
+            trajectories = []
+            try:
+                for trace_ref in evidence['astudio_trajectories']:
+                    raw = content(trace_ref, roots)
+                    trajectories.append([json.loads(line) for line in raw.decode('utf-8-sig').splitlines() if line.strip()])
+                if all(isinstance(event, dict) for log in trajectories for event in log):
+                    row['workflow'] = workflow_report.astudio_observation(
+                        evidence.get('main_thread_id'), trajectories, complete=evidence.get('complete') is True)
+            except (UnicodeError, json.JSONDecodeError):
+                pass
     if 'retry_attempts' in item:
         if 'candidate_retry_limit' in item:
             row['candidate_retry_limit'] = item['candidate_retry_limit']
@@ -692,6 +715,8 @@ def build(snapshot):
     data['presentation']=presentation
     if retry_views:
         report_retries.add_overview(data, '总览')
+    if frozen['dataset']['id'] == workflow_report.DATASET:
+        workflow_report.add_tables(data)
     return data
 
 

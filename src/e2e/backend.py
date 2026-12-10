@@ -20,6 +20,7 @@ import zipfile
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate_chatgpt_gateway
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
+from .scenarios import workflow_warmup
 from .session_receipts import read_created_session, write_created_session
 from .trace import astudio_title_rollout, normalize_rollout, windows_equal
 from . import custom_models, execution_templates, preprocessing, windows_preprocess
@@ -295,6 +296,8 @@ class AStudioSandboxDriver:
                 self.unit["timeout_override"], preprocessing.budget(bound), self.failure_retention_seconds) > self.config.expire_ttl:
             raise E2EError("PLATFORM_TTL_TOO_SHORT_FOR_TIMEOUT: increase expire_ttl in AgentCube configuration")
         for name, value in self.task.get("requirements", {}).items():
+            if name == "warmup" and workflow_warmup(self.task, value):
+                continue
             if str(value).strip().casefold() not in {"", "none", "null", "n/a", "无", "{}", "[]"}:
                 raise E2EError("TASK_RUNTIME_REQUIREMENT_NEEDS_ADAPTER: " + name)
         definition = inside(self.batch, self.task["input_root"])
@@ -462,6 +465,14 @@ try {
         self._upload_workspace(sid, public)
         from . import windows_workspace
         windows_workspace.install(self, sid, powershell)
+        if workflow_warmup(self.task, self.task.get("requirements", {}).get("warmup", "")):
+            self.client.windows_execute(sid, powershell(
+                "$ErrorActionPreference='Stop';"
+                f"$python={windows_preprocess.PYTHON};"
+                "if(!(Test-Path -LiteralPath $python)){throw 'WF50_WINDOWS_PYTHON_UNAVAILABLE'};"
+                f"Set-Location -LiteralPath '{GUEST_WORKSPACE}';"
+                "& $python -I -X utf8 prepare.py; exit $LASTEXITCODE"
+            ), timeout=300)
         if self.product == "astudio" and not self.unit.get("custom_model") and self.unit["model"].casefold() in ASTUDIO_CATALOG_MODELS:
             mapping = read_astudio_native_model(self.client, sid, self.unit["model"])
             previous = self.store.get(self.key).get("native_builtin_model")
@@ -638,6 +649,15 @@ try {
                 failures.append({"file": name, "error": str(error)})
         _check_native_binding(self.staging, stage, changed, bound, failures)
         local, binding = bound[0]
+        if (self.product == "astudio" and str(identity.get("task_id", "")).startswith("wf50_")
+                and str((self.task.get("dataset") or {}).get("id", "")).startswith("wf50-")):
+            from .workflow_trace import capture
+            # Additional WF50 rollouts are bound by parent thread. A verified
+            # main turn can still be scored when resource observations are incomplete.
+            if observation := capture(local, [native_dir / name for name in filenames],
+                                      {row["file"] for row in background_titles}):
+                binding["workflow_capture"] = observation
+            return local, binding
         if len(changed) != 1:
             if not accept_background_titles:
                 raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")

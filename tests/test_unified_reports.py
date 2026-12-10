@@ -86,6 +86,29 @@ echo true
         self.assertEqual(data['rounds'][0]['total_score'], 0)
         self.assertEqual(data['presentation']['tables']['用例对比']['rows'][0], ['task1', 50, 50, 0])
 
+    def test_workflow_cross_harness_report_exports_in_all_formats(self):
+        from openpyxl import load_workbook
+
+        self.spec['name'] = 'Workflow 合成样本'
+        for source in self.sources:
+            source.update(scene='workflow', dataset={'id': 'wf50', 'release': 'wf50-platform-v1'})
+        receipt = self.root / 'workflow-run.json'
+        atomic_json(receipt, {'native_workflow_runs': [{'runId': 'run-1', 'agentCount': 2}],
+                              'workflow_token_usage': {'includes_all_agents': True, 'input_tokens': 7,
+                                                       'output_tokens': 3, 'total_tokens': 10}})
+        self.sources[0]['rows'][0]['workflow_evidence'] = {
+            'claude_receipt': {'path': str(receipt), 'sha256': file_sha256(receipt)},
+        }
+        output = self.root / 'workflow-report'
+        reports.generate(reports.prepare(self.spec), output)
+        report = json.loads((output / 'report.json').read_text())
+        self.assertIn('Workflow 指标', (output / 'report.md').read_text())
+        self.assertIn('Workflow 分类', (output / 'report.html').read_text())
+        workbook = load_workbook(output / 'report.xlsx', read_only=True)
+        self.addCleanup(workbook.close)
+        self.assertIn('Workflow 逐题', workbook.sheetnames)
+        self.assertEqual(report['presentation']['tables']['Workflow 指标']['rows'][0][-4:], [1, 7, 3, 10])
+
     def test_confirmed_failure_counts_as_zero_for_cli_and_e2e(self):
         from src import confirmed_candidate_failure
 
