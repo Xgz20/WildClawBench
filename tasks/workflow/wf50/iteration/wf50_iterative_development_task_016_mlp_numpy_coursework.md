@@ -42,9 +42,12 @@ dataset_report: {"category": "iterative_development", "category_name": "多模�
 ```python
 def grade(**kwargs) -> dict:
     from pathlib import Path
+    import os
     import runpy
     root=Path(kwargs.get("workspace_path") or "/tmp_workspace")
-    result=runpy.run_path(str(root/"gt/grader.py"))["grade"](workspace_path=str(root))
+    result=runpy.run_path(str(root/"gt/grader.py"))["grade"](workspace_path=str(root),
+        python_executable=os.environ.get("WCB_WF50_TEST_PYTHON"),
+        evidence_dir=os.environ.get("GENERAL_E2E_RULE_EVIDENCE_DIR"), emit_receipt=False)
     return {key:result[key] for key in ['part_errors', 'part_layers_batch_conv', 'part_layers_core', 'part_learning_rules', 'part_models', 'part_selu', 'part_optimisers', 'native_acceptance', 'overall_score']}
 ```
 

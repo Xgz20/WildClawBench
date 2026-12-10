@@ -35,9 +35,12 @@ dataset_report: {"category": "repository_generation", "category_name": "从需�
 ```python
 def grade(**kwargs) -> dict:
     from pathlib import Path
+    import os
     import runpy
     root=Path(kwargs.get("workspace_path") or "/tmp_workspace")
-    result=runpy.run_path(str(root/"gt/grader.py"))["grade"](workspace_path=str(root))
+    result=runpy.run_path(str(root/"gt/grader.py"))["grade"](workspace_path=str(root),
+        python_executable=os.environ.get("WCB_WF50_TEST_PYTHON"),
+        evidence_dir=os.environ.get("GENERAL_E2E_RULE_EVIDENCE_DIR"), emit_receipt=False)
     return {key:result[key] for key in ['test_pass_rate', 'overall_score']}
 ```
 
