@@ -94,6 +94,7 @@ echo true
             source.update(scene='workflow', dataset={'id': 'wf50', 'release': 'wf50-platform-v1'})
         receipt = self.root / 'workflow-run.json'
         atomic_json(receipt, {'native_workflow_runs': [{'runId': 'run-1', 'agentCount': 2}],
+                              'workflow_process_duration_seconds': 25.5,
                               'workflow_token_usage': {'includes_all_agents': True, 'input_tokens': 7,
                                                        'output_tokens': 3, 'total_tokens': 10}})
         self.sources[0]['rows'][0]['workflow_evidence'] = {
@@ -108,6 +109,7 @@ echo true
         self.addCleanup(workbook.close)
         self.assertIn('Workflow 逐题', workbook.sheetnames)
         self.assertEqual(report['presentation']['tables']['Workflow 指标']['rows'][0][-4:], [1, 7, 3, 10])
+        self.assertEqual(report['presentation']['tables']['Workflow 指标']['rows'][0][5:9], [1, 25.5, 25.5, 25.5])
 
     def test_confirmed_failure_counts_as_zero_for_cli_and_e2e(self):
         from src import confirmed_candidate_failure

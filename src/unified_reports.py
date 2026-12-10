@@ -468,7 +468,12 @@ def _row(source, item, core):
             resource['agent_duration_seconds'] = core.metric_observation(native, 'agent_duration_seconds')
         evidence = item.get('workflow_evidence') or {}
         if receipt_ref := evidence.get('claude_receipt'):
-            row['workflow'] = workflow_report.claude_observation(document(receipt_ref, roots))
+            native = document(receipt_ref, roots)
+            row['workflow'] = workflow_report.claude_observation(native)
+            if not resource['agent_duration_seconds']['complete']:
+                duration = native.get('workflow_process_duration_seconds')
+                if type(duration) in (int, float) and math.isfinite(duration) and duration >= 0:
+                    resource['agent_duration_seconds'] = observation(duration, '原执行 ClaudeCode 进程启动至退出')
         elif evidence.get('astudio_trajectories'):
             trajectories = []
             try:

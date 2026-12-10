@@ -881,6 +881,8 @@ PY"""
 
         elapsed = time.perf_counter() - start_time
         if returncode == 0:
+            if workflow:
+                write_execution_status(output_dir, workflow_process_duration_seconds=round(elapsed, 3))
             logger.info(
                 "[%s] ClaudeCode finished successfully, elapsed: %.2f seconds",
                 task_id,
@@ -987,7 +989,8 @@ PY"""
         # unrelated files inside the candidate repository cannot define counts.
         status = output_dir / "execution_status.json"
         try:
-            if json.loads(status.read_text(encoding="utf-8")).get("workflow_dataset") != "wf50":
+            execution = json.loads(status.read_text(encoding="utf-8"))
+            if execution.get("workflow_dataset") != "wf50":
                 return
             native = log_dest / "execution-result.json"
             if native.is_file():
@@ -1012,10 +1015,13 @@ PY"""
                         stream.seek(0)
                         receipt = native_receipt(stream)
             if isinstance(receipt, dict) and isinstance(receipt.get("native_workflow_runs"), list):
-                (output_dir / "execution-result.json").write_text(json.dumps({
+                frozen = {
                     key: receipt[key] for key in ("native_workflow_runs", "workflow_token_usage", "session_id")
                     if key in receipt
-                }, ensure_ascii=False), encoding="utf-8")
+                }
+                if "workflow_process_duration_seconds" in execution:
+                    frozen["workflow_process_duration_seconds"] = execution["workflow_process_duration_seconds"]
+                (output_dir / "execution-result.json").write_text(json.dumps(frozen, ensure_ascii=False), encoding="utf-8")
         except (OSError, UnicodeError, ValueError):
             return
 
