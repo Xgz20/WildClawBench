@@ -77,7 +77,14 @@ def _wcb_set_prompt(self, prompt):
         cursor += 1
     self._clipboard_write = hold_until_readback
     try:
-        _wcb_original_set_prompt(self, prompt)
+        try:
+            _wcb_original_set_prompt(self, prompt)
+        except DoubaoWorkAutomationError as error:
+            # The pinned controller only looks for the first 24 characters
+            # in UIA labels. That check can time out after all paste calls.
+            # Accept this case only if the full composer copy-back below agrees.
+            if str(error) != 'DoubaoWork prompt paste was not verified' or cursor != len(chunks):
+                raise
         if cursor != len(chunks):
             raise DoubaoWorkAutomationError('DOUBAOWORK_PROMPT_PASTE_SEQUENCE_INCOMPLETE')
         marker = 'wcb-copy-pending-' + uuid.uuid4().hex
