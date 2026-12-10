@@ -170,6 +170,7 @@ def test_doubao_native_reasoning_checks_readback_instead_of_click_success():
 
 @pytest.mark.parametrize(("driver_hash", "ui_hash"), [
     ("DRIVER_SHA", "UI_SHA"), ("DRIVER_20261203_SHA", "UI_20261205_SHA"),
+    ("DRIVER_20261203_SHA", "UI_20261210_SHA"),
 ])
 def test_doubao_runtime_preserves_exact_prompt_at_both_send_sites(monkeypatch, driver_hash, ui_hash):
     from src.e2e import doubao_runtime as runtime

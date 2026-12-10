@@ -4,13 +4,19 @@ from __future__ import annotations
 from datetime import datetime
 import io
 import json
+import os
 import re
 from pathlib import Path
 import shutil
 import sys
 import uuid
 
-from . import DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE, DEFAULT_EXECUTION_CONCURRENCY
+from . import (
+    DEFAULT_AGENTCUBE_TEMPLATE,
+    DEFAULT_CHATGPT_DESKTOP_TEMPLATE,
+    DEFAULT_EXECUTION_CONCURRENCY,
+    LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
+)
 from .artifacts import inventory, copy_stream_readonly, _protect, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .store import BatchStore, controller_lock
@@ -390,10 +396,17 @@ def normalize_plan(raw: dict) -> dict:
                 raise E2EError("WORKBUDDY_FULL_ACCESS_MUST_BE_BOOLEAN")
             unit["workbuddy_full_access"] = raw_unit["workbuddy_full_access"]
         elif unit["harness"] == "workbuddy" and unit["template"] in {
-                DEFAULT_AGENTCUBE_TEMPLATE, "winarena-pc-20261118-a"}:
+                DEFAULT_AGENTCUBE_TEMPLATE, LEGACY_DEFAULT_AGENTCUBE_TEMPLATE, "winarena-pc-20261118-a"}:
             unit["workbuddy_full_access"] = True
         if "template_binding" in raw_unit:
             unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"], unit["harness"])
+        elif (
+            unit["template"] == DEFAULT_AGENTCUBE_TEMPLATE
+            and unit["harness"] != "chatgpt-desktop"
+            and not os.environ.get("WCB_E2E_CAPABILITIES_FILE")
+        ):
+            from .controller_catalog import builtin_execution_binding
+            unit["template_binding"] = builtin_execution_binding(unit["harness"])
         if "custom_model" in raw_unit:
             unit["custom_model"] = custom_models.normalize(raw_unit["custom_model"], unit)
             unit["reasoning_effort"] = custom_models.reasoning_effort(unit)

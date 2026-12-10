@@ -1,0 +1,408 @@
+{
+  "schema": "wildclawbench.e2e-capabilities/v1",
+  "profiles": [
+    {
+      "id": "astudio-winarena-pc-20261210-a",
+      "models": [
+        {
+          "id": "auto",
+          "kind": "builtin",
+          "display_name": "Auto",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.5",
+          "kind": "builtin",
+          "display_name": "Spark-X2.5",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "glm-5.2",
+          "kind": "builtin",
+          "display_name": "GLM-5.2",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "kind": "builtin",
+          "display_name": "DeepSeek-V4-Pro",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "kind": "builtin",
+          "display_name": "DeepSeek-V4-Flash",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.6",
+          "kind": "builtin",
+          "display_name": "Spark-X2.6",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.6-lite",
+          "kind": "builtin",
+          "display_name": "Spark-X2.6-Lite",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.6-preview",
+          "kind": "builtin",
+          "display_name": "Spark-X2.6-Preview",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "glm-5.3",
+          "kind": "builtin",
+          "display_name": "GLM-5.3",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "glm-5.3-flash",
+          "kind": "builtin",
+          "display_name": "GLM-5.3-Flash",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "kind": "builtin",
+          "display_name": "DeepSeek-V4.1-Flash",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        }
+      ],
+      "backend": "agentcube",
+      "enabled": true,
+      "harness": "astronstudio",
+      "template": "winarena-pc-20261210-a",
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "display_name": "AStudio",
+      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "default_model": "auto",
+      "client_version": "3.7.1.255",
+      "desktop_runtime": {
+        "custom_model_reasoning_efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "reasoning_efforts": [
+        "none",
+        "high",
+        "max"
+      ],
+      "max_mode_supported": false,
+      "template_namespace": "agentcube-windows",
+      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "model_catalog_source": "windows-agent-arena-builtin",
+      "custom_models_supported": true,
+      "desktop_scoring_scenarios": [
+        "general",
+        "web"
+      ],
+      "allow_unlisted_builtin_models": true
+    },
+    {
+      "id": "doubaowork-winarena-pc-20261210-a",
+      "models": [
+        {
+          "id": "自动",
+          "kind": "builtin",
+          "display_name": "自动",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "豆包 2.1 Lite",
+          "kind": "builtin",
+          "display_name": "豆包 2.1 Lite",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "豆包 2.1 Pro",
+          "kind": "builtin",
+          "display_name": "豆包 2.1 Pro",
+          "reasoning_efforts": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "backend": "agentcube",
+      "enabled": true,
+      "harness": "doubaowork",
+      "template": "winarena-pc-20261210-a",
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "display_name": "DoubaoWork",
+      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "default_model": "自动",
+      "driver_sha256": "ee026dc05a6da7dbd6eb9b687f4f4c0af6e55b5045f08667f757dc108462a242",
+      "client_version": "2.36.15",
+      "reasoning_efforts": [
+        "none",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default_permission": "full access",
+      "template_namespace": "agentcube-windows",
+      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "model_catalog_source": "windows-agent-arena-native-tier",
+      "custom_models_supported": false,
+      "allow_unlisted_builtin_models": false
+    },
+    {
+      "id": "qwenwork-winarena-pc-20261210-a",
+      "models": [
+        {
+          "id": "标准",
+          "kind": "builtin",
+          "display_name": "标准",
+          "reasoning_efforts": [
+            "none"
+          ]
+        },
+        {
+          "id": "高级",
+          "kind": "builtin",
+          "display_name": "高级",
+          "reasoning_efforts": [
+            "none"
+          ]
+        },
+        {
+          "id": "Qwen3.8-Max",
+          "kind": "builtin",
+          "display_name": "Qwen3.8-Max",
+          "reasoning_efforts": [
+            "none"
+          ]
+        }
+      ],
+      "backend": "agentcube",
+      "enabled": true,
+      "harness": "qwenwork",
+      "template": "winarena-pc-20261210-a",
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "display_name": "QwenWork",
+      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "default_model": "高级",
+      "driver_sha256": "142430d9f7e0eb7c50a837e3d5659f93337005bd9ad606b0546151cc220da8d0",
+      "client_version": "1.5.0",
+      "reasoning_efforts": [
+        "none"
+      ],
+      "default_permission": "full access",
+      "template_namespace": "agentcube-windows",
+      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "model_catalog_source": "windows-agent-arena-native-tier",
+      "custom_models_supported": false,
+      "allow_unlisted_builtin_models": false
+    },
+    {
+      "id": "workbuddy-winarena-pc-20261210-a",
+      "models": [
+        {
+          "id": "Auto",
+          "kind": "builtin",
+          "display_name": "Auto"
+        },
+        {
+          "id": "Deepseek-V4-Pro",
+          "kind": "builtin",
+          "display_name": "Deepseek-V4-Pro"
+        },
+        {
+          "id": "DeepSeek-V4.1-Flash",
+          "kind": "builtin",
+          "display_name": "DeepSeek-V4.1-Flash"
+        },
+        {
+          "id": "GLM-5.1",
+          "kind": "builtin",
+          "display_name": "GLM-5.1"
+        },
+        {
+          "id": "GLM-5.2",
+          "kind": "builtin",
+          "display_name": "GLM-5.2"
+        },
+        {
+          "id": "GLM-5.3",
+          "kind": "builtin",
+          "display_name": "GLM-5.3"
+        },
+        {
+          "id": "GLM-5.3-Flash",
+          "kind": "builtin",
+          "display_name": "GLM-5.3-Flash"
+        },
+        {
+          "id": "GLM-5v-Turbo",
+          "kind": "builtin",
+          "display_name": "GLM-5v-Turbo"
+        },
+        {
+          "id": "Hy3",
+          "kind": "builtin",
+          "display_name": "Hy3"
+        },
+        {
+          "id": "Hy4",
+          "kind": "builtin",
+          "display_name": "Hy4"
+        },
+        {
+          "id": "Hy4 preview",
+          "kind": "builtin",
+          "display_name": "Hy4 preview"
+        },
+        {
+          "id": "Kimi-K2.6",
+          "kind": "builtin",
+          "display_name": "Kimi-K2.6"
+        },
+        {
+          "id": "Kimi-K2.7-Code",
+          "kind": "builtin",
+          "display_name": "Kimi-K2.7-Code"
+        },
+        {
+          "id": "Kimi-K2.8-Preview",
+          "kind": "builtin",
+          "display_name": "Kimi-K2.8-Preview"
+        },
+        {
+          "id": "Kimi-K3",
+          "kind": "builtin",
+          "display_name": "Kimi-K3"
+        },
+        {
+          "id": "Kimi-K3.1-Pro",
+          "kind": "builtin",
+          "display_name": "Kimi-K3.1-Pro"
+        },
+        {
+          "id": "MiniMax-M3",
+          "kind": "builtin",
+          "display_name": "MiniMax-M3"
+        },
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "kind": "builtin",
+          "display_name": "MiniMax-M3.1-Flash"
+        },
+        {
+          "id": "Space-Bunny",
+          "kind": "builtin",
+          "display_name": "Space-Bunny"
+        },
+        {
+          "id": "极致",
+          "kind": "builtin",
+          "display_name": "极致"
+        }
+      ],
+      "backend": "agentcube",
+      "enabled": true,
+      "harness": "workbuddy",
+      "template": "winarena-pc-20261210-a",
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "display_name": "WorkBuddy",
+      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "default_model": "GLM-5.3",
+      "client_version": "5.12.2",
+      "desktop_runtime": {
+        "workbuddy_regular_composer": true,
+        "workbuddy_permission_sha256": {
+          "ui_driver.py": "51d3a8c04a3cb0a4814ce10e8566717d0a64d7d1ac91c184c22c1883e76185d0",
+          "ui_automation.py": "fd16d76bf327ce8413a0a9b8c8fdeb9fb461ab913a1ba9cf1971a2b91ee0bef1"
+        },
+        "custom_model_reasoning_efforts": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      "reasoning_efforts": [
+        "none"
+      ],
+      "max_mode_supported": true,
+      "template_namespace": "agentcube-windows",
+      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "model_catalog_source": "windows-agent-arena-builtin",
+      "custom_models_supported": true,
+      "allow_unlisted_builtin_models": true
+    }
+  ]
+}

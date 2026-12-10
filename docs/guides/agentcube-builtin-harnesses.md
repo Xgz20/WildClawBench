@@ -2,7 +2,7 @@
 
 执行产品与内置模型候选来自 WindowsAgentArena 控制层。更新默认候选后可用 `tools/e2e-build/publish_controller_capabilities.py --controller-root /path/to/WindowsAgentArena --output /new/path/capabilities.json --template <template>` 发布新的只含非敏感元数据的能力文件，再配置 `WCB_E2E_CAPABILITIES_FILE`；输出文件已存在时拒绝覆盖。
 
-默认发布 AStudio、WorkBuddy 和 ChatGPT 的 AgentCube 能力。AStudio 模型候选来自默认模型 JSON，WorkBuddy 来自默认内置模型集合，ChatGPT 使用版本化的独立模板快照，记录源提交及摘要。AStudio 和 WorkBuddy 也允许透传其他产品内置模型标识并在实际菜单与原生轨迹中验证。ChatGPT 按快照列出的模型校验。目录中的候选需要与实际部署模板和账号权限核对。
+AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的默认执行模板是 `agentcube-windows/winarena-pc-20261210-a`。能力清单记录控制器提交与镜像摘要。ChatGPT 使用独立模板。AStudio 和 WorkBuddy 允许透传其他产品内置模型标识并在实际菜单与原生轨迹中验证。ChatGPT 按快照列出的模型校验。
 
 WorkBuddy 单元使用 `max_mode: true|false`，与 AStudio `reasoning_effort: none|high|max` 分开；框架先检查已部署控制层的请求字段，再下发开关。WorkBuddy 复用模板登录，AStudio 的运行时与登录注入只作用于 AStudio 驱动。
 
@@ -21,7 +21,7 @@ WorkBuddy 原件保留未裁剪项目 JSONL、控制层报告、诊断、终态 
 
 | 环境变量 | 执行器读取来源 |
 |---|---|
-| 未设置或空字符串 | `default_profiles()` 读取 `src/e2e/builtin_models.json` 和 `src/e2e/builtin_chatgpt_desktop.json`，发布三个客户端 |
+| 未设置或空字符串 | `default_profiles()` 优先发布 `src/e2e/builtin_execution_default.json` 的四个执行客户端，并加载 ChatGPT 和历史模板能力 |
 | 指向 JSON 文件 | 使用文件中的整个 `profiles` 数组 |
 | 指定的文件不存在或解析失败 | 返回错误 |
 
@@ -39,7 +39,7 @@ ChatGPT 的执行驱动及桌面评分流程已实现。默认 ChatGPT profile �
 默认权限为 `full access`。显式保存的模板和权限继续使用输入值。
 
 外部能力文件继续使用全量替换语义。部署新的默认能力后，留空
-`WCB_E2E_CAPABILITIES_FILE` 即可发布三个客户端。若配置了旧的外部文件，则仍由
+`WCB_E2E_CAPABILITIES_FILE` 即可使用内置默认能力。若配置了旧的外部文件，则仍由
 该文件决定可见客户端。发布其他 ChatGPT 模板的能力时，使用
 `chatgpt_desktop_profile()` 和发布工具的 `--chatgpt-desktop-template` 参数。
 工具携带该参数时输出包含三个客户端的完整文件，省略时输出 AStudio、WorkBuddy。

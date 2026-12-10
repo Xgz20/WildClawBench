@@ -6,16 +6,39 @@ import json
 from pathlib import Path
 import hashlib
 import subprocess
-from . import DEFAULT_AGENTCUBE_NAMESPACE, DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE
+from . import (
+    DEFAULT_AGENTCUBE_NAMESPACE,
+    DEFAULT_AGENTCUBE_TEMPLATE,
+    DEFAULT_CHATGPT_DESKTOP_TEMPLATE,
+    LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
+)
 from .common import E2EError
 
 CATALOG = Path(__file__).with_name("builtin_models.json")
 CHATGPT_PROFILE = Path(__file__).with_name("builtin_chatgpt_desktop.json")
 OFFICE_PROFILES = Path(__file__).with_name("builtin_windows_office.json")
+DEFAULT_EXECUTION_PROFILES = Path(__file__).with_name("builtin_execution_default.json")
 
 
 def builtin_catalog():
     return json.loads(CATALOG.read_text(encoding="utf-8"))
+
+
+def builtin_execution_profiles() -> list[dict]:
+    return json.loads(DEFAULT_EXECUTION_PROFILES.read_text(encoding="utf-8"))["profiles"]
+
+
+def builtin_execution_binding(harness: str) -> dict:
+    profile = next(row for row in builtin_execution_profiles() if row["harness"] == harness)
+    binding = {
+        "namespace": profile["template_namespace"],
+        "waa_revision": profile["controller_revision"],
+        "image_digest": profile["image_digest"],
+        "profile_id": profile["id"],
+    }
+    if "desktop_runtime" in profile:
+        binding["desktop_runtime"] = profile["desktop_runtime"]
+    return binding
 
 
 def controller_catalog(source: Path):
@@ -176,8 +199,9 @@ def chatgpt_desktop_profile(controller_root: Path, template: str, revision: str)
 def default_profiles(template=DEFAULT_AGENTCUBE_TEMPLATE):
     from . import custom_models
     catalog = builtin_catalog()
-    profiles = profiles_from_catalog(catalog, template)
-    if template == DEFAULT_AGENTCUBE_TEMPLATE:
+    base_template = LEGACY_DEFAULT_AGENTCUBE_TEMPLATE if template == DEFAULT_AGENTCUBE_TEMPLATE else template
+    profiles = profiles_from_catalog(catalog, base_template)
+    if base_template == LEGACY_DEFAULT_AGENTCUBE_TEMPLATE:
         for profile in profiles:
             profile["template_namespace"] = DEFAULT_AGENTCUBE_NAMESPACE
             profile["client_version"] = catalog["default_template_client_versions"][profile["harness"]]
@@ -191,6 +215,8 @@ def default_profiles(template=DEFAULT_AGENTCUBE_TEMPLATE):
                 custom_models_supported=True,
             )
             profiles.append(profile)
+    if template == DEFAULT_AGENTCUBE_TEMPLATE:
+        profiles = builtin_execution_profiles() + profiles
     desktop = json.loads(CHATGPT_PROFILE.read_text(encoding="utf-8"))
     if desktop["template"] != DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
         raise E2EError("CHATGPT_DEFAULT_TEMPLATE_MISMATCH")

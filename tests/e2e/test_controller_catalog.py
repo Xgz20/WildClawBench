@@ -1,7 +1,11 @@
 from pathlib import Path
 import json
 from unittest.mock import patch
-from src.e2e import DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE
+from src.e2e import (
+    DEFAULT_AGENTCUBE_TEMPLATE,
+    DEFAULT_CHATGPT_DESKTOP_TEMPLATE,
+    LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
+)
 from src.e2e.controller_catalog import builtin_catalog, chatgpt_desktop_profile, default_profiles
 from src.e2e.environment import runtime_status
 from src.e2e.preparation import normalize_plan
@@ -14,6 +18,11 @@ def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connecti
     assert {p["harness"] for p in profiles if p["template"] == DEFAULT_AGENTCUBE_TEMPLATE} == {
         "astronstudio", "workbuddy", "qwenwork", "doubaowork",
     }
+    for harness in ("astronstudio", "workbuddy", "qwenwork", "doubaowork"):
+        candidates = [profile for profile in profiles if profile["harness"] == harness]
+        assert candidates[0]["template"] == "winarena-pc-20261210-a"
+        assert candidates[0]["controller_revision"] == "aad64100f40f5fe7b0fe2680940e2ca2ce57267f"
+        assert any(p["template"] == LEGACY_DEFAULT_AGENTCUBE_TEMPLATE for p in candidates)
     desktop = next(p for p in profiles if p["harness"] == "chatgpt-desktop")
     assert desktop["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE
     assert desktop["template_namespace"] == "agentcube-windows"
@@ -36,6 +45,32 @@ def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connecti
     assert next(p for p in profiles if p["harness"] == "workbuddy")[
         "max_mode_supported"
     ]
+
+
+def test_execution_plan_defaults_pin_new_template_and_keep_explicit_legacy_binding(monkeypatch):
+    monkeypatch.delenv("WCB_E2E_CAPABILITIES_FILE", raising=False)
+    source = {
+        "selection": {"scenario": "general", "library_dataset": "general-regression"},
+        "units": [
+            {"harness": "astronstudio", "model": "auto"},
+            {"harness": "workbuddy", "model": "GLM-5.3"},
+            {"harness": "qwenwork", "model": "高级"},
+            {"harness": "doubaowork", "model": "自动"},
+            {"harness": "workbuddy", "model": "GLM-5.3", "template": LEGACY_DEFAULT_AGENTCUBE_TEMPLATE},
+        ],
+    }
+    *defaults, legacy = normalize_plan(source)["units"]
+    for unit in defaults:
+        assert unit["template"] == "winarena-pc-20261210-a"
+        assert unit["template_binding"]["namespace"] == "agentcube-windows"
+        assert unit["template_binding"]["image_digest"] == (
+            "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548"
+        )
+    assert defaults[1]["workbuddy_full_access"]
+    assert defaults[1]["template_binding"]["desktop_runtime"]["workbuddy_permission_sha256"]
+    assert defaults[3]["max_concurrency"] == 1
+    assert legacy["template"] == LEGACY_DEFAULT_AGENTCUBE_TEMPLATE and legacy["workbuddy_full_access"]
+    assert "template_binding" not in legacy
 
 
 def test_default_chatgpt_profile_is_independent_of_the_shared_template():
