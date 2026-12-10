@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 from src.agents.base import AgentExecution, AgentTaskSpec, BaseAgent
 from src.agents.claudecode.transcript import convert_claudecode_chat_to_openclaw_jsonl
+from src.agents.claudecode.workflow import native_receipt
 from src.utils.docker_utils import container_resource_args, run_warmup, setup_skills, snapshot_workspace_state
 from src.utils.endpoint_utils import normalize_openrouter_base_url_for_claudecode
 from src.utils.model_limits import resolve_maas_max_tokens
@@ -224,12 +225,14 @@ class ClaudeCodeAgent(BaseAgent):
             timeout_seconds=spec.timeout_seconds,
             image=self.image,
         )
-        if str(spec.task.get("task_id", "")).startswith("wf50_"):
+        workflow = str(spec.task.get("task_id", "")).startswith("wf50_")
+        workflow_options = {"workflow": True} if workflow else {}
+        if workflow:
             write_execution_status(spec.output_dir, workflow_dataset="wf50")
 
         try:
             write_execution_status(spec.output_dir, status="starting_container")
-            self._start_container(task_id, spec.workspace_path, spec.model)
+            self._start_container(task_id, spec.workspace_path, spec.model, **workflow_options)
             write_execution_status(
                 spec.output_dir,
                 status="container_started",
@@ -247,7 +250,7 @@ class ClaudeCodeAgent(BaseAgent):
             )
             write_execution_status(spec.output_dir, status="preparing_warmup")
             warmup = spec.task.get("warmup", "")
-            if str(spec.task.get("task_id", "")).startswith("wf50_") and warmup.strip() == "python -X utf8 prepare.py":
+            if workflow and warmup.strip() == "python -X utf8 prepare.py":
                 warmup = "cd /tmp_workspace && python3 -I -X utf8 prepare.py"
             run_warmup(task_id, warmup)
             write_execution_status(spec.output_dir, status="snapshotting_workspace")
@@ -261,6 +264,7 @@ class ClaudeCodeAgent(BaseAgent):
                 spec.timeout_seconds,
                 spec.output_dir,
                 thinking=spec.thinking,
+                **workflow_options,
             )
             elapsed_time = time.perf_counter() - start_time
             write_execution_status(
@@ -620,7 +624,7 @@ class ClaudeCodeAgent(BaseAgent):
         if r.returncode != 0:
             logger.warning("[%s] ClaudeCode log dir copy failed: %s", task_id, r.stderr.strip())
 
-    def _start_container(self, task_id: str, workspace_path: str, model: str = "") -> None:
+    def _start_container(self, task_id: str, workspace_path: str, model: str = "", *, workflow=False) -> None:
         proxy_http = os.environ.get("HTTP_PROXY_INNER", "")
         proxy_https = os.environ.get("HTTPS_PROXY_INNER", "")
         env_map = {
@@ -642,6 +646,9 @@ class ClaudeCodeAgent(BaseAgent):
             "HTTP_PROXY": proxy_http,
             "HTTPS_PROXY": proxy_https,
         }
+        if workflow:
+            for tier in ("HAIKU", "SONNET", "OPUS"):
+                env_map[f"ANTHROPIC_DEFAULT_{tier}_MODEL"] = model
         maas_max_tokens = resolve_maas_max_tokens(model, self.api_base_url)
         if maas_max_tokens is not None:
             # Claude Code exposes this setting for the Anthropic Messages
@@ -744,6 +751,8 @@ PY"""
         prompt: str,
         model: str,
         thinking: str | None = None,
+        *,
+        workflow=False,
     ) -> str:
         normalized_thinking = thinking.strip() if thinking else ""
         effort_arg = (
@@ -761,6 +770,7 @@ PY"""
             },
             ensure_ascii=False,
         )
+        workflow_settings = " --settings " + shlex.quote('{"enableWorkflows":true,"ultracode":true}') if workflow else ""
         official_command = (
             "mkdir -p /claude_code/log && "
             "cd /tmp_workspace && "
@@ -772,7 +782,7 @@ PY"""
             "--no-session-persistence --no-chrome "
             "--add-dir /tmp_workspace "
             f"--model {shlex.quote(model)}"
-            f"{effort_arg} "
+            f"{effort_arg}{workflow_settings} "
             f"-- {shlex.quote(prompt)}; }} "
             "| tee /claude_code/log/chat.json"
         )
@@ -784,6 +794,8 @@ PY"""
             f"{effort_arg} "
             f"-p {shlex.quote(prompt)}"
         )
+        if workflow:
+            return official_command
         return (
             "if command -v claude >/dev/null 2>&1; then "
             f"{official_command}; "
@@ -800,9 +812,11 @@ PY"""
         timeout_seconds: int,
         output_dir: Path,
         thinking: str | None = None,
+        *,
+        workflow=False,
     ) -> None:
         output_dir.mkdir(parents=True, exist_ok=True)
-        cmd = self._build_prompt_command(prompt, model, thinking=thinking)
+        cmd = self._build_prompt_command(prompt, model, thinking=thinking, workflow=workflow)
         full_cmd = ["docker", "exec", task_id, "/bin/bash", "-c", cmd]
         log_path = output_dir / "agent.log"
         progress_interval = self._progress_log_interval_seconds()
@@ -993,9 +1007,10 @@ PY"""
                             continue
                         if isinstance(event, dict) and event.get("type") == "result" and "native_workflow_runs" in event:
                             outputs.append(event)
-                if len(outputs) != 1:
-                    return
-                receipt = outputs[0]
+                    receipt = outputs[0] if len(outputs) == 1 else None
+                    if not outputs:
+                        stream.seek(0)
+                        receipt = native_receipt(stream)
             if isinstance(receipt, dict) and isinstance(receipt.get("native_workflow_runs"), list):
                 (output_dir / "execution-result.json").write_text(json.dumps({
                     key: receipt[key] for key in ("native_workflow_runs", "workflow_token_usage", "session_id")

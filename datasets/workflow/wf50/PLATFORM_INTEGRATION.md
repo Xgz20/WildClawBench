@@ -26,7 +26,7 @@
 
 在统一报告中选择相同冻结版本、相同题目范围的 CLI 和端到端单元。报告额外展示 Workflow 指标、分类、逐题三个表，输出 JSON、Markdown、HTML 和 Excel。质量均分以有效题目为分母，满分率为有效题目中取得 100 分的比例。样本覆盖与题库覆盖（有效题数 / 50）分列。耗时使用原生执行证据，P90 取最近秩。
 
-ClaudeCode 按原生 Workflow `runId` 去重并用 `workflow_agent` 节点核对计数。AStudio 从主会话递归归并 `parent_thread_id`，统计独立启动的子会话。Token 仅合计可验证地覆盖全部会话的用量，原生证据不足时标为「未核实」。
+ClaudeCode 的 WF50 执行启用原生 Workflow，并让主会话和子 Agent 的默认模型统一为执行单元选定的模型。ClaudeCode 2.1.330 通过 Anthropic Messages 接入 Spark-X2.6 的最小验证已确认原生 Workflow 和子 Agent 均可运行。框架从 ClaudeCode 的原生执行结果或 `stream-json` 事件按 `runId` 去重，并用 `workflow_agent` 节点核对计数。AStudio 从主会话递归归并 `parent_thread_id`，统计独立启动的子会话。Token 仅合计可验证地覆盖全部会话的用量，原生证据不足时标为「未核实」。
 
 [WF50 指标与计分方案](https://yf2ljykclb.xfchat.iflytek.com/docx/doxrzdiWtACdEPSf8OvaXQN1Zye?from=from_copylink)
 
@@ -34,4 +34,4 @@ ClaudeCode 按原生 Workflow `runId` 去重并用 `workflow_agent` 节点核对
 
 每个执行单元选第 25 题（仓库构建）、第 26 题（企业运营）、第 39 题（财务加权），各一轮，共六轮。已通过静态预检与端到端执行包准备，覆盖 CLI 规则评分协议与两类单元的合成报告导出。
 
-真实执行仍需两个可用的 Workflow 运行环境。本地 AStudio 默认模板 `winarena-pc-20261203-a` 的控制器目前只确认「日常」模式。ClaudeCode 还需要可用的 Harness 镜像、可用于 CLI 的 Spark-X2.6 模型配置及原生 Workflow 启用与回执方式。评分模板中的 WF50 锁定依赖仍需实机核对。
+本地 AStudio 默认模板 `winarena-pc-20261203-a` 的控制器目前只确认「日常」模式。ClaudeCode 已使用本地含同版 CLI 的容器验证接入，仍需在平台使用正式登记的 Harness 镜像完成验收。评分模板中的 WF50 锁定依赖仍需实机核对。
