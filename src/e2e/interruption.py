@@ -2,6 +2,7 @@
 import json
 from .common import E2EError, identifier, inside, utc_now
 from .rerun_intents import PREFIX, TERMINAL
+from .session_receipts import read_created_session
 from .store import BatchStore, controller_lock
 
 CAPABILITY = "execution-observer-interruption-v1"
@@ -20,7 +21,7 @@ def close_interrupted(root, interruption_id, *, request_id=None):
     with controller_lock(root, require_expired=True), controller_lock(root, "scoring-queue"):
         manifest = load_batch(root)
         store = BatchStore(root)
-        with store.transaction() as db:
+        with store.read_transaction() as db:
             prior = db.execute("SELECT value FROM metadata WHERE key=?", (receipt_key,)).fetchone()
             if prior:
                 receipt = json.loads(prior[0])
@@ -52,6 +53,15 @@ def close_interrupted(root, interruption_id, *, request_id=None):
             store.update(row["key"], "COMPLETED", error=None, finished_at=row.get("finished_at") or utc_now())
 
         affected = {row["key"]: row["attempt_id"] for row in rows}
+        created_sessions = {}
+        for row in rows:
+            try:
+                created = read_created_session(inside(root, row["execution_root"]), row)
+            except (E2EError, OSError, ValueError, KeyError):
+                # An unreadable receipt leaves creation unresolved for this round.
+                continue
+            if created:
+                created_sessions[row["attempt_id"]] = created
         changed = []
         with store.transaction() as db:
             for entry in db.execute("SELECT * FROM executions ORDER BY ordinal"):
@@ -66,6 +76,8 @@ def close_interrupted(root, interruption_id, *, request_id=None):
                 data.pop("rerun_request_id", None)
                 data.pop("selected_only_generation", None)
                 error = {"code": ERROR, "message": "执行观察器中断，轮次尚未派发" if queued else "执行观察器中断，需核验原沙箱"}
+                if not row.get("session_id"):
+                    data.update(created_sessions.get(row["attempt_id"], {}))
                 data.update(error=error, interruption_id=interruption_id, updated_at=utc_now())
                 db.execute("UPDATE executions SET phase=?,resource_held=?,data=? WHERE key=?",
                            (phase, held, json.dumps(data), key))

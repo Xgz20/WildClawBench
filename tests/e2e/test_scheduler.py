@@ -1,7 +1,9 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import time
@@ -11,6 +13,7 @@ from unittest.mock import Mock, patch
 from src.e2e.agentcube import AgentCubeConfig, PlatformError
 from src.e2e.common import E2EError, atomic_json
 from src.e2e.engine import _failure, cleanup_batch, run_batch, verify_ready
+from src.e2e.protocol import snapshot
 from src.e2e.store import BatchStore, refresh_controller_heartbeat
 from src.e2e.trace import normalize_rollout
 
@@ -103,17 +106,20 @@ class SchedulerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name) / "batch"
+        self._initialize_batch(task_count=10, capacity=3)
+
+    def _initialize_batch(self, *, task_count, capacity):
         self.root.mkdir()
         self.provider = Provider()
         tasks = [{"task_id": "t" + str(i), "prompt": "task " + str(i), "public_inventory": [],
-                  "prompt_sha256": hashlib.sha256(("task " + str(i)).encode()).hexdigest()} for i in range(10)]
+                  "prompt_sha256": hashlib.sha256(("task " + str(i)).encode()).hexdigest()} for i in range(task_count)]
         unit = {"unit_id": "unit", "harness": "astronstudio", "backend": "agentcube", "model": "spark-x2.6",
-                "reasoning_effort": "high", "max_concurrency": 3, "template": "winarena-pc-20261104-a", "task_ids": [t["task_id"] for t in tasks]}
-        self.manifest = {"schema": "wildclawbench.sandbox-batch/v1", "plan": {"batch_id": "batch", "execution_concurrency": 3},
+                "reasoning_effort": "high", "max_concurrency": capacity, "template": "winarena-pc-20261104-a", "task_ids": [t["task_id"] for t in tasks]}
+        self.manifest = {"schema": "wildclawbench.sandbox-batch/v1", "plan": {"batch_id": self.root.name, "execution_concurrency": capacity},
                          "units": [unit], "tasks": tasks}
         atomic_json(self.root / "batch.json", self.manifest)
         items = [{"key": f"unit/run-0001/t{i}", "unit_id": "unit", "run_index": 1, "task_id": "t" + str(i),
-                  "attempt_id": "exec-" + str(i), "execution_root": f"units/unit/runs/run-0001/tasks/t{i}/executions/exec-{i}"} for i in range(10)]
+                  "attempt_id": "exec-" + str(i), "execution_root": f"units/unit/runs/run-0001/tasks/t{i}/executions/exec-{i}"} for i in range(task_count)]
         BatchStore(self.root).initialize(self.manifest, items)
         self.config = AgentCubeConfig(user_id="test", auth_token="not-a-real-credential")
 
@@ -228,6 +234,50 @@ class SchedulerTests(unittest.TestCase):
         resumed = run_batch(self.root, self.config, driver_factory=self.factory)
         self.assertEqual(resumed["status"], "COMPLETED")
         self.assertEqual(len(self.provider.calls), 10)
+
+    def test_fifteen_concurrent_workers_with_status_polling_and_busy_event_export(self):
+        self.root = Path(self.temp.name) / "batch-fifteen"
+        self._initialize_batch(task_count=15, capacity=15)
+        workers = threading.Barrier(15, timeout=10)
+        stop = threading.Event()
+        polled = []
+        delivered = []
+        export = BatchStore.export_events
+        busy_at_first_export = True
+
+        class Driver(FakeDriver):
+            def execute(self):
+                workers.wait()
+                return super().execute()
+
+        def poll_status():
+            while not stop.wait(0.002):
+                polled.append(snapshot(self.root)["counts"])
+
+        def export_with_contention(store):
+            nonlocal busy_at_first_export
+            if busy_at_first_export:
+                busy_at_first_export = False
+                error = sqlite3.OperationalError("database is locked")
+                error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+                raise error
+            return export(store)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            polling = pool.submit(poll_status)
+            try:
+                with patch.object(BatchStore, "export_events", export_with_contention):
+                    result = run_batch(self.root, self.config, progress=delivered.append,
+                        driver_factory=lambda **kw: Driver(**kw, provider=self.provider))
+            finally:
+                stop.set()
+            polling.result(timeout=10)
+        self.assertTrue(polled)
+        self.assertEqual(result["phase_counts"], {"COMPLETED": 15})
+        self.assertEqual(result["resource_held"], 0)
+        self.assertEqual(len(set(self.provider.calls)), 15)
+        sequences = [event["sequence"] for event in delivered]
+        self.assertEqual(sequences, [event["sequence"] for event in BatchStore(self.root).events()])
 
     def test_executor_renews_heartbeat_while_preserving_remote_job_identity(self):
         with patch("src.e2e.engine.HEARTBEAT_INTERVAL_SECONDS", 0), patch(

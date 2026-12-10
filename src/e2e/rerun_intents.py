@@ -121,7 +121,13 @@ def allowed_while_paused(row, dispatch):
 
 
 def apply_waiting(store, revision, busy_keys, control, only_request=None):
+    with store.read_transaction() as db:
+        records = db.execute("SELECT value FROM metadata WHERE key LIKE ?", (PREFIX + "%",)).fetchall()
+        if not any(info["state"] == "waiting" for record in records
+                   for info in json.loads(record[0])["rounds"].values()):
+            return
     with store.transaction() as db:
+        retentions = store._retentions_by_attempt(db)
         for record in db.execute(
             "SELECT key,value FROM metadata WHERE key LIKE ? ORDER BY rowid",
             (PREFIX + "%",),
@@ -152,7 +158,7 @@ def apply_waiting(store, revision, busy_keys, control, only_request=None):
                     raw = db.execute(
                         "SELECT * FROM executions WHERE key=?", (key,)
                     ).fetchone()
-                    row = store._with_retention(db, store._row(raw))
+                    row = store._with_retention(store._row(raw), retentions)
                     if row["attempt_id"] != req["expected_attempts"][key]:
                         info.update(state="skipped", reason="version_changed")
                     elif (
@@ -217,7 +223,7 @@ def apply_waiting(store, revision, busy_keys, control, only_request=None):
 
 
 def concurrency(store, request_id, initial):
-    with store.transaction() as db:
+    with store.read_transaction() as db:
         record = db.execute("SELECT value FROM metadata WHERE key=?", (PREFIX + request_id,)).fetchone()
         if not record:
             raise E2EError("RERUN_REQUEST_UNKNOWN")
@@ -225,7 +231,7 @@ def concurrency(store, request_id, initial):
 
 
 def status(store, request_id):
-    with store.transaction() as db:
+    with store.read_transaction() as db:
         record = db.execute(
             "SELECT value FROM metadata WHERE key=?", (PREFIX + request_id,)
         ).fetchone()

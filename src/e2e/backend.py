@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import sqlite3
 import time
 import uuid
 import zipfile
@@ -19,6 +20,7 @@ import zipfile
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate_chatgpt_gateway
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
+from .session_receipts import read_created_session, write_created_session
 from .trace import astudio_title_rollout, normalize_rollout, windows_equal
 from . import custom_models, execution_templates, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
@@ -28,6 +30,12 @@ WGUI = "/opt/wgui-venv/bin/python -m controller.cli.main"
 GUEST_WORKSPACE = WINDOWS_ROOT
 NATIVE_ROOT = r"C:\Users\Docker\AppData\Local\Programs\AStudio Data\acode-home-overlay\sessions"
 ASTUDIO_CATALOG_MODELS = {"spark-x2.6-preview", "glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash"}
+
+
+class SessionStateWriteError(PlatformError):
+    def __init__(self, created):
+        super().__init__("SESSION_CREATION_STATE_WRITE_FAILED", uncertain=True)
+        self.created = created
 
 
 def _check_native_binding(staging, stage, changed, bound, failures):
@@ -650,6 +658,31 @@ try {
     def _task_run_command(self) -> str:
         return WGUI + " task run --request /run/wgui/run-request.json --output /logs/artifacts/run"
 
+    def _ensure_session(self, row, runtime):
+        if row.get("session_id"):
+            return row["session_id"]
+        try:
+            created = read_created_session(self.root, row)
+        except (E2EError, OSError, ValueError, KeyError) as error:
+            raise PlatformError("SESSION_CREATION_RECEIPT_UNVERIFIABLE", uncertain=True) from error
+        if created is None:
+            if row["phase"] not in {"PENDING", "RESERVED"}:
+                raise PlatformError("SESSION_CREATION_UNRESOLVED", uncertain=True)
+            row = self._phase("CREATING", resource_held=True, runtime=runtime, creation_intent_at=utc_now())
+            created = {"session_id": self.client.create_session(), "created_at": utc_now()}
+            try:
+                write_created_session(self.root, row, created)
+            except FileExistsError as error:
+                raise PlatformError("SESSION_CREATION_RECEIPT_CONFLICT", uncertain=True) from error
+            except OSError:
+                # The state store can still record the response if the sidecar write failed.
+                pass
+        try:
+            self._phase("PREPARING", **created)
+        except (sqlite3.Error, OSError) as error:
+            raise SessionStateWriteError(created) from error
+        return created["session_id"]
+
     def execute(self) -> dict:
         from . import windows_workspace
         self.preflight()
@@ -659,13 +692,7 @@ try {
         runtime = self.config.public()
         if row.get("runtime") and row["runtime"] != runtime:
             raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
-        sid = row.get("session_id")
-        if sid is None:
-            if row["phase"] not in {"PENDING", "RESERVED"}:
-                raise PlatformError("SESSION_CREATION_UNRESOLVED", uncertain=True)
-            self._phase("CREATING", resource_held=True, runtime=runtime, creation_intent_at=utc_now())
-            sid = self.client.create_session()
-            self._phase("PREPARING", session_id=sid, created_at=utc_now())
+        sid = self._ensure_session(row, runtime)
         if not self.store.get(self.key).get("dispatch_armed_at"):
             self._health(sid)
             from . import workspace_environment

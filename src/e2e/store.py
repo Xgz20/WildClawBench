@@ -8,12 +8,31 @@ import os
 from pathlib import Path
 import socket
 import sqlite3
+import time
 import uuid
 
 from .common import E2EError, atomic_json, digest, read_json, utc_now
 
 
 CONTROLLER_LEASE_SECONDS = 120
+SQLITE_WRITE_TIMEOUT = 5
+SQLITE_WRITE_ATTEMPTS = 6
+
+
+def is_sqlite_busy(error):
+    code = getattr(error, "sqlite_errorcode", None)
+    return (isinstance(error, sqlite3.OperationalError) and code is not None
+            and (code & 0xFF) in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
+
+
+def _retry_write(action):
+    for attempt in range(SQLITE_WRITE_ATTEMPTS):
+        try:
+            return action()
+        except sqlite3.OperationalError as error:
+            if not is_sqlite_busy(error) or attempt + 1 == SQLITE_WRITE_ATTEMPTS:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def _lease_times():
@@ -93,16 +112,30 @@ class BatchStore:
     @contextmanager
     def transaction(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.path, timeout=30)
+        connection = sqlite3.connect(self.path, timeout=SQLITE_WRITE_TIMEOUT)
         connection.row_factory = sqlite3.Row
         try:
             connection.execute("PRAGMA foreign_keys=ON")
-            connection.execute("BEGIN IMMEDIATE")
+            _retry_write(lambda: connection.execute("BEGIN IMMEDIATE"))
             yield connection
-            connection.commit()
+            # Retry the commit boundary without replaying the transaction body.
+            _retry_write(connection.commit)
         except BaseException:
             connection.rollback()
             raise
+        finally:
+            connection.close()
+
+    @contextmanager
+    def read_transaction(self):
+        # Open an existing file with query-only SQL so SQLite can still recover
+        # a hot rollback journal left by an interrupted writer.
+        connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True, timeout=30)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA query_only=ON")
+            connection.execute("BEGIN")
+            yield connection
         finally:
             connection.close()
 
@@ -124,8 +157,9 @@ class BatchStore:
                     item["key"], item["unit_id"], item["run_index"], item["task_id"], order, json.dumps(item)))
 
     def rows(self) -> list[dict]:
-        with self.transaction() as db:
-            return [self._with_retention(db, self._row(row)) for row in db.execute("SELECT * FROM executions ORDER BY ordinal")]
+        with self.read_transaction() as db:
+            retentions = self._retentions_by_attempt(db)
+            return [self._with_retention(self._row(row), retentions) for row in db.execute("SELECT * FROM executions ORDER BY ordinal")]
 
     @staticmethod
     def _retentions(db):
@@ -134,13 +168,17 @@ class BatchStore:
         return [json.loads(row[0]) for row in db.execute("SELECT data FROM retained_sandboxes ORDER BY rowid")]
 
     def retentions(self):
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             return self._retentions(db)
 
     @classmethod
-    def _with_retention(cls, db, row):
+    def _retentions_by_attempt(cls, db):
+        return {item["attempt_id"]: item for item in cls._retentions(db)}
+
+    @staticmethod
+    def _with_retention(row, retentions):
         from .retention import public_record
-        value = next((item for item in cls._retentions(db) if item["attempt_id"] == row.get("attempt_id")), None)
+        value = retentions.get(row.get("attempt_id"))
         if value:
             row = {**row, "sandbox_retention": public_record(value)}
             if value["status"] == "released":
@@ -184,15 +222,15 @@ class BatchStore:
         return {**json.loads(row["data"]), "phase": row["phase"], "resource_held": bool(row["resource_held"])}
 
     def get(self, key: str) -> dict:
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             row = db.execute("SELECT * FROM executions WHERE key=?", (key,)).fetchone()
             if row is None:
                 raise E2EError("EXECUTION_KEY_UNKNOWN")
-            return self._with_retention(db, self._row(row))
+            return self._with_retention(self._row(row), self._retentions_by_attempt(db))
 
     def versions(self, key: str | None = None) -> list[dict]:
         """Return immutable attempts without changing the active execution set."""
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             current = [self._row(row) for row in db.execute("SELECT * FROM executions ORDER BY ordinal")]
             if key is not None and key not in {row["key"] for row in current}:
                 raise E2EError("EXECUTION_KEY_UNKNOWN")
@@ -200,15 +238,16 @@ class BatchStore:
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_history'").fetchone():
                 query = "SELECT data FROM execution_history" + (" WHERE key=?" if key is not None else "") + " ORDER BY version"
                 history = [json.loads(row[0]) for row in db.execute(query, (key,) if key is not None else ())]
-            history = [self._with_retention(db, row) for row in history]
-            current = [self._with_retention(db, row) for row in current]
+            retentions = self._retentions_by_attempt(db)
+            history = [self._with_retention(row, retentions) for row in history]
+            current = [self._with_retention(row, retentions) for row in current]
         active = {row["key"]: row["attempt_id"] for row in current}
         return [{**row, "execution_version": row.get("execution_version", 1),
                  "is_final": active.get(row["key"]) == row["attempt_id"]}
                 for row in [*history, *current] if key is None or row["key"] == key]
 
     def history_summary(self):
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_history'").fetchone():
                 return {}
             records = db.execute("""SELECT key, COUNT(*),
@@ -220,7 +259,7 @@ class BatchStore:
         return {key: count for key, (count, _) in self.history_summary().items()}
 
     def scoring_for_version(self, key, attempt_id):
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             active = db.execute("SELECT data FROM executions WHERE key=?", (key,)).fetchone()
             if active and json.loads(active[0])["attempt_id"] == attempt_id:
                 score = db.execute("SELECT data FROM scoring WHERE key=?", (key,)).fetchone()
@@ -293,7 +332,8 @@ class BatchStore:
                     raise E2EError("RERUN_REQUEST_SUPERSEDED")
                 return {**receipt, "reused": True}
             from .retention import execution_held
-            rows = [self._with_retention(db, row) for row in rows]
+            retentions = self._retentions_by_attempt(db)
+            rows = [self._with_retention(row, retentions) for row in rows]
             if any(execution_held(row) or row["phase"] not in {"COMPLETED", "FAILED", "CANCELLED", "NEEDS_ATTENTION"} for row in rows):
                 raise E2EError("RERUN_REQUIRES_RELEASED_EXECUTIONS")
             if "execution_keys" in request:
@@ -418,7 +458,7 @@ class BatchStore:
                            (utc_now(), kind, item["key"], json.dumps(payload)))
 
     def scoring_rows(self) -> list[dict]:
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             return [{**json.loads(row["data"]), "key": row["key"], "phase": row["phase"]}
                     for row in db.execute("SELECT * FROM scoring ORDER BY rowid")]
 
@@ -436,7 +476,7 @@ class BatchStore:
             db.execute("INSERT OR REPLACE INTO metadata VALUES ('pipeline_owner_lease',?)", (json.dumps(lease),))
 
     def check_claim_owner(self, key: str, claim_id: str, owner: str):
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             row = db.execute("SELECT data FROM scoring WHERE key=?", (key,)).fetchone()
             data = json.loads(row[0]) if row else {}
             if data.get("claim_id") != claim_id or data.get("owner") != owner:
@@ -498,7 +538,7 @@ class BatchStore:
             db.execute("UPDATE scoring SET phase=?,data=? WHERE key=?", (phase, json.dumps(data), key))
 
     def events(self, after: int = 0) -> list[dict]:
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             return [{"sequence": r["sequence"], "at": r["at"], "type": r["kind"], "key": r["item_key"],
                      "details": json.loads(r["data"])} for r in db.execute("SELECT * FROM events WHERE sequence>? ORDER BY sequence", (after,))]
 
@@ -508,6 +548,7 @@ class BatchStore:
         temporary = target.with_name(".events-" + uuid.uuid4().hex + ".tmp")
         temporary.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
         temporary.replace(target)
+        return rows
 
     def summary(self) -> dict:
         from .retention import execution_held, public_record, HELD_STATES
@@ -517,7 +558,7 @@ class BatchStore:
             counts[row["phase"]] = counts.get(row["phase"], 0) + 1
         owner_path = self.root / "control/execution-owner.json"
         execution_owner = read_json(owner_path) if owner_path.exists() else None
-        with self.transaction() as db:
+        with self.read_transaction() as db:
             metadata = dict(db.execute("SELECT key,value FROM metadata WHERE key IN ('pipeline_owner','pipeline_owner_lease')"))
         pipeline_owner = json.loads(metadata["pipeline_owner_lease"]) if metadata.get("pipeline_owner_lease") else (
             {"owner": metadata["pipeline_owner"]} if metadata.get("pipeline_owner") else None)

@@ -121,7 +121,8 @@ def register_recovery(root: Path, request: dict):
             if receipt["request_sha256"] != digest(request):
                 raise E2EError("RECOVERY_REQUEST_CONFLICT")
             return receipt
-        rows = [store._with_retention(db, store._row(row)) for row in
+        retentions = store._retentions_by_attempt(db)
+        rows = [store._with_retention(store._row(row), retentions) for row in
                 db.execute("SELECT * FROM executions ORDER BY ordinal")]
         if digest(_basis(root, manifest, rows)) != request.get("basis_sha256"):
             raise E2EError("RECOVERY_EXECUTION_STATE_DRIFT")
@@ -144,7 +145,7 @@ def register_recovery(root: Path, request: dict):
         if retry_keys:
             selected = [row for row in rows if row['key'] in retry_keys]
             attempts = store._replace_attempts(db, selected, request['recovery_id'], target, preserve_runtime=True)
-            rows = [store._with_retention(db, store._row(row)) for row in
+            rows = [store._with_retention(store._row(row), retentions) for row in
                     db.execute('SELECT * FROM executions ORDER BY ordinal')]
         resumed = []
         for row in rows:

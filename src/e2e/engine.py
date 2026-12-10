@@ -7,15 +7,16 @@ from pathlib import Path
 import re
 import os
 import shutil
+import sqlite3
 import threading
 import time
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from .artifacts import execution_source, seal_execution, verify_backup, verify_execution
-from .backend import DRIVERS, ObservationPaused
+from .backend import DRIVERS, ObservationPaused, SessionStateWriteError
 from . import doubao_serial
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
-from .store import BatchStore, controller_lock, refresh_controller_heartbeat
+from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
 from .trace import resource_metrics, write_trace
 from .retention import execution_held, retained, preserve_failure, reap
 
@@ -28,7 +29,9 @@ def _error_record(error):
     value = {"code": type(error).__name__, "message": str(error)}
     if str(error) == 'EXECUTION_RUNTIME_CONFIGURATION_DRIFT':
         value['fault_scope'] = 'batch'
-    if isinstance(error, PlatformError):
+    if is_sqlite_busy(error) or isinstance(error, SessionStateWriteError):
+        value["fault_domain"] = "execution_store"
+    elif isinstance(error, PlatformError):
         value["fault_domain"] = "agentcube"
         if error.platform_code:
             value["platform_code"] = error.platform_code
@@ -42,7 +45,7 @@ def load_batch(root: Path) -> dict:
     manifest = read_json(root / "batch.json")
     if manifest.get("schema") != "wildclawbench.sandbox-batch/v1" or manifest["plan"]["batch_id"] != root.name:
         raise E2EError("BATCH_IDENTITY_INVALID")
-    with BatchStore(root).transaction() as db:
+    with BatchStore(root).read_transaction() as db:
         row = db.execute("SELECT value FROM metadata WHERE key='plan_sha256'").fetchone()
     if row is None or row[0] != digest(manifest):
         raise E2EError("BATCH_MANIFEST_DRIFT")
@@ -258,15 +261,17 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
                 cleanup = {"confirmed": False, "error": str(error)}
         store.update(item["key"], "COMPLETED", resource_held=bool(row.get("resource_held") and not (cleanup or {}).get("confirmed")),
                      cleanup=cleanup, error=None, observer_paused=False, finished_at=utc_now())
-    except (ObservationPaused, PlatformError) as error:
+    except (ObservationPaused, PlatformError, sqlite3.OperationalError) as error:
         row = store.get(item["key"])
+        created = error.created if isinstance(error, SessionStateWriteError) else {}
         uncertain = (isinstance(error, ObservationPaused) or getattr(error, "uncertain", False)
+                     or (is_sqlite_busy(error) and bool(row.get("creation_intent_at")))
                      or bool(row.get("dispatch_armed_at")) or row.get("report", {}).get("status") == "completed")
         if uncertain:
             phase = "NEEDS_ATTENTION" if row.get("creation_intent_at") else "PENDING"
             store.update(item["key"], phase, resource_held=row["resource_held"] if row.get("creation_intent_at") else False,
                          error=_error_record(error),
-                         observer_paused=isinstance(error, ObservationPaused))
+                         observer_paused=isinstance(error, ObservationPaused), **created)
         else:
             _failure(root, store, item, driver, error)
     except Exception as error:
@@ -284,8 +289,10 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
         else:
             _failure(root, store, item, driver, error)
     finally:
-        _reconcile_attention_resource(store, item['key'], driver)
-        driver.client.close()
+        try:
+            _reconcile_attention_resource(store, item['key'], driver)
+        finally:
+            driver.client.close()
 
 
 def _reconcile_attention_resource(store, key, driver):
@@ -454,6 +461,22 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
         futures = {}
         cursor = 0
         interrupted = False
+
+        def publish_progress():
+            nonlocal cursor
+            try:
+                events = store.export_events()
+            except sqlite3.OperationalError as error:
+                if not is_sqlite_busy(error):
+                    raise
+                # The next poll can read from the last delivered cursor.
+                return
+            if progress:
+                for event in events:
+                    if event["sequence"] > cursor:
+                        progress(event)
+                        cursor = event["sequence"]
+
         with ThreadPoolExecutor(max_workers=capacity) as pool:
             while True:
                 try:
@@ -528,11 +551,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     for future in done:
                         future.result()
                         futures.pop(future)
-                    store.export_events()
-                    if progress:
-                        for event in store.events(cursor):
-                            progress(event)
-                            cursor = event["sequence"]
+                    publish_progress()
                 except KeyboardInterrupt:
                     interrupted = True
                     stop.set()
@@ -543,7 +562,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                            for row in summary["executions"]) else "FAILED" if summary["phase_counts"].get("FAILED")
                        else "COMPLETED" if all(row["phase"] == "COMPLETED" for row in summary["executions"]) else "PENDING")
         atomic_json(root / "batch-summary.json", summary)
-        store.export_events()
+        publish_progress()
         return summary
 
 
