@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from src.agents.base import AgentExecution, AgentTaskSpec, BaseAgent
 from src.agents.claudecode.transcript import convert_claudecode_chat_to_openclaw_jsonl
 from src.agents.claudecode.workflow import native_receipt
+from src.execution_evidence import is_wf50_task
 from src.utils.docker_utils import container_resource_args, run_warmup, setup_skills, snapshot_workspace_state
 from src.utils.endpoint_utils import normalize_openrouter_base_url_for_claudecode
 from src.utils.model_limits import resolve_maas_max_tokens
@@ -225,7 +226,7 @@ class ClaudeCodeAgent(BaseAgent):
             timeout_seconds=spec.timeout_seconds,
             image=self.image,
         )
-        workflow = str(spec.task.get("task_id", "")).startswith("wf50_")
+        workflow = is_wf50_task(spec.task)
         workflow_options = {"workflow": True} if workflow else {}
         if workflow:
             write_execution_status(spec.output_dir, workflow_dataset="wf50")

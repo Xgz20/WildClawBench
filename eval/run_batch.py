@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import hashlib
 import math
 import os
 import re
@@ -38,7 +37,7 @@ from src.utils.endpoint_utils import (
     normalize_openrouter_base_url_for_openclaw,
 )
 from src.utils.task_parser import parse_task_md
-from src.wildclawbench_workspace import PROFILE as WORKSPACE_PATH_PROFILE, environment_note, rewrite_root
+from src.wildclawbench_workspace import environment_note, rewrite_root
 from src.utils.docker_utils import (
     remove_container,
     close_proc_log,
@@ -1292,9 +1291,9 @@ def run_single_task(
     """
     task_id_ori     = task["task_id"]
     workspace_path  = task["workspace_path"]
-    from src.wildclawbench_workspace import render_execution_prompt
-    prompt, adaptation = render_execution_prompt(task["prompt"], 'linux', workspace=TMP_WORKSPACE)
-    prompt_mapping = {}
+    from src.execution_evidence import render_cli_execution_prompt
+    prompt, prompt_metadata = render_cli_execution_prompt(
+        task, workspace=TMP_WORKSPACE, thinking=thinking, claudecode=isinstance(backend, ClaudeCodeAgent))
     if TIMEOUT_OVERRIDE is not None:
         timeout_seconds = TIMEOUT_OVERRIDE
     else:
@@ -1304,10 +1303,6 @@ def run_single_task(
     # the task and is not added to fresh CLI executions. Harness-owned system
     # prompts remain the product's own behavior; budgets are enforced outside
     # the task text and are retained in execution_status.json.
-    from src.execution_evidence import cli_execution_instructions
-    system_prompt = cli_execution_instructions(task)
-    prompt = system_prompt + prompt
-
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
     run_id = uuid.uuid4().hex[:6]
     _m = re.match(r"(\d+)_.*?(task_\d+)", task_id_ori)
@@ -1321,15 +1316,8 @@ def run_single_task(
     output_dir.mkdir(parents=True, exist_ok=True)
     # Freeze the exact execution input separately from the canonical task.
     (output_dir / "effective-prompt.md").write_text(prompt, encoding="utf-8")
-    (output_dir / "prompt.json").write_text(json.dumps({
-        "profile": WORKSPACE_PATH_PROFILE, "platform": "linux", "workspace": TMP_WORKSPACE,
-        "mapping": prompt_mapping,
-        "adaptation": adaptation,
-        "tested_reasoning_effort_requested": thinking,
-        "execution_instructions_sha256": hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
-        "base_prompt_sha256": hashlib.sha256(task["prompt"].encode("utf-8")).hexdigest(),
-        "effective_prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "prompt.json").write_text(
+        json.dumps(prompt_metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     provenance = _task_provenance_or_unavailable(task)
     try:
         write_provenance_file(output_dir / "provenance.json", provenance)
