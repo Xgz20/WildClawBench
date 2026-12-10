@@ -11,14 +11,16 @@ from src.e2e.agentcube import AgentCubeConfig
     {"status": "graded", "scores": {"overall_score": .9, "crosscheck": 0}},
     {"status": "evaluation_error", "error": "WF50_WINDOWS_CASE_RUNTIME_MISSING"},
 ])
-def test_workflow_cli_scoring_uses_windows_result_and_releases_vm(monkeypatch, tmp_path, receipt):
+@pytest.mark.parametrize("enveloped", [False, True])
+def test_workflow_cli_scoring_uses_windows_result_and_releases_vm(monkeypatch, tmp_path, receipt, enveloped):
     source = tmp_path / "source"
     private = source / "workspace/gt"
     private.mkdir(parents=True)
     (private / "run_tests.py").write_text("# fixture")
     client = Mock()
     client.windows_execute.return_value = {"output": "completed"}
-    client.windows_download.return_value = json.dumps(receipt).encode()
+    downloaded = {"code": 0, "msg": "", "data": receipt} if enveloped else receipt
+    client.windows_download.return_value = json.dumps(downloaded).encode()
     client.delete_session.return_value = {"confirmed": True}
     runtime = AgentCubeConfig()
 
