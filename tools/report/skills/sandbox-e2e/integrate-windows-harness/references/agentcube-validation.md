@@ -3,8 +3,8 @@
 ## AStudio 评测模板命名
 
 - 执行模板沿用项目现行命名。已有发布流程使用短名时，保留 `winarena-pc-YYYYMMDD-<递增字母>`。使用带标签的注册流程时，沿用 `winarena-pc-YYYYMMDD-HHMMSS-<标签>-<WAA SHA 前 8 位>-vN`。历史模板保留原名。
-- 新评分模板使用 `winarena-pc-YYYYMMDD-HHMMSS-score-<标签>-<WAA SHA 前 8 位>-vN`。例如 `winarena-pc-20261209-143000-score-wps-a04e71be-v1`。把 `score` 放在时间戳后的标签段开头，便于按用途筛选，并保留时间排序、提交 SHA 和版本的原有位置。
-- 时间用北京时间，标签使用小写字母、数字及短横线，完整名称不超过 63 个字符，版本从 `v1` 起。先检查目标 checkout 的注册脚本。支持自动命名时用 `--template-label score-<标签> --waa-commit <完整提交 SHA>`，需要更高版本时传 `--template-version N`。仅支持 `--name` 时，传入按上述格式生成的完整名称。用 `--print-spec` 核对实际注册名，台账文件沿用同名。
+- 新评分模板使用短名 `winarena-pc-YYYYMMDD-score-<递增字母>`，例如 `winarena-pc-20261211-score-a`。日期使用北京时间，WAA 完整提交和镜像摘要写入台账。
+- AgentCube 派生沙箱名称时会追加连字符及随机后缀。核对派生后的完整名称符合 63 字符限制。采用 8 字符后缀的控制器中，模板名最多 54 字符。按目标 checkout 支持的 `--name` 预览实际注册名，台账文件沿用同名。
 
 ## 发布镜像与 AgentCube 模板
 
