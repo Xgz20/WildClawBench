@@ -1,9 +1,11 @@
-"""Prepare the template-installed AStudio client for desktop scoring."""
+"""Prepare the template-installed AStudio client for execution or desktop scoring."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 import shlex
@@ -39,24 +41,50 @@ def read_session(path):
     if not path.is_file() or (os.name != "nt" and path.stat().st_mode & 0o077):
         raise E2EError("ASTRON_SESSION_FILE_MUST_BE_PRIVATE")
     raw = path.read_bytes()
-    try:
-        session = json.loads(raw)
-        valid = isinstance(session, dict) and all(isinstance(session.get(k), str) and session[k].strip()
-                                                 for k in ("uid", "token", "modelBearerToken"))
-    except (ValueError, UnicodeError):
-        valid = False
-    if not valid:
-        raise E2EError("ASTRON_SESSION_FILE_INVALID")
+    validate_session(raw)
     return raw
 
 
-def preparation_script(spec, identity=None, model="auto", *, attempt=None):
+def validate_session(raw, *, require_account=False):
+    fields = ("uid", "token", "modelBearerToken")
+    if require_account:
+        fields += ("accountId",)
+    try:
+        session = json.loads(raw.decode("utf-8-sig") if require_account else raw)
+        valid = isinstance(session, dict) and all(isinstance(session.get(k), str) and session[k].strip()
+                                                 for k in fields)
+    except (ValueError, RecursionError):
+        valid = False
+    if not valid:
+        raise E2EError("ASTRON_SESSION_FILE_INVALID")
+
+
+def execution_session(asset):
+    try:
+        fd = int(os.environ["WCB_ASTUDIO_PREPROCESS_SESSION_FD"])
+        bundle = json.loads(os.pread(fd, os.fstat(fd).st_size, 0))
+        encoded = bundle[asset["sha256"]]
+        raw = base64.b64decode(encoded, validate=True)
+    except (OSError, KeyError, TypeError, ValueError):
+        raise E2EError("ASTUDIO_LOGIN_SESSION_UNAVAILABLE") from None
+    if len(raw) != asset["size"] or hashlib.sha256(raw).hexdigest() != asset["sha256"]:
+        raise E2EError("ASTUDIO_LOGIN_SESSION_DIGEST_MISMATCH")
+    validate_session(raw, require_account=True)
+    # The product's own JSON reader expects UTF-8 without a BOM.
+    return raw.removeprefix(b"\xef\xbb\xbf")
+
+
+def preparation_script(spec, identity=None, model="auto", *, attempt=None, execution_login=False,
+                       any_catalog_model=False):
     values = {"GUEST": GUEST, "DATA": DATA,
               "IDENTITY": identity or digest(spec), "MODEL": model, "ATTEMPT": attempt or "",
-              "RESTORE_SESSION": "$true" if spec.get("session_file") else "$false"}
+              "RESTORE_SESSION": "$true" if spec.get("session_file") or execution_login else "$false",
+              "EXECUTION_LOGIN": "$true" if execution_login else "$false",
+              "ANY_CATALOG_MODEL": "$true" if any_catalog_model else "$false"}
     script = r'''$ErrorActionPreference='Stop'
 $dir='__GUEST__';$data='__DATA__';$exe='C:\Users\Docker\AppData\Local\Programs\AStudio\AStudio.exe';$restoreSession=__RESTORE_SESSION__
 $runtimeStage='starting';$publishingStatus=$false
+$executionLogin=__EXECUTION_LOGIN__;$allowAnyModel=__ANY_CATALOG_MODEL__
 function State($stage,$details,$name='status.json'){
  $script:runtimeStage=$stage
  $script:publishingStatus=$true
@@ -95,10 +123,12 @@ try{
   if(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe}){throw 'ASTUDIO_AUTH_RESTORE_REQUIRES_IDLE_APP'}
   $s=Get-Content -Raw -Encoding UTF8 "$dir\session.json"|ConvertFrom-Json
   if(!$s.uid -or !$s.token -or !$s.modelBearerToken){throw 'ASTRON_SESSION_INVALID'}
-  if(Test-Path "$data\userdata\astron-session.json"){Copy-Item "$data\userdata\astron-session.json" "$dir\previous-session.json" -Force}
+  if($executionLogin -and !$s.accountId){throw 'ASTRON_SESSION_INVALID'}
+  if(!$executionLogin -and (Test-Path "$data\userdata\astron-session.json")){Copy-Item "$data\userdata\astron-session.json" "$dir\previous-session.json" -Force}
   Copy-Item "$dir\session.json" "$data\userdata\astron-session.json" -Force
   $who=[Security.Principal.WindowsIdentity]::GetCurrent().Name
   & icacls "$data\userdata\astron-session.json" /inheritance:r /grant:r "$($who):F" 'SYSTEM:F'|Out-Null
+  if($executionLogin -and $LASTEXITCODE -ne 0){throw 'ASTUDIO_LOGIN_SESSION_ACL_FAILED'}
   Remove-Item "$dir\session.json"
  }elseif(Test-Path "$dir\session.json"){
   # 没有显式请求账号覆盖时，旧暂存文件不得改变模板账号。
@@ -109,13 +139,14 @@ try{
  $started=[DateTimeOffset]::UtcNow
  if(!(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe})){Start-Process $exe|Out-Null}
  $session=Get-Content -Raw -Encoding UTF8 "$data\userdata\astron-session.json"|ConvertFrom-Json
+ if($executionLogin -and $session.accountId -cne $s.accountId){throw 'ASTUDIO_LOGIN_ACCOUNT_MISMATCH'}
  $sha=[Security.Cryptography.SHA256]::Create()
  $scopes=@();foreach($namespace in @('AStudio','AstronStudio')){$key=$namespace+':provider-model-catalog:v1:account'+[char]0+$session.accountId;$scopes+=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($key)))).Replace('-','').ToLower()}
  $matched=$false;$catalog=$null
  for($i=0;$i -lt 180;$i++){
   try{
    $catalog=Get-Content -Raw -Encoding UTF8 "$data\userdata\provider-model-catalog-v1.json"|ConvertFrom-Json
-   $models=@($catalog.models|Where-Object{$_.name -ieq '__MODEL__' -or $_.slug -ieq '__MODEL__'})
+   $models=@($catalog.models|Where-Object{$allowAnyModel -or $_.name -ieq '__MODEL__' -or $_.slug -ieq '__MODEL__'})
    $fresh=[DateTimeOffset]::Parse($catalog.fetchedAt) -ge $started.AddSeconds(-2)
    if($scopes -contains $catalog.accountScopeHash -and $fresh -and $models.Count -gt 0){$matched=$true;break}
   }catch{}
@@ -129,11 +160,15 @@ try{
  State 'ready' @{clientVersion=$clientVersion;model='__MODEL__';catalogCount=@($catalog.models).Count;catalogAccountMatched=$true;catalogFetchedAt=$catalog.fetchedAt;warmupStopped=$true;sessionRestored=$restoreSession;loginSource=$(if($restoreSession){'explicit_snapshot'}else{'template'})}
 }catch{
  $failure=$_;$cause=$failure.Exception.GetBaseException()
- $details=@{error=$cause.Message;errorType=$cause.GetType().FullName;errorId=$failure.FullyQualifiedErrorId;phase=$runtimeStage;statusWrite=$publishingStatus;clientVersion=$clientVersion}
+ $reason=$cause.Message
+ if($executionLogin -and $reason -cnotmatch '^(?:ASTUDIO|ASTRON)_[A-Z0-9_]{1,80}$'){$reason='ASTUDIO_RUNTIME_PREPARATION_ERROR'}
+ $details=@{error=$reason;errorType=$cause.GetType().FullName;errorId=$failure.FullyQualifiedErrorId;phase=$runtimeStage;statusWrite=$publishingStatus;clientVersion=$clientVersion}
  if($cause -is [IO.IOException]){$details.winerror=$cause.HResult -band 0xFFFF}
  # A locked progress receipt must not prevent reporting a terminal failure.
  State 'failed' $details 'status-failure.json'
  exit 1
+}finally{
+ if($executionLogin){Remove-Item -LiteralPath "$dir\session.json" -Force -ErrorAction SilentlyContinue}
 }
 '''
     for key, value in values.items():
@@ -164,7 +199,7 @@ foreach($name in {names}){{
 """
 
 
-def _failure_receipt(driver, status, *, unresolved=False):
+def _failure_receipt(driver, status, *, unresolved=False, execution_login=False):
     details = status.get("details")
     if not isinstance(details, dict):
         details = {}
@@ -180,7 +215,8 @@ def _failure_receipt(driver, status, *, unresolved=False):
     ):
         code = "ASTUDIO_RUNTIME_STATUS_PUBLISH_FAILED"
     phase = details.get("phase", status.get("stage"))
-    receipt = {"schema": "wildclawbench.astudio-runtime-failure/v1", "domain": "scoring_runtime",
+    receipt = {"schema": "wildclawbench.astudio-runtime-failure/v1",
+               "domain": "environment_preprocessing" if execution_login else "scoring_runtime",
                "error_code": code, "occurred_at": utc_now()}
     if isinstance(phase, str) and phase in RUNTIME_STAGES:
         receipt["phase"] = phase
@@ -197,13 +233,20 @@ def _failure_receipt(driver, status, *, unresolved=False):
     return receipt
 
 
-def prepare_runtime(driver, sid, wgui, powershell):
-    spec = scoring_runtime_options(driver.config.astudio_runtime)
-    if spec is None:
-        return
-    validate_runtime(spec)
-    session = read_session(Path(spec["session_file"]).expanduser()) if spec.get("session_file") else None
-    model = getattr(driver, "unit", {}).get("model", "auto")
+def prepare_runtime(driver, sid, wgui, powershell, *, login_asset=None, timeout=900):
+    execution_login = login_asset is not None
+    if execution_login:
+        spec = {"sync_clock": False}
+        session = execution_session(login_asset)
+    else:
+        spec = scoring_runtime_options(driver.config.astudio_runtime)
+        if spec is None:
+            return
+        validate_runtime(spec)
+        session = read_session(Path(spec["session_file"]).expanduser()) if spec.get("session_file") else None
+    unit = getattr(driver, "unit", {})
+    model = unit.get("model", "auto")
+    any_catalog_model = execution_login and (model.casefold() == "auto" or bool(unit.get("custom_model")))
     identity = digest({**spec, "model": model, "session_sha256": hashlib.sha256(session).hexdigest() if session else None})
     row = driver.store.get(driver.key)
     state = row.get("runtime_prepare", {})
@@ -221,12 +264,17 @@ def prepare_runtime(driver, sid, wgui, powershell):
         driver.client.checked(sid, "mkdir -p " + shlex.quote(remote) + " && chmod 700 " + shlex.quote(remote))
         # Windows PowerShell 5.1 对无 BOM 脚本按本地代码页读取，中文注释可能吞掉后续行。
         driver.client.upload(sid, remote + "/prepare.ps1",
-                             preparation_script(spec, identity, model, attempt=attempt).encode("utf-8-sig"))
-        if session:
+                             preparation_script(spec, identity, model, attempt=attempt, execution_login=execution_login,
+                                                any_catalog_model=any_catalog_model).encode("utf-8-sig"))
+        if execution_login:
+            driver.client.upload_private(sid, remote + "/session.json", session)
+        elif session:
             driver.client.upload(sid, remote + "/session.json", session)
         secure = "$d='" + GUEST + "';New-Item -ItemType Directory -Force $d|Out-Null;$who=[Security.Principal.WindowsIdentity]::GetCurrent().Name;icacls $d /inheritance:r /grant:r \"$($who):(OI)(CI)F\" 'SYSTEM:(OI)(CI)F'|Out-Null"
         driver.client.windows_execute(sid, powershell(secure), timeout=30)
         driver._checked_job("runtime-upload", wgui + " workspace upload --source " + shlex.quote(remote) + " --guest " + shlex.quote(GUEST))
+        if execution_login:
+            driver.client.checked(sid, "rm -f -- " + shlex.quote(remote + "/session.json"))
         state = {"identity": identity, "launch_intent": utc_now(),
                  "status_attempt": attempt, "ready": False}
         driver._phase("PREPARING", runtime_prepare=state)
@@ -239,7 +287,12 @@ def prepare_runtime(driver, sid, wgui, powershell):
     attempt = state.get("status_attempt")
     command = powershell(_status_reader(attempt))
     last_status = {}
-    deadline = time.monotonic() + 900
+    if execution_login:
+        started = datetime.fromisoformat(state["launch_intent"].replace("Z", "+00:00"))
+        remaining = max(0, timeout - (datetime.now(timezone.utc) - started).total_seconds())
+    else:
+        remaining = timeout
+    deadline = time.monotonic() + remaining
     while time.monotonic() < deadline:
         driver.checkpoint()
         try:
@@ -258,15 +311,23 @@ def prepare_runtime(driver, sid, wgui, powershell):
             last_status = status
             stage = status.get("stage")
             if stage == "failed":
-                diagnostic = _failure_receipt(driver, status)
+                diagnostic = _failure_receipt(driver, status, execution_login=execution_login)
                 status["details"] = {"error": diagnostic["error_code"], **{
                     key: diagnostic[key] for key in ("phase", "errorType", "errorId", "winerror") if key in diagnostic}}
             atomic_json(driver.staging / "metadata/astudio-runtime.json", status)
             if stage == "failed":
+                if execution_login:
+                    raise E2EError(diagnostic["error_code"])
                 raise E2EError("ASTUDIO_RUNTIME_PREPARATION_FAILED: " + diagnostic["error_code"])
             if stage == "ready":
+                details = status.get("details")
+                if execution_login and (not isinstance(details, dict) or details.get("sessionRestored") is not True
+                                        or details.get("catalogAccountMatched") is not True):
+                    raise E2EError("ASTUDIO_LOGIN_ACCOUNT_MISMATCH")
                 driver._phase("PREPARING", runtime_prepare={**state, "ready": True, "completed_at": utc_now()})
                 return
         time.sleep(2)
-    _failure_receipt(driver, last_status, unresolved=True)
+    _failure_receipt(driver, last_status, unresolved=True, execution_login=execution_login)
+    if execution_login:
+        raise E2EError("ASTUDIO_LOGIN_VERIFICATION_TIMEOUT")
     raise PlatformError("ASTUDIO_RUNTIME_PREPARATION_UNRESOLVED", uncertain=True)

@@ -98,6 +98,7 @@ def describe(repo: Path) -> dict:
             preprocessing.INDEPENDENT_PROMPT_CAPABILITY,
             preprocessing.PROMPT_STEP_CAPABILITY,
             preprocessing.UPLOAD_STEP_CAPABILITY,
+            preprocessing.LOGIN_CAPABILITY,
             "windows-preprocess-validation",
             "managed-preprocess-validation-template-v1",
             "execution",

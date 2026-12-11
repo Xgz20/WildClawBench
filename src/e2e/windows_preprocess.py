@@ -14,7 +14,7 @@ import zipfile
 
 from .agentcube import PlatformError
 from .common import E2EError, atomic_json, digest, file_sha256, utc_now
-from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, UPLOAD_STEP, checked_asset, inspect_asset
+from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, LOGIN_STEP, UPLOAD_STEP, checked_asset, inspect_asset
 
 
 CHUNK_BYTES = 8 * 1024 * 1024
@@ -297,22 +297,30 @@ def apply_recipe(driver, sid, recipe, wgui, encode):
         remote = "/tmp/wcb-preprocess-" + attempt + "/" + key
         stage = "receipt" if job else "upload"
         try:
-            if job is None:
+            if step["kind"] == LOGIN_STEP:
+                from .windows_runtime import prepare_runtime
+                stage = "verify"
                 state["current"] = {**base, "stage": stage}
                 driver._phase("PREPARING", preprocess_receipt=state)
-                job = {"invocation": invocation, "index": index}
-                _upload(driver, sid, step, job, remote, guest, wgui, encode)
-                stage = "launch"
-                job["started_at"] = utc_now()
-                jobs[key] = job
+                prepare_runtime(driver, sid, wgui, encode, login_asset=step["asset"], timeout=step["timeout"])
+                result = {"status": "passed"}
+            else:
+                if job is None:
+                    state["current"] = {**base, "stage": stage}
+                    driver._phase("PREPARING", preprocess_receipt=state)
+                    job = {"invocation": invocation, "index": index}
+                    _upload(driver, sid, step, job, remote, guest, wgui, encode)
+                    stage = "launch"
+                    job["started_at"] = utc_now()
+                    jobs[key] = job
+                    state["current"] = {**base, "stage": stage}
+                    driver._phase("PREPARING", preprocess_jobs=jobs, preprocess_receipt=state)
+                    _launch(driver, sid, guest, encode)
+                stage = "receipt"
                 state["current"] = {**base, "stage": stage}
-                driver._phase("PREPARING", preprocess_jobs=jobs, preprocess_receipt=state)
-                _launch(driver, sid, guest, encode)
-            stage = "receipt"
-            state["current"] = {**base, "stage": stage}
-            driver._phase("PREPARING", preprocess_receipt=state)
-            result = _receipt(driver, sid, guest, job, step, encode)
-            stage = "verify"
+                driver._phase("PREPARING", preprocess_receipt=state)
+                result = _receipt(driver, sid, guest, job, step, encode)
+                stage = "verify"
         except (E2EError, OSError, ValueError, zipfile.BadZipFile) as exc:
             from .backend import ObservationPaused
             if isinstance(exc, ObservationPaused):

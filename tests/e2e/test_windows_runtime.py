@@ -1,3 +1,5 @@
+import base64
+from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
@@ -7,6 +9,8 @@ from unittest.mock import Mock, patch
 
 from src.e2e.agentcube import PlatformError
 from src.e2e.common import E2EError, digest
+from src.e2e.preprocessing import freeze_assets, normalize_recipe
+from src.e2e.windows_preprocess import apply_recipe
 from src.e2e.windows_runtime import FAILURE_LOG, preparation_script, prepare_runtime, read_session, validate_runtime
 
 
@@ -29,6 +33,40 @@ class WindowsRuntimeTests(unittest.TestCase):
                 read_session(path)
             path.chmod(0o600)
             self.assertEqual(json.loads(read_session(path))["uid"], "user")
+
+    def test_execution_preprocessing_applies_frozen_login_without_exporting_it(self):
+        session = b'{"uid":"fixture","accountId":"fixture","token":"fixture-token","modelBearerToken":"fixture-model"}'
+        raw = b"\xef\xbb\xbf" + session
+        sha = sha256(raw).hexdigest()
+        asset = {"kind": "astudio_login", "name": "session_file.json", "size": len(raw), "sha256": sha}
+        recipe = normalize_recipe({"version_id": 1, "version": 1, "name": "login", "steps": [
+            {"kind": "astudio_login", "asset": asset, "timeout": 300},
+        ]}, "astronstudio")
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile() as transfer:
+            root = Path(directory)
+            freeze_assets([{"preprocessing": {"overrides": {}, "default": recipe}}], None, root / "assets")
+            self.assertFalse((root / "assets").exists())
+            transfer.write(json.dumps({sha: base64.b64encode(raw).decode("ascii")}).encode("ascii"))
+            transfer.flush()
+            driver = SimpleNamespace(unit={"model": "auto"}, store=Mock(), key="key", staging=root, client=Mock(),
+                                     checkpoint=Mock(), _phase=Mock(), _checked_job=Mock())
+            driver.store.get.return_value = {"attempt_id": "exec-test"}
+            identity = digest({"sync_clock": False, "model": "auto", "session_sha256": sha256(session).hexdigest()})
+            driver.client.windows_execute.side_effect = [{}, {}, {"output": json.dumps({
+                "stage": "ready", "attempt": "exec-test", "identity": identity,
+                "details": {"sessionRestored": True, "catalogAccountMatched": True},
+            })}]
+            with patch.dict("os.environ", {"WCB_ASTUDIO_PREPROCESS_SESSION_FD": str(transfer.fileno())}):
+                apply_recipe(driver, "sid", recipe, "wgui", lambda script: script)
+            driver.client.upload_private.assert_called_once_with("sid", "/tmp/wcb-runtime-exec-test/session.json", session)
+            script = driver.client.upload.call_args.args[2]
+            self.assertIn(b"$allowAnyModel=$true", script)
+            self.assertNotIn(b"fixture-token", script)
+            self.assertIn("rm -f", driver.client.checked.call_args.args[1])
+            receipt = json.loads((root / "metadata/preprocessing.json").read_text())
+            self.assertEqual(receipt["status"], "passed")
+            for path in (root / "metadata").iterdir():
+                self.assertNotIn(b"fixture-token", path.read_bytes())
 
     def test_unknown_launch_is_observed_without_restarting_preparation(self):
         with tempfile.TemporaryDirectory() as directory:

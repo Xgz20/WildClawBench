@@ -19,6 +19,7 @@ from .common import E2EError, atomic_json, digest, file_sha256, inside, read_jso
 from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
 from .trace import resource_metrics, write_trace
 from .retention import execution_held, retained, preserve_failure, reap
+from .preprocessing import has_login_step
 
 
 READY_SCHEMA = "wildclawbench.task-execution-handoff/v1"
@@ -324,8 +325,9 @@ def _failure(root, store, item, driver, error, *, final_phase="FAILED"):
     try:
         capture = getattr(type(driver), "capture_failure_scene", None)
         # Native products store the prepared credential in their own profile.
-        # Release custom model sandboxes instead of exposing a retained desktop.
-        retention = 0 if driver.unit.get("custom_model") else load_batch(root)["plan"].get("failure_retention_seconds", 0)
+        # Release desktops whose profiles contain credentials supplied for this run.
+        private_profile = driver.unit.get("custom_model") or has_login_step(getattr(driver, "preprocess_recipe", None))
+        retention = 0 if private_profile else load_batch(root)["plan"].get("failure_retention_seconds", 0)
         if final_phase == "FAILED" and capture and retention:
             driver.capture_failure_scene()
         preservation = driver.salvage()
