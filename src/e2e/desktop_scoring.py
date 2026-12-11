@@ -374,6 +374,7 @@ class ScoringWorkspace:
 
 class AStudioScoringRuntime:
     uses_scoring_runtime = True
+    accept_background_title_rollouts = True
 
     def _prepare_runtime(self, sid):
         prepare_runtime(self, sid, WGUI, powershell)

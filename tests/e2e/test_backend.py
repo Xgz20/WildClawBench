@@ -249,29 +249,32 @@ class BackendTests(unittest.TestCase):
                     self.assertEqual(diagnostic["failures"], [{"file": "rollout-0.jsonl", "error": reason}])
                     self.assertTrue((driver.staging / "native/before-cleanup/rollout-0.jsonl").is_file())
 
-    def test_background_title_rollout_requires_openapi_opt_in(self):
-        raw = rollout_bytes(title_rollout_rows())
+    def test_background_title_rollout_defaults_to_astudio_scoring(self):
+        title = rollout_bytes(title_rollout_rows())
         flag = "WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS"
-        for product, setting, accepted in (
-            ("astudio", None, False),
-            ("astudio", "0", False),
-            ("astudio", "1", True),
-            ("chatgpt-desktop", "1", False),
+        for driver_type, setting, raw, accepted in (
+            (AStudioSandboxDriver, None, title, False),
+            (AStudioSandboxDriver, "0", title, False),
+            (AStudioSandboxDriver, "1", title, True),
+            (ScoringDriver, None, title, True),
+            (ScoringDriver, "0", title, False),
+            (ScoringDriver, None, b'{"type":"unrelated"}\n', False),
+            (ChatGPTDesktopSandboxDriver, "1", title, False),
         ):
-            with (self.subTest(product=product, setting=setting), patch.dict(os.environ),
+            with (self.subTest(driver=driver_type, setting=setting, valid_title=raw == title), patch.dict(os.environ),
                   tempfile.TemporaryDirectory() as directory):
                 if setting is None:
                     os.environ.pop(flag, None)
                 else:
                     os.environ[flag] = setting
-                driver = object.__new__(AStudioSandboxDriver)
-                driver.product = product
+                driver = object.__new__(driver_type)
                 driver.staging = Path(directory)
                 driver.unit = {"model": "test"}
+                driver._native_model = Mock(return_value="test")
                 driver.client = Mock()
                 inputs = {
-                    NATIVE_ROOT + r"\rollout-main.jsonl": b"main",
-                    NATIVE_ROOT + r"\rollout-title.jsonl": raw,
+                    driver.native_root + r"\rollout-main.jsonl": b"main",
+                    driver.native_root + r"\rollout-title.jsonl": raw,
                 }
                 driver._inventory_native = Mock(return_value={
                     path: {"Length": len(data), "Sha256": hashlib.sha256(data).hexdigest()}

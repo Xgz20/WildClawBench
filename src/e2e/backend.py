@@ -257,6 +257,7 @@ def validate_execution_runtime(row, runtime):
 class AStudioSandboxDriver:
     product = "astudio"
     uses_scoring_runtime = False
+    accept_background_title_rollouts = False
     native_root = NATIVE_ROOT
     native_pattern = "rollout-*.jsonl"
     def __init__(self, *, batch_root: Path, store, item: dict, task: dict, unit: dict,
@@ -607,8 +608,10 @@ try {
         native_dir.mkdir(parents=True, exist_ok=True)
         bound = []
         failures = []
+        default_accept_titles = "1" if self.accept_background_title_rollouts else "0"
         accept_background_titles = (
-            self.product == "astudio" and os.environ.get("WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS") == "1"
+            self.product == "astudio"
+            and os.environ.get("WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS", default_accept_titles) == "1"
         )
         background_titles = []
         filenames = set()

@@ -239,6 +239,7 @@ class CliScoringTests(unittest.TestCase):
                 response = desktop_judge(work, {'harness': 'astudio', 'model': 'spark-x2.6', 'template': 'fixture',
                     'timeout_seconds': 60, 'reasoning_effort': 'high'}, None, full_evidence=evidence)
             self.assertTrue(upload.call_args.args[0].capture_complete_workspace)
+            self.assertTrue(upload.call_args.args[0].accept_background_title_rollouts)
             self.assertEqual(upload.call_args.args[2], work / 'input/execution/workspace')
             self.assertEqual(json.loads(response)['scores']['C1'], 1)
             self.assertTrue((work / 'judge-native.jsonl').is_file())
