@@ -20,8 +20,8 @@ def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connecti
     }
     for harness in ("astronstudio", "workbuddy", "qwenwork", "doubaowork"):
         candidates = [profile for profile in profiles if profile["harness"] == harness]
-        assert candidates[0]["template"] == "winarena-pc-20261210-a"
-        assert candidates[0]["controller_revision"] == "aad64100f40f5fe7b0fe2680940e2ca2ce57267f"
+        assert candidates[0]["template"] == "winarena-pc-20261211-d"
+        assert candidates[0]["controller_revision"] == "1e10366714047c2623cbe42e39568982862d3f95"
         assert any(p["template"] == LEGACY_DEFAULT_AGENTCUBE_TEMPLATE for p in candidates)
     desktop = next(p for p in profiles if p["harness"] == "chatgpt-desktop")
     assert desktop["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE
@@ -57,20 +57,22 @@ def test_execution_plan_defaults_pin_new_template_and_keep_explicit_legacy_bindi
             {"harness": "qwenwork", "model": "高级"},
             {"harness": "doubaowork", "model": "自动"},
             {"harness": "workbuddy", "model": "GLM-5.3", "template": LEGACY_DEFAULT_AGENTCUBE_TEMPLATE},
+            {"harness": "workbuddy", "model": "GLM-5.3", "template": "winarena-pc-20261210-a"},
         ],
     }
-    *defaults, legacy = normalize_plan(source)["units"]
+    *defaults, legacy, previous = normalize_plan(source)["units"]
     for unit in defaults:
-        assert unit["template"] == "winarena-pc-20261210-a"
+        assert unit["template"] == "winarena-pc-20261211-d"
         assert unit["template_binding"]["namespace"] == "agentcube-windows"
         assert unit["template_binding"]["image_digest"] == (
-            "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548"
+            "sha256:ef8e99ba93fb9656f96375e3a9afe5ab55d6ef1c04de28cd7bfd96ad4602988f"
         )
     assert defaults[1]["workbuddy_full_access"]
     assert defaults[1]["template_binding"]["desktop_runtime"]["workbuddy_permission_sha256"]
     assert defaults[3]["max_concurrency"] == 1
     assert legacy["template"] == LEGACY_DEFAULT_AGENTCUBE_TEMPLATE and legacy["workbuddy_full_access"]
     assert "template_binding" not in legacy
+    assert previous["template"] == "winarena-pc-20261210-a" and previous["workbuddy_full_access"]
 
 
 def test_default_chatgpt_profile_is_independent_of_the_shared_template():

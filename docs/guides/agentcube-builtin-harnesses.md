@@ -2,7 +2,7 @@
 
 执行产品与内置模型候选来自 WindowsAgentArena 控制层。更新默认候选后可用 `tools/e2e-build/publish_controller_capabilities.py --controller-root /path/to/WindowsAgentArena --output /new/path/capabilities.json --template <template>` 发布新的只含非敏感元数据的能力文件，再配置 `WCB_E2E_CAPABILITIES_FILE`；输出文件已存在时拒绝覆盖。
 
-AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的默认执行模板是 `agentcube-windows/winarena-pc-20261210-a`。能力清单记录控制器提交与镜像摘要。ChatGPT 使用独立模板。AStudio 和 WorkBuddy 允许透传其他产品内置模型标识并在实际菜单与原生轨迹中验证。ChatGPT 按快照列出的模型校验。
+AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的默认执行模板是 `agentcube-windows/winarena-pc-20261211-d`。能力清单记录控制器提交与镜像摘要。ChatGPT 使用独立模板。AStudio 和 WorkBuddy 允许透传其他产品内置模型标识并在实际菜单与原生轨迹中验证。ChatGPT 按快照列出的模型校验。
 
 WorkBuddy 单元使用 `max_mode: true|false`，与 AStudio `reasoning_effort: none|high|max` 分开；框架先检查已部署控制层的请求字段，再下发开关。WorkBuddy 复用模板登录，AStudio 的运行时与登录注入只作用于 AStudio 驱动。
 

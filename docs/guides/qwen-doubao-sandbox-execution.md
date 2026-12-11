@@ -6,12 +6,12 @@
 
 | 客户端 | Harness / wgui product | 当前模板 | 已开放模型选项 | 推理选项 |
 | --- | --- | --- | --- | --- |
-| QwenWork | `qwenwork` | `winarena-pc-20261210-a` | 标准、高级、Qwen3.8-Max | 使用产品档位，独立推理选项不适用 |
-| DoubaoWork | `doubaowork` | `winarena-pc-20261210-a`（仅串行） | 自动、豆包 2.1 Lite、豆包 2.1 Pro | 保持默认、low、medium、high |
+| QwenWork | `qwenwork` | `winarena-pc-20261211-d` | 标准、高级、Qwen3.8-Max | 使用产品档位，独立推理选项不适用 |
+| DoubaoWork | `doubaowork` | `winarena-pc-20261211-d`（仅串行） | 自动、豆包 2.1 Lite、豆包 2.1 Pro | 保持默认、low、medium、high |
 
 模型选项来自模板控制器的原生菜单契约。账号订阅、积分及实际菜单可用性在运行中核验；不会把不可用选项回退为其它模型。
 
-AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的执行默认均为 `agentcube-windows/winarena-pc-20261210-a`。该模板登记在 `http://cyxh-agent-prod.maas.private`。AStudio 评分模板通过平台的「评分默认」独立发布。已有批次和评分组继续使用各自冻结的模板。
+AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的执行默认均为 `agentcube-windows/winarena-pc-20261211-d`。该模板登记在 `http://cyxh-agent-prod.maas.private`。AStudio 评分模板通过平台的「评分默认」独立发布。已有批次和评分组继续使用各自冻结的模板。
 
 该模板的 WorkBuddy 5.12.2 使用「日常办公」编辑器和客户端默认会话设置。AStudio 3.7.1 使用模板登录态。应用新 AStudio 模板时，确认执行和评分连接配置没有保留旧版本的安装覆盖。
 

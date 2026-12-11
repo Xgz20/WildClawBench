@@ -2,7 +2,7 @@
   "schema": "wildclawbench.e2e-capabilities/v1",
   "profiles": [
     {
-      "id": "astudio-winarena-pc-20261210-a",
+      "id": "astudio-winarena-pc-20261211-d",
       "models": [
         {
           "id": "auto",
@@ -118,15 +118,15 @@
       "backend": "agentcube",
       "enabled": true,
       "harness": "astronstudio",
-      "template": "winarena-pc-20261210-a",
+      "template": "winarena-pc-20261211-d",
       "scenarios": [
         "general",
         "web"
       ],
       "display_name": "AStudio",
-      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "image_digest": "sha256:ef8e99ba93fb9656f96375e3a9afe5ab55d6ef1c04de28cd7bfd96ad4602988f",
       "default_model": "auto",
-      "client_version": "3.7.1.255",
+      "client_version": "3.7.1",
       "desktop_runtime": {
         "custom_model_reasoning_efforts": [
           "low",
@@ -143,7 +143,7 @@
       ],
       "max_mode_supported": false,
       "template_namespace": "agentcube-windows",
-      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "controller_revision": "1e10366714047c2623cbe42e39568982862d3f95",
       "model_catalog_source": "windows-agent-arena-builtin",
       "custom_models_supported": true,
       "desktop_scoring_scenarios": [
@@ -153,7 +153,7 @@
       "allow_unlisted_builtin_models": true
     },
     {
-      "id": "doubaowork-winarena-pc-20261210-a",
+      "id": "doubaowork-winarena-pc-20261211-d",
       "models": [
         {
           "id": "自动",
@@ -192,13 +192,13 @@
       "backend": "agentcube",
       "enabled": true,
       "harness": "doubaowork",
-      "template": "winarena-pc-20261210-a",
+      "template": "winarena-pc-20261211-d",
       "scenarios": [
         "general",
         "web"
       ],
       "display_name": "DoubaoWork",
-      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "image_digest": "sha256:ef8e99ba93fb9656f96375e3a9afe5ab55d6ef1c04de28cd7bfd96ad4602988f",
       "default_model": "自动",
       "driver_sha256": "ee026dc05a6da7dbd6eb9b687f4f4c0af6e55b5045f08667f757dc108462a242",
       "client_version": "2.36.15",
@@ -210,13 +210,13 @@
       ],
       "default_permission": "full access",
       "template_namespace": "agentcube-windows",
-      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "controller_revision": "1e10366714047c2623cbe42e39568982862d3f95",
       "model_catalog_source": "windows-agent-arena-native-tier",
       "custom_models_supported": false,
       "allow_unlisted_builtin_models": false
     },
     {
-      "id": "qwenwork-winarena-pc-20261210-a",
+      "id": "qwenwork-winarena-pc-20261211-d",
       "models": [
         {
           "id": "标准",
@@ -246,13 +246,13 @@
       "backend": "agentcube",
       "enabled": true,
       "harness": "qwenwork",
-      "template": "winarena-pc-20261210-a",
+      "template": "winarena-pc-20261211-d",
       "scenarios": [
         "general",
         "web"
       ],
       "display_name": "QwenWork",
-      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "image_digest": "sha256:ef8e99ba93fb9656f96375e3a9afe5ab55d6ef1c04de28cd7bfd96ad4602988f",
       "default_model": "高级",
       "driver_sha256": "142430d9f7e0eb7c50a837e3d5659f93337005bd9ad606b0546151cc220da8d0",
       "client_version": "1.5.0",
@@ -261,13 +261,13 @@
       ],
       "default_permission": "full access",
       "template_namespace": "agentcube-windows",
-      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "controller_revision": "1e10366714047c2623cbe42e39568982862d3f95",
       "model_catalog_source": "windows-agent-arena-native-tier",
       "custom_models_supported": false,
       "allow_unlisted_builtin_models": false
     },
     {
-      "id": "workbuddy-winarena-pc-20261210-a",
+      "id": "workbuddy-winarena-pc-20261211-d",
       "models": [
         {
           "id": "Auto",
@@ -373,20 +373,20 @@
       "backend": "agentcube",
       "enabled": true,
       "harness": "workbuddy",
-      "template": "winarena-pc-20261210-a",
+      "template": "winarena-pc-20261211-d",
       "scenarios": [
         "general",
         "web"
       ],
       "display_name": "WorkBuddy",
-      "image_digest": "sha256:4deb5ef7678d101898b8196f2b26c57a431108356d1840d7d3cbc80a74240548",
+      "image_digest": "sha256:ef8e99ba93fb9656f96375e3a9afe5ab55d6ef1c04de28cd7bfd96ad4602988f",
       "default_model": "GLM-5.3",
       "client_version": "5.12.2",
       "desktop_runtime": {
         "workbuddy_regular_composer": true,
         "workbuddy_permission_sha256": {
-          "ui_driver.py": "51d3a8c04a3cb0a4814ce10e8566717d0a64d7d1ac91c184c22c1883e76185d0",
-          "ui_automation.py": "fd16d76bf327ce8413a0a9b8c8fdeb9fb461ab913a1ba9cf1971a2b91ee0bef1"
+          "ui_driver.py": "e833b0524f18c2a0c603ecf126ea19ad930f0302f306486a1084af0cb1151f4a",
+          "ui_automation.py": "cb77151d9131d6f339abeada825dfb10e953686aa5db2891e9218831fe216699"
         },
         "custom_model_reasoning_efforts": [
           "low",
@@ -399,7 +399,7 @@
       ],
       "max_mode_supported": true,
       "template_namespace": "agentcube-windows",
-      "controller_revision": "aad64100f40f5fe7b0fe2680940e2ca2ce57267f",
+      "controller_revision": "1e10366714047c2623cbe42e39568982862d3f95",
       "model_catalog_source": "windows-agent-arena-builtin",
       "custom_models_supported": true,
       "allow_unlisted_builtin_models": true
