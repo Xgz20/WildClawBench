@@ -139,12 +139,15 @@ def recover_native_terminal(root: Path, *, execution_key: str, capsule: Path,
                     copy_stream_readonly(stream, path)
         # WGUI diagnostics were not returned. Preserve that absence; the separate
         # bootstrap receipt is evidence for package version, not PE ProductVersion.
-        runtime = read_json(staging / "metadata/astudio-runtime.json")
-        atomic_json(staging / "collect/evidence/diagnostics.json", {
+        diagnostics = {
             "product_version": None, "source": SCHEMA,
             "product_version_warning": "original WGUI collection diagnostics unavailable",
-            "runtime_bootstrap_version": runtime.get("version"),
-            "runtime_bootstrap_sha256": file_sha256(staging / "metadata/astudio-runtime.json")})
+        }
+        runtime = staging / "metadata/astudio-runtime.json"
+        if runtime.is_file():
+            diagnostics.update(runtime_bootstrap_version=read_json(runtime).get("version"),
+                               runtime_bootstrap_sha256=file_sha256(runtime))
+        atomic_json(staging / "collect/evidence/diagnostics.json", diagnostics)
         # These bytes are included in the sealed trace and rechecked independently
         # by the collector. Existing failed controller metadata is left intact.
         proofs = staging / "trace/bindings/recovery"

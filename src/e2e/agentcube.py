@@ -60,10 +60,15 @@ class AgentCubeConfig:
     create_timeout_seconds: int = 900
 
     @classmethod
-    def load(cls, path: Path | None = None, *, template: str | None = None):
+    def load(cls, path: Path | None = None, *, template: str | None = None, for_execution: bool = False):
         values = {key.lower(): value for key, value in (read_json(path) if path else {}).items()}
         # Existing deployments may still carry the retired admission field.
         values.pop("preprocessing_profiles", None)
+        if for_execution:
+            values.pop("astudio_runtime", None)
+        elif "astudio_runtime" in values:
+            from .windows_runtime import scoring_runtime_options
+            values["astudio_runtime"] = scoring_runtime_options(values["astudio_runtime"])
         unknown = set(values) - set(cls.__dataclass_fields__)
         if unknown:
             raise E2EError("AGENTCUBE_CONFIG_UNKNOWN_KEYS: " + ",".join(sorted(unknown)))

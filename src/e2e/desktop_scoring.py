@@ -34,7 +34,7 @@ from .scoring_limits import SCORING_CONCURRENCY_LIMITS
 from .store import BatchStore, controller_lock, refresh_controller_heartbeat
 from .trace import model_identity
 from .windows_preprocess import diagnostic_code, public_diagnostics
-from .windows_runtime import FAILURE_LOG as ASTUDIO_RUNTIME_FAILURE_LOG
+from .windows_runtime import FAILURE_LOG as ASTUDIO_RUNTIME_FAILURE_LOG, prepare_runtime
 
 CAPABILITY = "agentcube-desktop-scoring-v1"
 RESULT_SCHEMA = "wildclawbench.desktop-score-set/v1"
@@ -372,7 +372,14 @@ class ScoringWorkspace:
             raise RulesReady()
 
 
-class ScoringDriver(ScoringWorkspace, AStudioSandboxDriver):
+class AStudioScoringRuntime:
+    uses_scoring_runtime = True
+
+    def _prepare_runtime(self, sid):
+        prepare_runtime(self, sid, WGUI, powershell)
+
+
+class ScoringDriver(AStudioScoringRuntime, ScoringWorkspace, AStudioSandboxDriver):
     def _upload_workspace(self, sid, public):
         scoring_workspace.upload(self, sid, public / "workspace", GUEST_WORKSPACE, WGUI, powershell)
 

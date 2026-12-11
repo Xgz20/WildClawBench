@@ -92,7 +92,7 @@ def describe(repo: Path) -> dict:
             "observed-windows-client-v1",
             "workbuddy-permission",
             "environment-status",
-            "windows-astudio-runtime-bootstrap",
+            "windows-astudio-scoring-environment-v1",
             preprocessing.CAPABILITY,
             preprocessing.PROMPT_CAPABILITY,
             preprocessing.INDEPENDENT_PROMPT_CAPABILITY,
@@ -417,7 +417,7 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
         from .agentcube import AgentCubeConfig
 
         try:
-            config = AgentCubeConfig.load(config_path)
+            config = AgentCubeConfig.load(config_path, for_execution=True)
             runtime_checks["credentials"] = "passed"
         except E2EError as exc:
             if not check_runtime:

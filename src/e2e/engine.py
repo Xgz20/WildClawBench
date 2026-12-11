@@ -13,7 +13,7 @@ import time
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from .artifacts import execution_source, seal_execution, verify_backup, verify_execution
-from .backend import DRIVERS, ObservationPaused, SessionStateWriteError
+from .backend import DRIVERS, ObservationPaused, SessionStateWriteError, validate_execution_runtime
 from . import doubao_serial
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
 from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
@@ -220,8 +220,7 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
         if item.get("rerun_request_id"):
             driver.preflight()
         current = store.get(item["key"])
-        if current.get("runtime") and current["runtime"] != driver.config.public():
-            raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+        validate_execution_runtime(current, driver.config.public())
         failure_file = execution / "original/metadata/failure.json"
         if ((execution / "backups/backup-receipt.json").exists() and failure_file.is_file()
                 and not (execution / "original/metadata/result.json").exists()):

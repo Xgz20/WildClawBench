@@ -13,12 +13,12 @@ from src.e2e.common import E2EError
 
 
 class AgentCubeConfigurationTests(unittest.TestCase):
-    def load(self, values):
+    def load(self, values, **options):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "identity.json"
             path.write_text(json.dumps({"user_id": "synthetic", **values}))
             with patch.dict(os.environ, {"AGENTCUBE_AUTH_TOKEN": "synthetic"}, clear=True):
-                return AgentCubeConfig.load(path)
+                return AgentCubeConfig.load(path, **options)
 
     def test_configured_namespace_and_creation_wait_reach_wire_contract(self):
         config = self.load({"namespace": "agentcube-windows", "template": "winarena-pc-20261116-b", "create_timeout_seconds": 1800})
@@ -39,6 +39,16 @@ class AgentCubeConfigurationTests(unittest.TestCase):
     def test_legacy_preprocessing_registration_field_is_ignored(self):
         config = self.load({"preprocessing_profiles": [{"legacy": "entry"}]})
         self.assertEqual(config, self.load({}))
+
+    def test_execution_load_ignores_legacy_astudio_installer_and_login_snapshot(self):
+        installer = {"version": "3.6.3", "download_url": "https://example.test/astudio.exe",
+                     "size": 1, "sha512": "a" * 128}
+        self.assertEqual(self.load({"astudio_runtime": installer}).astudio_runtime, {})
+        installer = {**installer, "session_file": "/nonexistent-astudio-scoring-session.json"}
+        config = self.load({"astudio_runtime": installer}, for_execution=True)
+        self.assertNotIn("astudio_runtime", config.public())
+        with self.assertRaisesRegex(E2EError, "ASTRON_SESSION_FILE_MUST_BE_PRIVATE"):
+            self.load({"astudio_runtime": installer})
 
     def test_uncertain_creation_is_not_retried(self):
         client = AgentCubeClient(self.load({"create_timeout_seconds": 1800}))

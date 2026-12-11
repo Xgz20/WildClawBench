@@ -120,11 +120,11 @@ session 不存在，才释放本地资源占位。存活、超时、鉴权错误
 
 执行器发行使用只读版本目录部署。批次保存 root、Python、Git revision、api_version 和冻结参数。该路径在批次生命周期内需保留原发行，平台默认发行的更新仅影响新批次。
 
-支持 `windows-astudio-runtime-bootstrap` 的发行可在 AgentCube 身份 JSON 中显式配置 `astudio_runtime`：`version`、HTTPS `download_url`、`size`、`sha512` 固定官方 Windows 安装包；可选 `session_file` 指向本机 0600 的原生 AStudio 登录快照，`sync_clock` 默认 true。登录快照必须来自用户授权的账号，不包含在输入包、日志或结果导出中。AgentCube Token 仍只从环境注入，两类凭据不能混用。
+端到端被测端执行、重跑和环境预处理验证使用所选执行模板里的客户端。执行器忽略旧执行连接文件里的 `astudio_runtime`，所选模板和实际观测到的客户端版本随执行记录保留。历史轮次在派发后仍可沿原任务恢复取证。旧版执行器若已启动安装但尚未派发，需要让原轮次收口后重跑，以使用模板原装客户端。
 
-该准备步骤在题目派发前运行，校验安装包大小及 SHA-512、核验 app.asar 版本，并在候选 Workspace 之外保留受保护的旧状态备份。它按明确运行配置准备克隆沙箱，不改共享模板或既有冻结发行。Windows 时钟与控制器 UTC 偏差超过 120 秒时先校正，原有轨迹不改写。安装和登录恢复意图、配置指纹及状态回执可恢复；启动回执不明时只观察原状态文件，不重复启动安装。恢复时拒绝替换已有运行配置或登录快照。
+AStudio 桌面评分直接运行所选评分模板预装的客户端。支持 `windows-astudio-scoring-environment-v1` 的发行允许专用 AgentCube 评分连接在 `astudio_runtime` 中设置 `session_file` 和 `sync_clock`。旧评分配置中的安装包字段会被忽略。登录快照须来自用户授权的账号，文件权限为 0600，保存在评分输入包、日志和导出之外。AgentCube Token 仍经环境注入。
 
-恢复登录后先启动客户端，等待当前账号范围内的新模型目录包含请求模型，才允许进入控制器选择/派发阶段，避免冷启动的 Auto 回退目录被误当成最终能力。准备阶段还把 `C:\tmp_workspace` 作为执行目录的 Junction，以保留原题 `/tmp_workspace` 语义；如果该路径已有非目标目录或链接则拒绝覆盖。
+配置评分准备后，执行器记录模板客户端的实际版本，按配置校准时钟，并用当前评分账号预热模型目录，然后将客户端交给控制器。启动回执不明时继续观察已有准备任务。Windows 执行工作区单独准备 `C:\tmp_workspace` Junction，以保留原题 `/tmp_workspace` 语义。
 
 新版 AStudio 的长粘贴可能在原生 user_message 中保存为单个 `<pasted_text>` JSON 块。绑定仅允许一个仅含 `text` 字段的条目，解码正文必须完整匹配冻结 PROMPT；额外正文、多附件或未知字段均拒绝。原始消息不改写，绑定证据同时记录传输类型及原文、解码正文 SHA-256。恢复继续复用原 session 和 task-run job，不重复发送题目。
 

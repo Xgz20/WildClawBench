@@ -7,17 +7,16 @@ from unittest.mock import Mock, patch
 
 from src.e2e.agentcube import PlatformError
 from src.e2e.common import E2EError, digest
-from src.e2e.windows_runtime import FAILURE_LOG, installer_script, prepare_runtime, read_session, validate_runtime
+from src.e2e.windows_runtime import FAILURE_LOG, preparation_script, prepare_runtime, read_session, validate_runtime
 
 
 def specification():
-    return {"version": "3.6.3", "download_url": "https://example.test/installer.exe",
-            "size": 1234, "sha512": "a" * 128, "sync_clock": False}
+    return {"sync_clock": False}
 
 
 class WindowsRuntimeTests(unittest.TestCase):
-    def test_invalid_release_is_rejected_before_remote_action(self):
-        for change in [{"download_url": "http://example.test/file"}, {"sha512": "short"}, {"size": 0}]:
+    def test_invalid_scoring_options_are_rejected_before_remote_action(self):
+        for change in [{"sync_clock": "false"}, {"session_file": 42}]:
             with self.subTest(change=change), self.assertRaises(E2EError):
                 validate_runtime({**specification(), **change})
 
@@ -31,14 +30,14 @@ class WindowsRuntimeTests(unittest.TestCase):
             path.chmod(0o600)
             self.assertEqual(json.loads(read_session(path))["uid"], "user")
 
-    def test_unknown_launch_is_observed_without_installing_again(self):
+    def test_unknown_launch_is_observed_without_restarting_preparation(self):
         with tempfile.TemporaryDirectory() as directory:
             spec = specification()
             state = {"identity": digest({**spec, "model": "auto", "session_sha256": None}), "launch_intent": "earlier"}
             driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(), key="key",
                                      staging=Path(directory), client=Mock(), checkpoint=Mock(), _phase=Mock(), _checked_job=Mock())
             driver.store.get.return_value = {"attempt_id": "exec-test", "runtime_prepare": state}
-            driver.client.windows_execute.return_value = {"output": json.dumps({"version": "3.6.3", "stage": "ready", "identity": state["identity"]})}
+            driver.client.windows_execute.return_value = {"output": json.dumps({"stage": "ready", "identity": state["identity"]})}
             prepare_runtime(driver, "sid", "wgui", lambda s: s)
             driver.client.upload.assert_not_called()
             driver._checked_job.assert_not_called()
@@ -62,17 +61,16 @@ class WindowsRuntimeTests(unittest.TestCase):
                                      staging=Path(directory), client=Mock(), checkpoint=Mock(), _phase=Mock())
             driver.store.get.return_value = {"runtime_prepare": state}
             driver.client.windows_execute.return_value = {"output": json.dumps({
-                "version": "3.6.3", "identity": state["identity"], "stage": "failed",
-                "details": {"error": "ASTUDIO_INSTALLER_EXIT_3", "installerExitCode": 3,
-                            "phase": "installing", "before": "3.7.1"},
+                "identity": state["identity"], "stage": "failed",
+                "details": {"error": "ASTUDIO_MODEL_CATALOG_NOT_READY",
+                            "phase": "warming-model-catalog", "clientVersion": "3.7.1.255"},
             })}
-            with self.assertRaisesRegex(E2EError, "PREPARATION_FAILED: ASTUDIO_INSTALLER_EXIT_3"):
+            with self.assertRaisesRegex(E2EError, "PREPARATION_FAILED: ASTUDIO_MODEL_CATALOG_NOT_READY"):
                 prepare_runtime(driver, "sid", "wgui", lambda s: s)
             self.assertEqual(driver.client.windows_execute.call_count, 1)
             diagnostic = json.loads((driver.staging / "metadata" / FAILURE_LOG).read_text())
-            self.assertEqual(diagnostic["installer_exit_code"], 3)
-            self.assertEqual(diagnostic["phase"], "installing")
-            self.assertEqual(diagnostic["installed_version"], "3.7.1")
+            self.assertEqual(diagnostic["phase"], "warming-model-catalog")
+            self.assertEqual(diagnostic["installed_version"], "3.7.1.255")
 
     def test_new_resume_ignores_partial_and_stale_receipts_without_relaunching(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -82,7 +80,7 @@ class WindowsRuntimeTests(unittest.TestCase):
             driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(), key="key",
                                      staging=Path(directory), client=Mock(), checkpoint=Mock(), _phase=Mock(), _checked_job=Mock())
             driver.store.get.return_value = {"attempt_id": "desk-current", "runtime_prepare": state}
-            stale = {"version": "3.6.3", "identity": identity, "attempt": "desk-older", "stage": "failed"}
+            stale = {"identity": identity, "attempt": "desk-older", "stage": "failed"}
             ready = {**stale, "attempt": "desk-current", "stage": "ready"}
             driver.client.windows_execute.side_effect = [
                 PlatformError("WINDOWS_COMMAND_FAILED"), {"output": "{partial"},
@@ -104,7 +102,7 @@ class WindowsRuntimeTests(unittest.TestCase):
             driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(), key="key",
                                      staging=Path(directory), client=Mock(), checkpoint=Mock(), _phase=Mock())
             driver.store.get.return_value = {"attempt_id": "desk-current", "runtime_prepare": state}
-            failure = {"version": "3.6.3", "identity": identity, "attempt": "desk-current", "stage": "failed",
+            failure = {"identity": identity, "attempt": "desk-current", "stage": "failed",
                        "details": {"error": "guest-private-text", "errorType": "System.IO.IOException",
                                    "statusWrite": True, "winerror": 32, "phase": "quiescing"}}
             driver.client.windows_execute.return_value = {"output": json.dumps(failure)}
@@ -125,7 +123,7 @@ class WindowsRuntimeTests(unittest.TestCase):
             driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(), key="key",
                                      staging=Path(directory), client=Mock(), checkpoint=Mock(), _phase=Mock())
             driver.store.get.return_value = {"attempt_id": "desk-current", "runtime_prepare": state}
-            process = {"version": "3.6.3", "identity": identity, "attempt": "desk-current", "stage": "installing"}
+            process = {"identity": identity, "attempt": "desk-current", "stage": "warming-model-catalog"}
             driver.client.windows_execute.return_value = {"output": json.dumps(process)}
             with patch("src.e2e.windows_runtime.time.monotonic", side_effect=[0, 0, 901]), \
                     patch("src.e2e.windows_runtime.time.sleep"), \
@@ -135,7 +133,7 @@ class WindowsRuntimeTests(unittest.TestCase):
             driver.client.upload.assert_not_called()
             driver._phase.assert_not_called()
             diagnostic = json.loads((driver.staging / "metadata" / FAILURE_LOG).read_text())
-            self.assertEqual(diagnostic["phase"], "installing")
+            self.assertEqual(diagnostic["phase"], "warming-model-catalog")
             self.assertEqual(diagnostic["error_code"], "ASTUDIO_RUNTIME_PREPARATION_UNRESOLVED")
 
     def test_windows_script_upload_preserves_unicode_with_utf8_bom(self):
@@ -145,7 +143,7 @@ class WindowsRuntimeTests(unittest.TestCase):
             driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(), key="key",
                                      staging=Path(directory), client=Mock(), checkpoint=Mock(), _phase=Mock(), _checked_job=Mock())
             driver.store.get.return_value = {"attempt_id": "exec-test", "phase": "PREPARING"}
-            driver.client.windows_execute.return_value = {"output": json.dumps({"version": "3.6.3", "identity": identity,
+            driver.client.windows_execute.return_value = {"output": json.dumps({"identity": identity,
                                                                               "stage": "ready", "attempt": "exec-test"})}
             prepare_runtime(driver, "sid", "wgui", lambda s: s)
             raw = driver.client.upload.call_args.args[2]
@@ -153,29 +151,29 @@ class WindowsRuntimeTests(unittest.TestCase):
             self.assertIn("目录预热", raw.decode("utf-8-sig"))
             self.assertEqual(driver._phase.call_args_list[0].kwargs["runtime_prepare"]["status_attempt"], "exec-test")
 
-    def test_installer_is_verified_before_execution_and_uses_private_backup(self):
-        script = installer_script(specification())
-        self.assertLess(script.index("ASTUDIO_INSTALLER_DIGEST_MISMATCH"), script.index("Start-Process $file"))
-        self.assertIn("backup-before-install", script)
-        self.assertIn("/KEEP_APP_DATA", script)
-        self.assertNotIn("login-secret", script)
+    def test_preparation_only_reads_the_template_client_version(self):
+        script = preparation_script({**specification(), "version": "3.6.3",
+                                     "download_url": "https://example.test/installer.exe"})
+        self.assertIn(".VersionInfo.ProductVersion", script)
+        self.assertIn("ASTUDIO_TEMPLATE_CLIENT_MISSING", script)
+        for token in ("3.6.3", "installer.exe", "DownloadFile", "Start-Process $file", "login-secret"):
+            self.assertNotIn(token, script)
 
     def test_status_publish_uses_atomic_swap_and_bounded_sharing_retries(self):
-        script = installer_script(specification(), attempt="exec-test")
+        script = preparation_script(specification(), attempt="exec-test")
         self.assertIn("[IO.File]::WriteAllText($pending,$receipt", script)
         self.assertIn("[IO.File]::Replace($pending,$target", script)
         self.assertIn("[IO.File]::Move($pending,$target)", script)
         self.assertIn("-notin @(32,33)) -or $i -ge 19", script)
         self.assertIn("State 'failed' $details 'status-failure.json'", script)
         self.assertIn("attempt='exec-test'", script)
-        self.assertEqual(script.count("Start-Process $file"), 1)
 
     def test_session_override_requires_explicit_snapshot_request(self):
-        template = installer_script(specification())
+        template = preparation_script(specification())
         self.assertIn("$restoreSession=$false", template)
         self.assertIn("if($restoreSession){", template)
         self.assertIn("sessionRestored=$restoreSession", template)
         self.assertIn("loginSource=", template)
-        explicit = installer_script({**specification(), "session_file": "/private/session.json"})
+        explicit = preparation_script({**specification(), "session_file": "/private/session.json"})
         self.assertIn("$restoreSession=$true", explicit)
         self.assertIn("ASTRON_REQUESTED_SESSION_FILE_MISSING", explicit)

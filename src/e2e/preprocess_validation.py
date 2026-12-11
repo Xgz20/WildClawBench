@@ -107,7 +107,7 @@ def run_validation(root: Path, raw: dict, config_path: Path | None, *, stop=None
         unit, recipe = _request(raw)
         result["planned_steps"] = [step["kind"] for step in recipe["steps"]]
         result["target"] = unit
-        config = AgentCubeConfig.load(config_path)
+        config = AgentCubeConfig.load(config_path, for_execution=True)
         bound = {**unit, "preprocessing": {"default": recipe, "overrides": {}}}
         if config.required_expire_ttl(0, budget(bound)) > config.expire_ttl:
             raise E2EError("PLATFORM_TTL_TOO_SHORT_FOR_TIMEOUT")

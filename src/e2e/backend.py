@@ -22,6 +22,7 @@ from .artifacts import _members, _protect, copy_stream_readonly, inventory, quar
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .session_receipts import read_created_session, write_created_session
 from .trace import astudio_title_rollout, normalize_rollout, windows_equal
+from .windows_runtime import scoring_runtime_options
 from . import custom_models, execution_templates, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
@@ -247,8 +248,15 @@ def validate_collect(root: Path, *, allow_symlinks=False) -> dict:
     return manifest
 
 
+def validate_execution_runtime(row, runtime):
+    frozen = row.get("runtime")
+    if frozen and {key: value for key, value in frozen.items() if key != "astudio_runtime"} != runtime:
+        raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+
+
 class AStudioSandboxDriver:
     product = "astudio"
+    uses_scoring_runtime = False
     native_root = NATIVE_ROOT
     native_pattern = "rollout-*.jsonl"
     def __init__(self, *, batch_root: Path, store, item: dict, task: dict, unit: dict,
@@ -260,7 +268,7 @@ class AStudioSandboxDriver:
             config,
             template=unit["template"],
             namespace=unit.get("template_binding", {}).get("namespace", config.namespace),
-            astudio_runtime=config.astudio_runtime if self.product == "astudio" else None,
+            astudio_runtime=scoring_runtime_options(config.astudio_runtime) if self.uses_scoring_runtime else None,
         )
         self.client = client_factory(self.config)
         self.stop = stop_event
@@ -276,10 +284,8 @@ class AStudioSandboxDriver:
             raise ObservationPaused("EXECUTION_OBSERVER_STOPPED")
 
     def preflight(self):
-        if self.unit.get("custom_model"):
-            if self.config.astudio_runtime and self.config.astudio_runtime.get("version") != "3.7.1":
-                raise E2EError("CUSTOM_MODEL_ASTUDIO_RUNTIME_UNSUPPORTED")
-        elif self.unit["model"].casefold().startswith(("custom/","third-party/")) or "://" in self.unit["model"]:
+        if not self.unit.get("custom_model") and (
+                self.unit["model"].casefold().startswith(("custom/", "third-party/")) or "://" in self.unit["model"]):
             raise E2EError("CUSTOM_TESTED_MODELS_NOT_SUPPORTED")
         self.failure_retention_seconds = read_json(self.batch / "batch.json")["plan"].get("failure_retention_seconds", 0) if getattr(self, "batch", None) and (self.batch / "batch.json").is_file() else 0
         if self.config.required_expire_ttl(self.unit["timeout_override"], failure_retention_seconds=self.failure_retention_seconds) > self.config.expire_ttl:
@@ -652,8 +658,7 @@ try {
         return local, binding
 
     def _prepare_runtime(self, sid):
-        from .windows_runtime import prepare_runtime
-        prepare_runtime(self,sid,WGUI,powershell)
+        pass
 
     def _task_run_command(self) -> str:
         return WGUI + " task run --request /run/wgui/run-request.json --output /logs/artifacts/run"
@@ -692,8 +697,17 @@ try {
         if self.unit.get("custom_model") and not row.get("dispatch_armed_at"):
             custom_models.credential(self.unit["custom_model"])
         runtime = self.config.public()
-        if row.get("runtime") and row["runtime"] != runtime:
-            raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+        if self.uses_scoring_runtime:
+            frozen = dict(row.get("runtime") or {})
+            if "astudio_runtime" in frozen:
+                frozen["astudio_runtime"] = scoring_runtime_options(frozen["astudio_runtime"])
+            if frozen and frozen != runtime:
+                raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+        else:
+            validate_execution_runtime(row, runtime)
+        if "version" in (row.get("runtime_prepare") or {}) and not row.get("dispatch_armed_at"):
+            # The previous bootstrap may already have changed the installed client.
+            raise E2EError("ASTUDIO_TEMPLATE_RUNTIME_REQUIRES_RERUN")
         sid = self._ensure_session(row, runtime)
         if not self.store.get(self.key).get("dispatch_armed_at"):
             self._health(sid)

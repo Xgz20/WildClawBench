@@ -17,7 +17,7 @@ def runtime_status(config_path=None, *, probe=False):
         "astudio_login": {"state": "not_checked"},
     }
     try:
-        config = AgentCubeConfig.load(config_path)
+        config = AgentCubeConfig.load(config_path, for_execution=True)
     except (OSError, ValueError, E2EError):
         return result
     result["credentials"] = {"state": "configured", "authenticated": None}
@@ -27,16 +27,6 @@ def runtime_status(config_path=None, *, probe=False):
         "state": "configured",
         "runtime_verified": False,
     }
-    if config.astudio_runtime:
-        from pathlib import Path
-
-        file = config.astudio_runtime.get("session_file")
-        result["astudio_login"] = {
-            "state": (
-                "configured" if file and Path(file).is_file() else "not_configured"
-            ),
-            "validity": "not_checked",
-        }
     for role, url, path in [
         ("manager", config.workload_manager_url, "/health"),
         ("router", config.router_url, "/health/ready"),

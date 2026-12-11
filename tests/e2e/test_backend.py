@@ -19,6 +19,7 @@ from src.e2e.backend import (
 )
 from src.e2e.cli import build_parser, _run
 from src.e2e.common import E2EError, digest
+from src.e2e.desktop_scoring import ScoringDriver
 from src.e2e.trace import _ASTUDIO_BACKGROUND_METADATA_PROMPT, astudio_title_rollout
 
 
@@ -48,6 +49,44 @@ def rollout_bytes(rows):
 
 
 class BackendTests(unittest.TestCase):
+    def test_astudio_template_execution_and_scoring_bootstrap_use_separate_paths(self):
+        config = AgentCubeConfig(astudio_runtime={"version": "3.6.3", "sync_clock": False})
+        with tempfile.TemporaryDirectory() as directory:
+            driver_args = dict(batch_root=Path(directory), store=Mock(), task={},
+                               item={"key": "case", "execution_root": "attempt"},
+                               unit={"template": "new-template"}, config=config,
+                               stop_event=Mock(), client_factory=Mock())
+            candidate = AStudioSandboxDriver(**driver_args)
+            scorer = ScoringDriver(**driver_args)
+            self.assertEqual(candidate.config.template, "new-template")
+            self.assertNotIn("astudio_runtime", candidate.config.public())
+            self.assertEqual(scorer.config.astudio_runtime, {"sync_clock": False})
+            with patch("src.e2e.desktop_scoring.prepare_runtime") as prepare:
+                candidate._prepare_runtime("session")
+                prepare.assert_not_called()
+                scorer._prepare_runtime("session")
+                self.assertIs(prepare.call_args.args[0], scorer)
+
+    def test_legacy_astudio_bootstrap_can_be_observed_but_not_used_to_dispatch(self):
+        driver = object.__new__(AStudioSandboxDriver)
+        driver.preflight = Mock()
+        driver.unit = {}
+        driver.key = "case"
+        driver.config = AgentCubeConfig()
+        driver.store = Mock()
+        driver._ensure_session = Mock(side_effect=E2EError("REACHED_SESSION"))
+        frozen = {**driver.config.public(), "astudio_runtime": {"version": "3.6.3"}}
+        row = {"runtime": frozen, "runtime_prepare": {"launch_intent": "earlier", "version": "3.6.3"}}
+        driver.store.get.return_value = row
+        with self.assertRaisesRegex(E2EError, "ASTUDIO_TEMPLATE_RUNTIME_REQUIRES_RERUN"):
+            driver.execute()
+        driver._ensure_session.assert_not_called()
+
+        driver.store.get.return_value = {**row, "dispatch_armed_at": "earlier"}
+        with self.assertRaisesRegex(E2EError, "REACHED_SESSION"):
+            driver.execute()
+        driver._ensure_session.assert_called_once_with(driver.store.get.return_value, driver.config.public())
+
     def test_workbuddy_diagnostics_accepts_raw_json_and_windows_proxy_envelope(self):
         driver = object.__new__(WorkBuddySandboxDriver)
         driver.client = Mock()

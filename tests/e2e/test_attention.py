@@ -124,7 +124,7 @@ def test_machine_command_returns_resolution_receipt_not_execution_snapshot(atten
     from src.e2e.cli import main
     from src.e2e import attention as module
     f,store,row,client=attention
-    monkeypatch.setattr(AgentCubeConfig,'load',lambda _:f.config)
+    monkeypatch.setattr(AgentCubeConfig, 'load', lambda _, *, for_execution: f.config)
     monkeypatch.setattr(module,'AgentCubeClient',lambda _:client)
     # The CLI uses workspace/batches/<batch-id> while this fixture uses a direct root.
     target=f.root.parent/'batches'/f.root.name;target.parent.mkdir();f.root.rename(target);f.root=target
@@ -188,7 +188,7 @@ def test_bulk_machine_command_is_inspect_only(attention, monkeypatch, capsys):
     path = target.parent / "targets.json"
     path.write_text(json.dumps({"rounds": [{"execution_key": row["key"], "expected_attempt_id": row["attempt_id"],
                                             "expected_session_id": "original-session"}]}))
-    monkeypatch.setattr(AgentCubeConfig, "load", lambda _: fixture.config)
+    monkeypatch.setattr(AgentCubeConfig, "load", lambda _, *, for_execution: fixture.config)
     monkeypatch.setattr(module, "AgentCubeClient", lambda _: client)
     client.inspect_session.return_value = {"confirmed": True, "session_id": "original-session",
                                             "disposition": "already_absent"}

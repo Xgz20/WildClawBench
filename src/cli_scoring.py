@@ -270,10 +270,10 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
     from .e2e.agentcube import AgentCubeConfig, PlatformError
     from .e2e.backend import AStudioSandboxDriver, GUEST_WORKSPACE, WGUI, powershell
     from .e2e.common import E2EError
-    from .e2e.desktop_scoring import ChatGPTScoringDriver, JobState, ScoringWorkspace, Stop
+    from .e2e.desktop_scoring import AStudioScoringRuntime, ChatGPTScoringDriver, JobState, ScoringWorkspace, Stop
     from .e2e import scoring_workspace
 
-    class CliAStudioDriver(ScoringWorkspace, AStudioSandboxDriver):
+    class CliAStudioDriver(AStudioScoringRuntime, ScoringWorkspace, AStudioSandboxDriver):
         capture_complete_workspace = True
 
         def _upload(self, sid):
