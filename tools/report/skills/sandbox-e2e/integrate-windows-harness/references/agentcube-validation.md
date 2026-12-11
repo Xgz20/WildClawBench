@@ -2,9 +2,14 @@
 
 ## AStudio 评测模板命名
 
-- 执行模板沿用项目现行命名。已有发布流程使用短名时，保留 `winarena-pc-YYYYMMDD-<递增字母>`。使用带标签的注册流程时，沿用 `winarena-pc-YYYYMMDD-HHMMSS-<标签>-<WAA SHA 前 8 位>-vN`。历史模板保留原名。
-- 新评分模板使用短名 `winarena-pc-YYYYMMDD-score-<递增字母>`，例如 `winarena-pc-20261211-score-a`。日期使用北京时间，WAA 完整提交和镜像摘要写入台账。
-- AgentCube 派生沙箱名称时会追加连字符及随机后缀。核对派生后的完整名称符合 63 字符限制。采用 8 字符后缀的控制器中，模板名最多 54 字符。按目标 checkout 支持的 `--name` 预览实际注册名，台账文件沿用同名。
+| 用途 | 新模板命名规则 | 示例 | 台账目录 |
+| --- | --- | --- | --- |
+| 用例执行 | `winarena-pc-YYYYMMDD-<递增字母>` | `winarena-pc-20261211-a` | `templates/` |
+| 沙箱评分 | `winarena-pc-YYYYMMDD-score-<递增字母>` | `winarena-pc-20261211-score-a` | `templates/score/` |
+
+日期使用北京时间。同一天的执行、评分模板分别从 `a` 起递增，核对目标命名空间和台账，选取未占用的名称。历史模板保留原名，WAA 完整提交和镜像摘要写入台账。
+
+注册前核对 AgentCube 派生出的完整实例名符合 63 字符限制。当前控制器追加一个连字符和 8 个随机字符，模板名最多 54 字符。通过 `--name` 指定短名，用 `--print-spec` 核对实际注册名。若旧版注册脚本只接受长名，使用支持显式短名的脚本或目标 AgentCube 的正式注册 API，并写入同名台账。
 
 ## 发布镜像与 AgentCube 模板
 
@@ -17,7 +22,7 @@
 
 ## 补齐模板台账
 
-在 `waa-agentcube/templates/<模板名>.yaml` 中参照正式模板 `winarena-pc-20261204-a.yaml` 整理两个顶层字段。
+在[对应台账目录](#astudio-评测模板命名)的 `<模板名>.yaml` 中参照已有正式模板整理两个顶层字段。
 
 - `message` 说明使用了哪份基线母盘、此次制作或更新的主要内容，以及模板用于用例执行还是沙箱评分。
 - `environment` 下的 `software` 和 `harness` 分别列出镜像内的软件和评测客户端。每项填写 `name`，版本和安装路径经核实后填写 `version` 和 `install_dir`。复用母盘时沿用已核实且适用于该镜像的清单，并更新实际发生变更的条目。
