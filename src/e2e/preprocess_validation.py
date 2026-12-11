@@ -62,7 +62,7 @@ def _request(raw):
         raise E2EError("PREPROCESS_VALIDATION_MODEL_UNAVAILABLE")
     unit = {"harness": profile["harness"], "template": profile["template"], "model": raw["model"]}
     if "template_binding" in raw:
-        binding = normalize_template_binding(raw["template_binding"])
+        binding = normalize_template_binding(raw["template_binding"], unit["harness"])
         if binding["profile_id"] != profile["id"]:
             raise E2EError("PREPROCESS_VALIDATION_PROFILE_UNAVAILABLE")
         unit["template"] = identifier(raw["template"], "template")

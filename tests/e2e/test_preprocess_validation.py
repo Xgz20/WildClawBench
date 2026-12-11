@@ -60,6 +60,29 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(result["target"]["template"], "managed-template")
         self.assertEqual(result["target"]["template_binding"], binding)
 
+    def test_managed_template_runtime_is_validated_for_the_selected_harness(self):
+        binding = {"id": 1, "namespace": "managed-windows", "image_digest": "sha256:" + "f" * 64,
+                   "profile_id": PROFILE["id"], "waa_revision": "a" * 40}
+        for efforts, expected in ((["low", "medium", "high", "xhigh", "max"], "passed"),
+                                  (["unsupported"], "failed")):
+            with self.subTest(efforts=efforts):
+                driver = Mock()
+                driver.client.create_session.return_value = "fixture-session"
+                driver.client.delete_session.return_value = {"confirmed": True}
+                runtime_binding = {**binding, "desktop_runtime": {"custom_model_reasoning_efforts": efforts}}
+                result = self.run_fixture(driver, request={
+                    **REQUEST, "template": "managed-template", "template_binding": runtime_binding,
+                })
+                self.assertEqual(result["status"], expected)
+                if expected == "passed":
+                    self.assertEqual(result["target"]["template_binding"], runtime_binding)
+                    driver.client.create_session.assert_called_once_with()
+                    self.assertEqual(result["cleanup"], "released")
+                else:
+                    self.assertEqual(result["error"], "DESKTOP_TEMPLATE_REASONING_INVALID")
+                    self.assertEqual(result["cleanup"], "not_created")
+                    driver.client.create_session.assert_not_called()
+
     def test_creation_timeout_keeps_release_unconfirmed_and_skips_steps(self):
         client = AgentCubeClient(AgentCubeConfig())
         driver = Mock()
