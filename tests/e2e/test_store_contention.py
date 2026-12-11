@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from src.e2e import store as state
+from src.e2e.agentcube import PlatformError
 from src.e2e.backend import AStudioSandboxDriver, SessionStateWriteError
 from src.e2e.engine import _worker
 from src.e2e.interruption import close_interrupted
@@ -61,7 +62,14 @@ def test_created_session_survives_locked_state_write(scheduler, observer_exited)
     store = state.BatchStore(scheduler.root)
     item = store.rows()[0]
     client = Mock()
-    client.create_session.return_value = "original-sandbox"
+
+    def create_session(*, session_id):
+        current = store.get(item["key"])
+        assert current["phase"] == "CREATING" and current["resource_held"]
+        assert current["creation_session_id"] == session_id and not current.get("session_id")
+        return "original-sandbox"
+
+    client.create_session.side_effect = create_session
 
     def driver():
         return AStudioSandboxDriver(batch_root=scheduler.root, store=store, item=item,
@@ -90,6 +98,28 @@ def test_created_session_survives_locked_state_write(scheduler, observer_exited)
     assert restarted._ensure_session(store.get(item["key"]), restarted.config.public()) == "original-sandbox"
     assert store.get(item["key"])["session_id"] == "original-sandbox"
     client.create_session.assert_called_once()
+
+
+def test_create_timeout_keeps_requested_identity_without_sending_another_post(scheduler):
+    store = state.BatchStore(scheduler.root)
+    item = store.rows()[0]
+    client = Mock()
+    client.create_session.side_effect = PlatformError("AGENTCUBE_CREATE_REQUEST_TIMEOUT", uncertain=True)
+    driver = AStudioSandboxDriver(batch_root=scheduler.root, store=store, item=item,
+        task=scheduler.manifest["tasks"][0], unit=scheduler.manifest["units"][0],
+        config=scheduler.config, stop_event=Event(), client_factory=lambda _: client)
+
+    with pytest.raises(PlatformError, match="AGENTCUBE_CREATE_REQUEST_TIMEOUT"):
+        driver._ensure_session(item, driver.config.public())
+    close_interrupted(scheduler.root, "observer-exited")
+    current = store.get(item["key"])
+    assert current["phase"] == "NEEDS_ATTENTION" and current["resource_held"]
+    assert current["creation_session_id"] == client.create_session.call_args.kwargs["session_id"]
+    assert current.get("session_id") is None
+    with pytest.raises(PlatformError, match="SESSION_CREATION_UNRESOLVED"):
+        driver._ensure_session(current, driver.config.public())
+    client.create_session.assert_called_once()
+    client.submit_job.assert_not_called()
 
 
 def test_worker_keeps_exact_session_reserved_after_state_timeout(scheduler):

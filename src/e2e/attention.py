@@ -1,10 +1,13 @@
 """Reconcile stopped execution observers without dispatching work."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 
 from .agentcube import AgentCubeConfig, AgentCubeClient, PlatformError
 from .common import E2EError, atomic_json, digest, identifier, inside, utc_now
+from .interruption import ERROR as OBSERVER_INTERRUPTED
+from .session_receipts import read_created_session
 from .store import BatchStore, controller_lock, refresh_controller_heartbeat
 
 CAPABILITY = 'execution-attention-reconcile-v1'
@@ -12,13 +15,14 @@ SCHEMA = 'wildclawbench.execution-attention-reconciliation/v1'
 
 
 BATCH_CAPABILITY = "execution-attention-reconcile-batch-v1"
+CREATION_CAPABILITY = "execution-attention-reconcile-creation-v1"
 BATCH_SCHEMA = "wildclawbench.execution-attention-batch-reconciliation/v1"
 INSPECTION_WORKERS = 5
 
 
 def _frozen_config(row, config):
     runtime = row.get("runtime")
-    if (not row.get("session_id") or not isinstance(runtime, dict)
+    if (not isinstance(runtime, dict)
             or any(runtime.get(key) != getattr(config, key)
                    for key in ("user_id", "app_id", "workload_manager_url", "router_url"))):
         raise E2EError("ATTENTION_RUNTIME_IDENTITY_MISMATCH")
@@ -152,6 +156,49 @@ def _inspect_session(frozen, sid, client_factory):
     return "unconfirmed", None
 
 
+def _inspect_creation(execution, row, frozen, client_factory):
+    """Check the durable pre-dispatch boundary for a round without a bound session."""
+    if (any(row.get(field) for field in ("dispatch_armed_at", "jobs", "report", "observed_terminal_at",
+                                        "preservation_error"))
+            or any((execution / path).exists() for path in (
+                "execution-ready.json", "backups/backup-receipt.json", "original",
+                "staging/metadata/report.json", "staging/metadata/task-run-process.json"))):
+        return {"status": "unconfirmed", "reason": "dispatch_cannot_be_ruled_out"}
+    try:
+        created = read_created_session(execution, row)
+        requested = row.get("creation_session_id")
+        sid = created["session_id"] if created else requested
+        if sid is not None:
+            identifier(sid, "session_id")
+        intent_at = datetime.fromisoformat(row["creation_intent_at"])
+        if (intent_at.tzinfo is None or type(frozen.create_timeout_seconds) is not int
+                or type(frozen.expire_ttl) is not int or min(frozen.create_timeout_seconds, frozen.expire_ttl) <= 0):
+            raise ValueError("invalid creation window")
+        # Without an identity, wait out the frozen creation and expiry windows.
+        # That limits overlap with a possible orphan, but does not prove its release.
+        seconds = frozen.create_timeout_seconds + (0 if sid else frozen.expire_ttl)
+        check_after = intent_at + timedelta(seconds=seconds)
+    except (E2EError, OSError, OverflowError, ValueError, TypeError, KeyError):
+        return {"status": "unconfirmed", "reason": "creation_evidence_invalid"}
+
+    if not sid and ((row.get("error") or {}).get("code") != OBSERVER_INTERRUPTED
+                    or not row.get("interruption_id") or row.get("created_at")):
+        return {"status": "unconfirmed", "reason": "creation_evidence_invalid"}
+    if sid:
+        state, proof = _inspect_session(frozen, sid, client_factory)
+        if state == "present":
+            return {"status": state, "resolved_session_id": sid,
+                    "created_at": created["created_at"] if created else None}
+        if state == "unconfirmed":
+            return {"status": state, "reason": "session_lookup_unconfirmed"}
+        if created or datetime.now(timezone.utc) >= check_after:
+            return {"status": "not_dispatched", "sandbox_disposition": "absent",
+                    "resolved_session_id": sid, "proof": proof}
+    elif datetime.now(timezone.utc) >= check_after:
+        return {"status": "not_dispatched", "sandbox_disposition": "unknown"}
+    return {"status": "unconfirmed", "reason": "creation_window_open", "check_after": check_after.isoformat()}
+
+
 def inspect_attention_batch(root, targets, request_id, config, *, client_factory=None):
     from .engine import load_batch
     from .common import read_json
@@ -161,7 +208,8 @@ def inspect_attention_batch(root, targets, request_id, config, *, client_factory
     fields = ("execution_key", "expected_attempt_id", "expected_session_id")
     if (not isinstance(targets, list) or not targets or any(
             not isinstance(target, dict) or set(target) != set(fields)
-            or any(not isinstance(target[field], str) or not target[field] for field in fields)
+            or any(not isinstance(target[field], str) or not target[field] for field in fields[:2])
+            or (target[fields[2]] is not None and (not isinstance(target[fields[2]], str) or not target[fields[2]]))
             for target in targets)):
         raise E2EError("ATTENTION_BATCH_INVALID_TARGETS")
     if len({target["execution_key"] for target in targets}) != len(targets):
@@ -185,7 +233,13 @@ def inspect_attention_batch(root, targets, request_id, config, *, client_factory
                 results[key] = {**receipt, "status": "skipped", "reason": "execution_changed"}
                 continue
             if not row["resource_held"]:
-                results[key] = {**receipt, "status": "already_reconciled", "resource_held": False}
+                prior = row.get("attention_reconciliation") or {}
+                if prior.get("status") == "not_dispatched":
+                    results[key] = {**receipt, **prior, "resource_held": False}
+                elif sid is not None:
+                    results[key] = {**receipt, "status": "already_reconciled", "resource_held": False}
+                else:
+                    results[key] = {**receipt, "status": "skipped", "reason": "creation_evidence_invalid"}
                 continue
             try:
                 frozen = _frozen_config(row, config)
@@ -203,10 +257,28 @@ def inspect_attention_batch(root, targets, request_id, config, *, client_factory
                     results[key] = {**receipt, "status": "skipped", "reason": "request_conflict"}
                     continue
             atomic_json(journal, before)
-            active[pool.submit(_inspect_session, frozen, sid, client_factory)] = (key, journal, before, row, frozen)
+            if sid is None:
+                future = pool.submit(_inspect_creation, inside(root, row["execution_root"]), row, frozen, client_factory)
+            else:
+                future = pool.submit(_inspect_session, frozen, sid, client_factory)
+            active[future] = (key, journal, before, row, frozen)
         for future in as_completed(active):
             key, journal, before, row, frozen = active[future]
             refresh_controller_heartbeat(root, owner)
+            if before["session_id"] is None:
+                inspection = future.result()
+                state = inspection["status"]
+                result = {**before, **inspection, "resource_held": state != "not_dispatched", "checked_at": utc_now()}
+                atomic_json(journal, result)
+                if state == "not_dispatched":
+                    evidence = {field: result[field] for field in ("status", "sandbox_disposition", "checked_at",
+                                "resolved_session_id", "proof") if field in result}
+                    store.update(key, "NEEDS_ATTENTION", resource_held=False, attention_reconciliation=evidence)
+                elif state == "present":
+                    store.update(key, "NEEDS_ATTENTION", session_id=result["resolved_session_id"],
+                                 **({"created_at": result["created_at"]} if result["created_at"] else {}))
+                results[key] = result
+                continue
             state, proof = future.result()
             result = {**before, "status": state, "resource_held": state != "reconciled", "checked_at": utc_now()}
             if state == "present":

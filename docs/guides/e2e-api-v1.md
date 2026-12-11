@@ -100,7 +100,13 @@ session 不存在，才释放本地资源占位。存活、超时、鉴权错误
 仅表示资源已确认收口。原阶段、错误、attempt、已采集材料和其他轮次不改变；
 处理回执另存于旧执行目录的 `control/`。不创建任务、不发送 Prompt、不生成评分
 交接。随后由用户单独请求重跑，旧记录保留为历史，新版本需要重新评分。
-缺少 session ID 的创建异常仍须使用前述创建观测与归属核验流程，禁止猜测实例。
+
+发布 `execution-attention-reconcile-creation-v1` 后，`reconcile-attention-batch`
+的 `--targets` JSON 可在 `rounds` 中显式提交 `expected_session_id: null`。
+执行器核对原 attempt、运行身份和发题记录。创建前已保存 session ID 时，按该 ID 精确查询。
+旧记录既无 session ID 又无发题证据时，须等冻结配置的创建等待和沙箱到期窗口结束。
+通过核验的轮次返回 `not_dispatched`。其中 `sandbox_disposition: unknown` 表示
+原沙箱状态未知，只有调度占位获准清除。核验回执不会派发新轮次。
 
 ## 本地接续与覆盖
 

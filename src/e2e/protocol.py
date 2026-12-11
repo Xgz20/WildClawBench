@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import custom_models, doubao_serial, execution_templates, interruption, preprocessing
+from . import attention, custom_models, doubao_serial, execution_templates, interruption, preprocessing
 
 from collections import Counter
 from datetime import datetime
@@ -115,8 +115,9 @@ def describe(repo: Path) -> dict:
             "scoring-round-withdrawal-v1",
             "case-attention-isolation-v1",
             interruption.CAPABILITY,
-            "execution-attention-reconcile-v1",
-            "execution-attention-reconcile-batch-v1",
+            attention.CAPABILITY,
+            attention.BATCH_CAPABILITY,
+            attention.CREATION_CAPABILITY,
             "execution-recovery-upgrade-v1",
             "execution-recovery-completion-v1",
             "dispatch-controls-v1",
@@ -620,6 +621,10 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "resource_held": row["resource_held"],
                 **({"sandbox_retention": row["sandbox_retention"]} if row.get("sandbox_retention") else {}),
                 "session_id": row.get("session_id"),
+                **({"attention_reconciliation": {
+                    key: row["attention_reconciliation"][key]
+                    for key in ("status", "sandbox_disposition", "checked_at")
+                }} if (row.get("attention_reconciliation") or {}).get("status") == "not_dispatched" else {}),
                 "error": error,
                 **({"preprocessing": row["preprocess_receipt"]} if row.get("preprocess_receipt") else {}),
                 **({"prompt_plugins": row["prompt_plugin_witness"]} if row.get("prompt_plugin_witness") else {}),
@@ -659,10 +664,12 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
     lease = raw.get("controllers", {}).get("execution") or {}
     interrupted = lease.get("lease_status") != "fresh" and any(
         row["stage"] in {"PENDING", "NEEDS_ATTENTION"}
+        and not row.get("attention_reconciliation")
         and (row.get("error") or {}).get("code") == interruption.ERROR for row in executions
     )
+    unverified = any(row["stage"] == "NEEDS_ATTENTION" and not row.get("attention_reconciliation") for row in executions)
     state = "running"
-    if interrupted or (counts.get("NEEDS_ATTENTION") and (terminal or lease.get('lease_status') != 'fresh')) or (
+    if interrupted or (unverified and (terminal or lease.get('lease_status') != 'fresh')) or (
         execution_held and all(row["stage"] in TERMINAL_PHASES for row in executions)
     ):
         state = "needs_attention"

@@ -207,10 +207,13 @@ class AgentCubeClient:
             raise PlatformError(f"{action}_DATA_INVALID", uncertain=True)
         return data
 
-    def create_session(self) -> str:
-        response = self._request("POST", self.manager, timeout=self.config.create_timeout_seconds, json={
+    def create_session(self, *, session_id: str | None = None) -> str:
+        payload = {
             "name": self.config.template, "namespace": self.config.namespace,
-            "activeTTL": self.config.active_ttl, "expireTTL": self.config.expire_ttl})
+            "activeTTL": self.config.active_ttl, "expireTTL": self.config.expire_ttl}
+        if session_id is not None:
+            payload["sessionId"] = identifier(session_id, "session_id")
+        response = self._request("POST", self.manager, timeout=self.config.create_timeout_seconds, json=payload)
         data = self._json(response, "CREATE_SESSION")
         if not isinstance(data.get("sessionId"), str) or not data["sessionId"]:
             raise PlatformError("CREATE_SESSION_ID_MISSING", uncertain=True)

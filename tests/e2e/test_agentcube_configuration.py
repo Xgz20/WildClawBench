@@ -27,11 +27,12 @@ class AgentCubeConfigurationTests(unittest.TestCase):
         response = Mock(status_code=200)
         response.json.return_value = {"code": 0, "data": {"sessionId": "original-session"}}
         client.http.request = Mock(return_value=response)
-        self.assertEqual(client.create_session(), "original-session")
+        self.assertEqual(client.create_session(session_id="planned-session"), "original-session")
         call = client.http.request.call_args
         self.assertEqual(call.kwargs["timeout"], (10, 1800))
         self.assertEqual(call.kwargs["json"]["namespace"], "agentcube-windows")
         self.assertEqual(call.kwargs["json"]["name"], "winarena-pc-20261116-b")
+        self.assertEqual(call.kwargs["json"]["sessionId"], "planned-session")
         self.assertIn("/v1/namespaces/agentcube-windows/code-interpreters/", client.picod)
         self.assertIn("/v1/namespaces/agentcube-windows/code-interpreters/", client.windows)
 

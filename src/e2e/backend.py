@@ -668,8 +668,10 @@ try {
         if created is None:
             if row["phase"] not in {"PENDING", "RESERVED"}:
                 raise PlatformError("SESSION_CREATION_UNRESOLVED", uncertain=True)
-            row = self._phase("CREATING", resource_held=True, runtime=runtime, creation_intent_at=utc_now())
-            created = {"session_id": self.client.create_session(), "created_at": utc_now()}
+            requested = str(uuid.uuid4())
+            row = self._phase("CREATING", resource_held=True, runtime=runtime, creation_intent_at=utc_now(),
+                              creation_session_id=requested)
+            created = {"session_id": self.client.create_session(session_id=requested), "created_at": utc_now()}
             try:
                 write_created_session(self.root, row, created)
             except FileExistsError as error:
