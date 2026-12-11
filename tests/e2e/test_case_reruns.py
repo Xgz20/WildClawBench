@@ -2,6 +2,7 @@ import copy
 import contextlib
 import io
 import json
+import threading
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -18,6 +19,38 @@ from tests.e2e import test_scheduler
 
 
 class CaseRerunTests(unittest.TestCase):
+    def test_rerun_can_exceed_frozen_first_run_concurrency(self):
+        from src import dispatch_control
+        from src.e2e import rerun_intents
+        from src.e2e.preparation import _revision
+
+        keys = ["unit/run-0001/t0", "unit/run-0002/t0"]
+        revision = _revision(Path(__file__).resolve().parents[2])
+        for scheduled in (False, True):
+            with self.subTest(scheduled=scheduled):
+                attempts = {}
+                for key in keys:
+                    result = self.store.update(key, "FAILED", resource_held=False)
+                    attempts[key] = result["attempt_id"]
+                request = {"execution_keys": keys, "expected_attempts": attempts, "request_id": f"parallel-{scheduled}",
+                           "executor_revision": revision, "run_options": {"concurrency": 2}}
+                barrier = threading.Barrier(2, timeout=6)
+
+                class ParallelDriver(test_scheduler.FakeDriver):
+                    def execute(self):
+                        barrier.wait()
+                        return super().execute()
+
+                def factory(**kwargs):
+                    return ParallelDriver(provider=self.fixture.provider, **kwargs)
+
+                if scheduled:
+                    rerun_intents.register(self.store, self.manifest, {**request, "only_unsuccessful": True},
+                                           dispatch_control.read(self.root), self.fixture.config)
+                run_batch(self.root, self.fixture.config, driver_factory=factory,
+                          rerun_selection=None if scheduled else request)
+                self.assertTrue(all(self.store.get(key)["phase"] == "COMPLETED" for key in keys))
+
     def test_public_cli_rerun_without_repo_root_can_cancel_before_dispatch(self):
         from src.e2e import cli
         workspace = self.root.parent / 'cli-workspace'

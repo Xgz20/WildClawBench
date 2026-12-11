@@ -361,6 +361,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
     if rerun_selection is not None and (rerun_case is not None or unit_ids or task_ids):
         raise E2EError("RERUN_SELECTION_SCOPE_CONFLICT")
     from src import dispatch_control
+    from . import rerun_intents
     original_intent=dispatch_control.read(root)
     manifest = load_batch(root)
     store = BatchStore(root)
@@ -396,8 +397,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                 if item["key"] not in (rerun_selection or {}).get("execution_keys", []):
                     continue
                 unit = units[item["unit_id"]]
-                if options.get("concurrency", 1) > unit["max_concurrency"]:
-                    raise E2EError("RERUN_UNIT_CONCURRENCY_LIMIT")
+                rerun_intents.validate_unit_concurrency(unit, options)
                 if "timeout_seconds" in options and config.required_expire_ttl(
                     options["timeout_seconds"], budget(unit), failure_retention_seconds=manifest["plan"].get("failure_retention_seconds", 0)
                 ) > config.expire_ttl:
@@ -417,7 +417,6 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     dispatch_control.request(root,'continue',new_work=True,expected_generation=original_intent['generation'])
                 except ValueError as error:
                     if str(error)!='DISPATCH_CONTROL_GENERATION_CHANGED':raise
-        from . import rerun_intents
         from .preparation import _revision
         revision = _revision(Path(__file__).resolve().parents[2])
         heartbeat_at = 0
@@ -431,7 +430,8 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
 
         errors = []
         checked = set()
-        for item in store.rows():
+        initial_rows = store.rows()
+        for item in initial_rows:
             heartbeat()
             if not selected_row(item) or item["phase"] in {"COMPLETED", "FAILED", "CANCELLED"}:
                 continue
@@ -452,11 +452,12 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
         atomic_json(root / "control/preflight.json", {"valid": not errors, "errors": errors, "at": utc_now()})
         if errors:
             raise E2EError("BATCH_PREFLIGHT_FAILED: " + str(root / "control/preflight.json"))
-        capacity = manifest["plan"]["execution_concurrency"]
+        initial_capacity = manifest["plan"]["execution_concurrency"]
+        base_capacity = initial_capacity
         if drain_request:
-            capacity = rerun_intents.concurrency(store, drain_request, capacity)
+            base_capacity = rerun_intents.concurrency(store, drain_request, initial_capacity)
         elif rerun_selection:
-            capacity = rerun_selection.get("run_options", {}).get("concurrency", capacity)
+            base_capacity = rerun_selection.get("run_options", {}).get("concurrency", initial_capacity)
         seen = {}
         futures = {}
         cursor = 0
@@ -477,7 +478,8 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         progress(event)
                         cursor = event["sequence"]
 
-        with ThreadPoolExecutor(max_workers=capacity) as pool:
+        # Workers are created lazily. The batch and rerun budgets below govern admission.
+        with ThreadPoolExecutor(max_workers=max(1, len(initial_rows))) as pool:
             while True:
                 try:
                     heartbeat()
@@ -494,9 +496,16 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     requests = {row["key"]: row.get("rerun_request_id") for row in rows}
                     active_requests = Counter(requests[key] for key, _ in futures.values())
                     held_units = Counter(row["unit_id"] for row in rows if execution_held(row))
+                    held_requests = Counter(requests[row["key"]] for row in rows if execution_held(row))
                     waiting_for_serial = False
                     from src import dispatch_control
                     dispatch = dispatch_control.read(root)
+                    capacity = max(base_capacity, max((
+                        (row.get("run_options") or {}).get("concurrency", 0)
+                        for row in rows if selected_row(row)
+                        and (row["phase"] not in rerun_intents.TERMINAL or execution_held(row))
+                        and (dispatch["desired"] == "running" or rerun_intents.allowed_while_paused(row, dispatch))
+                    ), default=0))
                     for row in rows:
                         key, unit_id = row["key"], row["unit_id"]
                         if (not selected_row(row) or seen.get(key) == row["attempt_id"] or stop.is_set()
@@ -505,13 +514,18 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         resumable = row["phase"] in {"RESERVED", "CREATING", "PREPARING", "RUNNING", "COLLECTING", "SEALING", "NEEDS_ATTENTION"} or execution_held(row)
                         if row["phase"] != "PENDING" and not resumable:
                             continue
-                        limit = (row.get("run_options") or {}).get("concurrency")
-                        if limit and active_requests[row.get("rerun_request_id")] >= limit:
+                        request_id = requests[key]
+                        override = (row.get("run_options") or {}).get("concurrency")
+                        limit = override or initial_capacity
+                        unit_limit = units[unit_id]["max_concurrency"]
+                        if request_id and override and units[unit_id]["harness"] != "doubaowork":
+                            unit_limit = override
+                        if active_requests[request_id] >= limit:
                             continue
-                        if len(futures) >= capacity or active_units[unit_id] >= units[unit_id]["max_concurrency"]:
+                        if len(futures) >= capacity or active_units[unit_id] >= unit_limit:
                             continue
                         if row["phase"] == "PENDING" and (batch_blocked or held >= capacity
-                                or held_units[unit_id] >= units[unit_id]["max_concurrency"]):
+                                or held_units[unit_id] >= unit_limit or held_requests[request_id] >= limit):
                             continue
                         with dispatch_control.gate(root):
                             latest_dispatch = dispatch_control.read(root)
@@ -538,10 +552,11 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                             if was_pending:
                                 held += 1
                                 held_units[unit_id] += 1
+                                held_requests[request_id] += 1
                             future = pool.submit(_worker, root, store, row, manifest, units[unit_id], tasks[row["task_id"]], config, stop, driver_factory)
                             futures[future] = (key, unit_id)
                             active_units[unit_id] += 1
-                            active_requests[row.get("rerun_request_id")] += 1
+                            active_requests[request_id] += 1
                     if not futures:
                         if waiting_for_serial and dispatch_control.read(root)['desired'] == 'running' and not stop.is_set():
                             stop.wait(2)

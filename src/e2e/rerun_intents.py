@@ -14,6 +14,11 @@ REGISTRATION_SCHEMA = "wildclawbench.rerun-registration-status/v1"
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "NEEDS_ATTENTION"}
 
 
+def validate_unit_concurrency(unit, options):
+    if unit["harness"] == "doubaowork" and options.get("concurrency", 1) > 1:
+        raise E2EError("RERUN_UNIT_CONCURRENCY_LIMIT")
+
+
 def register(store, manifest, request, control, config):
     request_id = identifier(request["request_id"], "request_id")
     keys = request["execution_keys"]
@@ -47,8 +52,7 @@ def register(store, manifest, request, control, config):
                 raise E2EError("RERUN_EXECUTION_VERSION_CONFLICT")
             unit = units[row["unit_id"]]
             unit_ids.add(row["unit_id"])
-            if options.get("concurrency", 1) > unit["max_concurrency"]:
-                raise E2EError("RERUN_UNIT_CONCURRENCY_LIMIT")
+            validate_unit_concurrency(unit, options)
             if (
                 "timeout_seconds" in options
                 and config.required_expire_ttl(
