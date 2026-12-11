@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from src.e2e import store as state
+from src.e2e import rerun_intents, store as state
 from src.e2e.agentcube import PlatformError
 from src.e2e.backend import AStudioSandboxDriver, SessionStateWriteError
 from src.e2e.engine import _worker
@@ -55,6 +55,44 @@ def test_write_retries_lock_acquisition_and_commit_once(scheduler, monkeypatch, 
     finally:
         blocker.close()
     assert [event["type"] for event in store.events()] == ["RESERVED"]
+
+
+def test_rerun_poll_waits_for_exclusive_lock_and_admits_once(scheduler, monkeypatch):
+    store = state.BatchStore(scheduler.root)
+    item = store.rows()[0]
+    store.update(item["key"], "FAILED")
+    control = {"generation": 0, "desired": "running"}
+    request = {"request_id": "retry", "executor_revision": "test", "execution_keys": [item["key"]],
+               "expected_attempts": {item["key"]: item["attempt_id"]}, "only_unsuccessful": True}
+    rerun_intents.register(store, scheduler.manifest, request, control, scheduler.config)
+    retrying, resume = Event(), Event()
+
+    def wait_for_unlock(_delay):
+        retrying.set()
+        assert resume.wait(3)
+
+    monkeypatch.setattr(state, "SQLITE_READ_TIMEOUT", 0.01)
+    monkeypatch.setattr(state, "time", SimpleNamespace(sleep=wait_for_unlock))
+    blocker = sqlite3.connect(store.path)
+    try:
+        blocker.execute("BEGIN EXCLUSIVE")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            poll = pool.submit(rerun_intents.apply_waiting, store, "test", set(), control)
+            try:
+                assert retrying.wait(3)
+            finally:
+                blocker.rollback()
+                resume.set()
+            poll.result(timeout=3)
+    finally:
+        blocker.close()
+
+    admitted = store.get(item["key"])
+    assert admitted["execution_version"] == 2 and admitted["phase"] == "PENDING"
+    assert admitted["rerun_request_id"] == "retry"
+    rerun_intents.apply_waiting(store, "test", set(), control)
+    assert store.get(item["key"]) == admitted
+    assert sum(event["type"] == "EXECUTION_RERUN_REQUESTED" for event in store.events()) == 1
 
 
 @pytest.mark.parametrize("observer_exited", [False, True])

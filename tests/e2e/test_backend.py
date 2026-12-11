@@ -23,9 +23,8 @@ from src.e2e.desktop_scoring import ScoringDriver
 from src.e2e.trace import _ASTUDIO_BACKGROUND_METADATA_PROMPT, astudio_title_rollout
 
 
-def title_rollout_rows():
+def title_rollout_rows(reply='{"title":"Example"}'):
     prompt = "You generate concise chat thread titles.\nQuoted example"
-    reply = '{"title":"Example"}'
     return [
         {"type": "session_meta", "payload": {"id": "title-session", "session_id": "title-session",
             "originator": "astudio_desktop", "source": "vscode", "cwd": GUEST_WORKSPACE}},
@@ -249,15 +248,18 @@ class BackendTests(unittest.TestCase):
                     self.assertEqual(diagnostic["failures"], [{"file": "rollout-0.jsonl", "error": reason}])
                     self.assertTrue((driver.staging / "native/before-cleanup/rollout-0.jsonl").is_file())
 
-    def test_background_title_rollout_defaults_to_astudio_scoring(self):
+    def test_background_title_rollout_defaults_to_astudio(self):
         title = rollout_bytes(title_rollout_rows())
+        fenced_title = rollout_bytes(title_rollout_rows('```json\n{"title":"Example"}\n```'))
         flag = "WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS"
         for driver_type, setting, raw, accepted in (
-            (AStudioSandboxDriver, None, title, False),
+            (AStudioSandboxDriver, None, title, True),
+            (AStudioSandboxDriver, None, fenced_title, True),
             (AStudioSandboxDriver, "0", title, False),
             (AStudioSandboxDriver, "1", title, True),
             (ScoringDriver, None, title, True),
             (ScoringDriver, "0", title, False),
+            (AStudioSandboxDriver, None, b'{"type":"unrelated"}\n', False),
             (ScoringDriver, None, b'{"type":"unrelated"}\n', False),
             (ChatGPTDesktopSandboxDriver, "1", title, False),
         ):
@@ -316,6 +318,15 @@ class BackendTests(unittest.TestCase):
                 else:
                     rows.pop()
                 self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
+
+        for response in (
+            '标题如下\n```json\n{"title":"Example"}\n```',
+            '```json\n{"title":"Example"}\n```\n额外文本',
+            '```json\n{"title":"Example","extra":1}\n```',
+            '```python\n{"title":"Example"}\n```',
+        ):
+            with self.subTest(response=response):
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(title_rollout_rows(response)), GUEST_WORKSPACE))
 
     def test_cleanup_discovery_can_resume_when_no_mutation_proof_exists(self):
         for driver_type in (AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):

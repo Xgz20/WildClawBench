@@ -179,6 +179,7 @@ _ASTUDIO_BACKGROUND_METADATA_PROMPT = (
 _ASTUDIO_TITLE_EVENTS = {
     "task_started", "user_message", "agent_reasoning", "agent_message", "token_count", "task_complete",
 }
+_ASTUDIO_TITLE_JSON_FENCE = re.compile(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", re.IGNORECASE | re.DOTALL)
 
 
 def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
@@ -239,7 +240,8 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
             or not isinstance(response, str) or assistant != [response] or terminal.get("last_agent_message") != response
         ):
             return None
-        value = json.loads(response)
+        fence = _ASTUDIO_TITLE_JSON_FENCE.fullmatch(response.strip())
+        value = json.loads(fence.group(1) if fence else response)
         if isinstance(value, dict) and set(value) == {"title"} and isinstance(value["title"], str) and value["title"].strip():
             return {"session_id": session_id, "turn_id": turn_id}
     except (E2EError, KeyError, TypeError, ValueError):

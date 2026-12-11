@@ -15,8 +15,9 @@ from .common import E2EError, atomic_json, digest, read_json, utc_now
 
 
 CONTROLLER_LEASE_SECONDS = 120
+SQLITE_READ_TIMEOUT = 5
 SQLITE_WRITE_TIMEOUT = 5
-SQLITE_WRITE_ATTEMPTS = 6
+SQLITE_LOCK_ATTEMPTS = 6
 
 
 def is_sqlite_busy(error):
@@ -25,12 +26,12 @@ def is_sqlite_busy(error):
             and (code & 0xFF) in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED})
 
 
-def _retry_write(action):
-    for attempt in range(SQLITE_WRITE_ATTEMPTS):
+def _retry_busy(action):
+    for attempt in range(SQLITE_LOCK_ATTEMPTS):
         try:
             return action()
         except sqlite3.OperationalError as error:
-            if not is_sqlite_busy(error) or attempt + 1 == SQLITE_WRITE_ATTEMPTS:
+            if not is_sqlite_busy(error) or attempt + 1 == SQLITE_LOCK_ATTEMPTS:
                 raise
             time.sleep(0.05 * (attempt + 1))
 
@@ -116,10 +117,10 @@ class BatchStore:
         connection.row_factory = sqlite3.Row
         try:
             connection.execute("PRAGMA foreign_keys=ON")
-            _retry_write(lambda: connection.execute("BEGIN IMMEDIATE"))
+            _retry_busy(lambda: connection.execute("BEGIN IMMEDIATE"))
             yield connection
             # Retry the commit boundary without replaying the transaction body.
-            _retry_write(connection.commit)
+            _retry_busy(connection.commit)
         except BaseException:
             connection.rollback()
             raise
@@ -130,11 +131,21 @@ class BatchStore:
     def read_transaction(self):
         # Open an existing file with query-only SQL so SQLite can still recover
         # a hot rollback journal left by an interrupted writer.
-        connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True, timeout=30)
+        connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=rw", uri=True, timeout=SQLITE_READ_TIMEOUT)
         connection.row_factory = sqlite3.Row
+
+        def begin_snapshot():
+            connection.execute("BEGIN")
+            try:
+                # BEGIN defers the shared lock until the first actual read.
+                connection.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
+            except sqlite3.OperationalError:
+                connection.rollback()
+                raise
+
         try:
             connection.execute("PRAGMA query_only=ON")
-            connection.execute("BEGIN")
+            _retry_busy(begin_snapshot)
             yield connection
         finally:
             connection.close()

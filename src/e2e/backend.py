@@ -257,7 +257,7 @@ def validate_execution_runtime(row, runtime):
 class AStudioSandboxDriver:
     product = "astudio"
     uses_scoring_runtime = False
-    accept_background_title_rollouts = False
+    accept_background_title_rollouts = True
     native_root = NATIVE_ROOT
     native_pattern = "rollout-*.jsonl"
     def __init__(self, *, batch_root: Path, store, item: dict, task: dict, unit: dict,
