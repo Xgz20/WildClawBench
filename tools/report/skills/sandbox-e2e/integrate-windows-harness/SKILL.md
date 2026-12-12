@@ -19,7 +19,7 @@ description: 为 AgentCube 或 WindowsAgentArena 制作执行或评分沙箱的 
 
 1. **母盘可行性和制作**。从基线只读派生工作盘，在 Windows 交互用户下验证目标客户端。固化后以全新实例复验安装状态、启动行为和 wgui 健康。读取 [母盘制作](references/golden-image.md)。
 2. **wgui 接入**。在 Windows 实机或验证 VM 观察产品 UI 和原生轨迹，沿已安装客户端实现可验证的配置、工作区绑定、发题、终态与采集。按目标 checkout 的契约接通正常命令入口。读取 [wgui 适配与实机验证](references/wgui-adapter.md)。
-3. **镜像、模板和平台**。按用户授权的环境发布镜像和新模板，核验实际启动的实例。若请求评测平台接入，另外验证平台的 Harness 能力、执行器、模板绑定、单题封存和回收。读取 [发布和验收](references/agentcube-validation.md)。批次执行可调用已提供的 `execute-sandbox-e2e`。
+3. **镜像、模板和平台**。按用户授权的环境发布镜像和新模板。验收模板可用性时，用准确的模板名和命名空间创建会话，并查询同一会话确认沙箱状态为 `running`。若请求评测平台接入，另外验证平台的 Harness 能力、执行器、模板绑定、单题封存和回收。读取 [发布和验收](references/agentcube-validation.md)。批次执行可调用已提供的 `execute-sandbox-e2e`。
 
 源码变更优先使用独立工作树和功能分支。历史批次按其冻结执行器和镜像身份读取。创建沙箱或发题结果不明时，先核对原批次、会话和远端作业的持久化记录，再判断是否能安全恢复。
 
