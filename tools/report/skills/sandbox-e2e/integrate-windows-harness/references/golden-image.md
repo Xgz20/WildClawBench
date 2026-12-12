@@ -14,6 +14,12 @@
 
 如果本次还要发布新模板，在准备构建时按用途确定[模板短名](agentcube-validation.md#astudio-评测模板命名)，并沿用到注册、台账和验收回执。在对应根目录下为本次构建创建独立子目录，存放工作盘、固化母盘、AIO 构建上下文和验收回执。若同时制作执行与评分版本，分别在两个根目录下构建，可以共享经校验的只读基线。
 
+### AStudio 专用执行模板的登录验收
+
+使用 WindowsAgentArena 的 `feature/astudio-eval-platform`，核对实际构建的完整提交包含 `891c096` 的 native 模式和两阶段归档。仅保留 AStudio 作为被测客户端，保留 ACode、libexec、wgui 和所需执行工具。使用获准的执行账号，避免把评分账号或私有评分材料带入执行母盘。
+
+固化前以及从新模板创建的全新 Windows 实例中，先在不注入账号替换步骤的情况下启动 AStudio。核对已登录、可选模型，实际提交短任务并确认原生终态和产物。若出现登录或注册页，记录阻塞。账号替换另行验证，不能用替换后的成功代替默认登录验收。只保留脱敏证据，不导出登录快照。
+
 ## 找到实际运行资产
 
 在 WindowsAgentArena 的构建 checkout 阅读 `docs/Golden-Image-Guide.md`、`docs/Aio-Image-Guide.md` 及对应的构建脚本。结合模板台账、镜像 manifest 和实际配置选定制品。检查构建宿主可用的 KVM、存储空间、读取权限及专用 staging 目录。

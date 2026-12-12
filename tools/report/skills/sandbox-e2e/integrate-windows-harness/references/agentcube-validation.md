@@ -19,13 +19,32 @@
 
 核对当前实际代码是否包含上述台账写入逻辑，不能只根据远端分支名推断。普通模板脚本不支持新目录时，先取得对应版本再注册。受支持的框架和控制器输出模式分开记录。用冷启动实例的 `wgui vm health` 检查 `task-run-native-v1`，并实际验证 `--profile native` 任务产出、原生轨迹及框架用量回放。声明 `harbor` 模式前核对默认命令的回执用量及 ATIF 文件。仅此验证不足以声明整个 Harbor Coding 场景可用。
 
+## 执行模板调度与探针继承
+
+平台自制执行模板默认以 `waa-agentcube` 的 `master` 上 `templates/winarena-pc-20261212-c.yaml` 为注册配置基线。母盘的选择独立于注册配置。用户明确指定其他基线或变更项时按指定范围调整，记录差异。历史共享模板与评分模板不因本规则变更。
+
+1. 只读加载基线并深拷贝完整 `cr`。保留 `agentcube-windows` 命名空间。默认只改 `metadata.name`、`spec.template.labels.app`、`spec.template.labels["runtime.agentcube.io/template-name"]` 和 `spec.template.image`。两处名称标签均使用新模板名，镜像使用消费侧的完整 `tag@sha256:digest`。不得直接提交旧 CR。
+2. 原样继承 `cr.spec.template.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution`。同一个 `nodeSelectorTerms` 条目的 `matchExpressions` 同时约束 `kubernetes.io/os In ["linux"]`、`kubernetes.io/arch In ["amd64"]`、`onlytest In ["true"]`。保留 `tolerations` 中的 `key=onlytest, operator=Equal, value="true", effect=NoSchedule`。不要将三项拆到不同的候选条件，也不能用 Pod 标签代替节点选择。
+3. 保留完整 `startupProbe`，包括命令 `/opt/wgui-venv/bin/python -m controller.cli.main vm health --timeout 5`。核对下面四项及台账顶层 `environment.client_startup_budget_seconds=1800`。命令参数 5 与探针超时 30 各自保留。
+
+| startupProbe 字段 | 基线值 | 含义 |
+| --- | ---: | --- |
+| initialDelaySeconds | 30 | 首次探测延迟秒数 |
+| periodSeconds | 30 | 探测间隔秒数 |
+| timeoutSeconds | 30 | 单次探测超时秒数 |
+| failureThreshold | 60 | 连续失败次数 |
+
+4. 保留完整 `readinessProbe`、资源规格、网络策略、`sessionTimeout`、`maxSessionDuration`、`terminationGracePeriodSeconds` 和 `SHUTDOWN_GRACE_SEC`。将待提交 CR 与基线逐字段比对，核对值和类型。列出所有差异，若存在未经指定的额外变化，先修正再注册。不要将旧镜像摘要、旧母盘摘要或旧 WAA 提交写到新模板中。
+5. `--print-spec` 只用于预览。若脚本默认配置缺少 onlytest 或启动探针参数不符，不能直接用默认 `--register-only` 重建 CR。按上文的来源参数调用 `template_record.prepare_record` 预检，在授权范围内用 `apply_template_cr(cfg, cr)` 提交已核对的对象。收到成功回执后用 `write_record` 记录同一份 `cr["spec"]` 和来源参数，核对台账中的 `cr` 与实际提交值一致。
+6. 通过新模板创建全新实例，按会话 ID 关联实际 Pod，回读节点选择条件、容忍项、启动及就绪探针和实际节点的 `onlytest=true` 标签。将提交配置、注册回执及实际生效证据分别记录。无法读取 Pod 或节点时标明具体未核验项，不用注册成功或 `running` 代替调度验收。
+
 ## 发布镜像与 AgentCube 模板
 
 公司 CICD 的 AIO 发布仓库为 `artifacts.iflytek.com/docker-private/aiaas/astroneval-bench/winarena-aio`。通过 [CICD 私有镜像仓库](http://console.devops.iflytek.com/ipackage/packageRepo/packageRepo?repo=docker-private%2Faiaas%2Fastroneval-bench%2Fwinarena-aio) 核对镜像标签与 digest，并按目标 AgentCube 环境确认消费侧镜像引用。
 
 1. 依照目标 WAA 的 `docs/Aio-Image-Guide.md` 构建。先验证本地镜像的启动、wgui 代码、母盘与元数据，再向用户指定或项目已配置的仓库发布新标签。若同一镜像已发布，校验已知 digest 并复用制品。
 2. 在 `waa-agentcube` 查 `README.md`、`templates/README.md`、`createWindowsCR_private_auth_a.py` 和基线模板记录。确认 AgentCube 节点能拉取的镜像引用，固定 `tag@sha256:digest`。公司内库与消费仓库通过同步分发时，核验消费侧 digest 或实际模板拉起和内容证据。使用当前脚本支持的 `--print-spec` 预览并核对名称、命名空间、资源和镜像。AIO 省略宿主盘挂载参数；挂载式镜像依托实际宿主存储。
-3. 按授权向目标命名空间用新名称注册，记录 API 回执、模板 YAML、WAA 完整提交和镜像 digest。当前仓库支持用 `--register-only` 注册，用 `--skip-register` 启动已有模板验收。若同名模板已存在，核对其绑定和回执。已知绑定一致时直接复用，版本变化走新模板并保留历史绑定。
+3. 按授权向目标命名空间用新名称注册，记录 API 回执、模板 YAML、WAA 完整提交和镜像 digest。平台执行模板先按[执行模板调度与探针继承](#执行模板调度与探针继承)检查最终 CR。仅当脚本输出与已核对的配置一致时才直接用 `--register-only`，已有模板可用 `--skip-register` 验收。若同名模板已存在，核对其绑定和回执。已知绑定一致时直接复用，版本变化走新模板并保留历史绑定。
 4. 在目标 AgentCube 环境，用准确的模板名和命名空间创建新会话。按返回的 `sessionId` 查询同一会话，核对模板身份并确认沙箱状态为 `running`。随后核对运行中的镜像或 WGUI 文件摘要、Windows 客户端版本和端到端通道，并回收该会话、确认释放。保存会话 ID、`running` 状态的查询回执和释放结果。
 
    以上验收完成后才记录模板可用。创建失败、超时或无法确认 `running` 时，记录最近状态、错误和回收结果。母盘重启、本地 AIO 冒烟、模板注册成功和 AgentCube 会话可用分别记录。
