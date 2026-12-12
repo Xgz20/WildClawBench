@@ -184,10 +184,16 @@ class AgentCubeClient:
         try:
             response = self.http.request(method, url, headers=headers, timeout=(10, timeout), **kwargs)
         except requests.RequestException as error:
-            if method == "POST" and url == self.manager and isinstance(error, requests.Timeout):
-                raise PlatformError("AGENTCUBE_CREATE_REQUEST_TIMEOUT", uncertain=True) from error
-            raise PlatformError(str(redact(str(error), self.config.auth_token)),
-                                uncertain=method in {"POST", "DELETE"}) from error
+            if isinstance(error, requests.Timeout):
+                code = (
+                    "AGENTCUBE_CREATE_REQUEST_TIMEOUT"
+                    if method == "POST" and url == self.manager else "AGENTCUBE_REQUEST_TIMEOUT"
+                )
+            elif isinstance(error, requests.ConnectionError):
+                code = "AGENTCUBE_CONNECTION_FAILED"
+            else:
+                code = "AGENTCUBE_REQUEST_FAILED"
+            raise PlatformError(code, uncertain=method in {"POST", "DELETE"}) from error
         return response
 
     def _json(self, response, action: str) -> dict:

@@ -10,6 +10,7 @@ import requests
 from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from src.e2e.backend import WorkBuddySandboxDriver
 from src.e2e.common import E2EError
+from src.e2e.windows_preprocess import diagnostic_code
 
 
 class AgentCubeConfigurationTests(unittest.TestCase):
@@ -58,6 +59,20 @@ class AgentCubeConfigurationTests(unittest.TestCase):
             client.create_session()
         self.assertTrue(raised.exception.uncertain)
         client.http.request.assert_called_once()
+
+    def test_scoring_preparation_can_classify_agentcube_request_failure(self):
+        client = AgentCubeClient(self.load({}))
+        self.addCleanup(client.close)
+        for error, code in (
+            (requests.ReadTimeout("private request"), "AGENTCUBE_REQUEST_TIMEOUT"),
+            (requests.ConnectionError("private request"), "AGENTCUBE_CONNECTION_FAILED"),
+        ):
+            with self.subTest(code=code), patch.object(client.http, "request", side_effect=error):
+                with self.assertRaisesRegex(PlatformError, "^" + code + "$") as raised:
+                    client.windows_execute("sandbox", "guest probe")
+                self.assertTrue(raised.exception.uncertain)
+                self.assertIs(raised.exception.__cause__, error)
+                self.assertEqual(diagnostic_code(raised.exception, "DESKTOP_SCORING_EXECUTION_FAILED"), code)
 
     def test_invalid_creation_wait_is_rejected(self):
         for value in [0, -1, True, 1.5, "1800", None]:
