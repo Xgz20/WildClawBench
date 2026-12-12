@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 import re
@@ -26,6 +27,29 @@ from .preprocessing import has_login_step
 
 READY_SCHEMA = "wildclawbench.task-execution-handoff/v1"
 HEARTBEAT_INTERVAL_SECONDS = 5
+
+
+@contextmanager
+def _execution_heartbeat(root):
+    """Renew while the controller owns workers, including DB waits and pool drain."""
+    with controller_lock(root) as owner, ThreadPoolExecutor(max_workers=1) as pool:
+        finished = threading.Event()
+
+        def renew():
+            while not finished.wait(max(0.01, HEARTBEAT_INTERVAL_SECONDS)):
+                refresh_controller_heartbeat(root, owner)
+
+        worker = pool.submit(renew)
+
+        def check():
+            if worker.done():
+                worker.result()
+
+        try:
+            yield check
+        finally:
+            finished.set()
+            worker.result()
 
 
 def _error_record(error):
@@ -282,6 +306,10 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
                      cleanup=cleanup, error=identity_error, observer_paused=False, finished_at=utc_now())
     except (ObservationPaused, PlatformError, sqlite3.OperationalError, StateDatabaseError) as error:
         row = store.get(item["key"])
+        if isinstance(error, StateDatabaseError) and (row["attempt_id"] != item["attempt_id"]
+                or row["phase"] in {"COMPLETED", "FAILED", "CANCELLED"}):
+            # A lost COMMIT reply can follow a successful terminal write.
+            return
         created = error.created if isinstance(error, SessionStateWriteError) else {}
         uncertain = (isinstance(error, ObservationPaused) or getattr(error, "uncertain", False)
                      or ((is_sqlite_busy(error) or isinstance(error, StateDatabaseError)) and bool(row.get("creation_intent_at")))
@@ -407,7 +435,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                 and (not selected_keys or row['key'] in selected_keys))
     stop = threading.Event()
     from .windows_preprocess import PayloadCache
-    with controller_lock(root) as owner, tempfile.TemporaryDirectory(prefix="wcb-packages-") as directory:
+    with _execution_heartbeat(root) as heartbeat, tempfile.TemporaryDirectory(prefix="wcb-packages-") as directory:
         store.payload_cache = PayloadCache(directory)
         if recovery is not None:
             if rerun_case is not None or rerun_selection is not None or unit_ids or task_ids:
@@ -444,15 +472,6 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     if str(error)!='DISPATCH_CONTROL_GENERATION_CHANGED':raise
         from .preparation import _revision
         revision = _revision(Path(__file__).resolve().parents[2])
-        heartbeat_at = 0
-
-        def heartbeat():
-            nonlocal heartbeat_at
-            now = time.monotonic()
-            if now - heartbeat_at >= HEARTBEAT_INTERVAL_SECONDS:
-                refresh_controller_heartbeat(root, owner)
-                heartbeat_at = now
-
         errors = []
         checked = set()
         initial_rows = store.rows()
@@ -487,6 +506,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
         futures = {}
         cursor = 0
         interrupted = False
+        store_failures = 0
 
         def publish_progress():
             nonlocal cursor
@@ -589,9 +609,27 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         break
                     done, _ = wait(futures, timeout=1, return_when=FIRST_COMPLETED)
                     for future in done:
-                        future.result()
+                        try:
+                            future.result()
+                        except StateDatabaseError as error:
+                            if not error.transient:
+                                raise
+                            key, _ = futures[future]
+                            current = store.get(key)
+                            if current["attempt_id"] == seen[key] and current["phase"] not in rerun_intents.TERMINAL:
+                                # A lost write may have committed. Fence this attempt
+                                # for original-job inspection, without reissuing it.
+                                store.update(key, "NEEDS_ATTENTION", error=_error_record(error))
                         futures.pop(future)
                     publish_progress()
+                    store_failures = 0
+                except StateDatabaseError as error:
+                    if not error.transient or store_failures >= 3:
+                        raise
+                    store_failures += 1
+                    # Re-read durable state and retain the set of submitted futures.
+                    # Do not replay a transaction or a remote command.
+                    stop.wait(store_failures)
                 except KeyboardInterrupt:
                     interrupted = True
                     stop.set()

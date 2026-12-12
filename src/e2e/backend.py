@@ -26,7 +26,7 @@ from .batch_sql import StateDatabaseError
 from .session_receipts import read_created_session, write_created_session
 from .trace import astudio_title_rollout, normalize_rollout, windows_equal
 from .windows_runtime import scoring_runtime_options
-from . import custom_models, execution_templates, preprocessing, windows_preprocess
+from . import acode_witness, custom_models, execution_templates, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
 
@@ -340,7 +340,10 @@ class AStudioSandboxDriver:
             jobs[name] = job
             self._phase(row["phase"], jobs=jobs)
             if name == "task-run":
-                self._phase("RUNNING", dispatch_armed_at=utc_now())
+                armed = self._phase("RUNNING", dispatch_armed_at=utc_now())
+                if acode_witness.arm(self, armed, powershell, timeout):
+                    job["acode_observer_started"] = True
+                self.checkpoint()
             self.client.submit_job(row["session_id"], job_id, command)
             job["submission"] = "confirmed"
             self._phase("RUNNING" if name == "task-run" else row["phase"], jobs=jobs)
@@ -380,7 +383,12 @@ class AStudioSandboxDriver:
                     result = self.client.await_job(row["session_id"], job, control_timeout=remaining, heartbeat=heartbeat)
                 finally:
                     done.set()
-                observer.result()
+                try:
+                    observer.result()
+                except StateDatabaseError:
+                    # The required collection check reads the attempt-bound witness
+                    # again. A probe write failure must not discard a terminal job.
+                    pass
         else:
             result = self.client.await_job(row["session_id"], job, control_timeout=remaining, heartbeat=heartbeat)
         if name == custom_models.PREPARE_JOB:
@@ -395,10 +403,16 @@ class AStudioSandboxDriver:
         client = self.client_factory(self.config)
         try:
             began = time.monotonic()
+            next_live_probe = began + 20
             while not done.is_set():
                 self.checkpoint()
-                if windows_preprocess.bind_running_acode(self, sid, powershell, required=False, client=client):
+                now = time.monotonic()
+                receipt_only = now < next_live_probe
+                if windows_preprocess.bind_running_acode(self, sid, powershell, required=False, client=client,
+                                                         receipt_only=receipt_only):
                     return
+                if not receipt_only:
+                    next_live_probe = time.monotonic() + 30
                 done.wait(2 if time.monotonic() - began < 120 else 15)
         finally:
             client.close()

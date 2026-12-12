@@ -92,3 +92,30 @@ def test_invalid_binding_never_falls_back(tmp_path, monkeypatch):
     store.binding.write_text("{}")
     with pytest.raises(E2EError):
         BatchStore(tmp_path)
+
+
+def test_mysql_counter_lock_is_acquired_only_at_commit(tmp_path, monkeypatch):
+    """An event inside a long transaction must not hold the global sequence lock."""
+    if not os.environ.get("MYSQL_DATABASE", "").endswith("_test"):
+        pytest.skip("Requires isolated MySQL")
+    import pymysql
+
+    monkeypatch.setenv("WCB_E2E_STATE_BACKEND", "mysql")
+    store = create(tmp_path)
+    with store.transaction() as db:
+        db.insert("events", ("time", "first", None, "{}"))
+        with pymysql.connect(host=os.environ["MYSQL_HOST"], user=os.environ["MYSQL_USER"],
+                             port=int(os.environ.get("MYSQL_PORT", 3306)), password=os.environ.get("MYSQL_PASSWORD", ""),
+                             database=os.environ["MYSQL_DATABASE"]) as other:
+            with other.cursor() as cursor:
+                cursor.execute("SELECT value FROM wcb_e2e_state_metadata WHERE batch_id=%s "
+                               "AND `key`='event_sequence' FOR UPDATE NOWAIT", (store.batch_id,))
+                assert int(cursor.fetchone()[0]) == 0
+    with pytest.raises(RuntimeError):
+        with store.transaction() as db:
+            db.insert("events", ("time", "rolled_back", None, "{}"))
+            raise RuntimeError()
+    with store.transaction() as db:
+        for phase in ("second", "third"):
+            db.insert("events", ("time", phase, None, "{}"))
+    assert [(r["sequence"], r["type"]) for r in store.events()] == [(1, "first"), (2, "second"), (3, "third")]

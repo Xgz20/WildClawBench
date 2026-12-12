@@ -176,3 +176,103 @@ def test_failed_scene_can_recover_early_frame_when_late_capture_fails(tmp_path):
     assert (tmp_path / "evidence/startup-screen.png").read_bytes() == png
     assert read_json(tmp_path / "metadata/failure-screen.json")["status"] == "unavailable"
     driver.client.windows_download.assert_called_once_with("owned-session", "early")
+
+
+def test_guest_receipt_survives_process_exit_and_rejects_cross_job_replay(tmp_path):
+    import base64
+    import hmac
+    from src.e2e import acode_witness
+    from src.e2e.backend import powershell
+
+    row = {"attempt_id": "one", "session_id": "original", "dispatch_armed_at": "when", "phase": "COLLECTING",
+           "jobs": {"task-run": {"job_id": "task-run-one"}},
+           "preprocess_receipt": {"steps": [{"index": 1, "kind": "acode", "status": "passed",
+                                             "version": "v", "after_sha256": "a" * 64}]}}
+    primary = Mock()
+    driver = SimpleNamespace(key="k", batch=tmp_path, staging=tmp_path / "staging", client=primary, store=Mock(), _phase=Mock())
+    driver.store.get.side_effect = lambda k: json.loads(json.dumps(row))
+    primary.windows_execute.return_value = {"output": "123"}
+    assert acode_witness.arm(driver, row, powershell, 60)
+    command = primary.windows_execute.call_args.args[1]
+    assert len(command) < 8191  # AgentCube's Windows shell uses cmd.exe.
+    _, claim = acode_witness.location(row)
+    key_file = tmp_path / "control/acode-observer-keys" / (claim + ".key")
+    assert key_file.stat().st_mode & 0o077 == 0
+    key = key_file.read_bytes()
+    proof = {"claim": claim, "pid": 317, "sha256": "a" * 64, "at": "2026-12-12T10:45:20Z"}
+    proof["signature"] = base64.b64encode(hmac.digest(key,
+        f"{claim}|317|{proof['sha256']}|{proof['at']}".encode(), "sha256")).decode()
+    primary.windows_execute.return_value = {"output": "receipt:" + base64.b64encode(json.dumps(proof).encode()).decode()}
+    primary.windows_execute.reset_mock()
+    result = prep.bind_running_acode(driver, "original", powershell)
+    assert result["pid"] == 317 and result["guest_observed_at"] == proof["at"]
+    primary.windows_execute.assert_called_once()
+    primary.windows_execute.return_value = {"output": "receipt:" + base64.b64encode(json.dumps({**proof, "pid": 11}).encode()).decode()}
+    with pytest.raises(E2EError, match="IDENTITY_MISMATCH"):
+        acode_witness.read(driver, row, primary, powershell)
+    primary.windows_execute.return_value = {"output": "receipt:" + base64.b64encode(json.dumps(proof).encode()).decode()}
+    row["jobs"]["task-run"]["job_id"] = "task-run-other"
+    primary.windows_execute.return_value = {"output": "123"}
+    assert acode_witness.arm(driver, row, powershell, 60)
+    primary.windows_execute.return_value = {"output": "receipt:" + base64.b64encode(json.dumps(proof).encode()).decode()}
+    with pytest.raises(E2EError, match="IDENTITY_MISMATCH"):
+        acode_witness.read(driver, row, primary, powershell)
+
+
+def test_transient_poll_failure_keeps_existing_jobs(fixture, monkeypatch):
+    from src.e2e.batch_sql import StateDatabaseError
+    from src.e2e import rerun_intents
+
+    observe = rerun_intents.apply_waiting
+    injected = False
+
+    def intermittently(store, revision, busy, *args):
+        nonlocal injected
+        if busy and not injected:
+            injected = True
+            raise StateDatabaseError("BATCH_MYSQL_ERROR_2013")
+        return observe(store, revision, busy, *args)
+
+    monkeypatch.setattr(rerun_intents, "apply_waiting", intermittently)
+    summary = run_batch(fixture.root, fixture.config, driver_factory=fixture.factory)
+    assert injected and summary["phase_counts"] == {"COMPLETED": 10}
+    assert len(fixture.provider.calls) == len(set(fixture.provider.calls)) == 10
+
+
+def test_lease_renews_during_blocked_dispatch_and_pool_drain(fixture, monkeypatch):
+    import time
+    from src.e2e import engine
+    from src.e2e.common import read_json
+
+    monkeypatch.setattr(engine, "HEARTBEAT_INTERVAL_SECONDS", .03)
+    owner_path = fixture.root / "control/execution-owner.json"
+    with engine._execution_heartbeat(fixture.root):
+        first = read_json(owner_path)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            time.sleep(.02)
+            last = read_json(owner_path)
+            if last["heartbeat_at"] != first["heartbeat_at"]:
+                break
+        assert last["heartbeat_at"] != first["heartbeat_at"] and last["instance_id"] == first["instance_id"]
+        assert not last.get("released_at")
+    assert read_json(owner_path)["released_at"]
+
+
+def test_lost_terminal_commit_response_preserves_completed_attempt(fixture, monkeypatch):
+    from src.e2e.batch_sql import StateDatabaseError
+    update = BatchStore.update
+    replies_lost = []
+
+    def drop_response(self, key, phase, **fields):
+        row = update(self, key, phase, **fields)
+        if phase == "COMPLETED" and not replies_lost:
+            replies_lost.append(key)
+            raise StateDatabaseError("BATCH_MYSQL_ERROR_2013")
+        return row
+
+    monkeypatch.setattr(BatchStore, "update", drop_response)
+    summary = run_batch(fixture.root, fixture.config, driver_factory=fixture.factory)
+    assert len(replies_lost) == 1
+    assert summary["phase_counts"] == {"COMPLETED": 10}
+    assert len(fixture.provider.calls) == len(set(fixture.provider.calls)) == 10

@@ -40,6 +40,11 @@ _SCHEMA = {
 class StateDatabaseError(E2EError):
     """A database fault, including an unknown commit outcome. Never replay blindly."""
 
+    @property
+    def transient(self):
+        return str(self) in {"BATCH_MYSQL_ERROR_" + str(code)
+                             for code in (1205, 1213, 2003, 2006, 2013)}
+
 
 class _Row(tuple):
     """Match sqlite3.Row's name and positional access for buffered MySQL reads."""
@@ -52,6 +57,7 @@ class BatchSQL:
     def __init__(self, connection, batch_id=None):
         self.connection = connection
         self.batch_id = batch_id
+        self._events = []
 
     def execute(self, sql, args=()):
         # Legacy SQLite migrations and raw SQLite diagnostics only.
@@ -112,15 +118,30 @@ class BatchSQL:
         columns = _COLUMNS[table]
         if self.batch_id:
             if table == "events":
-                # Serialize only the append until commit. AUTO_INCREMENT can
-                # expose n+1 before n and permanently skip n on cursor reads.
-                self.update("metadata", "value=value+1", "`key`='event_sequence'", ())
-                seq = self.one("metadata", "`key`='event_sequence'", fields="value")[0]
-                columns, values = "sequence," + columns, (int(seq), *values)
+                # Publish state and its events in one commit. Acquire the shared
+                # sequence row only after all per-execution work has finished.
+                self._events.append(values)
+                return
             columns, values = "batch_id," + columns, (self.batch_id, *values)
         placeholders = ",".join("?" for _ in values)
         action = "REPLACE" if replace else "INSERT"
         self._run(f"{action} INTO {self._table(table)} ({columns}) VALUES ({placeholders})", values)
+
+    def flush_events(self):
+        if not self._events:
+            return
+        with self.connection.cursor() as cursor:
+            cursor.execute(f"UPDATE {_PREFIX}metadata SET value=LAST_INSERT_ID(CAST(value AS UNSIGNED)+%s) "
+                           "WHERE batch_id=%s AND `key`='event_sequence'", (len(self._events), self.batch_id))
+            if cursor.rowcount != 1:
+                raise StateDatabaseError("BATCH_MYSQL_EVENT_COUNTER_MISSING")
+            cursor.execute("SELECT LAST_INSERT_ID()")
+            end = int(cursor.fetchone()[0])
+            cursor.executemany(f"INSERT INTO {_PREFIX}events (batch_id,sequence,at,kind,item_key,data) "
+                               "VALUES (%s,%s,%s,%s,%s,%s)",
+                               [(self.batch_id, seq, *event) for seq, event in
+                                enumerate(self._events, start=end - len(self._events) + 1)])
+        self._events.clear()
 
 
 @contextmanager
@@ -136,7 +157,7 @@ def mysql_transaction(batch_id, *, initialize=False, readonly=False, execution_k
     config["port"] = int(config["port"] or 3306)
     try:
         with pymysql.connect(**config, charset="utf8mb4", connect_timeout=5,
-                             read_timeout=30, write_timeout=30, autocommit=False) as connection:
+                             read_timeout=75, write_timeout=75, autocommit=False) as connection:
             with connection.cursor() as cursor:
                 if initialize:
                     # DDL commits implicitly. Keep it outside the state transaction.
@@ -144,6 +165,8 @@ def mysql_transaction(batch_id, *, initialize=False, readonly=False, execution_k
                         cursor.execute(f"""CREATE TABLE IF NOT EXISTS {_PREFIX}{name} (
                             batch_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,{columns})
                             ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""")
+                # Bound server-side lock waits below the client's socket deadline.
+                cursor.execute("SET SESSION innodb_lock_wait_timeout=15")
                 cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 cursor.execute("START TRANSACTION READ ONLY" if readonly else "START TRANSACTION")
             db = BatchSQL(connection, batch_id)
@@ -157,6 +180,7 @@ def mysql_transaction(batch_id, *, initialize=False, readonly=False, execution_k
                     db.one("executions", "`key`=?", (execution_key,), fields="phase", tail="FOR UPDATE")
             yield db
             if not readonly:
+                db.flush_events()
                 connection.commit()
             # Closing an uncommitted connection rolls back, including on error.
     except pymysql.MySQLError as exc:

@@ -134,8 +134,11 @@ class BatchStore:
     @contextmanager
     def transaction(self, *, initialize=False, execution_key=None):
         if self.batch_id:
-            with mysql_transaction(self.batch_id, initialize=initialize, execution_key=execution_key) as db:
-                yield db
+            # Queue same-batch writers before they acquire InnoDB locks. The
+            # batch directory is shared by the scheduler and recovery readers.
+            with gate(self.root, lock_name="state-write.lock"):
+                with mysql_transaction(self.batch_id, initialize=initialize, execution_key=execution_key) as db:
+                    yield db
             return
         if not initialize and not self.path.is_file():
             raise E2EError("BATCH_STATE_MISSING")

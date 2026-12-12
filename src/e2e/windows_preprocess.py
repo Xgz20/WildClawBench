@@ -14,6 +14,7 @@ import tempfile
 import time
 import zipfile
 
+from . import acode_witness
 from .agentcube import PlatformError
 from .batch_sql import StateDatabaseError
 from .common import E2EError, atomic_json, digest, file_sha256, read_json, utc_now
@@ -203,6 +204,8 @@ def _upload(driver, sid, step, job, remote, guest, wgui, encode):
                              timeout=remaining())
         worker = Path(__file__).with_name("preprocess_windows_guest.py")
         driver.client.upload(sid, control + "/worker.py", worker.read_bytes(), timeout=remaining())
+        if step.get("kind") == "acode":
+            driver.client.upload(sid, control + "/acode_process.ps1", acode_witness.PROBE.read_bytes(), timeout=remaining())
         upload_workspace("control", control, guest)
         with packed.open("rb") as input_file:
             chunk = input_file.read(CHUNK_BYTES)
@@ -545,7 +548,7 @@ def digest_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def bind_running_acode(driver, sid, encode, *, required=True, client=None):
+def bind_running_acode(driver, sid, encode, *, required=True, client=None, receipt_only=False):
     row = driver.store.get(driver.key)
     state = row.get("preprocess_receipt")
     if not state:
@@ -580,36 +583,28 @@ def bind_running_acode(driver, sid, encode, *, required=True, client=None):
         raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_MISMATCH")
     # Capture while task-run is active. The controller can close the subprocess
     # before returning its completed report.
-    script = r"""
+    client = client or driver.client
+    proof = acode_witness.read(driver, row, client, encode)
+    if proof is None and not required and receipt_only and (row.get("jobs") or {}).get("task-run", {}).get("acode_observer_started"):
+        return
+    if proof is None:
+        script = acode_witness.PROBE.read_text(encoding="utf-8") + """
 $ErrorActionPreference='Stop'
-$app=Join-Path $env:LOCALAPPDATA 'Programs\AStudio\AStudio.exe'
-$bin=Join-Path $env:LOCALAPPDATA 'Programs\AStudio\resources\bin\acode-windows-x64.exe'
-$all=@(Get-CimInstance Win32_Process)
-$byId=@{}
-foreach($process in $all){$byId[[int]$process.ProcessId]=$process}
-$owned=@(foreach($candidate in $all){
-    if($candidate.ExecutablePath -ine $bin -or $candidate.CommandLine -notmatch '\bapp-server\b'){continue}
-    $child=$candidate
-    for($depth=0;$depth -lt 8;$depth++){
-      $parent=$byId[[int]$child.ParentProcessId]
-      if(!$parent -or !$parent.CreationDate -or !$child.CreationDate -or $parent.CreationDate -gt $child.CreationDate){break}
-      if($parent.ExecutablePath -ieq $app){$candidate;break}
-      $child=$parent
-    }
-})
-if($owned.Count -ne 1){
-    [Console]::Write('pending')
-    return
-}
-@{pid=[int]$owned[0].ProcessId;sha256=(Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash.ToLower()} | ConvertTo-Json -Compress
+$proof=Get-OwnedAcodeProof
+if ($proof) { $proof | ConvertTo-Json -Compress } else { [Console]::Write('pending') }
 """
-    try:
-        output = (client or driver.client).windows_execute(sid, encode(script), timeout=20)["output"].strip()
-        proof = json.loads(output) if output != "pending" else None
-    except (PlatformError, ValueError, KeyError) as exc:
-        if not required:
-            return
-        raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED") from exc
+        try:
+            output = client.windows_execute(sid, encode(script), timeout=20)["output"].strip()
+            proof = json.loads(output) if output != "pending" else None
+        except (PlatformError, ValueError, KeyError) as exc:
+            if not required:
+                return
+            # Hashing may have finished on the guest while the HTTP probe timed out.
+            proof = acode_witness.read(driver, row, client, encode)
+            if proof is None:
+                raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED") from exc
+        if required and proof is None:
+            proof = acode_witness.read(driver, row, client, encode)
     if proof is None:
         if not required:
             return
@@ -618,6 +613,8 @@ if($owned.Count -ne 1){
         raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_MISMATCH")
     state["observed_acode"] = {"sha256": expected, "pid": proof["pid"], "version": steps[-1]["version"],
                                "observed_at": utc_now(), **identity}
+    if proof.get("guest_observed_at"):
+        state["observed_acode"]["guest_observed_at"] = proof["guest_observed_at"]
     if path:
         # Persist before touching the state database. Recovery still has the
         # original process evidence if the database write is interrupted.
