@@ -7,7 +7,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from src.e2e import desktop_score_runtime as runtime
 from src.e2e import preprocess_windows_guest
@@ -18,6 +18,52 @@ with patch.dict(sys.modules, {"preprocess_windows_guest": preprocess_windows_gue
 
 
 class DesktopScoreRuntimeTests(unittest.TestCase):
+    def test_installation_exception_leaves_a_sanitized_failure_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            tooling = work / "desktop-scoring-tooling"
+            tooling.mkdir()
+            with patch.object(guest, "install", side_effect=TypeError("private-details")), patch("builtins.print"):
+                guest.run_installation(work)
+            receipt = json.loads((tooling / "installation-status.bin").read_text())
+            self.assertEqual(receipt["status"], "failed")
+            self.assertEqual(receipt["error"], "DESKTOP_SCORING_SKILL_INSTALLATION_FAILED")
+            self.assertEqual(receipt["exception"], "TypeError")
+            self.assertNotIn("private-details", str(receipt))
+            self.assertFalse((tooling / "installation-status.bin.tmp").exists())
+
+    def test_astudio_first_install_checks_processes_and_registers_the_frozen_skill(self):
+        for scene, timeout, has_directory in (("general", 7200, True), ("web", 23, False)):
+            with self.subTest(scene=scene), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp).resolve()
+                home = work / "home"
+                home.mkdir()
+                if has_directory:
+                    (home / "skills").mkdir()
+                tooling = work / "desktop-scoring-tooling"
+                name = f"score-{scene}-e2e"
+                source = tooling / name
+                source.mkdir(parents=True)
+                (source / "SKILL.md").write_text("frozen")
+                request = {"scene": scene, "harness": "astudio", "name": name,
+                           "files": guest.contents(source), "timeout_seconds": timeout}
+                (tooling / "skill-lock.json").write_text(json.dumps(request))
+                target = home / "skills" / name
+                rpc = MagicMock()
+                rpc.__enter__.return_value.call.return_value = {"data": [{"skills": [
+                    {"name": name, "enabled": True, "path": str(target / "SKILL.md")},
+                ]}]}
+                with (patch.object(guest, "astudio_paths", return_value=("acode", None, None, home)),
+                      patch.object(preprocess_windows_guest, "run_command", return_value=(0, b"0")) as query,
+                      patch.object(guest, "runtime", return_value=rpc),
+                      patch.object(guest.shutil, "which", return_value="node.exe"),
+                      patch.object(guest, "describe_installation") as describe):
+                    guest.install(work)
+                    query.assert_called_once()
+                    self.assertEqual(query.call_args.args[1:], (work, min(60, timeout)))
+                    self.assertEqual(guest.contents(target), request["files"])
+                    describe.assert_called_once_with(work, tooling, request, target, "node.exe", "installed")
+
     def test_uv_reuse_rejects_changed_executable_before_execution(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)

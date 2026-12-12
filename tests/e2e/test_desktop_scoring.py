@@ -11,6 +11,8 @@ import unittest
 from unittest.mock import Mock, patch
 import zipfile
 
+from requests import ReadTimeout
+
 from src.e2e import desktop_scoring as scoring
 from src.e2e import workspace_environment
 from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, TEMPLATE_NOT_FOUND
@@ -222,6 +224,17 @@ class DesktopScoringTests(unittest.TestCase):
             self.assertEqual(execute.call_count, 2)
             self.assertEqual(execute.call_args_list[0].args, execute.call_args_list[1].args)
             self.assertEqual(execute.call_args.kwargs["timeout"], 20)
+            timeout_error = PlatformError("request timed out", uncertain=True)
+            timeout_error.__cause__ = ReadTimeout()
+            execute.reset_mock()
+            execute.side_effect = [timeout_error, reply]
+            self.assertEqual(workspace_environment.prepare(driver, "same-session", str), proof)
+            self.assertEqual(execute.call_count, 2)
+            execute.reset_mock()
+            execute.side_effect = [timeout_error, timeout_error]
+            with self.assertRaisesRegex(E2EError, "WINDOWS_WORKSPACE_PROBE_TIMEOUT"):
+                workspace_environment.prepare(driver, "same-session", str)
+            self.assertEqual(execute.call_count, 2)
             execute.reset_mock()
             execute.side_effect = PlatformError("AGENTCUBE_SESSION_NOT_FOUND", platform_code="20002")
             with self.assertRaises(PlatformError):

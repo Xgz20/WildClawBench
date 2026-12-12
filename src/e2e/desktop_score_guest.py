@@ -120,7 +120,7 @@ def install(work):
         return describe_installation(work, tooling, request, source, node, "workspace-verified")
     binary, data, user, home = astudio_paths()
     registered = home / "skills"
-    if _reparse(registered):
+    if registered.exists() and _reparse(registered):
         raise ValueError("DESKTOP_SCORING_UNSAFE_SKILL_PATH")
     target = registered / name
     # A new template can already contain the exact pinned release.
@@ -129,7 +129,10 @@ def install(work):
             raise ValueError("DESKTOP_SCORING_PREINSTALLED_SKILL_MISMATCH")
         disposition = "verified"
     else:
-        quiescent(work)
+        try:
+            quiescent(work, timeout=min(60, request["timeout_seconds"]))
+        except subprocess.TimeoutExpired as error:
+            raise StepError("WINDOWS_PROCESS_DISCOVERY_TIMEOUT") from error
         registered.mkdir(exist_ok=True)
         temporary = registered / (".desktop-scoring-" + name)
         if temporary.exists():
@@ -159,13 +162,15 @@ def describe_installation(work, tooling, request, target, node, disposition):
     print(json.dumps(receipt, ensure_ascii=False))
 
 
-if __name__ == "__main__":
-    tooling = Path(sys.argv[1]) / "desktop-scoring-tooling"
+def run_installation(work):
+    """Publish a terminal receipt even when the installer raises a programming error."""
+    tooling = work / "desktop-scoring-tooling"
     try:
-        install(Path(sys.argv[1]).resolve(strict=True))
+        install(work)
         result = json.loads((tooling / "installation.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError, StepError, subprocess.SubprocessError) as error:
-        code = str(error)
+    except Exception as error:
+        # The controller only receives stable codes and typed diagnostics, never raw exceptions.
+        code = str(error) if isinstance(error, (StepError, ValueError)) else ""
         steps = tooling / "general-runtime-steps.jsonl"
         if steps.is_file():
             # AgentCube's Windows file endpoint may wrap JSON responses.
@@ -177,9 +182,14 @@ if __name__ == "__main__":
                           "error": code if ERROR_CODE.fullmatch(code) else "DESKTOP_SCORING_SKILL_INSTALLATION_FAILED",
                           "exception": type(error).__name__, "winerror": getattr(error, "winerror", None),
                           **(error.diagnostics if isinstance(error, StepError) else {})}
-        print(json.dumps(result))
     # Publish once the complete receipt exists; never expose partial JSON while
     # the controller polls a long-running bootstrap through short API calls.
     pending = tooling / "installation-status.bin.tmp"
     pending.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     pending.replace(tooling / "installation-status.bin")
+    if result.get("status") == "failed":
+        print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    run_installation(Path(sys.argv[1]).resolve(strict=True))
