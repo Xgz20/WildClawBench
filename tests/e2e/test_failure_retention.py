@@ -278,3 +278,21 @@ def test_corrupted_backup_prevents_retained_vm_deletion(fixture):
     client.delete_session.assert_not_called()
     assert store.get(row["key"])["sandbox_retention"]["status"] == "release_failed"
     assert store.get(row["key"])["resource_held"]
+
+
+def test_retention_prefers_attempt_window_and_snapshot_keeps_desktop_separate(fixture):
+    first = BatchStore(fixture.root).rows()[0]
+    staging = fixture.root / first["execution_root"] / "staging"
+    for name in ("failure-quiesced-collect/evidence/screenshots/failure.png",
+                 "collect/evidence/screenshots/final.png", "evidence/failure-screen.png",
+                 "collect/workspace/screenshots/startup.png"):
+        path = staging / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+    store, row, _ = failed(fixture)
+    public = next(value for value in snapshot(fixture.root)["executions"]
+                  if value["execution_key"] == row["key"])
+    images = {ref["kind"]: ref["path"] for ref in public["artifacts"] if ref["path"].endswith(".png")}
+    assert list(images) == ["screenshot_failure", "screenshot_final", "desktop_failure"]
+    assert store.get(row["key"])["sandbox_retention"]["screenshot"] == images["screenshot_failure"]
+    assert all(value.startswith(first["execution_root"] + "/original/") for value in images.values())

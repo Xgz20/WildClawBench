@@ -436,7 +436,7 @@ class AStudioSandboxDriver:
                 health = json.loads(output)
                 if health.get("status") == "healthy" and health.get("protocol_version") == "wgui.v2":
                     atomic_json(self.staging / "metadata/health.json", health)
-                    return
+                    return health
                 last = health
             except (PlatformError, ValueError) as error:
                 last = str(error)
@@ -725,6 +725,20 @@ try {
     def _task_run_command(self) -> str:
         return WGUI + " task run --request /run/wgui/run-request.json --output /logs/artifacts/run"
 
+    def _run_profile(self, sid, row):
+        # A resumed observation must reproduce the exact original command hash.
+        # Older receipts predate profiles and always used the unflagged command.
+        if row.get("dispatch_armed_at"):
+            profile = row.get("wgui_profile", "harbor")
+            if profile not in ("native", "harbor"):
+                raise E2EError("CONTROLLER_RUN_PROFILE_INVALID")
+            return profile
+        health = self._health(sid)
+        capabilities = health.get("capabilities") if isinstance(health, dict) else None
+        if isinstance(capabilities, list) and "task-run-native-v1" in capabilities:
+            return "native"
+        return "harbor"
+
     def _ensure_session(self, row, runtime):
         if row.get("session_id"):
             return row["session_id"]
@@ -771,8 +785,9 @@ try {
             # The previous bootstrap may already have changed the installed client.
             raise E2EError("ASTUDIO_TEMPLATE_RUNTIME_REQUIRES_RERUN")
         sid = self._ensure_session(row, runtime)
-        if not self.store.get(self.key).get("dispatch_armed_at"):
-            self._health(sid)
+        current = self.store.get(self.key)
+        profile = self._run_profile(sid, current)
+        if not current.get("dispatch_armed_at"):
             from . import workspace_environment
             workspace_environment.prepare(self, sid, powershell)
             self._prepare_runtime(sid)
@@ -790,12 +805,15 @@ try {
             before = self._inventory_native(sid)
             atomic_json(self.staging / "metadata/native-before.json", before)
             _, prompt_metadata = self._prompt_input()
-            self._phase("PREPARING", native_before=before,
+            self._phase("PREPARING", native_before=before, wgui_profile=profile,
                         **({"prompt": prompt_metadata} if prompt_metadata["changed"] else {}))
         prompt_bytes, _ = self._prompt_input()
         self._phase("RUNNING")
-        result = self._job("task-run", self._task_run_command(),
-                           timeout=self.unit["timeout_override"] + 1800)
+        # Never retry without the flag after a failed or uncertain submission.
+        command = self._task_run_command()
+        if profile == "native":
+            command += " --profile native"
+        result = self._job("task-run", command, timeout=self.unit["timeout_override"] + 1800)
         atomic_json(self.staging / "metadata/task-run-process.json", result)
         report_bytes = self.client.download(sid, "/logs/artifacts/run/report.json")
         (self.staging / "metadata/report.json").write_bytes(report_bytes)
@@ -848,7 +866,8 @@ try {
                     or not (native_path.parent / name).read_bytes().startswith((before_close.parent / name).read_bytes())):
                 raise E2EError("WORKBUDDY_CHILD_CHANGED_DURING_CLEANUP")
         atomic_json(self.staging / "metadata/native-binding.json", {key: value for key, value in binding.items() if key != "events"})
-        atomic_json(self.staging / "metadata/controller-runtime.json", {"config": runtime, "guest_workspace": GUEST_WORKSPACE,
+        atomic_json(self.staging / "metadata/controller-runtime.json", {"config": runtime, "wgui_profile": profile,
+                                                                      "guest_workspace": GUEST_WORKSPACE,
                                                                       "session_id": sid, "process_cleanup": cleanup})
         if binding["missing"]:
             raise E2EError("NATIVE_TRACE_INCOMPLETE: " + ",".join(binding["missing"]))

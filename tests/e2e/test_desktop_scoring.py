@@ -503,6 +503,39 @@ class DesktopScoringTests(unittest.TestCase):
                 else:
                     self.assertIsNone(detail)
 
+    def test_scorer_screenshots_require_matching_diagnostic_and_survive_missing_frames(self):
+        driver = object.__new__(scoring.ScoringDriver)
+        driver.client = Mock()
+        driver.client.config.auth_token = "private-token"
+        driver.stop = Mock()
+        driver.stop.is_set.return_value = False
+        driver.stop.remaining.return_value = 20
+        driver._prompt_input = Mock(return_value=(b"frozen", {}))
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            driver.staging = work / "desktop/staging"
+            diagnostic = work / "failure.json"
+            atomic_json(diagnostic, {"failure": {"stage": "select_model"}})
+            guest = {"product": "astudio", "instruction_sha256": hashlib.sha256(b"wrong").hexdigest(),
+                     "failure": {"stage": "select_model", "message": "unavailable"}}
+            png = scoring.PNG_HEADER + b"window"
+
+            def download(sid, path, **kwargs):
+                if path.endswith("diagnostics.json"):
+                    return json.dumps(guest).encode()
+                if path.endswith("final.png"):
+                    return png
+                raise FileNotFoundError()
+
+            driver.client.windows_download.side_effect = download
+            driver._archive_astudio_failure("sid", diagnostic)
+            self.assertEqual(driver.client.windows_download.call_count, 1)
+            guest["instruction_sha256"] = hashlib.sha256(b"frozen").hexdigest()
+            driver._archive_astudio_failure("sid", diagnostic)
+            frames = scoring._artifacts(work, **scoring.screenshots(driver.staging))
+            self.assertEqual(list(frames), ["screenshot_final"])
+            self.assertEqual(frames["screenshot_final"]["sha256"], hashlib.sha256(png).hexdigest())
+
     def test_incomplete_desktop_run_archives_diagnostics_before_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -21,6 +21,7 @@ from .common import E2EError, atomic_json, digest, file_sha256, inside, read_jso
 from .batch_sql import StateDatabaseError
 from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
 from .trace import resource_metrics, write_trace
+from .screenshots import screenshots
 from .retention import execution_held, retained, preserve_failure, reap
 from .preprocessing import has_login_step
 
@@ -385,11 +386,11 @@ def _failure(root, store, item, driver, error, *, final_phase="FAILED"):
             return
         seal_execution(driver.root, {"batch_id": root.name + f"-r{item['run_index']:04d}", "unit_id": item["unit_id"],
                                      "task_id": item["task_id"], "attempt_id": item["attempt_id"]})
-        screenshot = driver.root / "original/evidence/failure-screen.png"
+        screenshot = next(iter(screenshots(driver.root / "original").values()), None)
         # Before dispatch there may be diagnostic files but no run output to retain.
         if final_phase == "FAILED" and preservation.get("complete") and preserve_failure(store, item["key"], driver.config.public(),
                 retention, failure=failure, preservation=preservation,
-                screenshot=screenshot.relative_to(root).as_posix() if screenshot.is_file() else None):
+                screenshot=screenshot.relative_to(root).as_posix() if screenshot else None):
             return
         cleanup = None
         if row.get("session_id"):

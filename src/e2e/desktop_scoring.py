@@ -19,6 +19,7 @@ import time
 from src.wildclawbench_web3d import METRIC_PROFILE as WEB_3D_PROFILE
 
 from . import scoring_workspace, windows_preprocess
+from .screenshots import PNG_HEADER, WINDOW_STAGES, screenshots
 from .agentcube import AgentCubeConfig, PlatformError, TEMPLATE_NOT_FOUND
 from .artifacts import extract_zip, inventory, remove_temporary_tree
 from .backend import (
@@ -310,6 +311,22 @@ class ScoringWorkspace:
         detail = diagnostic.with_name("wgui-guest-error.json")
         atomic_json(detail, {"stage": stage, "instruction_sha256": guest["instruction_sha256"],
                              "message": redact(failure["message"], self.client.config.auth_token)[:1024]})
+        # Only fetch from this session after both the prompt and stage match.
+        # A missing frame on an older guest must not hide the original failure.
+        for name in WINDOW_STAGES:
+            if self.stop.is_set():
+                break
+            try:
+                data = self.client.windows_download(
+                    sid, rf"C:\ProgramData\WGUI\staging\screenshots\{name}.png",
+                    timeout=min(5, self.stop.remaining()),
+                )
+                if data.startswith(PNG_HEADER) and len(data) <= 16 * 1024 * 1024:
+                    directory = self.staging / "failure-quiesced-collect/evidence/screenshots"
+                    directory.mkdir(parents=True, exist_ok=True)
+                    (directory / f"{name}.png").write_bytes(data)
+            except (E2EError, OSError, ValueError, ObservationPaused):
+                continue
         return detail
 
     def archive_incomplete_run(self, work):
@@ -334,7 +351,7 @@ class ScoringWorkspace:
         except (E2EError, OSError, ValueError, ObservationPaused):
             pass
         return _artifacts(work, audit=self.staging / "metadata/report.json", log=diagnostic,
-                          guest_error=guest_error, native_trace=native)
+                          guest_error=guest_error, native_trace=native, **screenshots(self.staging))
 
     def _upload(self, sid):
         super()._upload(sid)
@@ -1043,6 +1060,11 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
                 pass
             finally:
                 driver.client.close()
+    # Includes a completed judge whose score failed verification, as well as
+    # releases resumed from an existing durable receipt.
+    frames = screenshots(work / "desktop/staging")
+    if frames:
+        row["artifacts"].update(_artifacts(work, **frames))
     row["container_released"] = not state.data.get("resource_held", False)
     finished = state.data.get("finished_at") or utc_now()
     row["scoring_runtime"] = {"kind": "agentcube-desktop", "started_at": state.data.get("created_at"),
