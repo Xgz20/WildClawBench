@@ -56,15 +56,36 @@ def test_windows_rule_worker_finds_system_powershell_with_restricted_path():
         "PATHEXT": ".COM;.EXE", "AGENTCUBE_AUTH_TOKEN": "test-credential",
     })
     kernel32 = SimpleNamespace(GetSystemDirectoryW=get_system_directory)
-    with patch.object(RUNTIME, "os", windows_os), patch.object(
+    with patch.object(RUNTIME, "os", windows_os), patch.object(Path, "is_dir", return_value=True), patch.object(
         RUNTIME.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True,
     ):
         env = RUNTIME._sanitized_environment(PureWindowsPath(r"C:\scorer\venv\python.exe"))
 
     assert env["PATH"].split(";") == [
         r"C:\scorer\venv", r"C:\Windows\System32", r"C:\Windows\System32\WindowsPowerShell\v1.0",
+        r"C:\Program Files\LibreOffice\program",
+        r"C:\ProgramData\WildClawBench\scoring-runtime\tools\poppler\Library\bin",
+        r"C:\ffmpeg\bin", r"C:\Program Files\PowerShell\7",
     ]
     assert "AGENTCUBE_AUTH_TOKEN" not in env
+
+
+class WindowsBootstrapTests(unittest.TestCase):
+    def test_retry_rename_but_never_replace_an_existing_runtime(self):
+        error = PermissionError()
+        error.winerror = 5
+        with tempfile.TemporaryDirectory() as directory:
+            staging = Path(directory) / "staging"
+            destination = Path(directory) / "runtime"
+            with patch.object(RUNTIME, "os", SimpleNamespace(name="nt", replace=os.replace)), \
+                    patch.object(RUNTIME.os, "replace", side_effect=[error, None, error]) as rename, \
+                    patch.object(RUNTIME.time, "sleep") as sleep:
+                RUNTIME._publish_runtime(staging, destination)
+                destination.mkdir()
+                with self.assertRaises(PermissionError):
+                    RUNTIME._publish_runtime(staging, destination)
+                self.assertEqual(rename.call_count, 3)
+                sleep.assert_called_once_with(0.1)
 
 
 def sha256_bytes(value: bytes) -> str:

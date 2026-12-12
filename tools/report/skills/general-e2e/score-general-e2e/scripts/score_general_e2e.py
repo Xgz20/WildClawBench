@@ -7825,6 +7825,20 @@ def _default_requirements_path() -> Path:
     return Path(__file__).resolve().parents[1] / "references/scoring-runtime-requirements.txt"
 
 
+def _publish_runtime(staging: Path, destination: Path) -> None:
+    # Windows can briefly keep browser files open after the smoke probe.
+    # Retry only the final rename, never the installer or a scoring command.
+    for delay in (0.1, 0.2, 0.4, 0.8, 1.6, None):
+        try:
+            os.replace(staging, destination)
+            return
+        except PermissionError as exc:
+            if (delay is None or os.name != "nt" or getattr(exc, "winerror", None) not in (5, 32)
+                    or destination.exists()):
+                raise
+            time.sleep(delay)
+
+
 def bootstrap_runtime(
     *,
     venv_root: Path,
@@ -7926,7 +7940,7 @@ def bootstrap_runtime(
             "probe": marker_probe,
         }
         _write_new_json(staging / "general-e2e-runtime.json", marker)
-        os.replace(staging, destination)
+        _publish_runtime(staging, destination)
     except BaseException:
         _remove_tree(staging)
         raise
