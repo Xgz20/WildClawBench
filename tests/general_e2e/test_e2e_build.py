@@ -99,6 +99,7 @@ class E2EBuildTests(unittest.TestCase):
                 "doubaowork",
                 "qwenwork-native-state",
                 "loomy",
+                "web-3d",
             },
         )
         self.assertEqual(self.manifest["skill_count"], 15)
@@ -537,7 +538,7 @@ print(json.dumps(result))
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         payload = json.loads(completed.stdout)
-        self.assertEqual(payload["version"], "0.16.3")
+        self.assertEqual(payload["version"], "0.16.4")
         self.assertEqual(payload['inventory_profile'],'inventory-bounded-string-and-type-calls/v1')
         self.assertEqual(payload["bom_profile"], "expense-policy-json-utf8-bom/v1")
         self.assertTrue(payload["marker_api"])

@@ -72,6 +72,21 @@ class ProcurementCountAmountSummaryTests(unittest.TestCase):
         self.assertEqual([row for row in rows[0]["rows"] if row["row"] == 7], [original["rows"][4]])
         self.assertNotIn(("汇总", 7, "未入库订单 · 金额（元）"), locations)
 
+    def test_explicit_summary_repair_is_bound_to_original_source_and_retains_prior_receipt(self):
+        contract = {"task_id": self.manifest["identity"]["task_id"], "automated_checks": self.source}
+        manifest = deepcopy(self.manifest)
+        manifest["runtime"].update(RUNTIME.shared_source_repairs.table_binding(contract))
+        fixed, receipt = RUNTIME._effective_rule_source(manifest, self.source)
+        scope = {}
+        exec(fixed, scope)
+        self.assertEqual(receipt["prior_correction"], self.receipt)
+        self.assertEqual(scope["summary_key"]("无对应订单的入库金额合计（未匹配金额二）"), "orphan_amount")
+        self.assertEqual(scope["summary_key"]("未匹配金额合计"), "unmatched_total")
+        self.assertIsNone(scope["summary_key"]("不明确的合计"))
+        manifest["runtime"]["office_table_reading"]["source_sha256"] = "0" * 64
+        with self.assertRaisesRegex(RUNTIME.ScoringRuntimeError, "OFFICE_TABLE_READING_PROFILE_MISMATCH"):
+            RUNTIME._effective_rule_source(manifest, self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

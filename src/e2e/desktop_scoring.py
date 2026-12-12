@@ -200,7 +200,10 @@ def _prompt(scene, task_id, record, archive, attempt, config, *, metric_profile=
         "评分 Python 使用 desktop-scoring-tooling/installation.json 中已校验的 python；"
         "run-rules、prepare-rule-review、check-aggregation 等 --runtime-python 参数均使用这个专用虚拟环境，禁止改用系统 Python 或修改 runtime lock。"
         "按冻结题目运行规则、证据查询和语义合分流程。遇到校验错误时在固定尝试内继续核对，保持锁定的尝试 ID，不创建带后缀的新尝试。"
-        "只有固定尝试已经生成 score.json 且 verify-score 通过后才报告已交付。若原配置无法完成，保留工具错误和日志。\n"
+        "有评分端渲染页时，按量规用 query-evidence --mode image 逐页查询并查看图片，引用实际返回的页面证据。"
+        "每个检查点的 review.query_ids 必须覆盖该项全部 evidence_ids。先用 check-semantics 预检草稿，"
+        "失败时修订草稿并再次预检，只有同一份草稿返回 PASS 后才能运行 record-semantics，正式导入失败会关闭本次尝试。"
+        "只有固定尝试已经生成 score.json、verify-score 通过且 score_valid=true 后才报告已交付。若原配置无法完成，保留工具错误和日志。\n"
     )
 
 

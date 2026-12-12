@@ -5,7 +5,7 @@ from pathlib import Path
 import hashlib
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=None)
 def _module(name="source_repairs"):
     filename = name + ".py"
     path=Path(__file__).parent.parent/'vendor/e2e-shared/wildclawbench_grading_core'/filename
@@ -49,6 +49,23 @@ def pdf_integrity_binding(contract):
     module = _module("pdf_integrity")
     locked = module.marker(contract.get("automated_checks"))
     return {module.RUNTIME_KEY: locked} if locked else {}
+
+
+def table_binding(contract):
+    return _module("cli_rule_repairs").table_binding(contract)
+
+
+def apply_table_reading(manifest, original, effective, prior):
+    frozen = manifest.get("runtime", {}).get("office_table_reading")
+    if frozen is None:
+        return effective, prior
+    task_id = manifest["identity"]["task_id"]
+    contract = {"task_id": task_id, "automated_checks": original}
+    if frozen != table_binding(contract).get("office_table_reading"):
+        raise ValueError("OFFICE_TABLE_READING_PROFILE_MISMATCH")
+    repaired, receipt = _module("cli_rule_repairs").effective_source(task_id, original, effective, prior)
+    receipt["contract_sha256"] = manifest["digests"]["contract_sha256"]
+    return repaired, receipt
 
 
 def apply_pdf_integrity(manifest, original, effective, prior):

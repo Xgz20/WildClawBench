@@ -3,6 +3,8 @@ name: score-general-e2e
 description: 对一个冻结的 General E2E 任务运行自动规则与指定语义裁判，生成证据可追溯的标准评分；不负责批量调度、执行 Harness 或报告汇总。
 ---
 
+`0.29.21` 为新评分尝试登记说明页公式文本和采购汇总表头的读取修复。Windows 规则报告 `render_required=true` 且启用 `submission_render` 时，从 `worker/derived/presentation` 查询评分端渲染的每页 PNG、字体与源文件回执。涉及图形或可读性的判定须实际查看并引用页面。提交前先对同一份草稿运行 `check-semantics`。
+
 `0.29.20` 的 Windows 规则 Worker 可调用独立安装的 Pandoc 和 QPDF。只在固定安装目录存在时加入受限 PATH，保留原有评分锁和评分规则。
 
 `0.29.19` 在 Windows 使用 Python 3.12 规则锁和匹配的 Chromium Headless Shell。评分尝试按冻结的锁校验解释器、依赖和浏览器。

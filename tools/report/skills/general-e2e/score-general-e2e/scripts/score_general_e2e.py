@@ -52,6 +52,7 @@ import semantic_aggregation
 import public_office_profiles
 import office001_native_profile
 import pptx_roundtrip
+import presentation_evidence
 import office001_rule_review
 import office001_semantic_ranges
 import private_reference_guard
@@ -2166,6 +2167,8 @@ def prepare_attempt(
                 **({'shared_rule_source_repair': shared_source_repairs.marker(contract)}
                    if shared_source_repairs.marker(contract) is not None else {}),
                 **shared_source_repairs.pdf_integrity_binding(contract),
+                **shared_source_repairs.table_binding(contract),
+                **presentation_evidence.binding(contract),
                 **pptx_roundtrip.binding(contract),
                 **({'acl_index_header_profile':acl_index_headers.marker(contract)}
                    if acl_index_headers.marker(contract) is not None else {}),
@@ -2867,6 +2870,7 @@ class _WorkerExecutor:
         rule_review_configuration: Mapping[str, Any] | None = None,
         office_runtime: dict | None = None,
         office_render_runtime: dict | None = None,
+        render_submission: bool = False,
         html_runtime: dict | None = None,
         research_source_binding: dict | None = None,
         workspace_path_profile: str | None = None,
@@ -2878,6 +2882,7 @@ class _WorkerExecutor:
         self.playwright_browsers_path = playwright_browsers_path
         self.office_runtime = office_runtime
         self.office_render_runtime = office_render_runtime
+        self.render_submission = render_submission
         self.html_runtime = html_runtime
         self.research_source_binding = research_source_binding
         self.workspace_path_profile = workspace_path_profile
@@ -2917,6 +2922,7 @@ class _WorkerExecutor:
             "transcript": context["transcript"],
             "rule_result_adapter": self.rule_result_adapter,
             **({"workspace_path_profile": self.workspace_path_profile} if self.workspace_path_profile else {}),
+            **({"render_submission": True} if self.render_submission else {}),
             **({'rule_review':self.rule_review_configuration} if self.rule_review_configuration is not None else {}),
         }
         request_path.write_bytes(_pretty_json_bytes(request))
@@ -3642,6 +3648,7 @@ def _effective_rule_source(
         corrected, receipt = procurement_signed_summary.effective_source(manifest, source, corrected, receipt)
         corrected, receipt = procurement_category_subtotals.effective_source(manifest, source, corrected, receipt)
         corrected, receipt = procurement_count_amount_summary.effective_source(manifest, source, corrected, receipt)
+        corrected, receipt = shared_source_repairs.apply_table_reading(manifest, source, corrected, receipt)
         corrected, receipt = promotion_formula_values.effective_source(manifest, source, corrected, receipt)
         corrected, receipt = acl_index_headers.effective_source(manifest,source,corrected,receipt)
         corrected, receipt = work_order_equivalent_headers.effective_source(manifest,source,corrected,receipt)
@@ -3939,6 +3946,16 @@ def run_rules_attempt(
     if requirements.get("office") and office_runtime is None:
         raise ScoringRuntimeError("OFFICE_RUNTIME_REQUIRED", "freeze and provide --office-runtime-lock before evaluating this task")
     render_runtime = frozen_runtime_lock.get("office_render_runtime") if requirements.get("office_render") else None
+    submission = manifest["runtime"].get("submission_render")
+    if submission is not None:
+        if (submission.get("profile") != presentation_evidence.PROFILE
+                or submission.get("source_sha256") != _sha256_bytes(contract["automated_checks"].encode())
+                or requirements):
+            raise ScoringRuntimeError("PRESENTATION_RENDER_PROFILE_MISMATCH")
+        render_runtime = submission["render_lock"]
+        if office_runtime is not None and office_runtime != render_runtime["office_runtime"]:
+            raise ScoringRuntimeError("OFFICE_RUNTIME_CONFLICT")
+        office_runtime = render_runtime["office_runtime"]
     html_runtime = frozen_runtime_lock.get("html_runtime") if requirements.get("html_render") else None
     if requirements.get("html_render"):
         if html_runtime is None:
@@ -3949,7 +3966,7 @@ def run_rules_attempt(
             validate_html_lock(html_runtime)
         except HtmlRuntimeError as exc:
             raise ScoringRuntimeError(exc.code, exc.message) from exc
-    if requirements.get("office_render"):
+    if requirements.get("office_render") or submission is not None:
         if render_runtime is None:
             raise ScoringRuntimeError("OFFICE_RENDER_RUNTIME_REQUIRED", "freeze engine and font files with bootstrap-office-render")
         _import_grading_core()
@@ -4009,6 +4026,7 @@ def run_rules_attempt(
         rule_review_configuration=review_configuration,
         office_runtime=office_runtime,
         office_render_runtime=render_runtime,
+        render_submission=submission is not None,
         html_runtime=html_runtime,
         research_source_binding=research_binding,
         workspace_path_profile=manifest.get("runtime", {}).get("workspace_path_profile"),
@@ -4447,6 +4465,7 @@ def _semantic_reference_inputs(
         contract = _read_json(attempt_root / manifest["paths"]["contract"])
         for artifact in _verify_rule_derived_evidence(attempt_root, contract.get("scoring_runtime") or {}):
             add_file("rule_derived_artifact", attempt_root / artifact["path"])
+        presentation_evidence.verify(sys.modules[__name__], attempt_root, manifest)
     context_receipt = attempt_root / "rule-input-context.json"
     if context_receipt.is_file():
         add_file("rule_audit", context_receipt)
@@ -6914,6 +6933,8 @@ def _verified_independent_capabilities(root,manifest,contract,component):
 def _verify_rule_source_correction(root: Path, manifest: Mapping[str, Any]) -> None:
     path = root / "rule-source-correction.json"
     if not path.exists():
+        if manifest.get("runtime", {}).get("office_table_reading"):
+            raise ScoringRuntimeError("OFFICE_TABLE_READING_BINDING_MISSING")
         if manifest.get('runtime',{}).get('rule_review_profile'):
             raise ScoringRuntimeError('RULE_REVIEW_BINDING_MISSING')
         if manifest.get("runtime", {}).get("pdf_content_integrity"):
@@ -7329,6 +7350,7 @@ def verify_score_attempt(attempt_root: Path, *, archived: bool = False) -> dict[
     contract = _read_json(root / manifest["paths"]["contract"])
     _research_source_binding(root, required=True, archived=archived)
     _verify_rule_derived_evidence(root, contract.get("scoring_runtime") or {}, archived=archived)
+    presentation_evidence.verify(sys.modules[__name__], root, manifest)
     if (
         audit.get("schema_version") != SCORE_AUDIT_SCHEMA
         or audit.get("status") != "completed"
@@ -7664,6 +7686,8 @@ def prepare_rescore_attempt(
                 **({'shared_rule_source_repair': shared_source_repairs.marker(_read_json(staging/source_paths['contract']))}
                    if shared_source_repairs.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
                 **shared_source_repairs.pdf_integrity_binding(_read_json(staging / source_paths["contract"])),
+                **shared_source_repairs.table_binding(_read_json(staging / source_paths["contract"])),
+                **presentation_evidence.binding(_read_json(staging / source_paths["contract"])),
                 **pptx_roundtrip.binding(_read_json(staging / source_paths["contract"])),
                 **({'acl_index_header_profile':acl_index_headers.marker(_read_json(staging/source_paths['contract']))}
                    if acl_index_headers.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
@@ -8223,6 +8247,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == 'check-aggregation':
             result=semantic_aggregation.check(sys.modules[__name__],attempt_root=args.attempt_root,response_path=args.response,runtime_python=args.runtime_python)
         elif args.command in {"check-semantics", "record-semantics"}:
+            # A judge can invoke the CLI importer without running the advertised
+            # preflight. Reject a bad draft before entering the terminal writer.
+            if args.command == "record-semantics":
+                record_semantics_attempt(
+                    attempt_root=args.attempt_root, response_path=args.response, check_only=True
+                )
             result = record_semantics_attempt(
                 attempt_root=args.attempt_root,
                 response_path=args.response,
