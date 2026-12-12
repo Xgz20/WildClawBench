@@ -27,9 +27,23 @@
 在[对应台账目录](#astudio-评测模板命名)的 `<模板名>.yaml` 中参照已有正式模板整理两个顶层字段。
 
 - `message` 说明使用了哪份基线母盘、此次制作或更新的主要内容，以及模板用于用例执行还是沙箱评分。
-- `environment` 下的 `software` 和 `harness` 分别列出镜像内的软件和评测客户端。每项填写 `name`，版本和安装路径经核实后填写 `version` 和 `install_dir`。复用母盘时沿用已核实且适用于该镜像的清单，并更新实际发生变更的条目。
+- `environment` 下的 `software` 和 `harness` 分别列出镜像内的软件和评测客户端。每项填写 `name`，版本和安装路径经核实后填写 `version` 和 `install_dir`。复用母盘时沿用已核实且适用于该镜像的清单，并更新实际发生变更的条目。已知母盘文件摘要时记录 `environment.golden_sha256`，供平台识别同一母盘。
 
 注册脚本可能重写台账。新建或更新模板的 YAML 生成后，复核并补齐这两个字段。台账中的 `cr` 原样记录 API 实际提交的注册参数，其中 `cr.spec.template.environment` 记录沙箱运行时环境变量。
+
+## 随模板交付能力清单
+
+为 AStudio 评测平台新增或更新执行、评分模板时，在同一次交付中生成 `<模板名称>.yaml` 和 `<模板名称>-capabilities.json`。两者放在 `waa-agentcube` 的同一目录，平台同步台账时按此命名自动查找。
+
+| 用途 | 能力文件示例 |
+| --- | --- |
+| 用例执行 | `templates/winarena-pc-20261212-c-capabilities.json` |
+| 沙箱评分 | `templates/score/winarena-pc-20261211-score-b-capabilities.json` |
+
+- 使用 `wildclawbench.e2e-capabilities/v1`，同一文件的 `profiles` 为每个已核验的 Harness 各记录一条。每条填写与 YAML 一致的 `template`、`template_namespace`、完整 WAA `controller_revision` 和 `image_digest`。镜像摘要取自 `cr.spec.template.image` 固定的 `@sha256:`，母盘摘要另存于 `environment.golden_sha256`。
+- 记录实际支持的模型、推理档及场景。有桌面评分能力时核对评分场景与适用的登录方式。凭证、登录快照和 API Key 通过运行配置提供。
+- 同一母盘的已发布配置可作为参考。镜像或 WAA 版本有变动时，更新目标身份，并根据变更核对受影响的模型与推理配置、权限和 `desktop_runtime`。需要绑定驱动文件摘要时，从目标镜像或已核对的对应源码计算。能力缺少证据时说明具体缺口，仅登记已核验的条目。
+- 交付前按目标平台格式校验每个 Harness，并逐项核对模板身份。发布台账的范围已获授权时，将 YAML 和 JSON 一起提交。最终交付附上能力文件及核验结果，便于管理员通过台账同步预览或手动导入。
 
 ## 连接实际评测环境
 
