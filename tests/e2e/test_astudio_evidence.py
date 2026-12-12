@@ -276,3 +276,38 @@ def test_lost_terminal_commit_response_preserves_completed_attempt(fixture, monk
     assert len(replies_lost) == 1
     assert summary["phase_counts"] == {"COMPLETED": 10}
     assert len(fixture.provider.calls) == len(set(fixture.provider.calls)) == 10
+
+
+def test_acode_diagnostics_distinguish_multiple_processes_absent_receipt_and_timeout(tmp_path):
+    import base64
+    from requests.exceptions import ReadTimeout
+    from src.e2e import acode_witness
+    from src.e2e.backend import powershell
+    from src.e2e.agentcube import PlatformError
+
+    row = {"attempt_id": "one", "session_id": "sid", "dispatch_armed_at": "time", "phase": "COLLECTING",
+           "jobs": {"task-run": {"job_id": "job", "acode_observer_started": True}},
+           "preprocess_receipt": {"steps": [{"index": 0, "kind": "acode", "status": "passed",
+                                             "version": "test", "after_sha256": "a" * 64}]}}
+    client = Mock()
+    driver = SimpleNamespace(batch=tmp_path, staging=tmp_path / "staging", client=client, key="k", store=Mock())
+    driver.store.get.return_value = row
+    client.windows_execute.return_value = {"output": "123"}
+    assert acode_witness.arm(driver, row, powershell, 60)
+    counts = {"samples": 3, "candidates": 4, "app_servers": 2, "owned": 2, "max_owned": 2,
+              "state": "searching", "command_line": "must not persist"}
+    client.windows_execute.return_value = {"output": "status:" + base64.b64encode(json.dumps(counts).encode()).decode()}
+    assert acode_witness.read(driver, row, client, powershell) is None
+    exc = PlatformError("transport")
+    exc.__cause__ = ReadTimeout()
+    client.windows_execute.side_effect = exc
+    with pytest.raises(E2EError, match="ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED"):
+        prep.bind_running_acode(driver, "sid", powershell)
+    path = driver.staging / "metadata/acode-observation.json"
+    diagnostic = json.loads(path.read_text())
+    assert diagnostic["attempt_id"] == "one"
+    assert diagnostic["receipt"]["owned"] == 2 and diagnostic["receipt"]["max_owned"] == 2
+    assert diagnostic["receipt"]["file_present"] is False and diagnostic["receipt"]["timeouts"] > 0
+    assert diagnostic["live_probe"]["status"] == "timeout"
+    assert "command_line" not in path.read_text() and "must not persist" not in path.read_text()
+    assert not (driver.staging.parent / "control/acode-witness.json").exists()

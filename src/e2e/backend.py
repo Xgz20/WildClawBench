@@ -416,6 +416,7 @@ class AStudioSandboxDriver:
                 done.wait(2 if time.monotonic() - began < 120 else 15)
         finally:
             client.close()
+            acode_witness.flush_diagnostics(self)
 
     def _checked_job(self, name, command, timeout=300):
         result = self._job(name, command, timeout=timeout)

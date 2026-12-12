@@ -549,6 +549,14 @@ def digest_bytes(data):
 
 
 def bind_running_acode(driver, sid, encode, *, required=True, client=None, receipt_only=False):
+    try:
+        return _bind_running_acode(driver, sid, encode, required=required, client=client, receipt_only=receipt_only)
+    finally:
+        if required:
+            acode_witness.flush_diagnostics(driver)
+
+
+def _bind_running_acode(driver, sid, encode, *, required, client, receipt_only):
     row = driver.store.get(driver.key)
     state = row.get("preprocess_receipt")
     if not state:
@@ -590,13 +598,21 @@ def bind_running_acode(driver, sid, encode, *, required=True, client=None, recei
     if proof is None:
         script = acode_witness.PROBE.read_text(encoding="utf-8") + """
 $ErrorActionPreference='Stop'
-$proof=Get-OwnedAcodeProof
-if ($proof) { $proof | ConvertTo-Json -Compress } else { [Console]::Write('pending') }
+$counts=@{}
+$proof=Get-OwnedAcodeProof -Stats $counts
+if ($proof) { $proof | ConvertTo-Json -Compress } else { [Console]::Write('pending:'+($counts | ConvertTo-Json -Compress)) }
 """
         try:
             output = client.windows_execute(sid, encode(script), timeout=20)["output"].strip()
-            proof = json.loads(output) if output != "pending" else None
+            if output == "pending" or output.startswith("pending:"):
+                counts = json.loads(output[8:]) if output.startswith("pending:") else None
+                acode_witness.observe(driver, row, "live_probe", "no_unique_match", counts)
+                proof = None
+            else:
+                proof = json.loads(output)
+                acode_witness.observe(driver, row, "live_probe", "matched", {"owned": 1})
         except (PlatformError, ValueError, KeyError) as exc:
+            acode_witness.observe(driver, row, "live_probe", acode_witness.transport_status(exc))
             if not required:
                 return
             # Hashing may have finished on the guest while the HTTP probe timed out.
