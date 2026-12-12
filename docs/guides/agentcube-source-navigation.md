@@ -14,7 +14,7 @@ checkout 中核验；后续排查先检查实际文件、HEAD 和工作区状态
 | astudio-eval-framework（WildClawBench） | 公开脚本协议、选题和调度、AgentCube 调用、采集备份、恢复导出及评分/报告实现 | `eval/run_e2e.py`、`src/e2e/`、`schemas/e2e-api-v1/`、[公开协议说明](e2e-api-v1.md) |
 | WindowsAgentArena | 沙箱控制层，wgui 请求契约、产品配置和操作、执行完成判定及轨迹采集 | `src/win-arena-container/wgui/controller/cli/main.py`、`src/win-arena-container/wgui/controller/contracts/models.py`；AStudio 配置导航另见其 `docs/astudio_model_configuration_flow.md` |
 | AgentCube | 沙箱平台，会话与工作负载生命周期、认证、路由及调用通信 | `router_workloadmanager_api.md`、`cmd/workload-manager/`、`pkg/workloadmanager/`、`cmd/router/`、`pkg/router/`、`cmd/picod/`；`sdk-python/` 可辅助对照 |
-| waa-agentcube | Windows 沙箱模板注册、镜像 digest 固定及版本台账 | `README.md`、`templates/README.md`、`templates/<模板名>.yaml`、`createWindowsCR_private_auth_a.py`、`template_record.py` |
+| waa-agentcube | Windows 沙箱模板注册、镜像 digest 固定及版本台账 | `README.md`、`templates/README.md`、`templates/`、`templates/score/`、`templates/platform/{execution,score}/`、`createWindowsCR_private_auth_a.py`、`template_record.py` |
 
 当前框架的实际 AgentCube HTTP 调用先从 `src/e2e/agentcube.py` 追踪，
 不要把 SDK 仓库的最新接口直接认作冻结执行器已使用的实现。

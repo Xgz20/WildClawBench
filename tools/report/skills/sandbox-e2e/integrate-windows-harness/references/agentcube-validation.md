@@ -2,14 +2,22 @@
 
 ## AStudio 评测模板命名
 
-| 用途 | 新模板命名规则 | 示例 | 台账目录 |
+平台自制模板统一登记到 `waa-agentcube` 的 `master`。先用 `git worktree list` 定位实际 checkout，核对本地和远程提交，避免覆盖未发布的本地改动。WAA 控制器源码使用 `feature/astudio-eval-platform` 或用户明确指定的实际构建分支，单独记录 commit。
+
+| 用途 | 平台专用模板命名规则 | 示例 | 台账目录 |
 | --- | --- | --- | --- |
-| 用例执行 | `winarena-pc-YYYYMMDD-<递增字母>` | `winarena-pc-20261211-a` | `templates/` |
-| 沙箱评分 | `winarena-pc-YYYYMMDD-score-<递增字母>` | `winarena-pc-20261211-score-a` | `templates/score/` |
+| 用例执行 | `winarena-pc-YYYYMMDD-<客户端>-exec-<递增字母>` | `winarena-pc-20261213-astudio-exec-a` | `templates/platform/execution/` |
+| 沙箱评分 | `winarena-pc-YYYYMMDD-<客户端>-score-<递增字母>` | `winarena-pc-20261213-astudio-score-a` | `templates/platform/score/` |
 
-日期使用北京时间。同一天的执行、评分模板分别从 `a` 起递增，核对目标命名空间和台账，选取未占用的名称。历史模板保留原名，WAA 完整提交和镜像摘要写入台账。
+日期使用北京时间。客户端短名采用 `astudio`、`workbuddy`、`qwenwork`、`doubaowork` 等标识。按日期、客户端和用途从 `a` 起递增。在目标 Namespace 和四个台账目录核对名称唯一。复用共享模板或更新旧记录时沿用原名称和目录，旧执行目录为 `templates/`，旧评分目录为 `templates/score/`。不要为同一模板复制第二条记录。
 
-注册前核对 AgentCube 派生出的完整实例名符合 63 字符限制。当前控制器追加一个连字符和 8 个随机字符，模板名最多 54 字符。通过 `--name` 指定短名，用 `--print-spec` 核对实际注册名。若旧版注册脚本只接受长名，使用支持显式短名的脚本或目标 AgentCube 的正式注册 API，并写入同名台账。
+注册前核对 AgentCube 派生出的完整实例名符合 63 字符限制。当前控制器追加一个连字符和 8 个随机字符，模板名最多 54 字符。通过 `--name` 指定模板名。
+
+### 注册平台模板的来源参数
+
+使用 `createWindowsCR_private_auth_a.py` 的 `--print-spec` 先检查来源及 CR。把这些参数带到正式注册命令。平台执行示例参数为 `--owner astudio-eval-platform --purpose execution --waa-branch feature/astudio-eval-platform --waa-commit "$WAA_COMMIT" --supported-harnesses astudio --supported-frameworks astroncode-eval --controller-profiles native harbor`。评分使用 `--purpose scoring`。各列表按实测填写，多个值用空格分开。通过完整 CR 发布时，使用相同字段调用 `template_record.prepare_record` 预检，成功后再调用 `write_record`，并核对实际提交的完整 CR。
+
+核对当前实际代码是否包含上述台账写入逻辑，不能只根据远端分支名推断。普通模板脚本不支持新目录时，先取得对应版本再注册。受支持的框架和控制器输出模式分开记录。用冷启动实例的 `wgui vm health` 检查 `task-run-native-v1`，并实际验证 `--profile native` 任务产出、原生轨迹及框架用量回放。声明 `harbor` 模式前核对默认命令的回执用量及 ATIF 文件。仅此验证不足以声明整个 Harbor Coding 场景可用。
 
 ## 发布镜像与 AgentCube 模板
 
@@ -29,18 +37,18 @@
 - `message` 说明使用了哪份基线母盘、此次制作或更新的主要内容，以及模板用于用例执行还是沙箱评分。
 - `environment` 下的 `software` 和 `harness` 分别列出镜像内的软件和评测客户端。每项填写 `name`，版本和安装路径经核实后填写 `version` 和 `install_dir`。复用母盘时沿用已核实且适用于该镜像的清单，并更新实际发生变更的条目。已知母盘文件摘要时记录 `environment.golden_sha256`，供平台识别同一母盘。
 
-注册脚本可能重写台账。新建或更新模板的 YAML 生成后，复核并补齐这两个字段。台账中的 `cr` 原样记录 API 实际提交的注册参数，其中 `cr.spec.template.environment` 记录沙箱运行时环境变量。
+新建或更新模板的 YAML 生成后，复核这两个字段和 `owner`、`purpose`、`waa_branch`、`waa_commit`、`supported_harnesses`、`supported_frameworks`、`controller_profiles`。台账中的 `cr` 原样记录 API 实际提交的注册参数，其中 `cr.spec.template.environment` 记录沙箱运行时环境变量。
 
 ## 随模板交付能力清单
 
 为 AStudio 评测平台新增或更新执行、评分模板时，在同一次交付中生成 `<模板名称>.yaml` 和 `<模板名称>-capabilities.json`。两者放在 `waa-agentcube` 的同一目录，平台同步台账时按此命名自动查找。
 
-评分模板的 YAML `environment.harness` 和 JSON `profiles` 各只列一项，均须对应[实际验收的唯一评分客户端](golden-image.md#评分母盘的客户端与工具)。独立评分工具记入 `environment.software`。如果基线包含其他客户端，先精简工作副本并复验，不能仅删减清单条目。执行模板可为多个已验收客户端分别登记能力。
+评分模板的 YAML `environment.harness` 和 JSON `profiles` 各只列一项，均须对应[实际验收的唯一评分客户端](golden-image.md#评分母盘的客户端与工具)。独立评分工具记入 `environment.software`。如果基线包含其他客户端，先精简工作副本并复验，不能仅删减清单条目。新制平台执行模板只列目标客户端。对于历史共享执行模板，每个已验收客户端分别登记能力。台账中的 `astudio` 对应能力清单的 `astronstudio`。
 
 | 用途 | 能力文件示例 |
 | --- | --- |
-| 用例执行 | `templates/winarena-pc-20261212-c-capabilities.json` |
-| 沙箱评分 | `templates/score/winarena-pc-20261211-score-b-capabilities.json` |
+| 用例执行 | `templates/platform/execution/winarena-pc-20261213-astudio-exec-a-capabilities.json` |
+| 沙箱评分 | `templates/platform/score/winarena-pc-20261213-astudio-score-a-capabilities.json` |
 
 - 使用 `wildclawbench.e2e-capabilities/v1`，同一文件的 `profiles` 为每个已核验的 Harness 各记录一条。每条填写与 YAML 一致的 `template`、`template_namespace`、完整 WAA `controller_revision` 和 `image_digest`。镜像摘要取自 `cr.spec.template.image` 固定的 `@sha256:`，母盘摘要另存于 `environment.golden_sha256`。
 - 记录实际支持的模型、推理档及场景。有桌面评分能力时核对评分场景与适用的登录方式。凭证、登录快照和 API Key 通过运行配置提供。
