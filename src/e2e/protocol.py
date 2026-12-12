@@ -13,6 +13,7 @@ import socket
 from urllib.parse import urlsplit
 
 from .common import E2EError, digest, file_sha256, inside, read_json
+from .screenshots import screenshots
 from .preparation import (
     canonical_script,
     normalize_plan,
@@ -566,6 +567,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 trace_status = "missing" if source.exists() else "unavailable"
         references = []
         for kind, path in (
+            *screenshots(source).items(),
             ("original_backup", execution / "backups/execution-original.zip"),
             ("backup_receipt", backup),
             ("final_response", final),

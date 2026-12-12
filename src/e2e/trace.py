@@ -255,6 +255,34 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
     return None
 
 
+def _legacy_cumulative_usage(snapshots: list[dict]) -> dict | None:
+    """Only use a coherent cumulative series in a verified single-turn trace."""
+    previous = {}
+    for info in snapshots:
+        counters = info.get("total_token_usage")
+        if not isinstance(counters, dict):
+            return None
+        current = {}
+        for key in ("input_tokens", "output_tokens", "cached_input_tokens"):
+            if key == "cached_input_tokens" and key not in counters:
+                continue
+            value = counters.get(key)
+            if type(value) is not int or value < previous.get(key, 0):
+                return None
+            current[key] = value
+        if current.get("cached_input_tokens", 0) > current["input_tokens"]:
+            return None
+        if "total_tokens" in counters and (
+            type(counters["total_tokens"]) is not int
+            or counters["total_tokens"] != current["input_tokens"] + current["output_tokens"]
+        ):
+            return None
+        previous = current
+    if "cached_input_tokens" in previous:
+        previous["cache_tokens"] = previous.pop("cached_input_tokens")
+    return previous or None
+
+
 def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str,
                       requested_model: str, requested_effort: str | None, report: dict,
                       desktop: bool = False, custom_model: bool = False) -> dict:
@@ -451,16 +479,11 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
     assistant = [event for event in events if event["type"] == "assistant_message"]
     if not assistant or assistant[-1]["content"].strip() != final.strip():
         raise E2EError("NATIVE_FINAL_RESPONSE_MISMATCH")
-    native_usage = [item["payload"]["info"].get("total_token_usage") for _, item in rows
-                    if item["payload"].get("type") == "token_count" and isinstance(item["payload"].get("info"), dict)]
-    usage = report.get("usage")
-    usage_valid = isinstance(usage, dict)
-    if usage_valid:
-        for report_key, native_key in (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
-                                       ("cache_tokens", "cached_input_tokens")):
-            value = usage.get(report_key)
-            if type(value) is not int or value < 0 or not native_usage or value != (native_usage[-1] or {}).get(native_key):
-                usage_valid = False
+    # Legacy single-turn rollouts have only cumulative counters. Never use a
+    # controller estimate for missing native values or add reasoning twice.
+    snapshots = [item["payload"]["info"] for _, item in rows
+                 if item.get("type") == "event_msg" and item["payload"].get("type") == "token_count"
+                 and isinstance(item["payload"].get("info"), dict)]
     full_access = desktop and all(
         context.get("approval_policy") == "never"
         and isinstance(context.get("sandbox_policy"), dict)
@@ -481,18 +504,33 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
             "events": events, "calls": [{"call_id": key, "call_sequence": sequence,
                                            "result_sequence": results.get(key)} for key, sequence in calls.items()],
             "missing": sorted(set(missing)), "final_response": final,
-            "usage": usage if usage_valid else None,
-            "usage_warning": None if usage_valid else "report-usage-native-reconciliation-unavailable",
+            "usage": None, "usage_warning": None,
             "native_duration_ms": terminals[0][1]["payload"].get("duration_ms")}
     # Current clients expose complete native last/cumulative usage; replay the exact
     # same deduplication/reconciliation profile used by the General report Skill.
-    if any(isinstance(item["payload"].get("info"), dict) and "last_token_usage" in item["payload"]["info"]
-           for _, item in rows if item["payload"].get("type") == "token_count"):
+    if any("last_token_usage" in info for info in snapshots):
         from .native_resources import replay_resources
         try:
-            binding["native_resources"] = replay_resources(path, binding)
+            native = binding["native_resources"] = replay_resources(path, binding)
+            if native["usage_reconciliation"]["reconciled"]:
+                values = native["metrics"]["usage"]
+                binding["usage"] = {
+                    key: values[field]["value"] for key, field in (
+                        ("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
+                        ("cache_tokens", "cache_read_input_tokens"))
+                    if type(values.get(field, {}).get("value")) is int and values[field]["value"] >= 0
+                }
         except E2EError as error:
             binding["native_resource_error"] = str(error)
+    else:
+        binding["usage"] = _legacy_cumulative_usage(snapshots)
+    observed = binding["usage"]
+    if not observed:
+        binding["usage_warning"] = "bound-native-usage-unavailable"
+    elif isinstance(report.get("usage"), dict) and any(
+        report["usage"].get(key) != value for key, value in observed.items()
+    ):
+        binding["usage_warning"] = "controller-usage-differs; bound native usage is authoritative"
     return binding
 
 
@@ -579,13 +617,13 @@ def resource_metrics(identity: dict, binding: dict, sources: list[dict]) -> dict
                            "sources": sources, "warnings": [binding["usage_warning"]] if binding.get("usage_warning") else [],
                            "excluded_scope": ["controller", "judge", "unbound_background_activity"]},
             "metrics": {"usage": {
-                "input_tokens": metric(input_tokens, "wgui RunReport usage reconciled with native cumulative usage"),
-                "output_tokens": metric(output_tokens, "wgui RunReport usage reconciled with native cumulative usage"),
+                "input_tokens": metric(input_tokens, "bound native cumulative usage"),
+                "output_tokens": metric(output_tokens, "bound native cumulative usage"),
                 "total_tokens": metric(input_tokens + output_tokens if input_tokens is not None and output_tokens is not None else None, "input plus output"),
-                "cache_read_input_tokens": metric(usage.get("cache_tokens"), "wgui RunReport cache_tokens"),
-                "cache_creation_input_tokens": metric(None, "not supplied by controller v2"),
-                "reasoning_output_tokens": metric(None, "not supplied by controller v2")},
-                "requests": {"request_count": metric(None, "controller v2 does not expose a verified model request count"),
+                "cache_read_input_tokens": metric(usage.get("cache_tokens"), "bound native cached_input_tokens"),
+                "cache_creation_input_tokens": metric(None, "not supplied by legacy native trace"),
+                "reasoning_output_tokens": metric(None, "not supplied by legacy native trace")},
+                "requests": {"request_count": metric(None, "legacy native trace has no verified request count"),
                              "request_attempt_count": metric(None, "HTTP attempts unavailable")},
                 "tools": {"call_count": metric(len(binding["calls"]) if not binding["missing"] else None,
                                                 "unique bound native call IDs with paired results")},
@@ -603,11 +641,6 @@ def resource_metrics(identity: dict, binding: dict, sources: list[dict]) -> dict
         document['collection']['native_usage_reconciliation'] = native['usage_reconciliation']
         document['collection']['native_parser'] = native['parser']
         document['collection']['warnings'] += native['collection']['warnings']
-        if native['usage_reconciliation']['reconciled']:
-            document['collection']['warnings'] = [w for w in document['collection']['warnings']
-                if w != 'report-usage-native-reconciliation-unavailable']
-            if not binding.get('usage'):
-                document['collection']['warnings'].append('controller-usage-differs; bound native usage is authoritative; reasoning is included in output')
     elif binding.get('native_resource_error'):
         document['collection']['warnings'].append(binding['native_resource_error'])
         for group in ('usage', 'requests'):
