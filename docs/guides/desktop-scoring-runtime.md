@@ -24,6 +24,8 @@ Windows 运行时根目录为 `C:\ProgramData\WildClawBench\scoring-runtime`，�
 
 ## 失败诊断
 
+在规则准备之前，AStudio 先恢复本次评分的登录态并预热模型目录。评分端每秒检查一次，最多检查 480 次，匹配当前账号、新鲜目录和目标模型后立即继续。执行端登录仍为 180 次。外层准备时限和评分总预算保持不变。`ASTUDIO_MODEL_CATALOG_NOT_READY` 表示客户端预热未通过，排查时应与规则依赖安装耗时分开记录。
+
 运行时安装或验证失败时，用例保持 `evaluation_error`，分数留空，评分 Agent 不派发。
 控制端保存稳定错误码及 `scoring-runtime-steps.jsonl` 步骤回执，作为评分日志归档，
 沙箱释放后仍可查看；原始 CLI 错误输出保留在来宾的私有诊断文件中，不直接投影任意

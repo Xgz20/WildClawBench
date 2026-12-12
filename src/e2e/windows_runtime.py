@@ -80,6 +80,9 @@ def preparation_script(spec, identity=None, model="auto", *, attempt=None, execu
               "IDENTITY": identity or digest(spec), "MODEL": model, "ATTEMPT": attempt or "",
               "RESTORE_SESSION": "$true" if spec.get("session_file") or execution_login else "$false",
               "EXECUTION_LOGIN": "$true" if execution_login else "$false",
+              # Cold scoring VMs can take most of three minutes just to start
+              # the desktop backend. The controller still enforces its deadline.
+              "CATALOG_POLLS": "180" if execution_login else "480",
               "ANY_CATALOG_MODEL": "$true" if any_catalog_model else "$false"}
     script = r'''$ErrorActionPreference='Stop'
 $dir='__GUEST__';$data='__DATA__';$exe='C:\Users\Docker\AppData\Local\Programs\AStudio\AStudio.exe';$restoreSession=__RESTORE_SESSION__
@@ -143,7 +146,7 @@ try{
  $sha=[Security.Cryptography.SHA256]::Create()
  $scopes=@();foreach($namespace in @('AStudio','AstronStudio')){$key=$namespace+':provider-model-catalog:v1:account'+[char]0+$session.accountId;$scopes+=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($key)))).Replace('-','').ToLower()}
  $matched=$false;$catalog=$null
- for($i=0;$i -lt 180;$i++){
+ for($i=0;$i -lt __CATALOG_POLLS__;$i++){
   try{
    $catalog=Get-Content -Raw -Encoding UTF8 "$data\userdata\provider-model-catalog-v1.json"|ConvertFrom-Json
    $models=@($catalog.models|Where-Object{$allowAnyModel -or $_.name -ieq '__MODEL__' -or $_.slug -ieq '__MODEL__'})

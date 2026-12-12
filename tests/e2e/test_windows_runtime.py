@@ -197,6 +197,15 @@ class WindowsRuntimeTests(unittest.TestCase):
         for token in ("3.6.3", "installer.exe", "DownloadFile", "Start-Process $file", "login-secret"):
             self.assertNotIn(token, script)
 
+    def test_cold_scoring_catalog_wait_preserves_execution_budget_and_model_check(self):
+        for execution, polls in ((False, 480), (True, 180)):
+            with self.subTest(execution=execution):
+                script = preparation_script(specification(), model="spark-x2.6", execution_login=execution)
+                self.assertIn(f"for($i=0;$i -lt {polls};$i++)", script)
+                self.assertIn("$_.slug -ieq 'spark-x2.6'", script)
+                self.assertIn("$scopes -contains $catalog.accountScopeHash -and $fresh", script)
+                self.assertIn("ASTUDIO_MODEL_CATALOG_NOT_READY", script)
+
     def test_status_publish_uses_atomic_swap_and_bounded_sharing_retries(self):
         script = preparation_script(specification(), attempt="exec-test")
         self.assertIn("[IO.File]::WriteAllText($pending,$receipt", script)
