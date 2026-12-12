@@ -13,6 +13,7 @@ description: 为 AgentCube 或 WindowsAgentArena 制作执行或评分沙箱的 
 - 对接 AgentCube 或 wgui 时，先读本机 `~/Tool/AStudioEval/context/source-map.md`，再读评测框架的 `docs/guides/agentcube-source-navigation.md`。从用户指定的基线模板或当前维护方配置查到实际命名空间、镜像 digest、WAA 修订和构建主机。源码地图用于定位代码。
 - 公司 AgentCube 默认内网入口为 `http://cyxh-agent-prod.maas.private`，用于核对基线、注册模板和拉起验证会话。用户指定其他环境时，以该环境的实际入口为准。
 - 制作 AStudio 评测平台的母盘或模板时，先确定是用例执行还是沙箱评分，按用途选取[制作根目录](references/golden-image.md#astudio-评测沙箱制作环境)。新模板统一采用[日期短名](references/agentcube-validation.md#astudio-评测模板命名)，评分模板在日期后加 `score`。同一客户端可分别用于执行和评分。
+- **评分母盘只保留目标评分 Harness**。AStudio 和 ChatGPT 桌面端各用独立母盘和模板，共用评分工具清单。新制、派生或复用评分母盘时，按[评分母盘的客户端与工具](references/golden-image.md#评分母盘的客户端与工具)核验盘内安装和工具来源。执行母盘仍可包含多个被测客户端。
 - 根据目标找到官方或公司已批准的安装源、产品认证入口和一个可验证的最小任务。只有缺失信息会阻止当前阶段时才询问，例如无法读取基线、必须由用户操作 SSO，或尚无可用的运行时凭据配置。回复中使用脱敏证据。
 
 ## 选择实施阶段

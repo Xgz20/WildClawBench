@@ -35,6 +35,8 @@
 
 为 AStudio 评测平台新增或更新执行、评分模板时，在同一次交付中生成 `<模板名称>.yaml` 和 `<模板名称>-capabilities.json`。两者放在 `waa-agentcube` 的同一目录，平台同步台账时按此命名自动查找。
 
+评分模板的 YAML `environment.harness` 和 JSON `profiles` 各只列一项，均须对应[实际验收的唯一评分客户端](golden-image.md#评分母盘的客户端与工具)。独立评分工具记入 `environment.software`。如果基线包含其他客户端，先精简工作副本并复验，不能仅删减清单条目。执行模板可为多个已验收客户端分别登记能力。
+
 | 用途 | 能力文件示例 |
 | --- | --- |
 | 用例执行 | `templates/winarena-pc-20261212-c-capabilities.json` |
