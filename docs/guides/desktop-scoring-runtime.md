@@ -16,6 +16,10 @@ Windows 运行时根目录为 `C:\ProgramData\WildClawBench\scoring-runtime`，�
 
 在 `desktop-scoring-tooling/installation.json` 的 `general_runtime` 查看实际 Python、锁摘要、`preinstalled`、`bootstrap_count` 和 `elapsed_seconds`。规则评分和裁判调用 `run-rules`、`prepare-rule-review`、`check-aggregation` 时使用已校验的解释器。Web 桌面评分继续使用原生浏览器和 Node 工具链。
 
+### 文档工具
+
+独立安装 Pandoc 至 `C:\Program Files\Pandoc`、QPDF 至 `C:\Program Files\QPDF`（可执行文件在 `bin`）。从 `score-general-e2e` 0.29.20 起，Windows 规则 Worker 仅在这些目录存在时将其加入受限 PATH。制盘验收时在 Worker 内检查 `pandoc.exe` 和 `qpdf.exe` 的实际来源，用自建文档完成格式转换和 PDF 结构校验。工具独立于评分 Python 锁，旧版母盘仍可执行无需这两项工具的规则。
+
 ## 旧版和未命中预装的运行时
 
 - 首次准备需要访问制品源。没有匹配的预装 uv 时，按固定 SHA-256 下载 Windows x64 的 `uv 0.10.12` wheel，提取并再次校验可执行文件。仅在私有目录设置清华 PyPI 镜像。历史 3.11 评分包在只有 3.12 的新母盘上还需要取得匹配的 3.11 解释器。

@@ -2547,6 +2547,8 @@ def _sanitized_environment(
             for directory in (
                 r"C:\Program Files\LibreOffice\program",
                 r"C:\ProgramData\WildClawBench\scoring-runtime\tools\poppler\Library\bin",
+                r"C:\Program Files\Pandoc",
+                r"C:\Program Files\QPDF\bin",
                 r"C:\ffmpeg\bin",
                 r"C:\Program Files\PowerShell\7",
             ):

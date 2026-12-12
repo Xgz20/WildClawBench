@@ -65,9 +65,19 @@ def test_windows_rule_worker_finds_system_powershell_with_restricted_path():
         r"C:\scorer\venv", r"C:\Windows\System32", r"C:\Windows\System32\WindowsPowerShell\v1.0",
         r"C:\Program Files\LibreOffice\program",
         r"C:\ProgramData\WildClawBench\scoring-runtime\tools\poppler\Library\bin",
+        r"C:\Program Files\Pandoc", r"C:\Program Files\QPDF\bin",
         r"C:\ffmpeg\bin", r"C:\Program Files\PowerShell\7",
     ]
     assert "AGENTCUBE_AUTH_TOKEN" not in env
+
+    # Older images may lack one or both tools. Never inherit a client-private
+    # fallback from the interactive user's PATH.
+    windows_os.environ["PATH"] = r"C:\Users\Docker\.zcode\preinstalled-tools\production\bin"
+    with patch.object(RUNTIME, "os", windows_os), patch.object(
+        RUNTIME.ctypes, "windll", SimpleNamespace(kernel32=kernel32), create=True
+    ), patch.object(Path, "is_dir", return_value=False):
+        legacy = RUNTIME._sanitized_environment(PureWindowsPath(r"C:\scorer\venv\python.exe"))
+    assert legacy["PATH"].split(";") == env["PATH"].split(";")[:3]
 
 
 class WindowsBootstrapTests(unittest.TestCase):
