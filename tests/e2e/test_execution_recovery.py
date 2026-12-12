@@ -139,7 +139,7 @@ def test_known_batch_wide_fault_stops_new_dispatches(fixture, error):
     from src.e2e.common import atomic_json, digest
     atomic_json(fixture.root / 'batch.json', fixture.manifest)
     with BatchStore(fixture.root).transaction() as db:
-        db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(fixture.manifest),))
+        db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(fixture.manifest),))
 
     class Driver(FakeDriver):
         def execute(self):

@@ -212,7 +212,7 @@ class CaseRerunTests(unittest.TestCase):
         manifest["units"][0].update(harness="workbuddy", backend="agentcube", template=REASONING_TEMPLATE)
         atomic_json(self.root / "batch.json", manifest)
         with self.store.transaction() as db:
-            db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(manifest),))
+            db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(manifest),))
         failed = self.store.update(key, "FAILED", resource_held=False)
         with self.assertRaisesRegex(E2EError, "WORKBUDDY_REPAIR_REQUIRES_EXPLICIT_FAILED_ATTEMPTS"):
             self.store.rerun_selected(

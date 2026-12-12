@@ -20,7 +20,7 @@ def fixture():
     value.manifest["plan"]["failure_retention_seconds"] = 1800
     atomic_json(value.root / "batch.json", value.manifest)
     with BatchStore(value.root).transaction() as db:
-        db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(value.manifest),))
+        db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(value.manifest),))
     yield value
     value.tearDown()
 
@@ -81,7 +81,7 @@ def test_retained_failure_does_not_block_other_execution_slots(fixture):
     fixture.manifest["units"][0]["max_concurrency"] = 2
     atomic_json(fixture.root / "batch.json", fixture.manifest)
     with BatchStore(fixture.root).transaction() as db:
-        db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(fixture.manifest),))
+        db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(fixture.manifest),))
     provider = fixture.provider
     provider.executing = provider.peak = 0
     class Driver(fixtures.FakeDriver):
@@ -116,17 +116,25 @@ def test_completed_native_binding_rejection_seals_before_releasing_its_slot(fixt
     atomic_json(fixture.root / 'batch.json', fixture.manifest)
     store = BatchStore(fixture.root)
     with store.transaction() as db:
-        db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(fixture.manifest),))
+        db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(fixture.manifest),))
     provider = fixture.provider
     provider.executing = provider.peak_after_retention = 0
+    overlap = threading.Event()
 
     class Driver(fixtures.FakeDriver):
         def execute(self):
             with provider.lock:
                 provider.executing += 1
-                if self.store.retentions():
+                retained = bool(self.store.retentions())
+                if retained:
                     provider.peak_after_retention = max(provider.peak_after_retention, provider.executing)
+                    if provider.executing == 2:
+                        overlap.set()
             try:
+                if retained:
+                    # Explicit rendezvous: connecting to MySQL can take longer
+                    # than the fixture's entire simulated 25 ms client run.
+                    assert overlap.wait(timeout=10)
                 if self.item['task_id'] == 't0':
                     self.store.update(self.item['key'], 'COLLECTING', session_id='completed-session',
                         report={'status': 'completed'}, runtime=self.config.public(),

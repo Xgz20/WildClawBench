@@ -113,9 +113,9 @@ def register_recovery(root: Path, request: dict):
     store = BatchStore(root)
     with store.transaction() as db:
         key = "execution-recovery:" + request["recovery_id"]
-        if db.execute("SELECT 1 FROM scoring WHERE phase IN ('CLAIMED','RUNNING','NEEDS_ATTENTION') LIMIT 1").fetchone():
+        if db.one("scoring", "phase IN ('CLAIMED','RUNNING','NEEDS_ATTENTION')", fields="1", tail="LIMIT 1"):
             raise E2EError("RECOVERY_SCORING_CONTROLLER_ACTIVE")
-        existing = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+        existing = db.one("metadata", "`key`=?", (key,), fields="value")
         if existing:
             receipt = json.loads(existing[0])
             if receipt["request_sha256"] != digest(request):
@@ -123,7 +123,7 @@ def register_recovery(root: Path, request: dict):
             return receipt
         retentions = store._retentions_by_attempt(db)
         rows = [store._with_retention(store._row(row), retentions) for row in
-                db.execute("SELECT * FROM executions ORDER BY ordinal")]
+                db.select("executions", tail="ORDER BY ordinal")]
         if digest(_basis(root, manifest, rows)) != request.get("basis_sha256"):
             raise E2EError("RECOVERY_EXECUTION_STATE_DRIFT")
         retry_keys = request.get('rerun_keys')
@@ -146,12 +146,12 @@ def register_recovery(root: Path, request: dict):
             selected = [row for row in rows if row['key'] in retry_keys]
             attempts = store._replace_attempts(db, selected, request['recovery_id'], target, preserve_runtime=True)
             rows = [store._with_retention(store._row(row), retentions) for row in
-                    db.execute('SELECT * FROM executions ORDER BY ordinal')]
+                    db.select("executions", tail="ORDER BY ordinal")]
         resumed = []
         for row in rows:
             if row["phase"] in TERMINAL:
                 continue
-            raw = db.execute("SELECT data FROM executions WHERE key=?", (row["key"],)).fetchone()
+            raw = db.one("executions", "`key`=?", (row["key"],), fields="data")
             data = json.loads(raw[0])
             # A dispatched attempt still belongs to its original executor.
             data.update(recovery_id=request["recovery_id"], collector_revision=target)
@@ -160,14 +160,13 @@ def register_recovery(root: Path, request: dict):
                 group = runtime_group(row)
                 if not data.get('runtime') and group in runtimes:
                     data['runtime'] = next(iter(runtimes[group].values()))
-            db.execute("UPDATE executions SET data=? WHERE key=?", (json.dumps(data), row["key"]))
+            db.update("executions", "data=?", "`key`=?", (json.dumps(data), row["key"]))
             resumed.append(row["key"])
         receipt = {"schema": SCHEMA, "recovery_id": request["recovery_id"], "source_revision": request["source_revision"],
                    "target_revision": target, "manifest_sha256": request["manifest_sha256"],
                    "request_sha256": digest(request), "execution_keys": resumed, "registered_at": utc_now()}
         if retry_keys is not None:
             receipt['rerun_attempts'] = attempts
-        db.execute("INSERT INTO metadata VALUES (?,?)", (key, json.dumps(receipt)))
-        db.execute("INSERT INTO events(at,kind,item_key,data) VALUES (?,?,NULL,?)",
-                   (utc_now(), "EXECUTION_RECOVERY_REGISTERED", json.dumps(receipt)))
+        db.insert("metadata", (key, json.dumps(receipt)))
+        db.insert("events", (utc_now(), "EXECUTION_RECOVERY_REGISTERED", None, json.dumps(receipt)))
         return receipt

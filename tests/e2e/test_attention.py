@@ -51,11 +51,16 @@ def test_confirmed_absence_releases_only_selected_reservation_without_dispatch(a
     assert store.versions(row['key'])[0]['attempt_id']==row['attempt_id']
 
 
-def test_interrupted_inspection_collects_only_a_completed_original_job(attention, monkeypatch):
+@pytest.mark.parametrize("error", [
+    {"code": "EXECUTION_OBSERVER_INTERRUPTED"},
+    {"code": "OperationalError", "fault_domain": "execution_store"},
+    {"code": "E2EError", "message": "ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED"},
+])
+def test_interrupted_inspection_collects_only_a_completed_original_job(attention, monkeypatch, error):
     f, store, row, client = attention
     original_job = {'job_id': 'task-run-original', 'remote_directory': '/tmp/wcb-e2e-jobs/task-run-original'}
     store.update(row['key'], 'NEEDS_ATTENTION', jobs={'task-run': original_job},
-                 error={'code': 'EXECUTION_OBSERVER_INTERRUPTED'})
+                 error=error)
     client.download.side_effect = [b'0', b'{"schema_version":2,"status":"completed"}']
 
     def collect(root, ledger, attempt, manifest, unit, task, config, stop):
@@ -254,3 +259,18 @@ def test_bulk_verifies_expired_legacy_creation_without_changing_successful_round
     assert store.get(rows[0]["key"]) == before
     assert store.get(verified["key"])["execution_version"] == 2
     assert store.versions(verified["key"])[0]["attention_reconciliation"]["sandbox_disposition"] == "unknown"
+
+
+@pytest.mark.parametrize("exit_code,report", [(b"1", b"{}"), (b"0", b'{"schema_version":2,"status":"running"}')])
+def test_store_error_requires_original_terminal_job_before_collection(attention, monkeypatch, exit_code, report):
+    fixture, store, row, client = attention
+    original = {"job_id": "task-run-original", "remote_directory": "/tmp/wcb-e2e-jobs/task-run-original"}
+    store.update(row["key"], "NEEDS_ATTENTION", jobs={"task-run": original},
+                 error={"code": "OperationalError", "fault_domain": "execution_store"})
+    client.download.side_effect = [exit_code, report]
+    worker = Mock()
+    monkeypatch.setattr("src.e2e.engine._worker", worker)
+    invoke(fixture, store, row, client)
+    worker.assert_not_called()
+    client.submit_job.assert_not_called()
+    client.create_session.assert_not_called()

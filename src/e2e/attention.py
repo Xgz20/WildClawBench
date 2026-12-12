@@ -41,11 +41,16 @@ def _publish_absence(store, key, receipt):
 def _collect_interrupted_result(root, store, row, manifest, frozen, client_factory):
     from threading import Event
     from .engine import _worker
-    from .interruption import ERROR
 
     job = (row.get("jobs") or {}).get("task-run") or {}
-    if ((row.get("error") or {}).get("code") != ERROR or not row.get("dispatch_armed_at")
-            or not job.get("job_id") or job.get("remote_directory") != "/tmp/wcb-e2e-jobs/" + job["job_id"]):
+    error = row.get("error") or {}
+    eligible = (error.get("code") == OBSERVER_INTERRUPTED or error.get("fault_domain") == "execution_store"
+                or error.get("message") in {"ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED",
+                                            "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"})
+    job_id = job.get("job_id")
+    if (not eligible or not row.get("dispatch_armed_at") or not row.get("session_id")
+            or not isinstance(job_id, str) or not job_id.startswith("task-run-") or "/" in job_id
+            or job.get("remote_directory") != "/tmp/wcb-e2e-jobs/" + job_id):
         return None
     client = client_factory(frozen)
     try:
@@ -66,6 +71,9 @@ def _collect_interrupted_result(root, store, row, manifest, frozen, client_facto
     current = store.get(row["key"])
     if current["phase"] == "COMPLETED":
         return {"status": "collected", "resource_held": current["resource_held"]}
+    if (current["phase"] == "NEEDS_ATTENTION"
+            and (current.get("error") or {}).get("code") == "ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED"):
+        return {"status": "identity_unverified", "resource_held": current["resource_held"]}
     if current["phase"] == "FAILED":
         return {"status": "collection_failed", "resource_held": current["resource_held"]}
     return None

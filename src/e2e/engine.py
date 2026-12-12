@@ -9,6 +9,7 @@ import os
 import shutil
 import sqlite3
 import threading
+import tempfile
 import time
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
@@ -16,6 +17,7 @@ from .artifacts import execution_source, seal_execution, verify_backup, verify_e
 from .backend import DRIVERS, ObservationPaused, SessionStateWriteError, validate_execution_runtime
 from . import doubao_serial
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
+from .batch_sql import StateDatabaseError
 from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
 from .trace import resource_metrics, write_trace
 from .retention import execution_held, retained, preserve_failure, reap
@@ -30,7 +32,7 @@ def _error_record(error):
     value = {"code": type(error).__name__, "message": str(error)}
     if str(error) == 'EXECUTION_RUNTIME_CONFIGURATION_DRIFT':
         value['fault_scope'] = 'batch'
-    if is_sqlite_busy(error) or isinstance(error, SessionStateWriteError):
+    if is_sqlite_busy(error) or isinstance(error, (SessionStateWriteError, StateDatabaseError)):
         value["fault_domain"] = "execution_store"
     elif isinstance(error, PlatformError):
         value["fault_domain"] = "agentcube"
@@ -47,7 +49,7 @@ def load_batch(root: Path) -> dict:
     if manifest.get("schema") != "wildclawbench.sandbox-batch/v1" or manifest["plan"]["batch_id"] != root.name:
         raise E2EError("BATCH_IDENTITY_INVALID")
     with BatchStore(root).read_transaction() as db:
-        row = db.execute("SELECT value FROM metadata WHERE key='plan_sha256'").fetchone()
+        row = db.one("metadata", "`key`='plan_sha256'", fields="value")
     if row is None or row[0] != digest(manifest):
         raise E2EError("BATCH_MANIFEST_DRIFT")
     return manifest
@@ -55,6 +57,15 @@ def load_batch(root: Path) -> dict:
 
 def _artifact(path: Path, root: Path) -> dict:
     return {"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "sha256": file_sha256(path)}
+
+
+class UnverifiedACode(E2EError):
+    """The client finished, but this sealed execution cannot enter scoring."""
+
+
+def _require_verified_acode(outcome):
+    if outcome.get("acode_identity_error"):
+        raise UnverifiedACode("ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED")
 
 
 def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dict, task: dict, outcome: dict,
@@ -115,6 +126,7 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
 
 
 def _ready_document(root, item, manifest, unit, task, outcome, binding, receipt):
+    _require_verified_acode(outcome)
     execution = inside(root, item["execution_root"])
     witness = _prompt_plugin_provenance(root, item, execution / "original")
     return {"schema": READY_SCHEMA, "identity": outcome["identity"], "parent_batch_id": root.name,
@@ -151,6 +163,7 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
     receipt = verify_execution(execution)
     original = execution / "original"
     outcome = read_json(original / "metadata/result.json")
+    _require_verified_acode(outcome)
     from .preprocessing import execution_prompt
     base_prompt = (inside(root, task["input_root"]) / "execution/PROMPT.md").read_bytes()
     prompt = execution_prompt(original, base_prompt, item.get("prompt")).decode("utf-8")
@@ -189,6 +202,7 @@ def verify_ready(root: Path, item: dict, manifest: dict, *, verified_source=None
     original, receipt = verified_source if verified_source is not None else execution_source(execution)
     binding = read_json(original / "metadata/native-binding.json")
     outcome = read_json(original / "metadata/result.json")
+    _require_verified_acode(outcome)
     index = read_json(original / "trace/trace-index.json")
     unit = next(unit for unit in manifest["units"] if unit["unit_id"] == item["unit_id"])
     witness = _prompt_plugin_provenance(root, item, original)
@@ -242,16 +256,20 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
                 cleanup = {"confirmed": False, "error": str(error)}
             store.update(item["key"], current["phase"], resource_held=not cleanup["confirmed"], cleanup=cleanup)
             return
-        if (execution / "execution-ready.json").exists():
-            ready = verify_ready(root, item, manifest)
-            store.publish_ready(item["key"], ready)
-        else:
-            # A completed seal can be resumed into publication without calling run again.
-            if (execution / "backups/backup-receipt.json").exists():
-                _reconcile_sealed(root, store, item, manifest, unit, task)
+        identity_error = None
+        try:
+            if (execution / "execution-ready.json").exists():
+                ready = verify_ready(root, item, manifest)
+                store.publish_ready(item["key"], ready)
             else:
-                outcome = driver.execute()
-                _publish(root, store, store.get(item["key"]), manifest, unit, task, outcome)
+                # A completed seal can be resumed into publication without calling run again.
+                if (execution / "backups/backup-receipt.json").exists():
+                    _reconcile_sealed(root, store, item, manifest, unit, task)
+                else:
+                    outcome = driver.execute()
+                    _publish(root, store, store.get(item["key"]), manifest, unit, task, outcome)
+        except UnverifiedACode as exc:
+            identity_error = {"code": str(exc), "message": "执行结果已封存，未取得本轮 ACode 运行进程证明，禁止评分"}
         row = store.get(item["key"])
         cleanup = row.get("cleanup")
         if row.get("resource_held") and row.get("session_id"):
@@ -259,13 +277,14 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
                 cleanup = driver.client.delete_session(row["session_id"])
             except PlatformError as error:
                 cleanup = {"confirmed": False, "error": str(error)}
-        store.update(item["key"], "COMPLETED", resource_held=bool(row.get("resource_held") and not (cleanup or {}).get("confirmed")),
-                     cleanup=cleanup, error=None, observer_paused=False, finished_at=utc_now())
-    except (ObservationPaused, PlatformError, sqlite3.OperationalError) as error:
+        store.update(item["key"], "NEEDS_ATTENTION" if identity_error else "COMPLETED",
+                     resource_held=bool(row.get("resource_held") and not (cleanup or {}).get("confirmed")),
+                     cleanup=cleanup, error=identity_error, observer_paused=False, finished_at=utc_now())
+    except (ObservationPaused, PlatformError, sqlite3.OperationalError, StateDatabaseError) as error:
         row = store.get(item["key"])
         created = error.created if isinstance(error, SessionStateWriteError) else {}
         uncertain = (isinstance(error, ObservationPaused) or getattr(error, "uncertain", False)
-                     or (is_sqlite_busy(error) and bool(row.get("creation_intent_at")))
+                     or ((is_sqlite_busy(error) or isinstance(error, StateDatabaseError)) and bool(row.get("creation_intent_at")))
                      or bool(row.get("dispatch_armed_at")) or row.get("report", {}).get("status") == "completed")
         if uncertain:
             phase = "NEEDS_ATTENTION" if row.get("creation_intent_at") else "PENDING"
@@ -381,10 +400,15 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
             return False
         if row.get("interruption_id"):
             return False
+        if (row["phase"] == "NEEDS_ATTENTION" and not row.get("resource_held")
+                and (row.get("error") or {}).get("code") == "ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED"):
+            return False
         return (row['unit_id'] in selected and (not selected_tasks or row['task_id'] in selected_tasks)
                 and (not selected_keys or row['key'] in selected_keys))
     stop = threading.Event()
-    with controller_lock(root) as owner:
+    from .windows_preprocess import PayloadCache
+    with controller_lock(root) as owner, tempfile.TemporaryDirectory(prefix="wcb-packages-") as directory:
+        store.payload_cache = PayloadCache(directory)
         if recovery is not None:
             if rerun_case is not None or rerun_selection is not None or unit_ids or task_ids:
                 raise E2EError("RECOVERY_MUST_PRESERVE_BATCH_SCOPE")

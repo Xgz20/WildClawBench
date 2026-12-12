@@ -64,6 +64,11 @@ def upload_directory(base, value):
     return path.rstrip("\\")
 
 
+def mac_metadata(path):
+    parts = path.casefold().split("/")
+    return "__macosx" in parts or parts[-1] == ".ds_store" or parts[-1].startswith("._")
+
+
 def archive_files(archive, expanded_mib):
     members = archive.infolist()
     if len(members) > 2000 or sum(row.file_size for row in members) > expanded_mib * 1024 * 1024:
@@ -82,7 +87,7 @@ def archive_files(archive, expanded_mib):
         if key in entries or mode not in {0, stat.S_IFDIR if row.is_dir() else stat.S_IFREG} or row.flag_bits & 1:
             raise E2EError("PREPROCESS_ARCHIVE_UNSAFE_MEMBER")
         entries[key] = row.is_dir()
-        if not row.is_dir():
+        if not row.is_dir() and not mac_metadata(row.filename):
             files[row.filename] = row
     for key in entries:
         if any(entries.get(key[:index]) is False for index in range(1, len(key))):

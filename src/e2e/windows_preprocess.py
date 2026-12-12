@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
+from threading import Lock
 import json
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
@@ -13,8 +15,9 @@ import time
 import zipfile
 
 from .agentcube import PlatformError
-from .common import E2EError, atomic_json, digest, file_sha256, utc_now
-from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, LOGIN_STEP, UPLOAD_STEP, checked_asset, inspect_asset
+from .batch_sql import StateDatabaseError
+from .common import E2EError, atomic_json, digest, file_sha256, read_json, utc_now
+from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, LOGIN_STEP, UPLOAD_STEP, checked_asset, inspect_asset, mac_metadata
 
 
 CHUNK_BYTES = 8 * 1024 * 1024
@@ -35,12 +38,14 @@ def diagnostic_code(error, default):
 def public_diagnostics(value, code=None):
     if not isinstance(value, dict):
         return {}
-    data = {key: value[key] for key in ("line", "winerror", "rpc_code")
+    data = {key: value[key] for key in ("line", "winerror", "rpc_code", "process_exit_code", "read_failures")
             if type(value.get(key)) is int and abs(value[key]) <= 2 ** 31}
     for key in ("category", "exception", "error_id"):
         field = value.get(key)
         if isinstance(field, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,63}", field):
             data[key] = field
+    if value.get("stderr_class") in ("permission", "missing_file", "panic", "other", "empty"):
+        data["stderr_class"] = value["stderr_class"]
     if code == "ASTUDIO_ACODE_VERSION_MISMATCH":
         for key in ("expected_version", "actual_version"):
             field = value.get(key)
@@ -90,8 +95,11 @@ def build_payload(batch, step, destination):
     prefix = prefix + "/" if prefix else ""
     destination.mkdir()
     with zipfile.ZipFile(path) as archive:
+        ignored = sum(not row.is_dir() and mac_metadata(row.filename) for row in archive.infolist())
+        if ignored:
+            recipe["ignored_metadata_count"] = ignored
         for row in archive.infolist():
-            if row.is_dir() or not row.filename.startswith(prefix):
+            if row.is_dir() or mac_metadata(row.filename) or not row.filename.startswith(prefix):
                 continue
             relative = row.filename[len(prefix):]
             if kind == "acode" and relative not in {EXE, MANIFEST}:
@@ -103,6 +111,57 @@ def build_payload(batch, step, destination):
     return recipe
 
 
+def _pack(batch, step, staging):
+    payload = staging / "payload"
+    recipe = build_payload(batch, step, payload)
+    files = {path.relative_to(payload).as_posix(): file_sha256(path)
+             for path in sorted(payload.rglob("*")) if path.is_file()}
+    packed = staging / "payload.zip"
+    # Windows kernels can be hundreds of MiB uncompressed. Keep the
+    # chunked transfer within the step budget without changing file hashes.
+    with zipfile.ZipFile(packed, "w") as archive:
+        for path in sorted(files):
+            # A resumed upload can reuse earlier WGUI jobs. Keep the same
+            # archive bytes even when files were extracted at a new time.
+            entry = zipfile.ZipInfo(path)
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.file_size = (payload / path).stat().st_size
+            with (payload / path).open("rb") as source, archive.open(entry, "w") as target:
+                shutil.copyfileobj(source, target)
+    checksum = file_sha256(packed)
+    shutil.rmtree(payload)
+    return packed, recipe, files, checksum
+
+
+class PayloadCache:
+    """One private, immutable package per step during a controller lifetime."""
+
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        self.lock = Lock()
+        self.packages = {}
+
+    def get(self, batch, step):
+        key = digest(step)
+        with self.lock:
+            if key not in self.packages:
+                staging = Path(tempfile.mkdtemp(dir=self.directory))
+                self.packages[key] = _pack(batch, step, staging)
+            return self.packages[key]
+
+
+@contextmanager
+def _package(driver, step):
+    cache = getattr(getattr(driver, "store", None), "payload_cache", None)
+    if isinstance(cache, PayloadCache) and step["kind"] in ("acode", UPLOAD_STEP):
+        # The cached package is only reusable for an intact frozen asset.
+        _asset(driver.batch, step["asset"])
+        yield cache.get(driver.batch, step)
+    else:
+        with tempfile.TemporaryDirectory(prefix="wcb-preprocessing-") as scratch:
+            yield _pack(driver.batch, step, Path(scratch))
+
+
 def _upload(driver, sid, step, job, remote, guest, wgui, encode):
     deadline = time.monotonic() + TRANSFER_TIMEOUT
 
@@ -112,26 +171,11 @@ def _upload(driver, sid, step, job, remote, guest, wgui, encode):
             raise E2EError("PREPROCESS_UPLOAD_TIMEOUT")
         return max(1, int(available))
 
-    with tempfile.TemporaryDirectory(prefix="wcb-preprocessing-") as scratch:
-        staging = Path(scratch)
-        payload = staging / "payload"
-        recipe = build_payload(driver.batch, step, payload)
-        files = {path.relative_to(payload).as_posix(): file_sha256(path)
-                 for path in sorted(payload.rglob("*")) if path.is_file()}
-        packed = staging / "payload.zip"
-        # Windows kernels can be hundreds of MiB uncompressed. Keep the
-        # chunked transfer within the step budget without changing file hashes.
-        with zipfile.ZipFile(packed, "w") as archive:
-            for path in sorted(files):
-                # A resumed upload can reuse earlier WGUI jobs. Keep the same
-                # archive bytes even when files were extracted at a new time.
-                entry = zipfile.ZipInfo(path)
-                entry.compress_type = zipfile.ZIP_DEFLATED
-                entry.file_size = (payload / path).stat().st_size
-                with (payload / path).open("rb") as source, archive.open(entry, "w") as target:
-                    shutil.copyfileobj(source, target)
+    with _package(driver, step) as (packed, recipe, files, checksum):
         contract = {"invocation": job["invocation"], "files": files, "step": recipe,
-                    "package_sha256": file_sha256(packed)}
+                    "package_sha256": checksum}
+        if recipe.get("ignored_metadata_count"):
+            job["ignored_metadata_count"] = recipe["ignored_metadata_count"]
 
         def prepare(source):
             quoted = shlex.quote(source)
@@ -139,9 +183,19 @@ def _upload(driver, sid, step, job, remote, guest, wgui, encode):
                                   timeout=min(30, remaining()))
 
         def upload_workspace(label, source, destination):
-            driver._checked_job(f"preprocess-upload-{job['index']}-{label}",
-                                wgui + " workspace upload --source " + shlex.quote(source)
-                                + " --guest " + shlex.quote(str(destination)), timeout=remaining())
+            name = f"preprocess-upload-{job['index']}-{label}"
+            command = (wgui + " workspace upload --source " + shlex.quote(source)
+                       + " --guest " + shlex.quote(str(destination)))
+            try:
+                driver._checked_job(name, command, timeout=remaining())
+            except E2EError as exc:
+                # Only replay a terminal guest transfer failure. Never retry
+                # submission uncertainty or execute a Windows worker twice.
+                if getattr(exc, "exit_code", None) != 11:
+                    raise
+                driver.checkpoint()
+                job["transfer_retries"] = job.get("transfer_retries", 0) + 1
+                driver._checked_job(name + "-retry", command, timeout=remaining())
 
         control = remote + "/control"
         prepare(control)
@@ -203,11 +257,13 @@ def _receipt(driver, sid, guest, job, step, encode):
         "if($data.Length -gt 8192){[Console]::Write('oversize');return};"
         "[Console]::Write('receipt:'+ [Convert]::ToBase64String($data))}finally{$f.Dispose()}"
     )
-    while _elapsed(job["started_at"]) <= step["timeout"] + 40:
+    read_failures = 0
+    while (remaining := step["timeout"] + 40 - _elapsed(job["started_at"])) > 0:
         driver.checkpoint()
         try:
-            response = driver.client.windows_execute(sid, encode(script), timeout=10)
+            response = driver.client.windows_execute(sid, encode(script), timeout=max(1, min(30, int(remaining))))
         except PlatformError:
+            read_failures += 1
             driver.stop.wait(1)
             continue
         output = response.get("output")
@@ -260,7 +316,9 @@ def _receipt(driver, sid, guest, job, step, encode):
         elif step["kind"] == "powershell" and result.get("exit_code") != 0:
             raise E2EError("PREPROCESS_STEP_RECEIPT_INVALID")
         return result
-    raise E2EError("PREPROCESS_STEP_RESULT_UNCONFIRMED")
+    error = E2EError("PREPROCESS_STEP_RESULT_UNCONFIRMED")
+    error.diagnostics = {"read_failures": read_failures}
+    raise error
 
 
 def apply_recipe(driver, sid, recipe, wgui, encode):
@@ -323,9 +381,15 @@ def apply_recipe(driver, sid, recipe, wgui, encode):
                 stage = "verify"
         except (E2EError, OSError, ValueError, zipfile.BadZipFile) as exc:
             from .backend import ObservationPaused
-            if isinstance(exc, ObservationPaused):
+            if isinstance(exc, (ObservationPaused, StateDatabaseError)):
                 raise
             result = {"status": "failed", "error": diagnostic_code(exc, "PREPROCESS_STEP_TRANSPORT_FAILED")}
+            details = public_diagnostics(getattr(exc, "diagnostics", None))
+            if details:
+                result["diagnostics"] = details
+        for field in ("ignored_metadata_count", "transfer_retries"):
+            if job and job.get(field):
+                result[field] = job[field]
         state.pop("current", None)
         state["steps"].append({**base, "stage": stage, **result})
         state["status"] = "failed" if result["status"] != "passed" else "running"
@@ -481,7 +545,7 @@ def digest_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def bind_running_acode(driver, sid, encode, *, required=True):
+def bind_running_acode(driver, sid, encode, *, required=True, client=None):
     row = driver.store.get(driver.key)
     state = row.get("preprocess_receipt")
     if not state:
@@ -492,8 +556,28 @@ def bind_running_acode(driver, sid, encode, *, required=True):
     expected = steps[-1]["after_sha256"]
     dispatch = row.get("dispatch_armed_at")
     existing = state.get("observed_acode", {})
-    if existing.get("sha256") == expected and existing.get("session_id") == sid and existing.get("dispatch_armed_at") == dispatch:
+    identity = {"session_id": sid, "dispatch_armed_at": dispatch}
+    if row.get("attempt_id"):
+        identity["attempt_id"] = row["attempt_id"]
+
+    def matches(proof):
+        return (dispatch and proof.get("sha256") == expected and type(proof.get("pid")) is int
+                and proof["pid"] > 0 and all(proof.get(k) == v for k, v in identity.items()))
+
+    # Old receipts predate attempt_id, but were recorded in this exact attempt.
+    if matches({"attempt_id": row.get("attempt_id"), **existing}):
         return existing
+    path = driver.staging.parent / "control/acode-witness.json" if row.get("attempt_id") else None
+    if path and path.is_file():
+        proof = read_json(path)
+        if not matches(proof):
+            raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_MISMATCH")
+        state["observed_acode"] = proof
+        atomic_json(driver.staging / "metadata/preprocessing.json", state)
+        driver._phase(row["phase"], preprocess_receipt=state)
+        return proof
+    if not dispatch or (row.get("session_id") and row["session_id"] != sid):
+        raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_MISMATCH")
     # Capture while task-run is active. The controller can close the subprocess
     # before returning its completed report.
     script = r"""
@@ -520,7 +604,7 @@ if($owned.Count -ne 1){
 @{pid=[int]$owned[0].ProcessId;sha256=(Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash.ToLower()} | ConvertTo-Json -Compress
 """
     try:
-        output = driver.client.windows_execute(sid, encode(script), timeout=8)["output"].strip()
+        output = (client or driver.client).windows_execute(sid, encode(script), timeout=20)["output"].strip()
         proof = json.loads(output) if output != "pending" else None
     except (PlatformError, ValueError, KeyError) as exc:
         if not required:
@@ -530,10 +614,14 @@ if($owned.Count -ne 1){
         if not required:
             return
         raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED")
-    if not isinstance(proof, dict) or proof.get("sha256") != expected or type(proof.get("pid")) is not int:
+    if not isinstance(proof, dict) or proof.get("sha256") != expected or type(proof.get("pid")) is not int or proof["pid"] <= 0:
         raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_MISMATCH")
     state["observed_acode"] = {"sha256": expected, "pid": proof["pid"], "version": steps[-1]["version"],
-                               "session_id": sid, "dispatch_armed_at": dispatch}
+                               "observed_at": utc_now(), **identity}
+    if path:
+        # Persist before touching the state database. Recovery still has the
+        # original process evidence if the database write is interrupted.
+        atomic_json(path, state["observed_acode"], create=True)
     atomic_json(driver.staging / "metadata/preprocessing.json", state)
     driver._phase(row["phase"], preprocess_receipt=state)
     return state["observed_acode"]

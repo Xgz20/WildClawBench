@@ -36,11 +36,11 @@ def admit(batch, store, item):
         if path.is_file():
             previous = read_json(path)
             if previous != candidate:
-                prior = BatchStore(Path(previous["batch"]))
-                if not prior.path.is_file():
-                    # Losing our local receipt isn't proof the prior VM was released.
-                    return None
                 try:
+                    prior = BatchStore(Path(previous["batch"]))
+                    if not prior.exists():
+                        # Losing our local receipt isn't proof the prior VM was released.
+                        return None
                     row = prior.get_version(previous["key"], previous["attempt_id"])
                 except (E2EError, OSError, sqlite3.Error, ValueError):
                     # Only DoubaoWork waits when its preceding receipt is unreadable.
