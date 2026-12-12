@@ -2540,10 +2540,19 @@ def _sanitized_environment(
         length = ctypes.windll.kernel32.GetSystemDirectoryW(system, len(system))
         if 0 < length < len(system):
             system_directory = PureWindowsPath(system.value)
-            env["PATH"] = os.pathsep.join((
-                env["PATH"], str(system_directory),
-                str(system_directory / "WindowsPowerShell" / "v1.0"),
-            ))
+            paths = [str(runtime_python.parent), str(system_directory),
+                     str(system_directory / "WindowsPowerShell" / "v1.0")]
+            # Only trusted, fixed install locations. A candidate's working
+            # directory and the desktop user's PATH are outside the allowlist.
+            for directory in (
+                r"C:\Program Files\LibreOffice\program",
+                r"C:\ProgramData\WildClawBench\scoring-runtime\tools\poppler\Library\bin",
+                r"C:\ffmpeg\bin",
+                r"C:\Program Files\PowerShell\7",
+            ):
+                if Path(directory).is_dir():
+                    paths.append(directory)
+            env["PATH"] = os.pathsep.join(paths)
         for name in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATHEXT"):
             value = os.environ.get(name)
             if value:
@@ -7808,7 +7817,8 @@ def run_api_score_attempt(
 
 
 def _default_lock_path() -> Path:
-    return Path(__file__).resolve().parents[1] / "references/scoring-runtime-lock.json"
+    filename = "scoring-runtime-lock-windows.json" if os.name == "nt" else "scoring-runtime-lock.json"
+    return Path(__file__).resolve().parents[1] / "references" / filename
 
 
 def _default_requirements_path() -> Path:
@@ -7880,7 +7890,8 @@ def bootstrap_runtime(
         if install_browser:
             browser_root.mkdir()
             completed = subprocess.run(
-                [str(python), "-m", "playwright", "install", "chromium"],
+                [str(python), "-m", "playwright", "install",
+                 *(["--only-shell"] if os.name == "nt" else []), "chromium"],
                 check=False,
                 capture_output=True,
                 text=True,

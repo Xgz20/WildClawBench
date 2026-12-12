@@ -2,38 +2,25 @@
 
 AStudio 与 ChatGPT 的通用场景桌面评分复用冻结的 `score-general-e2e`。
 桌面客户端使用的模型与规则 Worker 使用的 Python 是两个独立配置。
-`scoring-runtime-lock.json` 当前要求 Python 3.11 虚拟环境，不能把 Windows
-预装的 Python 3.12 直接传给 `--runtime-python`，也不能修改评分锁来绕过校验。
-主、次版本不符或解释器不在虚拟环境中时，评分器返回 `RUNTIME_PYTHON_MISMATCH`。
-这类错误属于评分环境异常，分数保持空值。
+新 Windows 桌面评分使用 Skill 随包下发的 `references/scoring-runtime-lock-windows.json`（Python 3.12）。原有 3.11 Skill 继续使用自己的 `scoring-runtime-lock.json`。准备评分尝试时，Skill 会冻结所选锁及摘要；既有尝试继续按冻结版本核验。
 
-执行器在评分 Skill 准备时自动完成以下步骤，无需用户额外配置环境预处理方案：
+## 母盘预装与复用
 
-安装器在来宾中以后台进程运行，以 PID 和启动时间绑定一次启动，并原子发布终态回执。
-控制端只发送不超过 30 秒的启动/轮询请求，避免沙箱接口的同步命令时限中断冷启动；
-恢复时复用原进程与回执，不重复启动。进程丢失、取消或总评分预算耗尽时停止并回收沙箱。
-启动请求读取超时时保留来宾的独占启动标记，继续查询同一任务；不把未收到响应等同于
-未启动，也不另起安装器。
+Windows 运行时根目录为 `C:\ProgramData\WildClawBench\scoring-runtime`，与每题工作区分开。安装器在来宾中以后台进程运行，恢复时按原进程和回执继续观察。
 
-1. 按固定 SHA-256 获取官方 PyPI 的 Windows x64 `uv 0.10.12` wheel，提取并再次校验
-   `uv.exe`，不向系统 Python 安装包，不改系统 Python 版本。
-2. 先准备并校验冻结的私有评分契约，再通过其自带 Grading Core 的静态依赖审计判断
-   是否需要 Chromium。文本规则使用 `bootstrap-runtime --skip-browser`；有 Chromium
-   依赖或无法确认时准备完整运行时，并执行对应版本、导入及浏览器启动探针。
-   不把未安装浏览器的环境标记为浏览器就绪。依赖包沿用框架部署的清华 PyPI 镜像，
-   仍核对冻结 requirements 中的哈希；配置仅放在私有 bootstrap 目录，不改用户或系统
-   uv 配置。首次启动需要访问对应制品下载源。
-3. 以评分锁摘要区分运行时目录，放在项目目录的同级 `.desktop-scoring-runtime/` 中。
-   环境不会进入候选目录或评分导出包，沙箱释放时一并回收。
-4. 对已有环境重新运行 `probe-runtime`，不以目录存在作为成功依据；状态不明或校验
-   失败时停止，不自动覆盖或重做原规则 Worker。
-5. 在 `desktop-scoring-tooling/installation.json` 的 `python` 与 `general_runtime`
-   中记录已校验的解释器、版本、虚拟环境状态及评分锁摘要。规则评分和裁判后续调用
-   `run-rules`、`prepare-rule-review`、`check-aggregation` 时使用该解释器。
+1. 使用 Windows 的 Python 3.12 基础解释器，在 `runtime` 创建评分专用虚拟环境，按冻结 requirements 的 SHA-256 和 wheel 哈希安装依赖。安装辅助包时约束全部正式依赖版本。将固定版本的 uv 放到 `bootstrap\uv.exe`。
+2. 设置 `PLAYWRIGHT_BROWSERS_PATH` 为虚拟环境下的 `playwright-browsers`，执行 `python -m playwright install --only-shell chromium`。用当前 Skill 运行 `probe-runtime`。母盘只保留环境和核验数据，实际评分 Skill 由每次任务下发。
+3. 在根目录保存 `runtime-files.json`，按虚拟环境相对路径记录文件 SHA-256，排除运行时标记、字节码缓存及 Playwright 的临时链接。将该文件摘要写入 `runtime\general-e2e-runtime.json` 的 `inventory_sha256`，同时记录 `runtime_lock_sha256`、探测结果与相对浏览器目录。
+4. 每题先核对锁、requirements、文件清单及解释器，再调用冻结 Skill 的 `probe-runtime`。普通规则与浏览器规则共用一个环境。普通规则跳过浏览器启动，静态依赖分析无法判定时执行浏览器探测。Worker 的 PATH 仅加入明确的系统和工具目录。
+5. 预装锁不匹配或没有预装标记时，按当前锁摘要在项目外的 `.desktop-scoring-runtime` 中准备独立环境。优先使用通过摘要校验的预装 uv。已有相同锁的预装文件出现漂移时中止准备，保留错误回执。
 
-Web 桌面评分继续使用原生浏览器和原有 Node 工具链，不安装这一套通用 Python 运行时。
-本改动位于 AgentCube 桌面评分适配器，不改变本地 Codex、Docker CLI、API Judge 或
-冻结评分 Skill 的契约与计分规则。
+在 `desktop-scoring-tooling/installation.json` 的 `general_runtime` 查看实际 Python、锁摘要、`preinstalled`、`bootstrap_count` 和 `elapsed_seconds`。规则评分和裁判调用 `run-rules`、`prepare-rule-review`、`check-aggregation` 时使用已校验的解释器。Web 桌面评分继续使用原生浏览器和 Node 工具链。
+
+## 旧版和未命中预装的运行时
+
+- 首次准备需要访问制品源。没有匹配的预装 uv 时，按固定 SHA-256 下载 Windows x64 的 `uv 0.10.12` wheel，提取并再次校验可执行文件。仅在私有目录设置清华 PyPI 镜像。历史 3.11 评分包在只有 3.12 的新母盘上还需要取得匹配的 3.11 解释器。
+- 使用评分锁 SHA-256 前 16 位区分缓存。文本规则使用 `bootstrap-runtime --skip-browser` 和 `runtime-no-browser`，其余使用 `runtime`。恢复时重新探测已有目录，失败则停止并保留证据。缓存随临时沙箱释放。
+- 控制端通过短请求启动和轮询安装器，按 PID、进程启动时间和原子回执恢复。启动请求超时后继续观察同一安装器。进程丢失、取消或总预算耗尽时停止并回收沙箱。
 
 ## 失败诊断
 

@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -44,9 +45,95 @@ class DesktopScoreRuntimeTests(unittest.TestCase):
         (skill / "references/scoring-runtime-lock.json").write_text(json.dumps(lock))
         tooling = root / "work/tooling"
         tooling.mkdir(parents=True)
-        probe = {"status": "PASS", "runtime_lock_sha256": "a" * 64,
+        lock_sha = hashlib.sha256((skill / "references/scoring-runtime-lock.json").read_bytes()).hexdigest()
+        probe = {"status": "PASS", "runtime_lock_sha256": lock_sha,
                  "probe": {"python": {"major": 3, "minor": 11, "in_virtualenv": True}}}
         return skill, tooling, probe
+
+    def test_windows_preinstall_is_shared_offline_and_bound_to_the_frozen_lock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            skill, tooling, probe = self.fixture(root)
+            refs = skill / "references"
+            requirements = refs / "scoring-runtime-requirements.txt"
+            requirements.write_text("fixture")
+            lock = json.loads((refs / "scoring-runtime-lock.json").read_text())
+            lock["python"]["minor"] = 12
+            lock["requirements"] = {"sha256": runtime._sha256(requirements)}
+            windows_lock = refs / "scoring-runtime-lock-windows.json"
+            windows_lock.write_text(json.dumps(lock))
+            probe["runtime_lock_sha256"] = runtime._sha256(windows_lock)
+            probe["probe"]["python"]["minor"] = 12
+            installed = root / "preinstalled"
+            venv = installed / "runtime"
+            probe["probe"]["python"]["executable"] = str(venv / "Scripts/python.exe")
+            files = {}
+            for name in ("Scripts/python.exe", "pyvenv.cfg", "Lib/site-packages/library.py",
+                         "playwright-browsers/engine.exe"):
+                path = venv / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"sealed")
+                files[name] = runtime._sha256(path)
+            inventory = installed / "runtime-files.json"
+            inventory.write_text(json.dumps(files))
+            (venv / "general-e2e-runtime.json").write_text(json.dumps({
+                "schema_version": "wildclawbench.general-e2e-rule-runtime-marker/v1",
+                "runtime_lock_sha256": runtime._sha256(windows_lock),
+                "inventory_sha256": runtime._sha256(inventory),
+                "playwright_browsers_path": "playwright-browsers",
+            }))
+            response = Mock(returncode=0, stdout=json.dumps(probe).encode())
+            with patch.object(runtime, "PREINSTALLED_ROOT", installed), \
+                    patch.object(runtime, "os", SimpleNamespace(name="nt")), \
+                    patch.object(runtime, "uv_executable") as install, \
+                    patch.object(runtime, "requires_browser", side_effect=[False, True, False, False]), \
+                    patch.object(runtime.subprocess, "run", return_value=response) as run:
+                for browser in (False, True):
+                    result = runtime.prepare_runtime(skill, tooling, 60)
+                    self.assertEqual(result["python"], str(venv / "Scripts/python.exe"))
+                    self.assertTrue(result["preinstalled"])
+                    self.assertEqual(result["bootstrap_count"], 0)
+                    self.assertEqual("--playwright-browsers-path" in run.call_args.args[0], browser)
+                    self.assertIn(str(windows_lock), run.call_args.args[0])
+                self.assertIsNone(runtime._preinstalled_runtime("0" * 64, False))
+                probe["probe"]["python"]["executable"] = "other-python.exe"
+                response.stdout = json.dumps(probe).encode()
+                with self.assertRaisesRegex(ValueError, "RUNTIME_PROBE_MISMATCH"):
+                    runtime.prepare_runtime(skill, tooling, 60)
+                (venv / "Lib/site-packages/library.py").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "PREINSTALL_FILE_DRIFT"):
+                    runtime.prepare_runtime(skill, tooling, 60)
+                inventory.unlink()
+                with self.assertRaisesRegex(ValueError, "PREINSTALL_INVENTORY_INVALID"):
+                    runtime._preinstalled_runtime(probe["runtime_lock_sha256"], True)
+                self.assertEqual(run.call_count, 3)
+                install.assert_not_called()
+
+    def test_legacy_windows_skill_uses_its_own_lock_and_matching_preinstalled_uv(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            skill, tooling, probe = self.fixture(root)
+            installed = root / "preinstalled"
+            uv = installed / "bootstrap/uv.exe"
+            uv.parent.mkdir(parents=True)
+            uv.write_bytes(b"pinned")
+            marker = installed / "runtime/general-e2e-runtime.json"
+            marker.parent.mkdir()
+            marker.write_text(json.dumps({"runtime_lock_sha256": "a" * 64}))
+            with patch.object(runtime, "os", SimpleNamespace(name="nt")), \
+                    patch.object(runtime, "PREINSTALLED_ROOT", installed), \
+                    patch.object(runtime, "UV_EXE_SHA256", runtime._sha256(uv)), \
+                    patch.object(runtime, "uv_executable") as download, \
+                    patch.object(runtime.subprocess, "run", side_effect=[
+                        Mock(returncode=0, stdout=b"{}"),
+                        Mock(returncode=0, stdout=json.dumps(probe).encode())]) as run:
+                result = runtime.prepare_runtime(skill, tooling, 60)
+            self.assertFalse(result["preinstalled"])
+            self.assertEqual(result["bootstrap_count"], 1)
+            self.assertIn(str(uv), run.call_args_list[0].args[0])
+            self.assertIn(str(skill / "references/scoring-runtime-lock.json"), run.call_args.args[0])
+            self.assertIn(probe["runtime_lock_sha256"][:16], result["python"])
+            download.assert_not_called()
 
     def test_runtime_is_bootstrapped_and_probed_with_the_frozen_lock(self):
         with tempfile.TemporaryDirectory() as temp:

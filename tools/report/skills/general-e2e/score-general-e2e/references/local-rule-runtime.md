@@ -16,13 +16,13 @@
 
 ## 固定运行时
 
-- Python `3.11`
+- Windows 新版使用 Python `3.12` 和 `scoring-runtime-lock-windows.json`，其他平台默认使用 Python `3.11` 和 `scoring-runtime-lock.json`。
 - PyYAML `6.0.3`
 - 新题解析依赖：openpyxl、pypdf、PyMuPDF、python-docx、lxml、NumPy、Pillow（具体版本和哈希见锁文件）
 - Playwright `1.55.0`
 - Chromium revision `1187`，browser version `140.0.7339.16`
 
-完整 Python 依赖和制品哈希由 `scoring-runtime-requirements.txt` 与 `scoring-runtime-lock.json` 固定。macOS x86-64 已完成依赖安装、Chromium 启动、Playwright 规则 Worker、真实 S1 冻结用例和超时子进程清理 smoke；Windows 当前只有代码路径和 PowerShell 进程树实现，必须在 Windows 真机完成安装、浏览器启动、超时和残留进程验证后才能标记通过。
+两份锁共用 `scoring-runtime-requirements.txt` 中的依赖版本与制品哈希。macOS x86-64 已完成依赖安装、Chromium 启动、Playwright 规则 Worker、真实 S1 冻结用例和超时子进程清理 smoke。Windows 需要单独验证依赖安装、浏览器启动、规则 Worker、超时和残留进程清理，并按实际验证范围报告结果。
 
 ## 一次性初始化
 
