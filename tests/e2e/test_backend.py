@@ -441,6 +441,57 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(captured["timeout_override"], 600)
         self.assertEqual([unit["timeout_override"] for unit in captured["units"]], [600, 600])
 
+    def test_native_profile_is_negotiated_before_dispatch_and_pinned_for_resume(self):
+        from src.e2e.backend import QwenWorkSandboxDriver, DoubaoWorkSandboxDriver
+        from src.e2e.desktop_scoring import ChatGPTScoringDriver
+
+        for cls in (AStudioSandboxDriver, WorkBuddySandboxDriver, QwenWorkSandboxDriver,
+                    DoubaoWorkSandboxDriver, ChatGPTDesktopSandboxDriver, ScoringDriver, ChatGPTScoringDriver):
+            with self.subTest(cls=cls.__name__):
+                driver = object.__new__(cls)
+                driver._health = Mock(return_value={"capabilities": ["prepare", "task-run-native-v1"]})
+                self.assertEqual(driver._run_profile("sid", {}), "native")
+                for capabilities in ([], ["native-evidence-v1"], ["prepare"], None, "task-run-native-v1"):
+                    driver._health.return_value = {"capabilities": capabilities}
+                    self.assertEqual(driver._run_profile("sid", {}), "harbor")
+                driver._health.reset_mock()
+                armed = {"dispatch_armed_at": "earlier"}
+                self.assertEqual(driver._run_profile("sid", armed), "harbor")
+                self.assertEqual(driver._run_profile("sid", {**armed, "wgui_profile": "native"}), "native")
+                with self.assertRaisesRegex(E2EError, "CONTROLLER_RUN_PROFILE_INVALID"):
+                    driver._run_profile("sid", {**armed, "wgui_profile": "invalid"})
+                driver._health.assert_not_called()
+
+    def test_controller_failure_never_falls_back_to_a_second_submission(self):
+        for native in (True, False):
+            with self.subTest(native=native), tempfile.TemporaryDirectory() as directory:
+                driver = object.__new__(AStudioSandboxDriver)
+                driver.staging = Path(directory)
+                driver.preflight = Mock()
+                driver.unit = {"timeout_override": 30}
+                driver.key = "case"
+                driver.store = Mock()
+                driver.store.get.return_value = {}
+                driver.config = AgentCubeConfig()
+                driver._ensure_session = Mock(return_value="sid")
+                driver._health = Mock(return_value={"capabilities": ["task-run-native-v1"] if native else []})
+                driver._upload = Mock()
+                driver._inventory_native = Mock(return_value={})
+                driver._prompt_input = Mock(return_value=(b"prompt", {"changed": False}))
+                driver._job = Mock(side_effect=E2EError("REMOTE_JOB_SUBMISSION_UNCONFIRMED"))
+                driver.preprocess_recipe = None
+                with patch("src.e2e.workspace_environment.prepare"), patch("src.e2e.windows_preprocess.apply_recipe"), \
+                        patch("src.e2e.windows_preprocess.verify_remote_plugins"), \
+                        patch("src.e2e.windows_preprocess.verify_prompt_plugins"), \
+                        patch("src.e2e.client_identity.observe_advisory", return_value=None):
+                    with self.assertRaisesRegex(E2EError, "SUBMISSION_UNCONFIRMED"):
+                        driver.execute()
+                profile = "native" if native else "harbor"
+                self.assertIn(unittest.mock.call("case", "PREPARING", native_before={}, wgui_profile=profile),
+                              driver.store.update.call_args_list)
+                command = driver._task_run_command() + (" --profile native" if native else "")
+                driver._job.assert_called_once_with("task-run", command, timeout=1830)
+
     def test_resume_observes_original_job_without_resetting_its_control_budget(self):
         driver = object.__new__(AStudioSandboxDriver)
         driver.key = "key"

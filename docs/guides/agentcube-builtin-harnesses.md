@@ -1,5 +1,15 @@
 # AgentCube 内置产品适配
 
+## wgui 运行模式协商
+
+Windows 执行和桌面评分共用控制器探测。每次新派发先读取该会话的 `wgui vm health`。仅当能力列表包含 `task-run-native-v1` 时，框架向 `task run` 传递 `--profile native`。旧版 v2 模板继续使用原命令，无须更改模板名称、产品能力 JSON 或 Harbor 配置。
+
+- native 模式回执中的 `usage` 为空。用量、工具调用和耗时由框架根据本轮原始证据计算，证据不足时保持缺失。仍校验轨迹摘要、会话、模型、指令及终态。
+- 原批次恢复依据执行记录中的 `wgui_profile` 还原派发命令。已派发且没有该字段的历史记录使用旧命令。提交结果不明时只核对原作业，禁止改用另一模式重新发题。
+- 排查时可查看 `metadata/health.json`、`metadata/report.json` 和成功采集后的 `metadata/controller-runtime.json`。后者的 `wgui_profile` 记录本次采用的模式。
+
+## 客户端适配
+
 执行产品与内置模型候选来自 WindowsAgentArena 控制层。更新默认候选后可用 `tools/e2e-build/publish_controller_capabilities.py --controller-root /path/to/WindowsAgentArena --output /new/path/capabilities.json --template <template>` 发布新的只含非敏感元数据的能力文件，再配置 `WCB_E2E_CAPABILITIES_FILE`；输出文件已存在时拒绝覆盖。
 
 AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的默认执行模板是 `agentcube-windows/winarena-pc-20261211-d`。能力清单记录控制器提交与镜像摘要。ChatGPT 使用独立模板。AStudio 和 WorkBuddy 允许透传其他产品内置模型标识并在实际菜单与原生轨迹中验证。ChatGPT 按快照列出的模型校验。
