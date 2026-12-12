@@ -269,15 +269,15 @@ def prepare_runtime(driver, sid, wgui, powershell, *, login_asset=None, timeout=
         driver.client.upload(sid, remote + "/prepare.ps1",
                              preparation_script(spec, identity, model, attempt=attempt, execution_login=execution_login,
                                                 any_catalog_model=any_catalog_model).encode("utf-8-sig"))
-        if execution_login:
-            driver.client.upload_private(sid, remote + "/session.json", session)
-        elif session:
-            driver.client.upload(sid, remote + "/session.json", session)
         secure = "$d='" + GUEST + "';New-Item -ItemType Directory -Force $d|Out-Null;$who=[Security.Principal.WindowsIdentity]::GetCurrent().Name;icacls $d /inheritance:r /grant:r \"$($who):(OI)(CI)F\" 'SYSTEM:(OI)(CI)F'|Out-Null"
         driver.client.windows_execute(sid, powershell(secure), timeout=30)
-        driver._checked_job("runtime-upload", wgui + " workspace upload --source " + shlex.quote(remote) + " --guest " + shlex.quote(GUEST))
-        if execution_login:
-            driver.client.checked(sid, "rm -f -- " + shlex.quote(remote + "/session.json"))
+        try:
+            if session:
+                driver.client.upload_private(sid, remote + "/session.json", session)
+            driver._checked_job("runtime-upload", wgui + " workspace upload --source " + shlex.quote(remote) + " --guest " + shlex.quote(GUEST))
+        finally:
+            if session:
+                driver.client.checked(sid, "rm -f -- " + shlex.quote(remote + "/session.json"))
         state = {"identity": identity, "launch_intent": utc_now(),
                  "status_attempt": attempt, "ready": False}
         driver._phase("PREPARING", runtime_prepare=state)
@@ -324,8 +324,8 @@ def prepare_runtime(driver, sid, wgui, powershell, *, login_asset=None, timeout=
                 raise E2EError("ASTUDIO_RUNTIME_PREPARATION_FAILED: " + diagnostic["error_code"])
             if stage == "ready":
                 details = status.get("details")
-                if execution_login and (not isinstance(details, dict) or details.get("sessionRestored") is not True
-                                        or details.get("catalogAccountMatched") is not True):
+                if session and (not isinstance(details, dict) or details.get("sessionRestored") is not True
+                                or details.get("catalogAccountMatched") is not True):
                     raise E2EError("ASTUDIO_LOGIN_ACCOUNT_MISMATCH")
                 driver._phase("PREPARING", runtime_prepare={**state, "ready": True, "completed_at": utc_now()})
                 return

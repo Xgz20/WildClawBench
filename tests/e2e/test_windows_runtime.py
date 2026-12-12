@@ -68,6 +68,39 @@ class WindowsRuntimeTests(unittest.TestCase):
             for path in (root / "metadata").iterdir():
                 self.assertNotIn(b"fixture-token", path.read_bytes())
 
+    def test_scoring_login_upload_is_private_and_cleared_even_on_transfer_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session = root / "fixture.json"
+            session.write_bytes(b'{"uid":"fixture","token":"fixture-token","modelBearerToken":"fixture-model"}')
+            session.chmod(0o600)
+            spec = {**specification(), "session_file": str(session)}
+            for result in ("ready", "wrong-account", "upload-failed"):
+                with self.subTest(result=result):
+                    driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(), key="key",
+                                             staging=root, client=Mock(), checkpoint=Mock(), _phase=Mock(), _checked_job=Mock())
+                    driver.store.get.return_value = {"attempt_id": "judge"}
+                    identity = digest({**spec, "model": "auto", "session_sha256": sha256(session.read_bytes()).hexdigest()})
+                    driver.client.windows_execute.return_value = {"output": json.dumps({
+                        "attempt": "judge", "stage": "ready", "identity": identity,
+                        "details": {"sessionRestored": True, "catalogAccountMatched": result == "ready"},
+                    })}
+                    if result == "upload-failed":
+                        driver._checked_job.side_effect = PlatformError("TRANSFER_FAILED")
+                        with self.assertRaisesRegex(PlatformError, "TRANSFER_FAILED"):
+                            prepare_runtime(driver, "sid", "wgui", lambda script: script)
+                    elif result == "wrong-account":
+                        with self.assertRaisesRegex(E2EError, "ASTUDIO_LOGIN_ACCOUNT_MISMATCH"):
+                            prepare_runtime(driver, "sid", "wgui", lambda script: script)
+                    else:
+                        prepare_runtime(driver, "sid", "wgui", lambda script: script)
+                        self.assertTrue(driver._phase.call_args.kwargs["runtime_prepare"]["ready"])
+                    driver.client.upload_private.assert_called_once_with(
+                        "sid", "/tmp/wcb-runtime-judge/session.json", session.read_bytes())
+                    self.assertEqual(driver.client.upload.call_count, 1)
+                    self.assertNotIn(b"fixture-token", driver.client.upload.call_args.args[2])
+                    self.assertIn("/tmp/wcb-runtime-judge/session.json", driver.client.checked.call_args.args[1])
+
     def test_unknown_launch_is_observed_without_restarting_preparation(self):
         with tempfile.TemporaryDirectory() as directory:
             spec = specification()
