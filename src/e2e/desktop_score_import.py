@@ -3,10 +3,54 @@ import re
 import stat
 
 from .artifacts import _protect, inventory
-from .common import E2EError, digest, inside, read_json
+from .common import E2EError, digest, file_sha256, inside, read_json, relative_path
 
 
-def restore_general_permissions(attempt):
+def _missing_candidate_directories(attempt, manifest, before, frozen_artifact):
+    """Use the controller's sealed inventory to restore directory-only ZIP omissions."""
+    paths = manifest["paths"]
+    if "candidate_artifact" not in paths:
+        return []
+    if (paths.get("candidate_original") != "candidate-original/workspace"
+            or paths["candidate_artifact"] != "candidate-original/candidate-artifact.json"):
+        raise E2EError("DESKTOP_SCORING_CANONICAL_COPY_INVALID")
+    artifact = inside(attempt, paths["candidate_artifact"])
+    expected_hash = manifest["digests"]["candidate_artifact_sha256"]
+    if (file_sha256(artifact) != expected_hash
+            or frozen_artifact is not None and file_sha256(frozen_artifact) != expected_hash):
+        raise E2EError("DESKTOP_SCORING_CANDIDATE_ARTIFACT_DRIFT")
+    entries = read_json(artifact).get("entries")
+    if not isinstance(entries, list):
+        raise E2EError("DESKTOP_SCORING_CANDIDATE_INVENTORY_INVALID")
+    prefix = paths["candidate_original"] + "/"
+    observed = {row["path"][len(prefix):]: row for row in before if row["path"].startswith(prefix)}
+    workspace = inside(attempt, paths["candidate_original"])
+    missing = [] if workspace.is_dir() else [workspace]
+    directories = {workspace}
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise E2EError("DESKTOP_SCORING_CANDIDATE_INVENTORY_INVALID")
+        name = entry.get("path")
+        path = workspace / relative_path(name)
+        kind = entry.get("type")
+        if name in seen or kind not in ("file", "directory", "symlink"):
+            raise E2EError("DESKTOP_SCORING_CANDIDATE_INVENTORY_INVALID")
+        seen.add(name)
+        if kind == "directory":
+            directories.add(path)
+        actual = observed.get(name)
+        if actual is None and kind == "directory":
+            missing.append(path)
+        elif (actual is None or actual["kind"] != kind
+              or kind != "directory" and actual["sha256"] != entry.get("sha256")):
+            raise E2EError("DESKTOP_SCORING_CANDIDATE_INVENTORY_INVALID")
+    if observed.keys() - seen or any(p != workspace and p.parent not in directories for p in missing):
+        raise E2EError("DESKTOP_SCORING_CANDIDATE_INVENTORY_INVALID")
+    return missing
+
+
+def restore_general_permissions(attempt, *, frozen_artifact=None):
     """Restore collection metadata on the imported copy without editing files."""
     before = inventory(attempt, allow_symlinks=True)
     manifest = read_json(attempt / "attempt-manifest.json")
@@ -52,8 +96,8 @@ def restore_general_permissions(attempt):
                  *missing_directories}
     if any(path != gt and path.parent not in available for path in missing_directories):
         raise E2EError("DESKTOP_SCORING_GT_INVENTORY_INVALID")
-    _protect(canonical, allow_symlinks=True)
-    for path in sorted(missing_directories, key=lambda path: (len(path.parts), path)):
+    missing_candidate = _missing_candidate_directories(attempt, manifest, before, frozen_artifact)
+    for path in sorted(missing_directories + missing_candidate, key=lambda path: (len(path.parts), path)):
         # The collected copy may already be sealed by the transport.
         mode = stat.S_IMODE(path.parent.stat().st_mode)
         path.parent.chmod(mode | stat.S_IWUSR)
@@ -61,6 +105,7 @@ def restore_general_permissions(attempt):
             path.mkdir()
         finally:
             path.parent.chmod(mode)
+    _protect(canonical, allow_symlinks=True)
     # Restore the manifest's exact GT modes, rather than relaxing its verifier.
     for path, mode in sorted(modes, key=lambda item: len(item[0].parts), reverse=True):
         path.chmod(mode)
@@ -72,6 +117,8 @@ def restore_general_permissions(attempt):
     previous = {row["path"]: row["mode"] for row in before}
     return {"profile": "windows-general-score-import/v1", "content_unchanged": True,
             "file_inventory_sha256": digest(files(after)),
+            "restored_empty_candidate_directories": [path.relative_to(attempt).as_posix()
+                                                     for path in sorted(missing_candidate)],
             "restored_empty_gt_directories": [path.relative_to(attempt).as_posix() for path in
                                               sorted(missing_directories)],
             "permissions": [{"path": row["path"], "before": f"{previous[row['path']]:04o}",

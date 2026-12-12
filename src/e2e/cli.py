@@ -220,7 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
     desktop.add_argument("--scorer-config", type=Path, required=True)
     desktop.add_argument("--output-root", type=Path, required=True)
     desktop.add_argument("--execution-key", action="append", default=[])
-    reimport = commands.add_parser("reimport-desktop-score", help="离线重新验收因参考目录缺失而未入库的桌面评分")
+    reimport = commands.add_parser("reimport-desktop-score", help="离线重新验收因目录缺失或评分路径不匹配而未入库的桌面评分")
     reimport.add_argument("--job-root", type=Path, required=True)
     reimport.add_argument("--output-root", type=Path, required=True)
     report = commands.add_parser("general-report", help="从已验证的无头评分生成同源通用报告")

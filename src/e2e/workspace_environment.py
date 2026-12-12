@@ -5,6 +5,7 @@ import base64
 import json
 
 from src.wildclawbench_workspace import PROFILE, WINDOWS_ALIAS, WINDOWS_ROOT
+from .agentcube import PlatformError
 from .common import E2EError, atomic_json
 
 
@@ -37,7 +38,17 @@ $proof=@{profile='wildclawbench.workspace-paths/v1';platform='windows';workspace
 
 
 def prepare(driver, sid, powershell):
-    result = driver.client.windows_execute(sid, powershell(preparation_script()), timeout=60)
+    command = powershell(preparation_script())
+    try:
+        result = driver.client.windows_execute(sid, command, timeout=60)
+    except PlatformError as error:
+        # The VM can report healthy before its Windows command channel is ready.
+        # The alias check is idempotent and each write probe uses a fresh nonce.
+        if error.platform_code != "20008" or not driver.uses_scoring_runtime:
+            raise
+        driver.stop.wait(2)
+        driver.checkpoint()
+        result = driver.client.windows_execute(sid, command, timeout=min(60, driver.stop.remaining()))
     try:
         proof = json.loads(base64.b64decode(result["output"].strip(), validate=True))
         valid = (proof["profile"] == PROFILE and proof["platform"] == "windows"

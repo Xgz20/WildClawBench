@@ -218,12 +218,10 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
         start_line, start = records["task_started"]
         context_line, context = records["turn_context"]
         user_line, user = records["user_message"]
-        reply_line, reply = records["agent_message"]
         terminal_line, terminal = records["task_complete"]
         (developer_line, developer), = messages["developer"]
-        (assistant_line, assistant), = messages["assistant"]
         session_id, turn_id = header.get("id"), context.get("turn_id")
-        message, response = user.get("message"), reply.get("message")
+        message = user.get("message")
         if (
             header.get("originator") != "astudio_desktop" or header.get("source") != "vscode"
             or not isinstance(session_id, str) or not session_id or header.get("session_id") != session_id
@@ -231,14 +229,22 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
             or start.get("turn_id") != turn_id or terminal.get("turn_id") != turn_id
             or any(not isinstance(item.get("cwd"), str) or not windows_equal(item["cwd"], guest_cwd)
                    for item in (header, context))
-            or not header_line < start_line < developer_line < context_line < user_line < reply_line < terminal_line
-            or not developer_line < assistant_line < terminal_line
+            or not header_line < start_line < developer_line < context_line < user_line < terminal_line
             or _ASTUDIO_BACKGROUND_METADATA_PROMPT not in developer
             or not isinstance(message, str) or not message.startswith("You generate concise chat thread titles.\n")
             or any(user.get(key) for key in ("images", "local_images", "text_elements"))
             or not any(developer_line < line < user_line and content == [message] for line, content in messages["user"])
-            or not isinstance(response, str) or assistant != [response] or terminal.get("last_agent_message") != response
         ):
+            return None
+        # AStudio can finish the metadata turn without producing a title.
+        # Both representations must be absent and the terminal explicitly null.
+        if "agent_message" not in records and not messages["assistant"] and terminal["last_agent_message"] is None:
+            return {"session_id": session_id, "turn_id": turn_id}
+        reply_line, reply = records["agent_message"]
+        (assistant_line, assistant), = messages["assistant"]
+        response = reply.get("message")
+        if (not user_line < reply_line < terminal_line or not developer_line < assistant_line < terminal_line
+                or not isinstance(response, str) or assistant != [response] or terminal.get("last_agent_message") != response):
             return None
         fence = _ASTUDIO_TITLE_JSON_FENCE.fullmatch(response.strip())
         value = json.loads(fence.group(1) if fence else response)

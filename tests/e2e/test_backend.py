@@ -47,6 +47,13 @@ def rollout_bytes(rows):
     return ("\n".join(json.dumps(row) for row in rows) + "\n").encode()
 
 
+def empty_title_rows():
+    rows = title_rollout_rows()
+    del rows[6:8]
+    rows[-1]["payload"]["last_agent_message"] = None
+    return rows
+
+
 class BackendTests(unittest.TestCase):
     def test_astudio_template_execution_and_scoring_bootstrap_use_separate_paths(self):
         config = AgentCubeConfig(astudio_runtime={"version": "3.6.3", "sync_clock": False})
@@ -258,6 +265,7 @@ class BackendTests(unittest.TestCase):
             (AStudioSandboxDriver, "0", title, False),
             (AStudioSandboxDriver, "1", title, True),
             (ScoringDriver, None, title, True),
+            (ScoringDriver, None, rollout_bytes(empty_title_rows()), True),
             (ScoringDriver, "0", title, False),
             (AStudioSandboxDriver, None, b'{"type":"unrelated"}\n', False),
             (ScoringDriver, None, b'{"type":"unrelated"}\n', False),
@@ -304,6 +312,23 @@ class BackendTests(unittest.TestCase):
         original = title_rollout_rows()
         self.assertEqual(astudio_title_rollout(rollout_bytes(original), GUEST_WORKSPACE),
                          {"session_id": "title-session", "turn_id": "title-turn"})
+        for change in ("missing-result", "unexpected-result", "assistant", "reply", "tool", "other-prompt"):
+            with self.subTest(empty_title=change):
+                rows = empty_title_rows()
+                if change == "missing-result":
+                    del rows[-1]["payload"]["last_agent_message"]
+                elif change == "unexpected-result":
+                    rows[-1]["payload"]["last_agent_message"] = "unverified"
+                elif change == "assistant":
+                    rows.insert(-1, original[7])
+                elif change == "reply":
+                    rows.insert(-1, original[6])
+                elif change == "tool":
+                    rows.insert(-1, {"type": "response_item", "payload": {"type": "function_call"}})
+                else:
+                    rows[5]["payload"]["message"] = "other"
+                    rows[4]["payload"]["content"][0]["text"] = "other"
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
         for change in ("tool", "forged-user-marker", "wrong-turn", "wrong-workspace", "no-terminal"):
             with self.subTest(change=change):
                 rows = title_rollout_rows()

@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from preprocess_windows_guest import StepError, astudio_paths, quiescent, runtime, _reparse
-from desktop_score_runtime import prepare_runtime
+from desktop_score_runtime import prepare_runtime, record_stage
 
 
 ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{1,99}\Z")
@@ -52,6 +52,7 @@ def prepare_general(work, target, tooling, request):
     entry = target / "scripts/score_general_e2e.py"
 
     def run(action, *args):
+        record_stage(tooling, action)
         response = subprocess.run([sys.executable, "-X", "utf8", str(entry), action, *map(str, args)],
                                   cwd=work, capture_output=True, timeout=request["timeout_seconds"])
         if response.returncode:
@@ -102,6 +103,7 @@ def prepare_general(work, target, tooling, request):
 
 def install(work):
     tooling = work / "desktop-scoring-tooling"
+    record_stage(tooling, "install-skill")
     request = json.loads((tooling / "skill-lock.json").read_text(encoding="utf-8"))
     name = request["name"]
     if name not in {"score-general-e2e", "score-web-e2e"}:

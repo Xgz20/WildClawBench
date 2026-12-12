@@ -340,8 +340,8 @@ class AgentCubeClient:
             raise WindowsCommandError(result, self.config.auth_token)
         return result
 
-    def windows_download(self, sid: str, path: str) -> bytes:
-        response = self._request("POST", self.windows + "/file", sid=sid, data={"file_path": path}, timeout=120)
+    def windows_download(self, sid: str, path: str, *, timeout=120) -> bytes:
+        response = self._request("POST", self.windows + "/file", sid=sid, data={"file_path": path}, timeout=timeout)
         if response.status_code == 404:
             raise FileNotFoundError(path)
         if response.status_code != 200:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+import hashlib
 import json
 import os
 import re
@@ -194,7 +195,8 @@ def _prompt(scene, task_id, record, archive, attempt, config, *, metric_profile=
         )
     return header + (
         f"按 Skill 指令继续控制器准备的独立通用评分尝试。单元目录为 unit，执行回执为 {record}，评分包为 {archive}。"
-        f"输出根为 attempts，固定评分尝试为 {attempt}，语义协议 codex-agent-judge-v1，裁判模型 {config['model']}，推理档 {config.get('reasoning_effort', 'none')}。"
+        f"控制器已完成 prepare。直接使用 --attempt-root attempts/{attempt}，从该目录的 attempt-manifest.json 继续，勿重复 prepare。"
+        f"固定评分尝试为 {attempt}，语义协议 codex-agent-judge-v1，裁判模型 {config['model']}，推理档 {config.get('reasoning_effort', 'none')}。"
         "评分 Python 使用 desktop-scoring-tooling/installation.json 中已校验的 python；"
         "run-rules、prepare-rule-review、check-aggregation 等 --runtime-python 参数均使用这个专用虚拟环境，禁止改用系统 Python 或修改 runtime lock。"
         "按冻结题目运行规则、证据查询和语义合分流程。遇到校验错误时在固定尝试内继续核对，保持锁定的尝试 ID，不创建带后缀的新尝试。"
@@ -282,15 +284,43 @@ class RulesReady(Exception):
 
 
 class ScoringWorkspace:
+    def _archive_astudio_failure(self, sid, diagnostic):
+        # The controller projects only a stage and a generic product error.
+        # Match the guest's detailed failure to the exact instruction before saving it.
+        raw = self.client.windows_download(sid, r"C:\ProgramData\WGUI\staging\diagnostics.json",
+                                           timeout=min(15, self.stop.remaining()))
+        guest = json.loads(raw.decode("utf-8-sig"))
+        if isinstance(guest, dict) and guest.get("code") == 0:
+            guest = guest.get("data")
+        if not isinstance(guest, dict) or guest.get("product") != "astudio":
+            return
+        failure = guest.get("failure")
+        if not isinstance(failure, dict) or not isinstance(failure.get("message"), str):
+            return
+        prompt, _ = self._prompt_input()
+        if guest.get("instruction_sha256") != hashlib.sha256(prompt).hexdigest():
+            return
+        summary = read_json(diagnostic)
+        stage = failure.get("stage")
+        if not stage or not isinstance(summary.get("failure"), dict) or summary["failure"].get("stage") != stage:
+            return
+        detail = diagnostic.with_name("wgui-guest-error.json")
+        atomic_json(detail, {"stage": stage, "instruction_sha256": guest["instruction_sha256"],
+                             "message": redact(failure["message"], self.client.config.auth_token)[:1024]})
+        return detail
+
     def archive_incomplete_run(self, work):
         """Keep the terminal diagnostic and scorer trajectory before deleting its sandbox."""
         sid = self.store.get(self.key)["session_id"]
         diagnostic = self.staging / "metadata/wgui-failure.json"
+        guest_error = None
         try:
             diagnostic.write_bytes(self.client.download(
                 sid, "/logs/artifacts/wgui/diagnostics.json", timeout=min(30, self.stop.remaining())
             ))
-        except (E2EError, OSError):
+            if getattr(self, "product", None) == "astudio" and not self.stop.is_set():
+                guest_error = self._archive_astudio_failure(sid, diagnostic)
+        except (ValueError, OSError):
             pass
         native = None
         try:
@@ -300,7 +330,8 @@ class ScoringWorkspace:
                 native = rollouts[0]
         except (E2EError, OSError, ValueError, ObservationPaused):
             pass
-        return _artifacts(work, audit=self.staging / "metadata/report.json", log=diagnostic, native_trace=native)
+        return _artifacts(work, audit=self.staging / "metadata/report.json", log=diagnostic,
+                          guest_error=guest_error, native_trace=native)
 
     def _upload(self, sid):
         super()._upload(sid)
@@ -322,8 +353,11 @@ class ScoringWorkspace:
             + "if(!$p -or $p.StartTime.ToUniversalTime().Ticks -ne $job.started){"
             + "if(Test-Path -LiteralPath $status){Get-Content -LiteralPath $status -Raw -Encoding UTF8;exit 0};"
             + "'{\"status\":\"failed\",\"error\":\"DESKTOP_SCORING_INSTALLATION_WORKER_LOST\"}';exit 0};"
-            + "'{\"status\":\"running\"}'"
+            + "$stage=[string](Get-Content -LiteralPath (Join-Path $d 'installation-stage.txt') -Raw -ErrorAction SilentlyContinue);"
+            + "@{status='running';stage=$stage}|ConvertTo-Json -Compress"
         )
+        last_stage = None
+        poll_seconds = 2
         while True:
             self.checkpoint()
             try:
@@ -341,7 +375,13 @@ class ScoringWorkspace:
                 raise E2EError("DESKTOP_SCORING_SKILL_INSTALLATION_FAILED") from error
             if installation.get("status") != "running":
                 break
-            self.stop.wait(2)
+            stage = installation.get("stage")
+            if stage != last_stage and isinstance(stage, str) and re.fullmatch(r"[a-z-]{1,40}", stage):
+                last_stage = stage
+                poll_seconds = 2
+                self._phase("PREPARING", installation_stage=stage, installation_observed_at=utc_now())
+            self.stop.wait(poll_seconds)
+            poll_seconds = min(10, poll_seconds + 2)
         if installation.get("status") == "failed":
             code = diagnostic_code(installation.get("error"), "DESKTOP_SCORING_SKILL_INSTALLATION_FAILED")
             atomic_json(self.staging / "metadata/scoring-install-failure.json",
@@ -514,11 +554,39 @@ def _run(argv, cwd, *, log=None):
     return result.stdout
 
 
-def _read_general(work, returned, context, attempt, model, *, needs_agent=True, source_work=None):
-    attempts = returned / "attempts"
-    candidate = attempts / attempt / "score.json"
-    if candidate.is_symlink() or candidate.parent.is_symlink() or attempts.is_symlink():
+def _general_score_path(returned, attempt, execution):
+    """Resolve only the controller layout and the frozen Skill's own layout."""
+    direct = inside(returned, f"attempts/{identifier(attempt)}/score.json")
+    if not execution:
+        return direct
+    batch = identifier(execution["batch_id"])
+    unit = identifier(execution["unit_id"])
+    task = identifier(execution["task_id"])
+    nested = inside(returned, f"attempts/{batch}__{unit}/{task}/{attempt}/score.json")
+    if not nested.is_file():
+        return direct
+    if direct.exists():
         raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
+    manifest = read_json(nested.parent / "attempt-manifest.json")
+    expected = {"batch_id": batch, "unit_id": unit, "task_id": task,
+                "execution_attempt_id": execution["attempt_id"], "scoring_attempt_id": attempt}
+    if any(manifest.get("identity", {}).get(key) != value for key, value in expected.items()):
+        raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
+    return nested
+
+
+def _execution_identity(source_work, context):
+    # CLI stores the frozen identity in the handoff, E2E in source.json.
+    if context.get("identity"):
+        return context["identity"]
+    source = source_work / "context/source.json"
+    return read_json(source)["identity"] if source.is_file() else None
+
+
+def _read_general(work, returned, context, attempt, model, *, needs_agent=True, source_work=None):
+    source_work = source_work or work
+    attempts = returned / "attempts"
+    candidate = _general_score_path(returned, attempt, _execution_identity(source_work, context))
     if not candidate.is_file():
         alternatives = sorted(path.parent.relative_to(attempts).as_posix()
                               for path in attempts.glob("*/score.json") if path.is_file())
@@ -534,7 +602,6 @@ def _read_general(work, returned, context, attempt, model, *, needs_agent=True, 
     if not target.exists():
         _copy(candidate.parent, target)
     # Use the exact Skill sent to this scorer, including selected upgrades.
-    source_work = source_work or work
     prepared = source_work / "input/execution/workspace/desktop-scoring-tooling"
     lock_file = prepared / "skill-lock.json"
     skill_root = Path(context["installed_skills"]) / SKILLS["general"]
@@ -552,7 +619,9 @@ def _read_general(work, returned, context, attempt, model, *, needs_agent=True, 
         if inputs.get(name + "_sha256") != file_sha256(inside(source_work / "context", context[name])):
             raise E2EError("DESKTOP_SCORING_GENERAL_SOURCE_DRIFT")
     log = work / "scoring-verification.json"
-    atomic_json(log, {"permission_restoration": restore_general_permissions(target)})
+    record = inside(source_work / "context", context["execution_record"])
+    artifact = inside(record.parent, "candidate/candidate-artifact.json")
+    atomic_json(log, {"permission_restoration": restore_general_permissions(target, frozen_artifact=artifact)})
     verified = json.loads(_run([sys.executable, skill, "verify-score", "--attempt-root", target, "--archived"], work, log=log))
     if verified.get("status") != "PASS":
         raise E2EError("DESKTOP_SCORING_VERIFICATION_NOT_PASS")
@@ -569,16 +638,22 @@ def reimport_general_score(job, output):
     previous = state.get("result") or {}
     attempt = state.get("attempt_id")
     judge = previous.get("judge") or {}
+    eligible = previous.get("error") in {"DESKTOP_SCORING_GT_INVENTORY_INVALID", "DESKTOP_SCORING_GENERAL_RESULT_MISSING"}
+    if previous.get("error") == "DESKTOP_SCORING_VERIFICATION_FAILED":
+        steps = read_json(inside(job, "work/scoring-verification.json")).get("steps", [])
+        eligible = bool(steps and steps[-1].get("error_code") == "CANDIDATE_ENTRY_MISMATCH")
     if (state.get("phase") != "completed" or state.get("resource_held") is not False
             or attempt != job.name or previous.get("scoring_attempt_id") != attempt
             or previous.get("scene") != "general" or previous.get("status") != "evaluation_error"
-            or previous.get("error") != "DESKTOP_SCORING_GT_INVENTORY_INVALID"
+            or not eligible
             or any(previous.get(key) != state.get(key) for key in ("task_id", "unit_id", "run_index"))
             or not previous.get("agent_used") or not judge.get("model")):
         raise E2EError("DESKTOP_SCORING_REIMPORT_NOT_ELIGIBLE")
     source_work = inside(job, "work")
     returned = inside(source_work, "desktop/staging/collect/workspace")
-    manifest = read_json(inside(returned, f"attempts/{attempt}/attempt-manifest.json"))
+    context = read_json(inside(source_work, "context/handoff.json"))
+    candidate = _general_score_path(returned, attempt, _execution_identity(source_work, context))
+    manifest = read_json(candidate.parent / "attempt-manifest.json")
     identity = manifest.get("identity", {})
     if (identity.get("scoring_attempt_id") != attempt or any(
             identity.get(key) != previous.get(key) for key in ("task_id", "unit_id", "execution_attempt_id"))):
@@ -590,7 +665,6 @@ def reimport_general_score(job, output):
     lock = read_json(lock_path)
     if lock.get("attempt") != attempt or lock.get("model") != judge["model"]:
         raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
-    context = read_json(inside(source_work, "context/handoff.json"))
     output.mkdir(parents=True, exist_ok=True)
     with controller_lock(output):
         result_path = output / "reimport.json"
@@ -883,6 +957,14 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
     except ObservationPaused:
         row.update(error="SCORING_CANCELLED" if cancel.exists() else "DESKTOP_SCORING_TIMEOUT",
                    status="unscored" if cancel.exists() else "evaluation_error")
+        if row["error"] == "DESKTOP_SCORING_TIMEOUT":
+            stage = state.data["phase"]
+            if stage == "PREPARING" and "native_before" not in state.data:
+                stage = state.data.get("installation_stage", stage)
+            row["failure_diagnostics"] = {
+                "domain": "scoring_runtime", "occurred_at": utc_now(),
+                "message": f"桌面评分超时，最后记录阶段为 {stage}",
+            }
         state.update(None, "release", result=row)
     except (E2EError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         code = diagnostic_code(error, "DESKTOP_SCORING_EXECUTION_FAILED")

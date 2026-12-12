@@ -23,6 +23,11 @@ MAX_WHEEL_BYTES = 30 * 1024 * 1024
 UV_CONFIG = '[[index]]\nurl = "https://pypi.tuna.tsinghua.edu.cn/simple"\ndefault = true\n'
 
 
+def record_stage(tooling, action):
+    """Make the current step visible to the host even if the guest times out."""
+    (tooling / "installation-stage.txt").write_text(action, encoding="ascii")
+
+
 def requires_browser(skill, contract):
     """Use the frozen rule core's import audit; uncertainty keeps the full runtime."""
     if contract is None:
@@ -99,6 +104,7 @@ def prepare_runtime(skill, tooling, timeout, *, contract=None):
         return seconds
 
     def run(action, *args):
+        record_stage(tooling, action)
         try:
             response = subprocess.run(
                 [sys.executable, "-X", "utf8", str(skill / "scripts/score_general_e2e.py"), action, *map(str, args)],
@@ -143,6 +149,7 @@ def prepare_runtime(skill, tooling, timeout, *, contract=None):
     python = runtime / "Scripts/python.exe"
     if not runtime.exists():
         try:
+            record_stage(tooling, "prepare-uv")
             uv = uv_executable(cache / "bootstrap", remaining)
         except (OSError, ValueError) as error:
             code = str(error) if re.fullmatch(r"[A-Z][A-Z0-9_]{1,99}", str(error)) else "DESKTOP_SCORING_UV_DOWNLOAD_FAILED"

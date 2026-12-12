@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import ntpath
 from pathlib import Path
@@ -11,6 +12,7 @@ from unittest.mock import Mock, patch
 import zipfile
 
 from src.e2e import desktop_scoring as scoring
+from src.e2e import workspace_environment
 from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, TEMPLATE_NOT_FOUND
 from src.e2e.backend import astudio_model_from_catalog
 from src.e2e.common import E2EError, atomic_json, digest, file_sha256
@@ -187,6 +189,44 @@ class DesktopScoringTests(unittest.TestCase):
         with patch.object(scoring.AStudioSandboxDriver, "_upload"), self.assertRaises(scoring.ObservationPaused):
             driver._upload("session")
         self.assertEqual(driver.client.windows_execute.call_count, 1)
+
+    def test_slow_runtime_records_last_observed_stage_without_restarting_installation(self):
+        driver = object.__new__(scoring.ScoringDriver)
+        driver.stop = Mock()
+        driver.stop.remaining.return_value = 180
+        driver.client = Mock()
+        driver.client.windows_execute.return_value = {"output": '{"status":"running","stage":"bootstrap-runtime"}'}
+        driver.checkpoint = Mock(side_effect=[None, None, scoring.ObservationPaused()])
+        driver._phase = Mock()
+        with patch.object(scoring.AStudioSandboxDriver, "_upload"), self.assertRaises(scoring.ObservationPaused):
+            driver._upload("session")
+        driver._phase.assert_called_once()
+        self.assertEqual(driver._phase.call_args.kwargs["installation_stage"], "bootstrap-runtime")
+        self.assertEqual([c.args[0] for c in driver.stop.wait.call_args_list], [2, 4])
+
+    def test_scoring_workspace_retries_only_the_same_timed_out_probe(self):
+        driver = object.__new__(scoring.ScoringDriver)
+        driver.client = Mock()
+        driver.stop = Mock()
+        driver.stop.remaining.return_value = 20
+        driver.stop.is_set.return_value = False
+        proof = {"profile": workspace_environment.PROFILE, "platform": "windows",
+                 "workspace": workspace_environment.WINDOWS_ROOT, "alias": workspace_environment.WINDOWS_ALIAS,
+                 "alias_verified": True, "python": {"version": [3, 12], "executable": "python.exe"}}
+        reply = {"output": base64.b64encode(json.dumps(proof).encode()).decode()}
+        with tempfile.TemporaryDirectory() as temp:
+            driver.staging = Path(temp)
+            execute = driver.client.windows_execute
+            execute.side_effect = [PlatformError("AGENTCUBE_SANDBOX_TIMEOUT", platform_code="20008"), reply]
+            self.assertEqual(workspace_environment.prepare(driver, "same-session", str), proof)
+            self.assertEqual(execute.call_count, 2)
+            self.assertEqual(execute.call_args_list[0].args, execute.call_args_list[1].args)
+            self.assertEqual(execute.call_args.kwargs["timeout"], 20)
+            execute.reset_mock()
+            execute.side_effect = PlatformError("AGENTCUBE_SESSION_NOT_FOUND", platform_code="20002")
+            with self.assertRaises(PlatformError):
+                workspace_environment.prepare(driver, "same-session", str)
+            execute.assert_called_once()
 
     def test_astudio_is_the_public_scoring_name_and_legacy_alias_is_accepted(self):
         canonical = scoring._config({**CONFIG, "harness": "astudio"})
@@ -426,6 +466,29 @@ class DesktopScoringTests(unittest.TestCase):
             diagnostic = work / artifacts["log"]["path"]
             self.assertEqual(diagnostic.read_bytes(), response.content)
             self.assertEqual(request.call_args.kwargs, {"sid": "fixture", "timeout": 17})
+
+    def test_guest_error_requires_the_same_prompt_and_failure_stage(self):
+        driver = object.__new__(scoring.ScoringDriver)
+        driver.client = Mock()
+        driver.client.config.auth_token = "private-token"
+        driver.stop = Mock()
+        driver.stop.remaining.return_value = 9
+        driver._prompt_input = Mock(return_value=(b"frozen", {}))
+        with tempfile.TemporaryDirectory() as temp:
+            diagnostic = Path(temp) / "failure.json"
+            summary = {"failure": {"stage": "set_prompt", "message": "product_error"}}
+            atomic_json(diagnostic, summary)
+            for prompt, stage in ((b"wrong", "set_prompt"), (b"frozen", "other"), (b"frozen", "set_prompt")):
+                guest = {"product": "astudio", "instruction_sha256": hashlib.sha256(prompt).hexdigest(),
+                         "failure": {"stage": stage, "message": "readback failed private-token"}}
+                driver.client.windows_download.return_value = json.dumps({"code": 0, "data": guest}).encode()
+                detail = driver._archive_astudio_failure("sid", diagnostic)
+                self.assertEqual(json.loads(diagnostic.read_text()), summary)
+                if prompt == b"frozen" and stage == "set_prompt":
+                    self.assertIn("readback failed", detail.read_text())
+                    self.assertNotIn("private-token", detail.read_text())
+                else:
+                    self.assertIsNone(detail)
 
     def test_incomplete_desktop_run_archives_diagnostics_before_release(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -868,7 +931,7 @@ def test_desktop_regrade_verifies_with_the_selected_skill(tmp_path, monkeypatch)
                "scoring_package": "scoring.zip"}
     verify = Mock(return_value='{"status":"PASS"}')
     monkeypatch.setattr(scoring, "_run", verify)
-    monkeypatch.setattr(scoring, "restore_general_permissions", lambda _: {})
+    monkeypatch.setattr(scoring, "restore_general_permissions", lambda _, **kwargs: {})
     assert scoring._read_general(work, returned, handoff, "desk-fixed", CONFIG["model"])[1] == 0.8
     assert verify.call_args.args[0][1] == entry
     entry.write_text("# bytes changed")
