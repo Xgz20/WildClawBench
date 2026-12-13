@@ -195,6 +195,10 @@ def _convert_events(
                 data.get("usage") if isinstance(data.get("usage"), dict) else None,
             )
             seen_tool_ids.update(_assistant_tool_ids(row))
+            if not isinstance(data.get("usage"), dict) or not all(
+                data["usage"].get(k) is not None for k in ("inputTokens", "outputTokens")
+            ):
+                usage["usage_complete"] = False
             if isinstance(data.get("usage"), dict):
                 for dsh_name, aggregate_name, _ in _USAGE_FIELDS:
                     value = _as_nonnegative_int(data["usage"].get(dsh_name), field=dsh_name)
@@ -236,11 +240,15 @@ def convert_sessions(session_root: Path) -> ConversionResult:
     sessions: list[dict[str, Any]] = []
     for metadata, events in load_session_records(session_root):
         sessions.append(metadata)
-        messages.extend(_convert_events(events, aggregate))
+        for row in _convert_events(events, aggregate):
+            row["sessionId"] = metadata["id"]
+            messages.append(row)
     aggregate["total_tokens"] = sum(
         int(aggregate[field])
         for field in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
     )
+    if not aggregate["request_count"]:
+        aggregate["usage_complete"] = False
     if aggregate["request_count"]:
         aggregate.update(
             {

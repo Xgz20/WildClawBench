@@ -212,6 +212,12 @@ def build(data):
                     first['rows'][index][col]=resource['known_subtotal']
                     first['cell_annotations'][f'{index}:{col}']={'status':'partial','coverage':resource['coverage']}
         first['notes'].append('部分有效评分的得分率仅覆盖有效用例；满分率以冻结用例数为分母，缺失评分时为已知下限。黄色及 * 表示部分统计，完整覆盖见覆盖表。')
+    request_col = (next(i for i, (_, key) in enumerate(web3d.OVERVIEW_COLUMNS)
+                                           if key == 'total_requests') if three_d else summary_headers.index('总请求数'))
+    for index, entry in enumerate(units):
+        inferred = entry['unit']['resources']['request_count'].get('inferred_rounds', 0)
+        if inferred:
+            first['cell_annotations'].setdefault(f'{index}:{request_col}', {})['inferred_rounds'] = inferred
     main_blocks=[{'title':'结果与效率指标','view':first}]
     colors={'content_structure':'#2F75B5','interaction_function':'#548235','visual_layout':'#8064A2',
         'intent':'#2F75B5','visual':'#8064A2','space':'#008C95','usability':'#548235',
@@ -313,17 +319,14 @@ def build(data):
     timing=project(original_timing,[original_timing['headers'].index(header) for header in timing_keys],
         ['模型@Harness','任务耗时(s)','平均任务耗时(s)','任务耗时P50(s)','任务耗时P90(s)'])
     resources={unit['unit_id']:unit['resources'] for unit in data['units']}
-    for unit_id, row in zip(original_timing['unit_ids'], timing['rows'], strict=True):
-        if resources[unit_id]['agent_duration_seconds']['total'] is None:
-            row[3] = row[4] = None
-    timing['notes']=['任务耗时来自原生主任务；平均值以冻结用例数为分母。P50/P90仅在逐题原生计时完整时展示，缺失不使用流程耗时代替。']
-    coverage=table(['模型@Harness','指标','完整总量','已知小计','完整覆盖','部分记录数','推导记录数','来源状态'],
+    timing['notes']=['任务耗时来自原生主任务。均值和 P50/P90 仅使用计时完整的样本，样本数见资源数据覆盖。部分总量不参与排名。']
+    coverage=table(['模型@Harness','指标','完整总量','已知小计','完整覆盖','部分记录数','推算轮次','来源状态','资源统计范围'],
         [[labels[unit['unit_id']],value['label'],value['total'],value['known_subtotal'],
-          f"{value['coverage']['known']}/{value['coverage']['total']}",value['partial_case_count'],value['status_counts'].get('inferred',0),
-          '; '.join(f'{key}:{count}' for key,count in value['status_counts'].items())]
+          f"{value['coverage']['known']}/{value['coverage']['total']}",value['partial_case_count'],value.get('inferred_rounds',0),
+          '; '.join(f'{key}:{count}' for key,count in value['status_counts'].items()),canonical.report_views.request_scope(unit)]
          for unit in data['units'] for value in unit['resources'].values()])
-    efficiency={**token,'notes':[],'render_blocks':[{'title':'Token 对比（总 Token 升序，缺失值置末）','view':token},
-        {'title':'任务耗时对比（任务耗时升序，缺失值置末）','view':timing},
+    efficiency={**token,'notes':[],'render_blocks':[{'title':'Token 对比（完整总量升序，部分和缺失另列）','view':token},
+        {'title':'任务耗时对比（完整总量升序，部分和缺失另列）','view':timing},
         {'title':'资源数据覆盖','view':coverage}]}
     base_headers=['用例ID','用例名称','难度','模型','Harness','推理强度','模型@Harness','执行状态','评测状态','总分']
     resource_headers=['任务耗时(s)','流程耗时(s)','总tokens','请求数','成本(USD)','工具调用数','格式准确率','输入tokens','输出tokens','缓存读取Token','缓存写入Token','采集说明']

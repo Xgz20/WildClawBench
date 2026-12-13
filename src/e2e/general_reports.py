@@ -14,6 +14,8 @@ import uuid
 
 from .common import E2EError, atomic_json, digest, file_sha256, inside, load_script, read_json, identifier
 from .engine import load_batch, verify_ready
+from .artifacts import execution_source
+from . import execution_resources
 from .handoff import export_scoring_context
 from .headless import _check_files
 from .store import BatchStore, controller_lock
@@ -358,13 +360,21 @@ def build_report(definition: dict, staging: Path):
                 dataset = frozen_dataset
             elif any(dataset.get(key) != frozen_dataset.get(key) for key in ['id', 'digest']):
                 raise E2EError('REPORT_DATASET_VERSION_MISMATCH')
+            verified = None
             if item['phase'] == 'COMPLETED':
-                verify_ready(batch, item, manifest)
+                if item.get('execution_root'):
+                    verified = execution_source(inside(batch, item['execution_root']))
+                verify_ready(batch, item, manifest, verified_source=verified)
             if history and item['phase'] == 'COMPLETED' and not item.get('is_final', True) and not outcome.get('work_root'):
                 row = _unavailable_row(core, item, task, original_unit, outcome)
                 row.update(execution_status='completed', invalid_reason='定稿的历史执行尚无所选评分记录')
             else:
                 row = _source_row(core, source, item, task, original_unit, result, target)
+            if verified:
+                original, backup = verified
+                row['tool_calls'] = execution_resources.project(core, original, backup['identity'],
+                    row['resource'], row['tool_calls'], supplement=True)
+                row['resource_collection_status'] = execution_resources.status(row['resource'])
             if history:
                 row.update(retry_attempts=history, run_index=item['run_index'], execution_version=item.get('execution_version', 1))
                 if 'candidate_retry_limit' in outcome:
@@ -570,7 +580,7 @@ def xlsx(data, destination):
                         color = 'DCFCE7' if observed >= 90 else 'DBEAFE' if observed >= 70 else 'FEF3C7' if observed >= 50 else 'FEE2E2';cell.fill = PatternFill('solid', fgColor=color)
                     annotation = matrix.get('cell_annotations', {}).get(f'{index}:{c - 1}')
                     if annotation and annotation.get('status') == 'partial':
-                        cell.fill = PatternFill('solid', fgColor='FFFBE6');cell.comment = Comment('部分统计/已知小计：' + json.dumps(annotation.get('coverage', {}), ensure_ascii=False), 'AStudio Eval')
+                        cell.fill = PatternFill('solid', fgColor='FFFBE6');cell.comment = Comment('部分统计，均值和分位数仅使用完整样本：' + json.dumps(annotation.get('coverage', {}), ensure_ascii=False), 'AStudio Eval')
                 sheet.row_dimensions[r].height = 54 if any(isinstance(v, str) and len(v) > 60 for v in row) else 24
             end = header_row + depth - 1 + len(matrix['rows'])
             if offset == 1 or not sheet.auto_filter.ref:

@@ -103,7 +103,7 @@ def html(data):
                     span=matrix.get('cell_spans',{}).get(f'{row_index}:{col}',{})
                     if span.get('row_span',1)==0 or span.get('col_span',1)==0:continue
                     partial=matrix.get('cell_annotations',{}).get(f'{row_index}:{col}',{}).get('status')=='partial'
-                    attrs=(' class="partial" title="部分统计 / 已知小计"' if partial else '')
+                    attrs=(' class="partial" title="部分统计，均值和分位数仅使用完整样本"' if partial else '')
                     observed=score_value(matrix,row_index,col,value)
                     eligible=(col in matrix['score_columns'] if 'score_columns' in matrix else score_column(name,matrix['headers'][col],col)) or matrix.get('layout')=='case_compare' and 10<=col<10+len(matrix.get('unit_scores',[[]])[row_index])
                     if not partial and eligible and observed is not None:

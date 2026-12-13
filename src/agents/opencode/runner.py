@@ -278,6 +278,7 @@ class OpenCodeAgent(BaseAgent):
         self, task_id: str, output_dir: Path, elapsed_time: float
     ) -> dict[str, Any]:
         usage = self._empty_totals()
+        usage.update(usage_complete=False, usage_source="unavailable")
         usage["elapsed_time"] = round(elapsed_time, 2)
         output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1039,9 +1040,12 @@ if __name__ == "__main__":
             logger.warning("Failed to open opencode.db (%s): %s", db_path, exc)
             return out
         try:
+            # Some old exports omit the session column. Never conflate child and
+            # parent call IDs when the originating session is known.
+            session = "m.session_id" if any(r[1] == "session_id" for r in conn.execute("PRAGMA table_info(message)")) else "NULL"
             rows = conn.execute(
-                """
-                SELECT m.data, p.data
+                f"""
+                SELECT m.data, p.data, {session}
                 FROM message m
                 JOIN part p ON p.message_id = m.id
                 ORDER BY m.time_created, m.id, p.id
@@ -1053,14 +1057,17 @@ if __name__ == "__main__":
         finally:
             conn.close()
 
-        for mdata_raw, pdata_raw in rows:
+        for mdata_raw, pdata_raw, session_id in rows:
             try:
                 mdata = json.loads(mdata_raw)
                 pdata = json.loads(pdata_raw)
             except (json.JSONDecodeError, TypeError):
                 continue
             role = mdata.get("role") or "assistant"
-            out.extend(cls._part_to_openclaw(role, pdata))
+            for message in cls._part_to_openclaw(role, pdata):
+                if session_id:
+                    message["sessionId"] = session_id
+                out.append(message)
         return out
 
     @classmethod
@@ -1189,6 +1196,8 @@ if __name__ == "__main__":
         totals["cache_read_tokens"] = int(t_cr)
         totals["cache_write_tokens"] = int(t_cw)
         totals["request_count"] = int(req[0]) if req else 0
+        if totals["request_count"] or any((t_in, t_out, t_reason, t_cr, t_cw)):
+            totals.update(usage_complete=True, usage_source="opencode_sessions", request_count_source="native")
         totals["total_tokens"] = (
             totals["input_tokens"]
             + totals["output_tokens"]

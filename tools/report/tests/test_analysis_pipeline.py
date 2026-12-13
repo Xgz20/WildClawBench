@@ -568,10 +568,10 @@ class AnalysisPipelineTest(unittest.TestCase):
             [
                 "模型", "Harness", "总平均分", "用例数", "正常完成数",
                 "执行错误数", "超时数", "评测异常数", "完成率", "总tokens",
-                "总请求数", "总耗时(s)", "总成本(USD)",
+                "总请求数", "总任务耗时(s)", "总成本(USD)",
                 "平均首 Token 响应时间", "首 Token 响应时间 P50",
                 "首 Token 响应时间 P90", "首 Token 指标覆盖率",
-                "首 Token 响应有效样本数",
+                "首 Token 响应有效样本数", "流程耗时(s)", "推算请求记录数", "资源统计范围",
             ],
         )
         self.assertEqual(
@@ -1953,9 +1953,12 @@ class AnalysisPipelineTest(unittest.TestCase):
             }), encoding="utf-8")
             (run_dir / "execution_status.json").write_text(json.dumps({
                 "status": run.get("status", "completed"),
-                "elapsed_time": run["elapsed_time"],
+                "elapsed_time": run["elapsed_time"] + 50,
                 "error": run.get("error", ""),
             }), encoding="utf-8")
+            (run_dir / "chat.jsonl").write_text("\n".join(json.dumps({"type": "event_msg", "payload": payload})
+                for payload in ({"type": "task_started", "turn_id": "one"},
+                                {"type": "task_complete", "turn_id": "one", "duration_ms": 1000 * run["elapsed_time"]})))
             (run_dir / "usage.json").write_text(json.dumps({
                 "input_tokens": run["input_tokens"],
                 "cache_read_tokens": 0,

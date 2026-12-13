@@ -91,6 +91,14 @@ def test_workbuddy_original_seal_and_scoring_skill_handoff_replay(has_child):
                             "agent": "sheet-agent", "rootRequestId": "req", "conversationRequestId": "child-req",
                         },
                     }) + "\n")
+                    with child.open("a") as f:
+                        for event in [
+                            {"type": "message", "role": "assistant", "providerData": {
+                                "messageId": "c1", "rootRequestId": "req",
+                                "rawUsage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}}},
+                            {"type": "function_call", "name": "Read", "callId": "delegate"},
+                        ]:
+                            f.write(json.dumps({"sessionId": "child", "cwd": GUEST, **event}) + "\n")
                     child_paths.append(child)
                     rows[1:1] = [
                         {"type": "function_call", "name": "Agent", "callId": "delegate",
@@ -164,6 +172,18 @@ def test_workbuddy_original_seal_and_scoring_skill_handoff_replay(has_child):
             store = BatchStore(batch)
             row = store.rows()[0]
             assert row["phase"] == "COMPLETED", row.get("error")
+            from src.e2e import execution_resources, general_reports
+            from src.e2e.artifacts import execution_source
+            original, receipt = execution_source(batch / row["execution_root"])
+            core, _ = general_reports.report_module()
+            resource = {field: core.metric_observation(None, field) for field, _, _ in core.RESOURCE_FIELDS}
+            counts = execution_resources.project(core, original, receipt["identity"], resource, {})
+            assert resource["agent_duration_seconds"]["value"] == 1
+            assert resource["duration_seconds"]["value"] is None
+            assert resource["total_tokens"]["value"] == (117 if has_child else 110)
+            assert resource["request_count"]["value"] == (2 if has_child else 1)
+            assert counts["by_tool"] == ({"Agent": 1, "Read": 1} if has_child else {})
+            assert resource["call_count"]["value"] == (2 if has_child else 0)
             claim = store.claim_score("fixture", 1, mode="streaming")
             context = prepare_scoring_context(batch, claim["key"], claim["claim_id"])
             assert context["verification"]["status"] == "PASS"

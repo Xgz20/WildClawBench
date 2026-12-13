@@ -28,9 +28,8 @@ class GeneralLayoutTests(unittest.TestCase):
                         if key.endswith('_earned'):row['checkpoints']['values'][key[:-7]+'_max']=1
                 snapshot['units']=[unit];snapshot['task_ids']=[task]
                 snapshot['comparison']=reports.comparison_validity.assess(snapshot['units'])
-                definitions={task:digest({'definition':unit['rows'][0]['task_definition']['source_task_sha256'],
-                    'contract':unit['rows'][0]['task_definition']['contract_sha256'],'materials':unit['rows'][0]['task_definition']['materials']})}
-                snapshot['dataset']['digest']=digest(definitions);snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
+                snapshot['dataset'],snapshot['version_comparison'],snapshot['task_ids']=reports.report_versions.summarize([unit])
+                snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
                 data=reports.build(snapshot);view=data['presentation']['tables']['Agent能力对比']
                 self.assertEqual(len(view['headers']),expected)
                 self.assertTrue(any(value==60 for value in view['rows'][0][2:] if value is not None))

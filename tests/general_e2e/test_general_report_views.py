@@ -76,7 +76,7 @@ class GeneralReportViewsTests(unittest.TestCase):
         self.data["tasks"][1]["resource"]["agent_duration_seconds"].update(known_subtotal=10, status="partial")
         self.data["units"][0]["resources"] = REPORT.resource_summary(self.data["tasks"])
         view = VIEWS.build_views(self.data, self.references)["tables"]["效率对比"]["timing_table"]
-        self.assertEqual(view["rows"][0][1:], [10, None, None, 2.5, 0, 0, None, None, None])
+        self.assertEqual(view["rows"][0][1:], [10, None, None, 0, 0, 0, None, None, None])
         self.assertEqual(view["cell_annotations"]["0:4"]["status"], "partial")
         self.assertEqual(view["cell_annotations"]["0:5"]["sample_count"], 1)
         self.assertEqual(view["cell_annotations"]["0:5"]["status"], "partial")
@@ -149,12 +149,12 @@ class GeneralReportViewsTests(unittest.TestCase):
             "timing_table": {"rows": [["big", 1], ["zero", 100]]},
         }
         VIEWS.attach_token_comparison(view)
-        self.assertEqual([row[0] for row in view["rows"]], ["zero", "partial", "tie-a", "tie-b", "big", "missing"])
+        self.assertEqual([row[0] for row in view["rows"]], ["zero", "tie-a", "tie-b", "big", "partial", "missing"])
         self.assertEqual([row[0] for row in view["coverage_table"]["rows"]], [row[0] for row in view["rows"]])
         for i, row in enumerate(view["rows"]):
             self.assertEqual(view["cell_annotations"][f"{i}:1"]["unit"], row[0])
-        self.assertEqual(view["cell_annotations"]["1:1"]["status"], "partial")
-        self.assertEqual(view["coverage_table"]["rows"][1], ["partial", "1/2"])
+        self.assertEqual(view["cell_annotations"]["4:1"]["status"], "partial")
+        self.assertEqual(view["coverage_table"]["rows"][4], ["partial", "1/2"])
         self.assertEqual(view["timing_table"]["rows"], [["big", 1], ["zero", 100]])
         once = copy.deepcopy(view)
         VIEWS.attach_token_comparison(view)

@@ -16,6 +16,7 @@ import uuid
 from .e2e.common import E2EError, digest, file_sha256, read_json, atomic_json
 from .e2e import general_reports as general
 from .e2e.round_reports import aggregate_case
+from .e2e import execution_resources
 from .e2e.store import controller_lock
 from .utils.task_parser import parse_task_md
 from .utils.eval_provenance import _path_tree_sha256
@@ -40,6 +41,7 @@ def describe():
             'report_versions_sha256': file_sha256(Path(report_versions.__file__)),
             'scoring_revision_sha256': file_sha256(Path(scoring_revision.__file__)),
             'renderer_sha256': file_sha256(Path(general.__file__)),
+            'execution_resources_sha256':file_sha256(Path(execution_resources.__file__)),
             'round_aggregation_sha256': file_sha256(Path(__file__).parent / 'e2e/round_reports.py'),
             'task_parser_sha256': file_sha256(Path(__file__).parent / 'utils/task_parser.py'),
             'presentation_schema':report_layouts.SCHEMA,
@@ -507,7 +509,10 @@ def _row(source, item, core):
             resource[field] = observation(value, item.get('resource_basis',{}).get(field,source['kind'] + ' frozen execution receipt'))
             if resource[field]['complete'] and item.get('resource_status',{}).get(field) in {'observed','inferred'}:
                 resource[field]['status']=item['resource_status'][field]
-    if scene=='web' and state=='valid' and native_web:
+            if resource[field]['complete'] and item.get('resource_status', {}).get(field) == 'partial':
+                resource[field].update(value=None, complete=False, status='partial',
+                                       coverage={'known': 0, 'total': 1, 'unit': 'task_run'})
+    if source['kind']=='e2e' and scene=='web' and state=='valid' and native_web:
         collection=receipt.get('usage',{}).get('collection',{})
         for field,group,_ in core.RESOURCE_FIELDS:
             value=receipt.get({'requests':'usage','timing':'execution'}.get(group,group),{}).get(field)
@@ -523,8 +528,9 @@ def _row(source, item, core):
     else:tools=report_observations.enrich(source,item,core,resource,files,checked,observation)
     if frozen_web_profile == report_web.WEB_3D:
         # Native timing is independent of judge completion and of flow timing.
-        resource['agent_duration_seconds'] = core.metric_observation(None, 'agent_duration_seconds')
-        if native_ref := item.get('native_web_resource_metrics'):
+        if source['kind'] == 'e2e':
+            resource['agent_duration_seconds'] = core.metric_observation(None, 'agent_duration_seconds')
+        if not item.get('native_execution') and (native_ref := item.get('native_web_resource_metrics')):
             native = document(native_ref, roots)
             origin = native.get('identity') or {}
             if origin.get('attempt_id') != item['execution_attempt_id'] or origin.get('task_id') != item['task_id']:
@@ -533,6 +539,16 @@ def _row(source, item, core):
                 resource[field] = core.metric_observation(native, field)
         criteria = task.get('criteria') or definition.get('rubric_criteria') or web_metrics.get('criteria', [])
         web_metrics['applicable_secondary'] = sorted({c['secondary'] for c in criteria if c.get('secondary')})
+    if source['kind'] == 'e2e' and (native := item.get('native_execution')):
+        identity = native['identity']
+        if (identity['task_id'] != item['task_id'] or identity['attempt_id'] != item['execution_attempt_id']
+                or identity['unit_id'] != source['selection']['unit_id']):
+            raise ValueError('REPORT_EXECUTION_RESOURCE_IDENTITY')
+        root = checked(native['seal'], roots).parent
+        for ref in native['files'].values():
+            if not checked(ref, roots).is_relative_to(root):
+                raise ValueError('REPORT_SOURCE_PATH_INVALID')
+        tools = execution_resources.project(core, root, identity, resource, tools)
     row = {'run_id': source['id'] + '::r' + str(item['run_index']) + '::' + item['task_id'],
         'unit_id': source['id'], 'task_id': item['task_id'], 'task_name': meta.get('name') or item['task_id'],
         'scene':scene,'web_metrics':web_metrics,
@@ -551,7 +567,7 @@ def _row(source, item, core):
         'components': receipt.get('components') if state=='valid' else None,
         'evaluation': {'status': 'completed', 'candidate_failure': receipt} if confirmed else receipt.get('evaluation') if state=='valid' else None,
         'total_score': score, 'invalid_reason': item.get('error'),
-        'resource_collection_status': 'partial' if any(value['complete'] for value in resource.values()) else 'unavailable',
+        'resource_collection_status': execution_resources.status(resource),
         'resource': resource, 'checkpoints': checkpoint_values,
         'tool_calls': tools,
         'task_definition': {'task_id': item['task_id'], 'status': 'complete' if definition_available else 'unavailable',
@@ -725,7 +741,7 @@ def build(snapshot):
                 lineage.append([source['id'], row['task_id'], row['run_index'], ref['path'], ref['sha256']])
         for field, entry in core.resource_summary(source['rows']).items():
             resources.append([label, entry['label'], entry['total'], entry['known_subtotal'], entry['status'],
-                              entry['coverage']['known'], entry['coverage']['total']])
+                              entry['coverage']['known'], entry['coverage']['total'],entry['status_counts'].get('inferred',0),core.report_views.request_scope(source)])
     views = {
         '总览': _table(['比较对象', '总平均分 / 100', '用例数', '有效用例', '评分异常用例', '未评分用例', '原执行轮次', '模型', '被测推理强度', 'Harness', '执行方式'], overview, {'1': '0.00'},
             ['每题先对有效轮次求均分，再对有效用例等权平均。有效零分保留；异常、未评分不补零。',
@@ -734,7 +750,7 @@ def build(snapshot):
         '分类对比': _table(['比较对象', '均分 / 100', '分类', '涉及用例', '有效用例'], categories, {'1': '0.00'}),
         '难度对比': _table(['比较对象', '均分 / 100', '难度', '涉及用例', '有效用例'], difficulties, {'1': '0.00'}),
         '分轮明细': _table(['比较对象', '用例ID', '轮次', '执行状态', '评分状态', '本轮总分 / 100', '执行版本', '评分版本', '执行尝试', '评分尝试', '异常说明'], details, {'5': '0.00'}),
-        '资源覆盖': _table(['比较对象', '指标', '完整总量', '已知小计', '状态', '完整轮次', '涉及轮次'], resources,
+        '资源覆盖': _table(['比较对象', '指标', '完整总量', '已知小计', '状态', '完整轮次', '涉及轮次', '推算轮次', '资源统计范围'], resources,
             notes=['只使用原执行回执中的显式字段，缺失资源与细分能力不推测、不补零。']),
         '来源索引': _table(['来源ID', '用例ID', '轮次', '原产物路径', 'SHA-256'], lineage),
         '评分配置': _table(['比较对象', '执行方式', '评分Harness', '配置评分模型', '推理强度', '评分通道', '实际裁判协议','评分模板版本','模板摘要','数据集发行','裁判会话组织方式','来源ID'], configurations,

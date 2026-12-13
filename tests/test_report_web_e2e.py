@@ -174,9 +174,11 @@ class ReportWebE2ETest(unittest.TestCase):
         self.assertEqual(unit["average_duration_seconds"], 150)
         del item["tasks"][1]["execution"]["agent_duration_seconds"]
         unit = report_module.build_report_data([item])["units"][0]
-        self.assertIsNone(unit["average_agent_duration_seconds"])
-        self.assertIsNone(unit["agent_duration_p50_seconds"])
-        self.assertIsNone(unit["agent_duration_p90_seconds"])
+        self.assertIsNone(unit["total_agent_duration_seconds"])
+        self.assertEqual(unit["resource_metrics"]["agent_duration_seconds"]["covered_cases"], 1)
+        self.assertEqual(unit["average_agent_duration_seconds"], 2)
+        self.assertEqual(unit["agent_duration_p50_seconds"], 2)
+        self.assertEqual(unit["agent_duration_p90_seconds"], 2)
 
     def test_resource_coverage_is_independent_in_both_profiles(self):
         for factory in (submission, artifactsbench_submission):
@@ -214,6 +216,7 @@ class ReportWebE2ETest(unittest.TestCase):
             unit = report_module.build_report_data([item])["units"][0]
             self.assertIsNone(unit["total_tokens"])
             self.assertEqual(unit["total_requests"], 16)
+            self.assertEqual(unit["average_total_tokens"], 297096)
             self.assertEqual(unit["resource_metrics"]["total_tokens"]["known_subtotal"], 297116)
             self.assertEqual(unit["resource_metrics"]["total_tokens"]["covered_cases"], 1)
             self.assertEqual(unit["resource_metrics"]["total_tokens"]["partial_cases"], 1)

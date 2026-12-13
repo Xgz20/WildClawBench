@@ -63,4 +63,11 @@ console.log(JSON.stringify(binding));"""
                 else "NATIVE_PARSE_FAILED"
             )
         )
-    return json.loads(result.stdout)
+    binding = json.loads(result.stdout)
+    # A bound user event and terminal are on the same native clock. No orchestration fallback.
+    timing = binding["native_resources"]["metrics"]["timing"]
+    native = timing["duration_seconds"]
+    if native["status"] == "observed" and native["basis"] == "native bound user record to native terminal; excludes scoring":
+        timing["agent_duration_seconds"] = dict(native)
+        timing["duration_seconds"] = {"value": None, "status": "unavailable", "basis": "controller duration not collected"}
+    return binding
