@@ -228,6 +228,17 @@ def build_context(source, task, manifest, transcript, config, work, identity):
             for event in events:
                 stream.write(json.dumps(event, ensure_ascii=False) + '\n')
         bindings = []
+        if transcript != source / 'transcript.jsonl':
+            receipt = transcript.with_name('rule-transcript-replay.json')
+            if receipt.is_symlink():
+                raise ValueError('CLI_CASE_SESSION_TRANSCRIPT_REPLAY_DRIFT')
+            if receipt.is_file():
+                replay = read_json(receipt)
+                if (replay.get('frozen_transcript_sha256') != file_sha256(trace / 'original.jsonl')
+                        or replay.get('derived_transcript_sha256') != file_sha256(trace / 'replayed.jsonl')):
+                    raise ValueError('CLI_CASE_SESSION_TRANSCRIPT_REPLAY_DRIFT')
+                shutil.copyfile(receipt, trace / receipt.name)
+                bindings.append(receipt.name)
         for name in ('execution-prompt.md', 'execution-prompt.json'):
             if (source / name).is_file():
                 shutil.copyfile(source / name, trace / name)

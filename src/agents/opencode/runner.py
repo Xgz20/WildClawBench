@@ -5,6 +5,7 @@ import logging
 import os
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -18,6 +19,7 @@ from src.agents.opencode.backend import (
     load_skill_documents,
     prepare_opencode_prompt,
 )
+from src.agents.opencode.transcript import bind_final, last_step, requires_final_answer
 from src.utils.docker_utils import container_resource_args, run_warmup, setup_skills, snapshot_workspace_state
 from src.utils.endpoint_utils import normalize_openrouter_base_url_for_openclaw
 from src.utils.model_limits import resolve_opencode_model_limits
@@ -197,6 +199,10 @@ class OpenCodeAgent(BaseAgent):
                     output_dir=spec.output_dir,
                     thinking=spec.thinking,
                 )
+                if requires_final_answer(spec.task or {}):
+                    step = last_step(spec.output_dir / "agent.log")
+                    if step and step["finish"] == "length":
+                        raise RuntimeError("OPENCODE_FINAL_TRUNCATED: final response hit the output limit")
                 elapsed_time = time.perf_counter() - start_time
                 write_execution_status(
                     spec.output_dir,
@@ -951,6 +957,13 @@ if __name__ == "__main__":
             logger.info("[%s] No messages in opencode.db; shim skipped", task_id)
             return
 
+        # The CLI may exit successfully after a length stop. Only a matching
+        # public text event and native database terminal can mark a final reply.
+        try:
+            bind_final(db_path, records, last_step(output_dir / "agent.log"))
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            logger.warning("[%s] OpenCode final binding unavailable: %s", task_id, type(exc).__name__)
+
         dest = output_dir / "chat_openclaw.jsonl"
         dest.write_text(
             "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n",
@@ -991,7 +1004,8 @@ if __name__ == "__main__":
         candidates = sorted(native_dest.rglob("opencode*.db"))
         return candidates[0] if candidates else None
 
-    def _opencode_db_to_openclaw(self, db_path: Path) -> list[dict[str, Any]]:
+    @classmethod
+    def _opencode_db_to_openclaw(cls, db_path: Path) -> list[dict[str, Any]]:
         """Read message/part tables and emit OpenClaw message records.
 
         Schema (packages/core/src/session/sql.ts):
@@ -1000,8 +1014,6 @@ if __name__ == "__main__":
         Ordering by (message.time_created, message.id, part.id) restores the
         true turn order (IDs are monotonic ULIDs).
         """
-        import sqlite3
-
         out: list[dict[str, Any]] = []
         # mode=rw (not immutable): OpenCode uses WAL journaling, and the DB is
         # copied out (with -wal/-shm sidecars) while the container may still be
@@ -1010,7 +1022,7 @@ if __name__ == "__main__":
         # and empty transcripts/usage. rw lets SQLite replay the -wal into this
         # copied-out artifact (never the container's live DB), giving a
         # consistent read; it also works when the DB is already self-contained.
-        uri = f"file:{db_path}?mode=rw"
+        uri = db_path.resolve().as_uri() + "?mode=rw"
         try:
             conn = sqlite3.connect(uri, uri=True)
         except sqlite3.Error as exc:
@@ -1038,10 +1050,11 @@ if __name__ == "__main__":
             except (json.JSONDecodeError, TypeError):
                 continue
             role = mdata.get("role") or "assistant"
-            out.extend(self._part_to_openclaw(role, pdata))
+            out.extend(cls._part_to_openclaw(role, pdata))
         return out
 
-    def _part_to_openclaw(self, role: str, part: dict[str, Any]) -> list[dict[str, Any]]:
+    @classmethod
+    def _part_to_openclaw(cls, role: str, part: dict[str, Any]) -> list[dict[str, Any]]:
         """Map one OpenCode part to zero-or-more OpenClaw message records."""
         ptype = str(part.get("type") or "")
 
@@ -1050,7 +1063,7 @@ if __name__ == "__main__":
             if not text:
                 return []
             # Preserve true role: the user prompt lands as a user message.
-            return [self._openclaw_message(role, [{"type": "text", "text": text}])]
+            return [cls._openclaw_message(role, [{"type": "text", "text": text}])]
 
         if ptype == "tool":
             call_id = str(part.get("callID") or part.get("id") or "")
@@ -1060,7 +1073,7 @@ if __name__ == "__main__":
             if not isinstance(tool_input, dict):
                 tool_input = {"_value": tool_input} if tool_input is not None else {}
             records = [
-                self._openclaw_message(
+                cls._openclaw_message(
                     "assistant",
                     [{"type": "tool_use", "id": call_id, "name": name, "input": tool_input}],
                 )
@@ -1079,7 +1092,7 @@ if __name__ == "__main__":
                     except Exception:
                         output_text = str(output_text)
                 records.append(
-                    self._openclaw_message(
+                    cls._openclaw_message(
                         "user",
                         [{
                             # status 保留 OpenCode 原始 state.status（completed/error），
@@ -1098,7 +1111,8 @@ if __name__ == "__main__":
         # step-start / step-finish / snapshot / etc. carry no transcript content.
         return []
 
-    def _openclaw_message(self, role: str, content: list[dict[str, Any]]) -> dict[str, Any]:
+    @staticmethod
+    def _openclaw_message(role: str, content: list[dict[str, Any]]) -> dict[str, Any]:
         return {"type": "message", "message": {"role": role, "content": content}}
 
     def _copy_dir_from_container(self, task_id: str, src: str, dest: Path) -> None:
@@ -1121,7 +1135,6 @@ if __name__ == "__main__":
         sql.ts:43-48). Request count = number of step-finish parts (one per
         model turn). Summed across sessions in case of sub-agents.
         """
-        import sqlite3
 
         totals = self._empty_totals()
         if not db_path.exists():

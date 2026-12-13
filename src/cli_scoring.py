@@ -9,7 +9,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
+import tempfile
 import time
 import uuid
 import threading
@@ -89,18 +91,78 @@ def freeze_input(container, output, task, transcript):
     })
 
 
+def _opencode_scoring_transcript(source, output, rows):
+    from .agents.opencode.runner import OpenCodeAgent
+    from .agents.opencode.transcript import bind_final, last_step, requires_final_answer
+
+    original = source / 'transcript.jsonl'
+    if not requires_final_answer(read_json(source / 'task.json')):
+        return original
+    last = rows[-1].get('message') if rows else None
+    if not isinstance(last, dict):
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    if last.get('role') == 'assistant' and last.get('channel') == 'final' and last.get('end_turn') is True:
+        return original
+    run = source.parent
+    native = run / 'opencode_data/opencode.db'
+    wal = native.with_name('opencode.db-wal')
+    log = run / 'agent.log'
+    if native.parent.is_symlink() or wal.is_symlink():
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    paths = [native, log] + ([wal] if wal.exists() else [])
+    if any(path.is_symlink() or not path.is_file() for path in paths):
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    hashes = {path.name: file_sha256(path) for path in paths}
+    step = last_step(log)
+    if step and step['finish'] == 'length':
+        raise ValueError('CLI_OPENCODE_FINAL_TRUNCATED')
+    # SQLite can checkpoint the WAL on close. Replay only in a private copy.
+    with tempfile.TemporaryDirectory() as temporary:
+        copied = Path(temporary) / native.name
+        for path in paths:
+            if path != log:
+                shutil.copyfile(path, copied.with_name(path.name))
+        qualified = OpenCodeAgent._opencode_db_to_openclaw(copied)
+        try:
+            verified = bind_final(copied, qualified, step)
+        except (ValueError, sqlite3.Error) as exc:
+            raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED') from exc
+    if not verified or any(file_sha256(path) != hashes[path.name] for path in paths):
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    # Accept the old projection only when it differs by the two lost flags.
+    expected = {**last, 'channel': 'final', 'end_turn': True}
+    if (rows[:-1] != qualified[:-1] or {**rows[-1], 'message': expected} != qualified[-1]
+            or 'channel' in last or 'end_turn' in last):
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    transcript = output / 'rule-transcript.jsonl'
+    transcript.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified), encoding='utf-8')
+    atomic_json(output / 'rule-transcript-replay.json', {
+        'schema': 'wildclawbench.cli-opencode-final-replay/v1',
+        'native_sha256': hashes, 'session_id': step['session'], 'message_id': step['message'],
+        'text_id': step['text']['id'], 'step_finish_id': step['finish_id'], 'finish': step['finish'],
+        'frozen_transcript_sha256': file_sha256(original),
+        'derived_transcript_sha256': file_sha256(transcript),
+    })
+    return transcript
+
+
 def scoring_transcript(source, output, rows):
     original = source / 'transcript.jsonl'
     status = source.parent / 'execution_status.json'
     native = source.parent / 'claude_code_log/chat.json'
-    if (status.is_symlink() or not status.is_file() or native.parent.is_symlink()
-            or native.is_symlink() or not native.is_file()):
+    if status.is_symlink() or not status.is_file():
         return original
     try:
         execution = read_json(status)
     except (OSError, ValueError):
         return original
-    if not isinstance(execution, dict) or execution.get('harness') != 'claudecode':
+    if not isinstance(execution, dict):
+        return original
+    if (execution.get('harness') == 'opencode' and execution.get('status') == 'finished'
+            and execution.get('exit_code') == 0 and not execution.get('timed_out') and not execution.get('error')):
+        return _opencode_scoring_transcript(source, output, rows)
+    if (execution.get('harness') != 'claudecode' or native.parent.is_symlink()
+            or native.is_symlink() or not native.is_file()):
         return original
     if execution.get('status') == 'timed_out':
         from .cli_native_terminal import RECEIPT_NAME, prove_terminal
