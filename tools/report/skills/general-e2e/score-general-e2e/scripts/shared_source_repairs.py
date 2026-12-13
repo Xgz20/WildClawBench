@@ -61,9 +61,12 @@ def apply_table_reading(manifest, original, effective, prior):
         return effective, prior
     task_id = manifest["identity"]["task_id"]
     contract = {"task_id": task_id, "automated_checks": original}
-    if frozen != table_binding(contract).get("office_table_reading"):
+    module = _module("cli_rule_repairs")
+    if not isinstance(frozen, dict) or frozen != module.table_binding(
+        contract, profile=frozen.get("profile")
+    ).get("office_table_reading"):
         raise ValueError("OFFICE_TABLE_READING_PROFILE_MISMATCH")
-    repaired, receipt = _module("cli_rule_repairs").effective_source(task_id, original, effective, prior)
+    repaired, receipt = module.effective_source(task_id, original, effective, prior, profile=frozen["profile"])
     receipt["contract_sha256"] = manifest["digests"]["contract_sha256"]
     return repaired, receipt
 

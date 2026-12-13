@@ -87,6 +87,40 @@ class ProcurementCountAmountSummaryTests(unittest.TestCase):
         with self.assertRaisesRegex(RUNTIME.ScoringRuntimeError, "OFFICE_TABLE_READING_PROFILE_MISMATCH"):
             RUNTIME._effective_rule_source(manifest, self.source)
 
+    def test_directional_summary_uses_submitted_deltas_and_replays_old_binding(self):
+        contract = {"task_id": self.manifest["identity"]["task_id"], "automated_checks": self.source}
+        manifest = deepcopy(self.manifest)
+        manifest["runtime"].update(RUNTIME.shared_source_repairs.table_binding(contract))
+        code, receipt = RUNTIME._effective_rule_source(manifest, self.source)
+        self.assertEqual(receipt["correction_id"], "cli-procurement-explicit-summary-labels/v3")
+        scope = {}
+        exec(code, scope)
+        scope["_pl_matrix_view"] = lambda tables, *_: (tables, {}, {}, [])
+        summary = {"kind": "summary", "sheet": "汇总", "rows": [
+            {"row": 1, "values": ["少入库数量合计", 3]},
+            {"row": 2, "values": ["多入库数量合计", 5]},
+            {"row": 3, "values": ["订单金额高于入库金额合计", 99]},
+            {"row": 4, "values": ["入库金额高于订单金额合计", 8]},
+            {"row": 5, "values": ["未入库订单数量合计", 11]},
+            {"row": 6, "values": ["未知小计", 12]},
+        ]}
+        records = {"qty": [{"id": "A", "values": {"dq": 3}}, {"id": "B", "values": {"dq": -5}}],
+                   "amount": [{"id": "A", "values": {"da": -9}}, {"id": "B", "values": {"da": 8}}],
+                   "missing": [{"id": "C", "values": {"oq": 11, "oa": 12}}], "orphan": []}
+        numeric = {"categories": {"qty": {"direction": -1}, "amount": {"direction": 1}}}
+        truth = {key: {row["id"] for row in values} for key, values in records.items()}
+        metrics = {"orders": 3, "receipts": 2, "orders_amount": 30, "receipts_amount": 17}
+        result = scope["summary_diagnostics"]([summary], records, metrics, numeric, truth)
+        self.assertEqual([c["matches"] for c in result["claims"]], [True, True, False, True, True])
+        self.assertEqual(result["unrecognized_numeric_rows"][0]["row"], 6)
+        truth["missing"].add("D")
+        result = scope["summary_diagnostics"]([summary], records, metrics, numeric, truth)
+        self.assertIsNone(result["claims"][-1]["matches"])
+        manifest["runtime"]["office_table_reading"]["profile"] = "cli-procurement-explicit-summary-labels/v2"
+        legacy, receipt = RUNTIME._effective_rule_source(manifest, self.source)
+        self.assertNotIn("amount_short_total", legacy)
+        self.assertEqual(receipt["correction_id"], "cli-procurement-explicit-summary-labels/v2")
+
 
 if __name__ == "__main__":
     unittest.main()

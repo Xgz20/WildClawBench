@@ -161,7 +161,7 @@ EXPECTED_COMPONENTS: Tuple[SharedComponentSpec, ...] = (
     ),
     SharedComponentSpec(
         name="grading-core",
-        version="0.16.4",
+        version="0.16.5",
         source_root="src/wildclawbench_grading_core",
         vendor_root="vendor/e2e-shared/wildclawbench_grading_core",
         entrypoints=("__init__.py", "source_repairs.py", "cli_rule_repairs.py", "pdf_integrity.py", "inventory_calls.py", "native_text.py", "office_runtime.py", "image_evidence.py", "html_runtime.py", "html_observer.mjs"),

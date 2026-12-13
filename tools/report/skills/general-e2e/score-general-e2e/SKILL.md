@@ -3,6 +3,8 @@ name: score-general-e2e
 description: 对一个冻结的 General E2E 任务运行自动规则与指定语义裁判，生成证据可追溯的标准评分；不负责批量调度、执行 Harness 或报告汇总。
 ---
 
+`0.29.22` 采购对账规则可核对少入库、多入库、两侧金额差额及未匹配数量合计。按明细采用的差额方向计算小计。历史评分尝试仍按各自冻结的提取版本复验。
+
 `0.29.21` 为新评分尝试登记说明页公式文本和采购汇总表头的读取修复。Windows 规则报告 `render_required=true` 且启用 `submission_render` 时，从 `worker/derived/presentation` 查询评分端渲染的每页 PNG、字体与源文件回执。涉及图形或可读性的判定须实际查看并引用页面。提交前先对同一份草稿运行 `check-semantics`。
 
 `0.29.20` 的 Windows 规则 Worker 可调用独立安装的 Pandoc 和 QPDF。只在固定安装目录存在时加入受限 PATH，保留原有评分锁和评分规则。
