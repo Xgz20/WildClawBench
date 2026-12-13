@@ -141,6 +141,22 @@ def frozen_cases(value: dict, dataset: str, current: dict[str, dict], *, scene: 
     ]
 
 
+def same_execution_inputs(before, after):
+    keys = ('prompt_sha256', 'execution_contract_sha256', 'workspace_exec_sha256')
+    return all(before['digests'].get(k) and before['digests'][k] == after['digests'].get(k) for k in keys)
+
+
+def _scoring_sources(repo, entry, version, cases):
+    # Compare the two frozen locks, never the editable worktree. Used only on regrade.
+    old = {v['id']: {r['task_id']: r for r in v['manifest']['tasks']}
+           for v in releases(repo, entry, include_archived_documents=True) if v['id'] != version['id']}
+    target = {t['task_id']: t for t in version['manifest']['tasks']}
+    for case in cases:
+        key = case['task_id']
+        case['scoring_sources'] = [release for release, tasks in old.items()
+                                   if key in tasks and same_execution_inputs(tasks[key], target[key])]
+
+
 def index(repo: Path, dataset: str | None = None, release: str | None = None) -> dict:
     registry = library(repo)
     groups = []
@@ -158,6 +174,8 @@ def index(repo: Path, dataset: str | None = None, release: str | None = None) ->
                 raise ValueError("CASE_LIBRARY_RELEASE_UNKNOWN")
             if not frozen_only:
                 cases = frozen_cases(version, key, {row["task_id"]: row for row in current}, scene=entry["scene"])
+                if entry['scene'] == 'general':
+                    _scoring_sources(repo, entry, version, cases)
         groups.append({"id": key, "name": entry["name"], "scene": entry["scene"], "modes": entry["modes"],
                        "task_count": len(current), "draft_count": sum("draft" in row["tags"] for row in current),
                        **({"frozen_only": True} if frozen_only else {}),

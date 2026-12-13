@@ -242,6 +242,7 @@ echo true
                 row.update(unit_id=identifier,total_score=score,score_status='valid' if score is not None else 'unscored')
             units.append(unit)
         snapshot['units']=units
+        snapshot['dataset'], snapshot['version_comparison'], _ = reports.report_versions.summarize(units)
         snapshot['comparison']=reports.comparison_validity.assess(units)
         snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
         before=copy.deepcopy(snapshot)
@@ -312,10 +313,11 @@ echo true
         self.assertEqual({row[column] for row in table['rows']}, {'按用例组织会话', '按裁判请求组织会话'})
         self.assertTrue(any('包含不同的裁判会话组织方式' in note for note in table['notes']))
 
-    def test_dataset_task_scope_and_contract_conflicts_are_rejected(self):
+    def test_version_and_contract_differences_are_advisory_but_task_identity_is_verified(self):
         self.sources[1]['dataset']['release'] = 'different'
-        with self.assertRaisesRegex(ValueError, 'VERSION_MISMATCH'):
-            reports.prepare(self.spec)
+        snapshot = reports.prepare(self.spec)
+        self.assertTrue(snapshot['version_comparison']['mixed'])
+        reports.preflight(snapshot)
         self.sources[1]['dataset']['release'] = None
         self.sources[1]['rows'][0]['task_id'] = 'other'
         with self.assertRaisesRegex(ValueError, 'IDENTITY_MISMATCH'):
@@ -331,8 +333,9 @@ echo true
             receipt['source_manifest_sha256'] = digest(json.loads(self.manifest.read_text()))
             atomic_json(Path(row['score_file']['path']), receipt)
             row['score_file']['sha256'] = file_sha256(Path(row['score_file']['path']))
-        with self.assertRaisesRegex(ValueError, 'RUBRIC_OR_MATERIAL_MISMATCH'):
-            reports.prepare(self.spec)
+        snapshot = reports.prepare(self.spec)
+        self.assertIn('规则检查', snapshot['version_comparison']['differences'][0]['fields'])
+        reports.preflight(snapshot)
 
     def test_input_and_snapshot_drift_fail_closed(self):
         snapshot = reports.prepare(self.spec)

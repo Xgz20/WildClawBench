@@ -30,7 +30,7 @@ def describe():
                             'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
                             'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1',
                             'cli-rule-review-checkpoint-chain-v1','cli-per-case-scoring-v1',
-                            'general-work-v6-v7-scoring-v1']}
+                            'explicit-scoring-release-v1']}
 
 
 def workspace_inventory(root):
@@ -542,6 +542,26 @@ def _rule_review_checkpoints(previous, config, manifest):
     return {} if audit.is_symlink() else read_checkpoints(audit)
 
 
+def _request_materials(source, output, config, task):
+    """Reuse the same verified single-task pack for legacy per-request graders."""
+    from .cli_case_session import _scoring_package
+    from .e2e.artifacts import extract_zip
+    from .utils.task_parser import parse_task_md
+
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        stage = Path(temporary)
+        identity = {'batch_id': 'cli', 'unit_id': 'candidate', 'task_id': task['task_id']}
+        package = _scoring_package(source, task, config, stage, identity)
+        extract_zip(stage / 'scoring.zip', stage / 'contents', strip_root=True)
+        private = stage / 'contents/score/tasks' / task['task_id'] / 'private-scoring'
+        (private / 'gt').mkdir(exist_ok=True)
+        revised = parse_task_md(private / 'task.md')
+        if revised['task_id'] != task['task_id'] or revised['prompt'] != task['prompt']:
+            raise ValueError('SCORING_RELEASE_TASK_MISMATCH')
+        private.rename(output / 'selected-scoring')
+    return revised, package['scoring_revision']
+
+
 def _score(input_root, output, config, agentcube_config=None, *, rule_review_checkpoint=None):
     from .utils.grading import run_grading
     from .utils.judge_shim import parse_json_candidate
@@ -571,8 +591,14 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
         return score_case(source, output, task, manifest, scoring_transcript(source, output, rows),
                           config, agentcube_config)
     if task.get('managed_scoring') or config.get('judge_instructions'):
+        if config.get('scoring_target'):
+            raise ValueError('SCORING_RELEASE_UNSUPPORTED')
         from .managed_cases.scoring import score as managed_score
         return managed_score(source,output,config,agentcube_config)
+    revision = None
+    workspace = source / 'workspace'
+    if config.get('scoring_target'):
+        task, revision = _request_materials(source, output, config, task)
     previous_attempts = (rule_review_checkpoint,) if isinstance(rule_review_checkpoint, Path) else rule_review_checkpoint or ()
     checkpoints = {}
     for previous in previous_attempts:
@@ -589,7 +615,7 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
     channel.mkdir()
     cli_evidence_pages = config['transport'] in {'docker-cli', 'agentcube-desktop'}
     supplement = supplement_receipt = None
-    if config['transport'] == 'docker-cli' and config.get('use_reviewed_reference_supplements') is True:
+    if not revision and config['transport'] == 'docker-cli' and config.get('use_reviewed_reference_supplements') is True:
         from . import cli_reference_supplements
         supplement = cli_reference_supplements.resolve(source, task)
     if cli_evidence_pages:
@@ -629,7 +655,13 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
             if rule_python not in {managed_python, 'python3'}:
                 raise RuntimeError('CLI_SCORING_RULE_RUNTIME_UNAVAILABLE')
         docker('exec', name, 'mkdir', '-p', '/tmp_workspace')
-        docker('cp', str(source / 'workspace') + '/.', name + ':/tmp_workspace')
+        if revision:
+            # Keep the original workspace read-only. Never overlay new GT on old files.
+            workspace = output / 'grading-workspace'
+            shutil.copytree(source / 'workspace', workspace, symlinks=True,
+                            ignore=lambda path, names: ['gt'] if Path(path) == source / 'workspace' else [])
+            copy_workspace(output / 'selected-scoring/gt', workspace / 'gt')
+        docker('cp', str(workspace) + '/.', name + ':/tmp_workspace')
         docker('cp', transcript, name + ':/tmp/cli-transcript.jsonl')
         docker('exec', name, 'python', '-c',
                "from pathlib import Path;import hashlib;p=Path('/tmp/cli-transcript.jsonl');"
@@ -683,7 +715,7 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
                             continue
                         work = output / 'judge-calls' / request_file.stem
                         work.mkdir(parents=True)
-                        copy_workspace(source / 'workspace', work / 'candidate')
+                        copy_workspace(workspace, work / 'candidate')
                         atomic_json(work / 'judge-request.json', request)
                         (work / 'PROMPT.md').write_text(judge_prompt(request, runtime_copy=config['transport'] == 'docker-cli'), encoding='utf-8')
                         archive = channel / 'full-evidence'
@@ -725,6 +757,8 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
             scoring['full_evidence_index'] = {
                 'path': str(evidence_index.relative_to(output)), 'sha256': file_sha256(evidence_index),
             }
+        if revision:
+            scoring['scoring_revision'] = revision
         if supplement_receipt is not None:
             scoring['reference_supplement'] = supplement_receipt
         correction = output/'rule-source-correction.json'
@@ -736,6 +770,8 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
                     'scores': result, 'scoring': scoring, 'config': config, 'source_manifest_sha256': digest(manifest)})
         return result
     finally:
+        if revision and workspace == output / 'grading-workspace':
+            shutil.rmtree(workspace, ignore_errors=True)
         try:
             docker('rm', '-f', name, timeout=30, cleanup=True)
             atomic_json(grade_owner, {**read_json(grade_owner), 'released':True})

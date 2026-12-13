@@ -140,7 +140,7 @@ def describe(repo: Path) -> dict:
             "headless-general-scoring",
             "agentcube-desktop-scoring-v1",
             "desktop-general-scoring-skill-binding-v1",
-            "general-work-v6-v7-scoring-v1",
+            "explicit-scoring-release-v1",
             "desktop-scoring-unlimited-concurrency-v1",
             "agentcube-desktop-scoring-effort-v1",
             "agentcube-desktop-scoring-models-v1",

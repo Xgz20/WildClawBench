@@ -101,6 +101,8 @@ def _config(value):
         raise E2EError("DESKTOP_SCORER_MODEL_INVALID")
     config = {key: value.get(key) for key in ("model", "template", "concurrency", "timeout_seconds")}
     config["harness"] = harness
+    if "scoring_target" in value:
+        config["scoring_target"] = value["scoring_target"]
     if value.get("score_skill_dir") or value.get("score_skill_inventory_sha256"):
         directory, expected = value.get("score_skill_dir"), value.get("score_skill_inventory_sha256")
         if not isinstance(directory, str) or not directory or not isinstance(expected, str):
@@ -219,7 +221,7 @@ def _prepare(batch, item, work, attempt, config):
         return task
     if not context.is_dir():
         export_scoring_context(batch, item["key"], context, attempt_id=item["attempt_id"],
-                               current_scoring=bool(config.get("score_skill_dir")))
+                               scoring_target=config.get("scoring_target"))
     handoff = read_json(context / "handoff.json")
     scene = handoff["scene"]
     if scene not in SKILLS:

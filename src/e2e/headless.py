@@ -26,7 +26,7 @@ LABEL = 'org.astron.eval.score-job'
 SUPPORTED_HARNESSES = {'codex', 'deepseek-harness', 'claudecode'}
 CONFIG_KEYS = {'harness', 'model', 'base_url', 'reasoning_effort', 'image', 'image_id',
                'docker_context', 'concurrency', 'timeout_seconds', 'rule_timeout_seconds', 'memory', 'cpus', 'api_format', 'dns_overrides',
-               'score_skill_dir', 'score_skill_inventory_sha256'}
+               'score_skill_dir', 'score_skill_inventory_sha256', 'scoring_target'}
 
 
 def normalize_config(value: dict) -> dict:
@@ -285,7 +285,7 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
                               for row in BatchStore(batch).scoring_rows() if row['key'] == item['key']]
                 verifier = None if any(registered) else repo / 'tools/report/skills/general-e2e/collect-general-e2e'
                 context = export_scoring_context(batch, item['key'], work / 'context', verification_skill=verifier,
-                                                 current_scoring=bool(config.get('score_skill_dir')))
+                                                 scoring_target=config.get('scoring_target'))
             if (work / 'skills').exists():
                 remove_temporary_tree(work / 'skills')
             shutil.copytree(context['installed_skills'], work / 'skills', ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))

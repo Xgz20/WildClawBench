@@ -13,7 +13,7 @@ import zipfile
 from eval_general_e2e.datasets import bundle
 from eval_general_e2e.datasets.layout import relocated_task
 from src.case_catalog import current_cases, dataset_entry, releases
-from src.general_work_revision import upgrade_private_package
+from src.scoring_revision import upgrade_private_package
 from src.cli_scoring_inputs import read_scoring_transcript
 from src.e2e import desktop_scoring, headless
 from src.e2e.agentcube import AgentCubeConfig
@@ -32,6 +32,8 @@ def _scoring_package(source, task, config, context, identity):
     dataset_id = config.get('cli_dataset')
     if dataset_id not in DATASETS:
         raise ValueError('CLI_CASE_SESSION_DATASET_UNSUPPORTED')
+    if config.get('scoring_target') and config['scoring_target'].get('library') != dataset_id:
+        raise ValueError('SCORING_RELEASE_LIBRARY_MISMATCH')
     entry = dataset_entry(REPO, dataset_id)
     selection = task.get('dataset_selection') or {}
     release_id = config.get('cli_dataset_release') or selection.get('release_id')
@@ -112,7 +114,7 @@ def _scoring_package(source, task, config, context, identity):
     with zipfile.ZipFile(context / 'scoring.zip', 'w') as archive:
         for member in members:
             archive.writestr(bundle._zip_info(member, archive_root + '/' + member.path), member.data)
-    revision = upgrade_private_package(context / 'scoring.zip', dataset, task_id)
+    revision = upgrade_private_package(context / 'scoring.zip', dataset, task_id, config.get('scoring_target'))
     if revision:
         scope['scoring_revision'] = revision
     return scope
