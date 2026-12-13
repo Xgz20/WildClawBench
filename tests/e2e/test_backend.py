@@ -63,6 +63,23 @@ def interrupted_title_rows():
     return rows
 
 
+def denied_title_rows(prompt, package="score-general-e2e"):
+    rows = title_rollout_rows()
+    request = "You generate concise chat thread titles.\nRules:\nReturn JSON.\n\nUser message:\n" + prompt
+    rows[4]["payload"]["content"][0]["text"] = request
+    rows[5]["payload"]["message"] = request
+    rows[6:6] = [
+        {"type": "response_item", "payload": {
+            "type": "function_call", "name": "skills__read", "call_id": "lookup",
+            "arguments": json.dumps({"authority": {"kind": "orchestrator"}, "package": package,
+                                     "resource": "SKILL.md"})}},
+        {"type": "response_item", "payload": {
+            "type": "function_call_output", "call_id": "lookup",
+            "output": "skill package is not available from the requested authority"}},
+    ]
+    return rows
+
+
 class BackendTests(unittest.TestCase):
     def test_astudio_template_execution_and_scoring_bootstrap_use_separate_paths(self):
         config = AgentCubeConfig(astudio_runtime={"version": "3.6.3", "sync_clock": False})
@@ -319,6 +336,74 @@ class BackendTests(unittest.TestCase):
                     "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
                 }])
                 self.assertEqual(native.with_name("rollout-title.jsonl").read_bytes(), raw)
+
+    def test_only_scoring_can_bind_a_denied_title_skill_read_to_the_frozen_attempt(self):
+        prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
+        raw = rollout_bytes(denied_title_rows(prompt))
+        identity = {"task_id": "one", "attempt_id": "A"}
+        for driver_type, attempt, accepted in (
+            (ScoringDriver, "A", True), (ScoringDriver, "different", False),
+            (AStudioSandboxDriver, "A", False),
+        ):
+            with (self.subTest(driver=driver_type, attempt=attempt), tempfile.TemporaryDirectory() as folder,
+                  patch.dict(os.environ, {"WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS": "1"})):
+                driver = object.__new__(driver_type)
+                driver.staging = Path(folder)
+                driver.unit = {"model": "test"}
+                driver.task = {"skill_lock": {"name": "score-general-e2e", "task_id": "one",
+                                              "attempt": attempt, "harness": "astudio"}}
+                driver._native_model = Mock(return_value="test")
+                driver.client = Mock()
+                inputs = {driver.native_root + r"\main.jsonl": b"main", driver.native_root + r"\title.jsonl": raw}
+                driver._inventory_native = Mock(return_value={
+                    path: {"Length": len(data), "Sha256": hashlib.sha256(data).hexdigest()}
+                    for path, data in inputs.items()})
+                driver.client.windows_download.side_effect = lambda sid, path: inputs[path]
+                primary = {"session": {"session_id": "primary", "turn_id": "turn"},
+                           "events": [{"type": "assistant_message"}]}
+                with patch("src.e2e.backend.normalize_rollout", side_effect=[primary, E2EError("NATIVE_PROMPT_MISMATCH")]):
+                    if not accepted:
+                        with self.assertRaisesRegex(E2EError, "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"):
+                            driver._bound_native("sid", {}, {}, identity, prompt, "before-cleanup")
+                        continue
+                    main, binding = driver._bound_native("sid", {}, {}, identity, prompt, "before-cleanup")
+                self.assertEqual(binding["events"], [{"type": "assistant_message"}])
+                self.assertEqual(main.with_name("title.jsonl").read_bytes(), raw)
+                self.assertEqual(binding["background_title_rollouts"][0]["rejected_skill_read"], {
+                    "call_id": "lookup", "call_line": 7, "result_line": 8, "package": "score-general-e2e"})
+
+    def test_title_skill_exception_rejects_success_other_tools_and_unlinked_calls(self):
+        prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
+        for change in ("success", "wrong-id", "tool", "package", "resource", "authority", "extra-argument",
+                       "ambiguous-json", "prompt", "missing-result", "second-call", "reversed", "no-title"):
+            rows = denied_title_rows(prompt)
+            call, result = rows[6]["payload"], rows[7]["payload"]
+            args = json.loads(call["arguments"])
+            if change == "success":
+                result["output"] = "the scoring skill contents"
+            elif change == "wrong-id":
+                result["call_id"] = "another-call"
+            elif change == "tool":
+                call["name"] = "shell"
+            elif change in ("package", "resource", "authority", "extra-argument"):
+                args[change] = "other"
+                call["arguments"] = json.dumps(args)
+            elif change == "ambiguous-json":
+                call["arguments"] = '{"resource":"other",' + call["arguments"][1:]
+            elif change == "prompt":
+                rows = denied_title_rows(prompt + " another attempt")
+            elif change == "missing-result":
+                del rows[7]
+            elif change == "second-call":
+                rows[8:8] = rows[6:8]
+            elif change == "reversed":
+                rows[6:8] = rows[6:8][::-1]
+            elif change == "no-title":
+                del rows[8:10]
+                rows[-1]["payload"]["last_agent_message"] = None
+            with self.subTest(change=change):
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE,
+                    scoring_prompt=prompt, scoring_skill="score-general-e2e"))
 
     def test_interrupted_title_requires_bound_turn_and_only_metadata(self):
         for change in ("new-user", "wrong-turn", "tool", "both", "main", "reply", "no-marker"):

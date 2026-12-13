@@ -672,6 +672,13 @@ try {
             self.product == "astudio"
             and os.environ.get("WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS", default_accept_titles) == "1"
         )
+        title_skill = None
+        if accept_background_titles and self.uses_scoring_runtime:
+            lock = getattr(self, "task", {}).get("skill_lock") or {}
+            if (lock.get("harness") == "astudio" and lock.get("task_id") and lock.get("attempt")
+                    and lock["task_id"] == identity.get("task_id")
+                    and lock.get("attempt") == identity.get("attempt_id")):
+                title_skill = lock.get("name")
         background_titles = []
         filenames = set()
         for path in changed:
@@ -700,6 +707,7 @@ try {
                 }:
                     background = astudio_title_rollout(
                         data, GUEST_WORKSPACE, interrupted_only=str(error) == "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
+                        scoring_prompt=prompt, scoring_skill=title_skill,
                     )
                     if background:
                         background_titles.append({

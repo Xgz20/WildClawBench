@@ -182,15 +182,51 @@ _ASTUDIO_TITLE_EVENTS = {
 _ASTUDIO_TITLE_JSON_FENCE = re.compile(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", re.IGNORECASE | re.DOTALL)
 
 
-def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool = False) -> dict | None:
-    """Identify the closed, tool-free AStudio title turn from checked native records."""
+def _unique_title_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate title metadata field")
+    return fields
+
+
+def _rejected_title_skill_read(calls, message, prompt, skill, user_line, reply_line):
+    """Only a failed metadata lookup for the exact scoring instruction is harmless."""
+    if (not prompt or skill not in ("score-general-e2e", "score-web-e2e")
+            or f"desktop-scoring-tooling/{skill}/SKILL.md" not in prompt):
+        return None
+    _, separator, quoted = message.replace("\r\n", "\n").partition("\n\nUser message:\n")
+    if not separator or quoted.strip() != prompt.replace("\r\n", "\n").strip():
+        return None
+    (start, call), (end, result) = calls
+    call_id = call.get("call_id")
+    if (not user_line < start < end < reply_line
+            or call.get("type") != "function_call" or call.get("name") != "skills__read"
+            or not isinstance(call_id, str) or not call_id.strip()
+            or result.get("type") != "function_call_output" or result.get("call_id") != call_id
+            or result.get("output") != "skill package is not available from the requested authority"):
+        return None
+    arguments = json.loads(call["arguments"], object_pairs_hook=_unique_title_fields)
+    if arguments != {"authority": {"kind": "orchestrator"}, "package": skill, "resource": "SKILL.md"}:
+        return None
+    return {"call_id": call_id, "call_line": start, "result_line": end, "package": skill}
+
+
+def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool = False,
+                          scoring_prompt: str | None = None, scoring_skill: str | None = None) -> dict | None:
+    """Identify AStudio title metadata without admitting unbound tool activity."""
     records = {}
     messages = {"developer": [], "user": [], "assistant": []}
+    calls = []
     try:
         for number, row in _rollout_rows(raw):
             kind, payload = row.get("type"), row["payload"]
             if kind == "response_item":
                 if payload.get("type") == "reasoning":
+                    continue
+                if payload.get("type") in ("function_call", "function_call_output"):
+                    if not scoring_skill or len(calls) >= 2:
+                        return None
+                    calls.append((number, payload))
                     continue
                 role, content = payload.get("role"), payload.get("content")
                 if payload.get("type") != "message" or role not in messages or not isinstance(content, list):
@@ -239,6 +275,18 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
             or not any(developer_line < line < user_line and content == [message] for line, content in messages["user"])
         ):
             return None
+        binding = {"session_id": session_id, "turn_id": turn_id}
+        if calls:
+            if (aborted or "agent_message" not in records or len(messages["assistant"]) != 1
+                    or [parts for line, parts in messages["user"] if line > context_line] != [[message]]):
+                return None
+            denied = _rejected_title_skill_read(
+                calls, message, scoring_prompt, scoring_skill, user_line,
+                min(records["agent_message"][0], messages["assistant"][0][0]),
+            )
+            if not denied:
+                return None
+            binding["rejected_skill_read"] = denied
         if aborted:
             # This is a metadata-only interruption, never evidence of a completed main turn.
             if ("task_complete" in records or "agent_message" in records or messages["assistant"]
@@ -250,11 +298,11 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
                     or not followups[0][0].startswith("<turn_aborted>\n")
                     or not followups[0][0].endswith("\n</turn_aborted>")):
                 return None
-            return {"session_id": session_id, "turn_id": turn_id}
+            return binding
         # AStudio can finish the metadata turn without producing a title.
         # Both representations must be absent and the terminal explicitly null.
         if "agent_message" not in records and not messages["assistant"] and terminal["last_agent_message"] is None:
-            return {"session_id": session_id, "turn_id": turn_id}
+            return binding
         reply_line, reply = records["agent_message"]
         (assistant_line, assistant), = messages["assistant"]
         response = reply.get("message")
@@ -262,9 +310,9 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
                 or not isinstance(response, str) or assistant != [response] or terminal.get("last_agent_message") != response):
             return None
         fence = _ASTUDIO_TITLE_JSON_FENCE.fullmatch(response.strip())
-        value = json.loads(fence.group(1) if fence else response)
+        value = json.loads(fence.group(1) if fence else response, object_pairs_hook=_unique_title_fields)
         if isinstance(value, dict) and set(value) == {"title"} and isinstance(value["title"], str) and value["title"].strip():
-            return {"session_id": session_id, "turn_id": turn_id}
+            return binding
     except (E2EError, KeyError, TypeError, ValueError):
         pass
     return None
