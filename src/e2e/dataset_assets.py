@@ -37,7 +37,8 @@ def maintained_releases(repo: Path, *, scenario: str | None = None,
     return result
 
 
-def frozen_dataset(repo: Path, dataset: str, *, allow_archived_document: bool = False) -> tuple[dict, list[BundleMember]]:
+def frozen_dataset(repo: Path, dataset: str, *, allow_archived_document: bool = False,
+                   task_id: str | None = None) -> tuple[dict, list[BundleMember]]:
     try:
         registered = load_registered_dataset(repo, dataset)
     except (OSError, ValueError) as exc:
@@ -50,6 +51,9 @@ def frozen_dataset(repo: Path, dataset: str, *, allow_archived_document: bool = 
     if release_id not in supported:
         raise E2EError("GENERAL_DATASET_RETIRED")
     locked = supported[release_id]
+    if task_id is not None and not any(task['task_id'] == task_id for task in locked['tasks']):
+        raise E2EError("GENERAL_TASK_OUTSIDE_RELEASE")
+    member_prefix = f"tasks/{task_id}/" if task_id is not None else ""
     root = repo / ASSET_ROOT
     if (root / "index.json").is_file():
         index = read_json(root / "index.json")
@@ -77,7 +81,7 @@ def frozen_dataset(repo: Path, dataset: str, *, allow_archived_document: bool = 
         with zipfile.ZipFile(path) as archive:
             for info in archive.infolist():
                 relative = info.filename[len(prefix):]
-                if relative == "manifest.json":
+                if relative == "manifest.json" or not relative.startswith(member_prefix):
                     continue
                 members.append(BundleMember(relative, archive.read(info),
                                             archive_member_type(info), (info.external_attr >> 16) & 0o777))
@@ -90,7 +94,7 @@ def frozen_dataset(repo: Path, dataset: str, *, allow_archived_document: bool = 
                                         source_revision=locked["source"]["revision"])
     if manifest != locked:
         raise E2EError("GENERAL_DATASET_SOURCE_DRIFT")
-    return manifest, members
+    return manifest, [member for member in members if member.path.startswith(member_prefix)]
 
 
 def publish(repo: Path, output: Path) -> dict:

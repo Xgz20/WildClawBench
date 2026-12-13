@@ -218,7 +218,8 @@ def _prepare(batch, item, work, attempt, config):
             raise E2EError("DESKTOP_SCORING_INPUT_DRIFT")
         return task
     if not context.is_dir():
-        export_scoring_context(batch, item["key"], context, attempt_id=item["attempt_id"])
+        export_scoring_context(batch, item["key"], context, attempt_id=item["attempt_id"],
+                               current_scoring=bool(config.get("score_skill_dir")))
     handoff = read_json(context / "handoff.json")
     scene = handoff["scene"]
     if scene not in SKILLS:
@@ -635,6 +636,8 @@ def _read_general(work, returned, context, attempt, model, *, needs_agent=True, 
     if score.get("identity", {}).get("attempt_id") != attempt or (needs_agent and (score.get("judge") or {}).get("model") != model):
         raise E2EError("DESKTOP_SCORING_GENERAL_IDENTITY_MISMATCH")
     inputs = read_json(target / "attempt-manifest.json").get("source", {})
+    if inputs.get("scoring_revision") != context.get("scoring_revision"):
+        raise E2EError("DESKTOP_SCORING_REVISION_DRIFT")
     for name in ("execution_record", "scoring_package"):
         if inputs.get(name + "_sha256") != file_sha256(inside(source_work / "context", context[name])):
             raise E2EError("DESKTOP_SCORING_GENERAL_SOURCE_DRIFT")
@@ -900,6 +903,8 @@ def _record_agent_response(work, response, driver, row, attempt):
     returned = driver.staging / response["workspace"]
     if context["scene"] == "general":
         score, number, verification, other = _read_general(work, returned, context, attempt, model["model"])
+        if number is not None and context.get("scoring_revision"):
+            row["scoring_release"] = context["scoring_revision"]["scoring_dataset"]["id"]
     else:
         score, number, verification, other = _read_web(
             work, returned, context, binding, driver, harness=model["harness"], model=model["model"]

@@ -13,6 +13,7 @@ import zipfile
 from eval_general_e2e.datasets import bundle
 from eval_general_e2e.datasets.layout import relocated_task
 from src.case_catalog import current_cases, dataset_entry, releases
+from src.general_work_revision import upgrade_private_package
 from src.cli_scoring_inputs import read_scoring_transcript
 from src.e2e import desktop_scoring, headless
 from src.e2e.agentcube import AgentCubeConfig
@@ -111,6 +112,9 @@ def _scoring_package(source, task, config, context, identity):
     with zipfile.ZipFile(context / 'scoring.zip', 'w') as archive:
         for member in members:
             archive.writestr(bundle._zip_info(member, archive_root + '/' + member.path), member.data)
+    revision = upgrade_private_package(context / 'scoring.zip', dataset, task_id)
+    if revision:
+        scope['scoring_revision'] = revision
     return scope
 
 
@@ -273,6 +277,7 @@ def build_context(source, task, manifest, transcript, config, work, identity):
                                'transcript_path': 'trace/transcript.jsonl', 'trace_index_path': 'trace/trace-index.json'}}
         atomic_json(unit / 'execution-record.json', record)
         handoff = {'scene': 'general', 'unit_root': 'unit', 'execution_record': 'unit/execution-record.json',
+                   **({'scoring_revision': scope['scoring_revision']} if 'scoring_revision' in scope else {}),
                    'scoring_package': 'scoring.zip', 'installed_skills': str(path / 'installed'),
                    'identity': identity, 'unit_sha256': digest(inventory(unit, allow_symlinks=True)),
                    'package_sha256': file_sha256(stage / 'scoring.zip'), 'source_manifest_sha256': digest(manifest)}
@@ -326,6 +331,8 @@ def score_case(source, output, task, manifest, transcript, config, agentcube_con
     if not score_path.resolve().is_relative_to(work.resolve()) or score_path.is_symlink():
         raise ValueError('CLI_CASE_SESSION_RESULT_PATH_INVALID')
     score = read_json(score_path)
+    if handoff.get('scoring_revision') and outcome.get('scoring_release') != handoff['scoring_revision']['scoring_dataset']['id']:
+        raise ValueError('CLI_CASE_SESSION_SCORING_REVISION_DRIFT')
     if (file_sha256(score_path) != outcome.get('score_sha256')
             or score['identity'].get('unit_id') != identity['unit_id']
             or score['identity'].get('attempt_id') != outcome.get('scoring_attempt_id')
@@ -338,6 +345,7 @@ def score_case(source, output, task, manifest, transcript, config, agentcube_con
               'valid': True, 'checkpoints': score['evaluation']['criteria']}}
     receipt = {'schema': 'wildclawbench.cli-score/v1', 'scores': scores, 'config': config,
                'source_manifest_sha256': fingerprint, 'scoring': {'method': 'agent' if outcome.get('agent_used') else 'rules',
+               **({'scoring_revision': handoff['scoring_revision']} if 'scoring_revision' in handoff else {}),
                'transport': config['transport'], 'harness': config['harness'], 'judge_session_mode': 'per_case',
                'judge_call_count': int(bool(outcome.get('agent_used'))),
                'verified_score': score_path.relative_to(output).as_posix(), 'verified_score_sha256': file_sha256(score_path)}}

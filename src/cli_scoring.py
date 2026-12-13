@@ -29,7 +29,8 @@ def describe():
             'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
                             'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
                             'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1',
-                            'cli-rule-review-checkpoint-chain-v1','cli-per-case-scoring-v1']}
+                            'cli-rule-review-checkpoint-chain-v1','cli-per-case-scoring-v1',
+                            'general-work-v6-v7-scoring-v1']}
 
 
 def workspace_inventory(root):

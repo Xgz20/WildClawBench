@@ -21,7 +21,7 @@ from .utils.task_parser import parse_task_md
 from .utils.eval_provenance import _path_tree_sha256
 from .e2e.artifacts import inventory
 from . import report_layouts, report_observations, report_web, report_retries
-from . import comparison_validity
+from . import comparison_validity, general_work_revision as work_release
 
 SPEC = 'wildclawbench.unified-report-spec/v1'
 SNAPSHOT = 'wildclawbench.unified-report-snapshot/v1'
@@ -37,6 +37,7 @@ def describe():
             'retry_policy': report_retries.POLICY, 'retry_policy_sha256': file_sha256(Path(report_retries.__file__)),
             'preflight_schema':PREFLIGHT,
             'adapter_sha256': file_sha256(Path(__file__)), 'report_skill_sha256': file_sha256(script),
+            'general_work_revision_sha256': file_sha256(Path(work_release.__file__)),
             'renderer_sha256': file_sha256(Path(general.__file__)),
             'round_aggregation_sha256': file_sha256(Path(__file__).parent / 'e2e/round_reports.py'),
             'task_parser_sha256': file_sha256(Path(__file__).parent / 'utils/task_parser.py'),
@@ -256,10 +257,80 @@ def _conditions(source,item,receipt,files):
     return result
 
 
+def _apply_work_revision(row, source, score_ref, standard):
+    """Use the actual verified 004 judge input, never the job's requested version."""
+    roots = source['roots']
+    folder = checked(score_ref, roots).parent
+    attempt_path = folder / 'attempt-manifest.json'
+    if attempt_path.is_symlink():
+        raise ValueError('REPORT_SOURCE_SYMLINK')
+    if not attempt_path.is_file():
+        return  # Old score; ineligible for a v7 comparison.
+    manifest_ref = {'path': str(attempt_path), 'sha256': file_sha256(attempt_path)}
+    manifest = document(manifest_ref, roots)
+    revision = manifest.get('source', {}).get('scoring_revision')
+    if revision is None:
+        return
+    work_release.validate_definition(row, work_release.V6)
+    ident = standard['identity']
+    execution = standard['execution']
+    audit_path = folder / 'score-audit.json'
+    if audit_path.is_symlink() or not audit_path.is_file():
+        raise ValueError('REPORT_GENERAL_WORK_REVISION_INVALID')
+    audit_ref = {'path': str(audit_path), 'sha256': file_sha256(audit_path)}
+    audit = document(audit_ref, roots)
+    expected = {'task_id': row['task_id'], 'unit_id': ident['unit_id'], 'batch_id': ident['batch_id'],
+                'scoring_attempt_id': ident['attempt_id'], 'execution_attempt_id': execution['attempt_id']}
+    if source['kind'] == 'cli':
+        bound_attempt = ident['batch_id'] + '-' + execution['attempt_id']
+    else:
+        bound_attempt = execution['attempt_id']
+    target = work_release.revisions()[work_release.V7][work_release.TASK]
+    hashes = target['digests']
+    sealed = manifest.get('digests', {})
+    if (revision != work_release.binding() or standard.get('dataset') != revision['execution_dataset']
+            or manifest.get('dataset') != standard['dataset'] or manifest.get('identity') != expected
+            or row['execution_attempt_id'] != bound_attempt
+            or ident['unit_id'] != row['lineage'].get('unit_id', ident['unit_id'])
+            or not execution.get('record_sha256') or execution['record_sha256'] != sealed.get('execution_record_sha256')
+            or audit.get('identity') != expected or audit.get('status') != 'completed'
+            or audit.get('score_sha256') != score_ref['sha256']
+            or audit.get('source', {}).get('attempt_manifest_sha256') != manifest_ref['sha256']
+            or sealed.get('task_sha256') != hashes['task_sha256']
+            or sealed.get('contract_sha256') != hashes['scoring_contract_sha256']
+            or sealed.get('private_scoring_tree_sha256') != hashes['private_scoring_sha256']):
+        raise ValueError('REPORT_GENERAL_WORK_REVISION_INVALID')
+    refs = [manifest_ref, audit_ref]
+    private = folder / 'private'
+    for name, key in [('task.md', 'task_sha256'), ('contract.json', 'scoring_contract_sha256')]:
+        refs.append({'path': str(private / name), 'sha256': hashes[key]})
+        checked(refs[-1], roots)
+    for entry in target['materials']['private_scoring']['entries']:
+        if entry['kind'] == 'file':
+            refs.append({'path': str(private / 'gt' / entry['path']), 'sha256': entry['sha256']})
+            checked(refs[-1], roots)
+    target_materials = work_release.materials(target)
+    if _path_tree_sha256(private / 'gt') != target_materials['ground_truth_sha256']:
+        raise ValueError('REPORT_GENERAL_WORK_REVISION_INVALID')
+    definition = contract(parse_task_md(private / 'task.md', raw=content(refs[2], roots)))
+    old = row['task_definition']
+    if (definition['task_id'] != row['task_id'] or definition['prompt'] != old['prompt']
+            or digest({**definition, 'automated_checks': old['automated_checks']}) != old['contract_sha256']):
+        raise ValueError('REPORT_GENERAL_WORK_REVISION_INVALID')
+    row['lineage'].update(scoring_revision=revision, execution_contract_materials=old['materials'],
+                          execution_contract_sha256=old['contract_sha256'], execution_task_sha256=old['source_task_sha256'])
+    row['lineage']['files'].extend(refs)
+    old.update(source_task_sha256=hashes['task_sha256'], contract_sha256=digest(definition),
+               materials=target_materials, rubric=definition['llm_judge_rubric'], automated_checks=definition['automated_checks'])
+    row['lineage'].update(contract_sha256=old['contract_sha256'], materials=target_materials)
+
+
 def _row(source, item, core):
     from . import confirmed_candidate_failure
 
     roots = source['roots']
+    if 'scoring_revision' in (item.get('lineage') or {}):
+        raise ValueError('REPORT_GENERAL_WORK_REVISION_INVALID')
     state = item['score_status']
     receipt = document(item['score_file'], roots) if state == 'valid' else {}
     confirmed = receipt.get('schema') == confirmed_candidate_failure.SCHEMA
@@ -285,6 +356,7 @@ def _row(source, item, core):
     for ref in files:
         checked(ref, roots)
     score, judge, native_web = None, None, False
+    standard_ref, standard = None, None
     checkpoint_values = {'values':{},'sources':[]}
     web_metrics={}
     frozen_web_profile = task.get('metric_profile')
@@ -379,6 +451,7 @@ def _row(source, item, core):
                     files.append(reference)
             if scene=='web':web_metrics=report_web.measurement(receipt,source['kind'])
         else:
+            standard_ref, standard = item['score_file'], receipt
             if (receipt.get('identity', {}).get('task_id') != item['task_id']
                     or receipt.get('execution', {}).get('attempt_id') != item['execution_attempt_id']
                     or receipt.get('result', {}).get('valid') is not True
@@ -478,6 +551,10 @@ def _row(source, item, core):
             row['candidate_retry_limit'] = item['candidate_retry_limit']
         row['retry_attempts'] = item['retry_attempts']
         report_retries.validate(row)
+    if (standard_ref and item['task_id'] == work_release.TASK
+            and source.get('dataset', {}).get('id') == work_release.LIBRARY
+            and source['dataset'].get('release') == work_release.V6):
+        _apply_work_revision(row, source, standard_ref, standard)
     return row
 
 
@@ -485,7 +562,7 @@ def prepare(spec):
     if spec.get('schema') != SPEC or not spec.get('units'):
         raise ValueError('REPORT_REQUEST_INVALID')
     core, _ = general.report_module()
-    units, seen, definitions, dataset, expected_tasks = [], set(), {}, None, None
+    units, seen, definitions, expected_tasks = [], set(), {}, None
     scenes=set()
     for source in spec['units']:
         if source['id'] in seen or source['kind'] not in {'cli', 'e2e'}:
@@ -494,9 +571,6 @@ def prepare(spec):
         identity = {'id': source['dataset'].get('id'), 'release': source['dataset'].get('release')}
         if not identity['id']:
             raise ValueError('REPORT_DATASET_IDENTITY_MISSING')
-        if dataset is not None and dataset != identity:
-            raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
-        dataset = identity
         rows, keys = [], set()
         for item in source['rows']:
             key = (item['task_id'], item['run_index'])
@@ -506,12 +580,6 @@ def prepare(spec):
             row = _row(source, item, core)
             scenes.add(row['scene'])
             if len(scenes)>1:raise ValueError('REPORT_SCENARIO_MISMATCH')
-            fingerprint = digest({'definition': row['task_definition']['source_task_sha256'],
-                'contract': row['task_definition']['contract_sha256'], 'materials': row['task_definition']['materials']})
-            if row['task_definition']['status'] == 'complete':
-                if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
-                    raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH: ' + row['task_id'])
-                definitions[row['task_id']] = fingerprint
             rows.append(row)
         tasks = sorted({row['task_id'] for row in rows})
         if not tasks or (expected_tasks is not None and expected_tasks != tasks):
@@ -520,6 +588,15 @@ def prepare(spec):
         units.append({'id': source['id'], 'kind': source['kind'], 'label': source['label'],
             'dataset': source['dataset'], 'harness': source['harness'], 'model': source['model'],
             'scorer': source['scorer'], 'selection': source['selection'], 'rows': rows})
+    dataset = work_release.comparison_dataset(units)
+    for unit in units:
+        for row in unit['rows']:
+            definition = row['task_definition']
+            if definition['status'] == 'complete':
+                fingerprint = digest({'definition': definition['source_task_sha256'],
+                    'contract': definition['contract_sha256'], 'materials': definition['materials']})
+                if definitions.setdefault(row['task_id'], fingerprint) != fingerprint:
+                    raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH: ' + row['task_id'])
     dataset = {**dataset, 'digest': digest(definitions), 'identity_mode': 'selected-frozen-contracts-and-materials/v1'}
     result = {'schema': SNAPSHOT, 'name': spec['name'], 'dataset': dataset, 'units': units,'scene':next(iter(scenes)),
               'task_ids': expected_tasks, 'reader': describe(), 'aggregation': 'case-valid-rounds/v1'}
@@ -542,6 +619,9 @@ def validate_snapshot(snapshot):
         raise ValueError('REPORT_AGGREGATION_INVALID')
     if not value.get('units') or len({unit['id'] for unit in value['units']}) != len(value['units']):
         raise ValueError('REPORT_SOURCE_DUPLICATE')
+    effective = work_release.comparison_dataset(value['units'])
+    if any(value['dataset'].get(k) != effective.get(k) for k in ('id', 'release', 'compatibility')):
+        raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
     definitions = {}
     for unit in value['units']:
         if set(value['task_ids']) != {row['task_id'] for row in unit['rows']}:
@@ -642,6 +722,8 @@ def build(snapshot):
         '评分配置': _table(['比较对象', '执行方式', '评分Harness', '配置评分模型', '推理强度', '评分通道', '实际裁判协议','评分模板版本','模板摘要','数据集发行','裁判会话组织方式','来源ID'], configurations,
             notes=['此表保留评分配置，不表示纯规则任务也调用了模型；逐轮实际裁判身份保留于 JSON。']),
     }
+    if frozen['dataset'].get('compatibility') == work_release.POLICY:
+        views['评分配置']['notes'].append('统一采用通用真实工作集 v7 评分口径。数据集发行列保留原执行版本。v6 的检索 004 使用 v7 私有材料重新评分，其他题目复用原评分。')
     modes = {unit['scorer'].get('judge_session_mode') for unit in units}
     if {'per_case', 'per_request'} <= modes:
         views['评分配置']['notes'].append('本次比较包含不同的裁判会话组织方式，分数差异可能受评分流程影响。')

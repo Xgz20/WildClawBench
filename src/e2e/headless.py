@@ -169,6 +169,12 @@ def _result_row(item, state, work: Path):
         if file_sha256(score_file) != state['score_sha256'] or result['score_sha256'] != state['score_sha256']:
             raise E2EError('SCORING_RESULT_DRIFT')
         score = read_json(score_file)
+        if score['result']['valid'] and (work / 'context/handoff.json').is_file():
+            revision = read_json(work / 'context/handoff.json').get('scoring_revision')
+            if revision:
+                if read_json(score_file.parent / 'attempt-manifest.json')['source'].get('scoring_revision') != revision:
+                    raise E2EError('SCORING_REVISION_DRIFT')
+                common['scoring_release'] = revision['scoring_dataset']['id']
         return {**common, 'status': 'valid' if score['result']['valid'] else 'evaluation_error',
                 'score_path': str(inside(work, result['score_path'])), 'score_sha256': result['score_sha256'],
                 'attempt_root': str(inside(work, result['attempt_root'])), 'scoring_attempt_id': score['identity']['attempt_id'],
@@ -278,7 +284,8 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
                 registered = [row.get('context', {}).get('supplemental_verifier')
                               for row in BatchStore(batch).scoring_rows() if row['key'] == item['key']]
                 verifier = None if any(registered) else repo / 'tools/report/skills/general-e2e/collect-general-e2e'
-                context = export_scoring_context(batch, item['key'], work / 'context', verification_skill=verifier)
+                context = export_scoring_context(batch, item['key'], work / 'context', verification_skill=verifier,
+                                                 current_scoring=bool(config.get('score_skill_dir')))
             if (work / 'skills').exists():
                 remove_temporary_tree(work / 'skills')
             shutil.copytree(context['installed_skills'], work / 'skills', ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
