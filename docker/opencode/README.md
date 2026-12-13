@@ -35,8 +35,10 @@ bash docker/opencode/build.sh --version v0.0 --skip-save
 
 ## MaaS 模型上限
 
-`WILDCLAW_MAAS_MAX_TOKENS_ENABLED` 默认关闭。开启时，runner 为 OpenCode
-同时生成 `limit.context` 和 `limit.output`，不能只配置 output。
+`WILDCLAW_MAAS_MAX_TOKENS_ENABLED` 默认关闭。开启并解析出预算后，runner 为 OpenCode
+同时生成 `limit.context` 和 `limit.output`，并为本次进程设置同值的
+`OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX`。在 1.19.6 镜像中，单独配置
+`limit.output` 时，大于 32000 的预算仍可能按 32000 发出。
 
 - 输出上限保持现有规则：显式 `MAAS_MAX_TOKENS` 优先，否则读取模型目录的
   `max_output_tokens`；没有可用输出上限时不注入 `limit`。

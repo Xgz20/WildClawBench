@@ -93,6 +93,21 @@ class OpenCodeRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "OPENCODE_CONTEXT_WINDOW"):
                 agent._render_opencode_config("openrouter/spark-x2.6", redact_secrets=True)
 
+    def test_process_limit_follows_resolved_model_only_when_enabled(self) -> None:
+        agent = OpenCodeAgent(openrouter_api_key="test-key", openrouter_base_url="https://maas.example/v2")
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled), patch.dict("os.environ", {
+                "WILDCLAW_MAAS_MAX_TOKENS_ENABLED": str(enabled),
+                "OPENCODE_CONTEXT_WINDOW": "393216",
+                "MAAS_MAX_TOKENS": "131072",
+            }, clear=True):
+                config = agent._render_opencode_config("openrouter/spark-x2.6", redact_secrets=True)
+            command = agent._build_exec_command("openrouter/spark-x2.6", "/tmp/prompt.txt", config, "high")
+            if enabled:
+                self.assertIn("OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=131072 opencode run", command)
+            else:
+                self.assertNotIn("OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX", command)
+
     def test_disabled_limit_does_not_need_context_or_catalog(self) -> None:
         agent = OpenCodeAgent(
             openrouter_api_key="test-key",

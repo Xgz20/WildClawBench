@@ -574,12 +574,22 @@ class OpenCodeAgent(BaseAgent):
             if normalized_thinking
             else ""
         )
+        # OpenCode also caps requests at the process level (32K in 1.19.6).
+        # Use the resolved output from this invocation, including catalog limits.
+        providers = json.loads(config_content).get("provider", {})
+        models = providers.get(OPENCODE_PROVIDER_ID, {}).get("models", {})
+        output = models.get(self._bare_model(model), {}).get("limit", {}).get("output")
+        output_env = ""
+        if output is not None:
+            if type(output) is not int or output <= 0:
+                raise ValueError("OpenCode output limit must be a positive integer")
+            output_env = f"OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX={output} "
         # OPENCODE_CONFIG_CONTENT carries the inline JSON config (provider + perms).
         # `opencode run` reads the message from argv; we pass the prompt file body.
         return (
             f"export OPENCODE_CONFIG_CONTENT={shlex.quote(config_content)} && "
             "cd /tmp_workspace && "
-            f"opencode run \"$(cat {shlex.quote(prompt_path)})\" "
+            f"{output_env}opencode run \"$(cat {shlex.quote(prompt_path)})\" "
             f"--model {shlex.quote(model_arg)}{variant_arg} "
             "--format json --yolo --print-logs"
         )
