@@ -14,7 +14,7 @@ import time
 import uuid
 
 from src.dispatch_control import gate
-from .batch_sql import BatchSQL, mysql_transaction
+from .batch_sql import BatchSQL, StateDatabaseError, mysql_transaction
 from .common import E2EError, atomic_json, digest, inside, read_json, utc_now
 
 
@@ -22,6 +22,17 @@ CONTROLLER_LEASE_SECONDS = 120
 SQLITE_READ_TIMEOUT = 5
 SQLITE_WRITE_TIMEOUT = 5
 SQLITE_LOCK_ATTEMPTS = 6
+
+
+def _retry_transient_state(operation):
+    # Only reads and compare-and-apply writes may use this retry boundary.
+    for delay in (0.25, 1.0, None):
+        try:
+            return operation()
+        except StateDatabaseError as error:
+            if not error.transient or delay is None:
+                raise
+            time.sleep(delay)
 
 
 def is_sqlite_busy(error):
@@ -284,11 +295,14 @@ class BatchStore:
         return {**json.loads(row["data"]), "phase": row["phase"], "resource_held": bool(row["resource_held"])}
 
     def get(self, key: str) -> dict:
-        with self.read_transaction() as db:
-            row = db.one("executions", "`key`=?", (key,))
-            if row is None:
-                raise E2EError("EXECUTION_KEY_UNKNOWN")
-            return self._with_retention(self._row(row), self._retentions_by_attempt(db))
+        def read():
+            with self.read_transaction() as db:
+                row = db.one("executions", "`key`=?", (key,))
+                if row is None:
+                    raise E2EError("EXECUTION_KEY_UNKNOWN")
+                return self._with_retention(self._row(row), self._retentions_by_attempt(db))
+
+        return _retry_transient_state(read)
 
     def versions(self, key: str | None = None) -> list[dict]:
         """Return immutable attempts without changing the active execution set."""
@@ -475,30 +489,43 @@ class BatchStore:
         return attempts
 
     def update(self, key: str, phase: str, *, resource_held: bool | None = None, **fields) -> dict:
-        with self.transaction(execution_key=key) as db:
-            row = db.one("executions", "`key`=?", (key,))
-            if row is None:
-                raise E2EError("EXECUTION_KEY_UNKNOWN")
-            data = json.loads(row["data"])
-            held = row["resource_held"] if resource_held is None else int(resource_held)
-            details = fields
-            if "jobs" in fields:
-                previous = data.get("jobs", {})
-                changes = {name: {k: job[k] for k in ("job_id", "submission", "created_at") if k in job}
-                           for name, job in fields["jobs"].items() if job != previous.get(name)}
-                for name, change in changes.items():
-                    result = fields["jobs"][name].get("result")
-                    if result is not None:
-                        change["exit_code"] = result.get("exit_code")
-                details = {k: v for k, v in fields.items() if k != "jobs"}
-                details["job_changes"] = changes
-                if (not changes and previous == fields["jobs"] and len(fields) == 1
-                        and held == row["resource_held"] and phase == row["phase"]):
-                    return self._row(row)
-            data.update(fields, updated_at=utc_now())
-            db.update("executions", "phase=?,resource_held=?,data=?", "`key`=?", (phase, held, json.dumps(data), key))
-            db.insert("events", (utc_now(), phase, key, json.dumps(details)))
-            return {**data, "phase": phase, "resource_held": bool(held)}
+        original = applied = None
+
+        def write():
+            nonlocal original, applied
+            with self.transaction(execution_key=key) as db:
+                row = db.one("executions", "`key`=?", (key,))
+                if row is None:
+                    raise E2EError("EXECUTION_KEY_UNKNOWN")
+                current = (row["phase"], row["resource_held"], row["data"])
+                if applied is not None and current == applied:
+                    return self._row(row)  # A previous commit succeeded despite a lost acknowledgement.
+                if original is not None and original != current:
+                    raise StateDatabaseError("BATCH_STATE_CHANGED_DURING_UPDATE_RETRY")
+                original = current
+                data = json.loads(row["data"])
+                held = row["resource_held"] if resource_held is None else int(resource_held)
+                details = fields
+                if "jobs" in fields:
+                    previous = data.get("jobs", {})
+                    changes = {name: {k: job[k] for k in ("job_id", "submission", "created_at") if k in job}
+                               for name, job in fields["jobs"].items() if job != previous.get(name)}
+                    for name, change in changes.items():
+                        result = fields["jobs"][name].get("result")
+                        if result is not None:
+                            change["exit_code"] = result.get("exit_code")
+                    details = {k: v for k, v in fields.items() if k != "jobs"}
+                    details["job_changes"] = changes
+                    if (not changes and previous == fields["jobs"] and len(fields) == 1
+                            and held == row["resource_held"] and phase == row["phase"]):
+                        return self._row(row)
+                data.update(fields, updated_at=utc_now())
+                applied = (phase, held, json.dumps(data))
+                db.update("executions", "phase=?,resource_held=?,data=?", "`key`=?", (*applied, key))
+                db.insert("events", (utc_now(), phase, key, json.dumps(details)))
+                return {**data, "phase": phase, "resource_held": bool(held)}
+
+        return _retry_transient_state(write)
 
     def publish_ready(self, key: str, ready: dict):
         with self.transaction() as db:

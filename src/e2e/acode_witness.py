@@ -112,7 +112,7 @@ def arm(driver, row, encode, timeout):
     finally:
         tmp.unlink(missing_ok=True)
     # No signing key is written to the guest filesystem. The process observes
-    # only the bounded startup window and keeps its receipt outside the workspace.
+    # only the bounded task-run window and keeps its receipt outside the workspace.
     monitor = r"""
 $ErrorActionPreference='Stop'
 $source=[IO.File]::ReadAllBytes((Join-Path $env:WCB_WATCH_DIR 'acode_process.ps1'))
@@ -122,7 +122,7 @@ if ($checksum -ne $env:WCB_WATCH_SCRIPT_SHA) { exit 2 }
 Watch-OwnedAcode
 """
     encoded = base64.b64encode(monitor.encode("utf-16le")).decode()
-    seconds = max(1, min(600, int(timeout or 600)))
+    seconds = max(1, int(timeout or 600))
     launch = (f"$env:WCB_WATCH_DIR='{directory}';$env:WCB_WATCH_CLAIM='{claim}';"
               f"$env:WCB_WATCH_SCRIPT_SHA='{hashlib.sha256(PROBE.read_bytes()).hexdigest()}';"
               "$probe=Join-Path $env:WCB_WATCH_DIR 'acode_process.ps1';"
@@ -131,10 +131,14 @@ Watch-OwnedAcode
               f"$env:WCB_WATCH_KEY='{base64.b64encode(key).decode()}';$env:WCB_WATCH_SECONDS='{seconds}';"
               "$env:WCB_WATCH_TICKS=[datetime]::UtcNow.Ticks.ToString();"
               f"$p=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -NonInteractive -EncodedCommand {encoded}';"
-              "[Console]::Write($p.Id)")
+              f"$status=Join-Path $env:WCB_WATCH_DIR 'observer-{claim}.json';"
+              "$wait=[Diagnostics.Stopwatch]::StartNew();"
+              "while($wait.Elapsed.TotalSeconds -lt 5 -and !$p.HasExited){"
+              "if(Test-Path -LiteralPath $status -PathType Leaf){[Console]::Write('ready');return};"
+              "Start-Sleep -Milliseconds 100}")
     try:
         ack = driver.client.windows_execute(row["session_id"], encode(launch), timeout=20)
-        started = str(ack.get("output", "")).strip().isdigit()
+        started = str(ack.get("output", "")).strip() == "ready"
         observe(driver, row, "launch", "started" if started else "unconfirmed")
         return started
     except PlatformError as exc:

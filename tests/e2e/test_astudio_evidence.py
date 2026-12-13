@@ -191,7 +191,7 @@ def test_guest_receipt_survives_process_exit_and_rejects_cross_job_replay(tmp_pa
     primary = Mock()
     driver = SimpleNamespace(key="k", batch=tmp_path, staging=tmp_path / "staging", client=primary, store=Mock(), _phase=Mock())
     driver.store.get.side_effect = lambda k: json.loads(json.dumps(row))
-    primary.windows_execute.return_value = {"output": "123"}
+    primary.windows_execute.return_value = {"output": "ready"}
     assert acode_witness.arm(driver, row, powershell, 60)
     command = primary.windows_execute.call_args.args[1]
     assert len(command) < 8191  # AgentCube's Windows shell uses cmd.exe.
@@ -212,7 +212,7 @@ def test_guest_receipt_survives_process_exit_and_rejects_cross_job_replay(tmp_pa
         acode_witness.read(driver, row, primary, powershell)
     primary.windows_execute.return_value = {"output": "receipt:" + base64.b64encode(json.dumps(proof).encode()).decode()}
     row["jobs"]["task-run"]["job_id"] = "task-run-other"
-    primary.windows_execute.return_value = {"output": "123"}
+    primary.windows_execute.return_value = {"output": "ready"}
     assert acode_witness.arm(driver, row, powershell, 60)
     primary.windows_execute.return_value = {"output": "receipt:" + base64.b64encode(json.dumps(proof).encode()).decode()}
     with pytest.raises(E2EError, match="IDENTITY_MISMATCH"):
@@ -292,7 +292,7 @@ def test_acode_diagnostics_distinguish_multiple_processes_absent_receipt_and_tim
     client = Mock()
     driver = SimpleNamespace(batch=tmp_path, staging=tmp_path / "staging", client=client, key="k", store=Mock())
     driver.store.get.return_value = row
-    client.windows_execute.return_value = {"output": "123"}
+    client.windows_execute.return_value = {"output": "ready"}
     assert acode_witness.arm(driver, row, powershell, 60)
     counts = {"samples": 3, "candidates": 4, "app_servers": 2, "owned": 2, "max_owned": 2,
               "state": "searching", "command_line": "must not persist"}

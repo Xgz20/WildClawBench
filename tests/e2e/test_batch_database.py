@@ -119,3 +119,61 @@ def test_mysql_counter_lock_is_acquired_only_at_commit(tmp_path, monkeypatch):
         for phase in ("second", "third"):
             db.insert("events", ("time", phase, None, "{}"))
     assert [(r["sequence"], r["type"]) for r in store.events()] == [(1, "first"), (2, "second"), (3, "third")]
+
+
+@pytest.mark.parametrize("failure", ["before_commit", "lost_reply", "concurrent_change"])
+def test_state_retry_preserves_attempt_and_emits_one_event(tmp_path, monkeypatch, failure):
+    from contextlib import contextmanager
+
+    monkeypatch.delenv("WCB_E2E_STATE_BACKEND", raising=False)
+    store = create(tmp_path)
+    transaction = store.transaction
+    first = True
+
+    @contextmanager
+    def interrupted(**kwargs):
+        nonlocal first
+        if not first:
+            with transaction(**kwargs) as db:
+                yield db
+            return
+        first = False
+        with transaction(**kwargs) as db:
+            yield db
+            if failure == "before_commit":
+                raise StateDatabaseError("BATCH_MYSQL_ERROR_1205")
+        if failure == "concurrent_change":
+            store.update("1", "PENDING", attempt_id="replacement")
+        raise StateDatabaseError("BATCH_MYSQL_ERROR_2013")
+
+    monkeypatch.setattr(store, "transaction", interrupted)
+    if failure == "concurrent_change":
+        with pytest.raises(StateDatabaseError, match="CHANGED_DURING_UPDATE_RETRY"):
+            store.update("1", "PREPARING", session_id="initial-session")
+        assert store.get("1")["attempt_id"] == "replacement"
+        assert store.get("1")["phase"] == "PENDING"
+    else:
+        result = store.update("1", "PREPARING", session_id="initial-session")
+        assert result["session_id"] == store.get("1")["session_id"] == "initial-session"
+    assert [e["type"] for e in store.events()].count("PREPARING") == 1
+
+
+def test_read_reopens_snapshot_after_mysql_connection_loss(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    monkeypatch.delenv("WCB_E2E_STATE_BACKEND", raising=False)
+    store = create(tmp_path)
+    snapshot = store.read_transaction
+    attempts = []
+
+    @contextmanager
+    def disconnect_once():
+        attempts.append(True)
+        with snapshot() as db:
+            yield db
+            if len(attempts) == 1:
+                raise StateDatabaseError("BATCH_MYSQL_ERROR_2013")
+
+    monkeypatch.setattr(store, "read_transaction", disconnect_once)
+    assert store.get("1")["attempt_id"] == "exec-1"
+    assert len(attempts) == 2

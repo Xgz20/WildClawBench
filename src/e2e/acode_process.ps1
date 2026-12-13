@@ -4,12 +4,18 @@ function Get-OwnedAcodeProof {
     $app = Join-Path $env:LOCALAPPDATA 'Programs\AStudio\AStudio.exe'
     $bin = Join-Path $env:LOCALAPPDATA 'Programs\AStudio\resources\bin\acode-windows-x64.exe'
     $properties = @('ProcessId','ParentProcessId','CreationDate','ExecutablePath','CommandLine')
-    $candidates = Get-CimInstance Win32_Process -Filter "Name='acode-windows-x64.exe'" -Property $properties
-    $Stats.candidates=@($candidates | Where-Object { $_ }).Count
+    # Enumerating Win32_Process by Name walks the WMI process table. Most
+    # samples are empty; reserve keyed CIM reads for actual candidate PIDs.
+    $candidates = [Diagnostics.Process]::GetProcessesByName('acode-windows-x64')
+    $candidateIds = @(foreach ($process in $candidates) {
+        try { $process.Id } finally { $process.Dispose() }
+    })
+    $Stats.candidates=$candidateIds.Count
     $Stats.app_servers=0
     $Stats.owned=0
-    $owned = @(foreach ($candidate in $candidates) {
-        if ($candidate.ExecutablePath -ine $bin -or $candidate.CommandLine -notmatch '\bapp-server\b' -or
+    $owned = @(foreach ($candidateId in $candidateIds) {
+        $candidate = Get-CimInstance Win32_Process -Filter "ProcessId=$candidateId" -Property $properties
+        if (!$candidate -or $candidate.ExecutablePath -ine $bin -or $candidate.CommandLine -notmatch '\bapp-server\b' -or
             !$candidate.CreationDate -or $candidate.CreationDate.ToUniversalTime() -lt $Since) { continue }
         $Stats.app_servers++
         $child = $candidate
@@ -60,6 +66,6 @@ function Watch-OwnedAcode {
             $stats.observed_at=[datetime]::UtcNow.ToString('o')
             try { [IO.File]::WriteAllText($status,($stats | ConvertTo-Json -Compress)) } catch { }
         }
-        Start-Sleep -Seconds 2
+        Start-Sleep -Milliseconds 500
     }
 }
