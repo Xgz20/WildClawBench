@@ -13,9 +13,11 @@ import uuid
 
 from . import (
     DEFAULT_AGENTCUBE_TEMPLATE,
+    DEFAULT_ASTUDIO_EXECUTION_TEMPLATE,
     DEFAULT_CHATGPT_DESKTOP_TEMPLATE,
     DEFAULT_EXECUTION_CONCURRENCY,
     LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
+    default_execution_template,
 )
 from .artifacts import inventory, copy_stream_readonly, _protect, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
@@ -276,11 +278,13 @@ def _write_web(task: dict, destination: Path, repo: Path, web) -> dict:
             "requirements": {"env": "", "skills": "", "warmup": ""}}
 
 
-def normalize_template_binding(binding: object, harness=None) -> dict:
-    required = {"id", "namespace", "image_digest", "profile_id", "waa_revision"}
+def normalize_template_binding(binding: object, harness=None, *, managed=True) -> dict:
+    required = {"namespace", "image_digest", "profile_id", "waa_revision"}
+    if managed:
+        required.add("id")
     if (not isinstance(binding, dict)
             or not required <= set(binding) <= required | {"desktop_runtime"}
-            or type(binding["id"]) is not int or binding["id"] < 1
+            or (managed and (type(binding["id"]) is not int or binding["id"] < 1))
             or not isinstance(binding["image_digest"], str)
             or not re.fullmatch(r"sha256:[a-f0-9]{64}", binding["image_digest"])
             or not isinstance(binding["waa_revision"], str)
@@ -335,16 +339,21 @@ def normalize_plan(raw: dict) -> dict:
         raise E2EError("GENERAL_DATASET_REQUIRED")
     if not plan["units"]:
         raise E2EError("HARNESS_UNITS_REQUIRED")
+    external = os.environ.get("WCB_E2E_CAPABILITIES_FILE")
+    astudio_profiles = None
     units = []
     for raw_unit in plan["units"]:
         if not isinstance(raw_unit, dict):
             raise E2EError("HARNESS_UNIT_OBJECT_REQUIRED")
         if set(raw_unit) - {"unit_id", "harness", "backend", "model", "reasoning_effort", "template", "max_concurrency", "timeout_override", "max_mode", "workbuddy_full_access", "chatgpt_permission", "preprocessing", "prompt_directives", "template_binding", "custom_model"}:
             raise E2EError("HARNESS_UNIT_UNKNOWN_KEYS")
-        default_template = (
-            DEFAULT_CHATGPT_DESKTOP_TEMPLATE
-            if raw_unit.get("harness") == "chatgpt-desktop" else DEFAULT_AGENTCUBE_TEMPLATE
-        )
+        default_template = default_execution_template(raw_unit.get("harness"))
+        if external and raw_unit.get("harness") == "astronstudio" and "template_binding" not in raw_unit:
+            if astudio_profiles is None:
+                from .protocol import profiles
+                astudio_profiles = [p for p in profiles() if p["harness"] == "astronstudio" and p["enabled"]]
+            if astudio_profiles:
+                default_template = astudio_profiles[0]["template"]
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
                 "model": raw_unit.get("model"), "reasoning_effort": raw_unit.get("reasoning_effort"),
                 "template": raw_unit.get("template", default_template),
@@ -402,12 +411,22 @@ def normalize_plan(raw: dict) -> dict:
         if "template_binding" in raw_unit:
             unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"], unit["harness"])
         elif (
-            unit["template"] == DEFAULT_AGENTCUBE_TEMPLATE
+            unit["template"] in (DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_ASTUDIO_EXECUTION_TEMPLATE)
             and unit["harness"] != "chatgpt-desktop"
-            and not os.environ.get("WCB_E2E_CAPABILITIES_FILE")
+            and not external
         ):
             from .controller_catalog import builtin_execution_binding
-            unit["template_binding"] = builtin_execution_binding(unit["harness"])
+            unit["template_binding"] = builtin_execution_binding(unit["harness"], unit["template"])
+        elif astudio_profiles and unit["harness"] == "astronstudio":
+            # Freeze only complete external publications. Never mix their runtime with a built-in image.
+            matches = [p for p in astudio_profiles if p["template"] == unit["template"]]
+            if len(matches) == 1 and all(matches[0].get(k) for k in (
+                    "template_namespace", "controller_revision", "image_digest")):
+                from .controller_catalog import execution_profile_binding
+                binding = execution_profile_binding(matches[0])
+                if "custom_model" in raw_unit and not custom_models.supported(matches[0]):
+                    raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
+                unit["template_binding"] = normalize_template_binding(binding, unit["harness"], managed=False)
         if "custom_model" in raw_unit:
             unit["custom_model"] = custom_models.normalize(raw_unit["custom_model"], unit)
             unit["reasoning_effort"] = custom_models.reasoning_effort(unit)

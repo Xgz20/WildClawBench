@@ -2,6 +2,154 @@
   "schema": "wildclawbench.e2e-capabilities/v1",
   "profiles": [
     {
+      "id": "astudio-winarena-pc-20261213-astudio-exec-a",
+      "harness": "astronstudio",
+      "display_name": "AStudio",
+      "backend": "agentcube",
+      "enabled": true,
+      "template": "winarena-pc-20261213-astudio-exec-a",
+      "template_namespace": "agentcube-windows",
+      "image_digest": "sha256:571ff5ebc7ddf7922ba17966f2599f76d8289aecc860aed89d4cb017044f1244",
+      "controller_revision": "891c096ebbf0429295ff360484d9423517046d78",
+      "client_version": "3.7.1.255",
+      "model_catalog_source": "windows-agent-arena-builtin",
+      "scenarios": [
+        "general",
+        "web"
+      ],
+      "models": [
+        {
+          "id": "auto",
+          "kind": "builtin",
+          "display_name": "Auto",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.5",
+          "kind": "builtin",
+          "display_name": "Spark-X2.5",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "glm-5.2",
+          "kind": "builtin",
+          "display_name": "GLM-5.2",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "kind": "builtin",
+          "display_name": "DeepSeek-V4-Pro",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "kind": "builtin",
+          "display_name": "DeepSeek-V4-Flash",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.6",
+          "kind": "builtin",
+          "display_name": "Spark-X2.6",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.6-lite",
+          "kind": "builtin",
+          "display_name": "Spark-X2.6-Lite",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "spark-x2.6-preview",
+          "kind": "builtin",
+          "display_name": "Spark-X2.6-Preview",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "glm-5.3",
+          "kind": "builtin",
+          "display_name": "GLM-5.3",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "glm-5.3-flash",
+          "kind": "builtin",
+          "display_name": "GLM-5.3-Flash",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "kind": "builtin",
+          "display_name": "DeepSeek-V4.1-Flash",
+          "reasoning_efforts": [
+            "none",
+            "high",
+            "max"
+          ]
+        }
+      ],
+      "default_model": "auto",
+      "reasoning_efforts": [
+        "none",
+        "high",
+        "max"
+      ],
+      "default_permission": "full access",
+      "max_mode_supported": false,
+      "custom_models_supported": true,
+      "allow_unlisted_builtin_models": true,
+      "desktop_runtime": {
+        "custom_model_reasoning_efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      }
+    },
+    {
       "id": "astudio-winarena-pc-20261211-d",
       "models": [
         {

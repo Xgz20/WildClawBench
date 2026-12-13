@@ -11,7 +11,7 @@
 
 模型选项来自模板控制器的原生菜单契约。账号订阅、积分及实际菜单可用性在运行中核验；不会把不可用选项回退为其它模型。
 
-AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的执行默认均为 `agentcube-windows/winarena-pc-20261211-d`。该模板登记在 `http://cyxh-agent-prod.maas.private`。AStudio 评分模板通过平台的「评分默认」独立发布。已有批次和评分组继续使用各自冻结的模板。
+WorkBuddy、QwenWork 和 DoubaoWork 的框架执行默认均为 `agentcube-windows/winarena-pc-20261211-d`。AStudio 使用[独立的执行默认模板](agentcube-builtin-harnesses.md#客户端适配)。这些模板登记在 `http://cyxh-agent-prod.maas.private`。AStudio 评分模板通过平台的「评分默认」独立发布。已有批次和评分组继续使用各自冻结的模板。
 
 该模板的 WorkBuddy 5.12.2 使用「日常办公」编辑器和客户端默认会话设置。AStudio 3.7.1 使用模板登录态。应用新 AStudio 模板时，确认执行和评分连接配置没有保留旧版本的安装覆盖。
 

@@ -3,10 +3,13 @@ import json
 from unittest.mock import patch
 from src.e2e import (
     DEFAULT_AGENTCUBE_TEMPLATE,
+    DEFAULT_ASTUDIO_EXECUTION_TEMPLATE,
     DEFAULT_CHATGPT_DESKTOP_TEMPLATE,
     LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
 )
-from src.e2e.controller_catalog import builtin_catalog, chatgpt_desktop_profile, default_profiles
+from src.e2e.controller_catalog import (
+    builtin_catalog, chatgpt_desktop_profile, default_profiles, profiles_from_catalog,
+)
 from src.e2e.environment import runtime_status
 from src.e2e.preparation import normalize_plan
 
@@ -18,7 +21,18 @@ def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connecti
     assert {p["harness"] for p in profiles if p["template"] == DEFAULT_AGENTCUBE_TEMPLATE} == {
         "astronstudio", "workbuddy", "qwenwork", "doubaowork",
     }
-    for harness in ("astronstudio", "workbuddy", "qwenwork", "doubaowork"):
+    assert len({row["id"] for row in profiles}) == len(profiles)
+    dedicated = [row for row in profiles if row["template"] == DEFAULT_ASTUDIO_EXECUTION_TEMPLATE]
+    assert [row["harness"] for row in dedicated] == ["astronstudio"]
+    shared = next(p for p in profiles if p["template"] == DEFAULT_AGENTCUBE_TEMPLATE and p["harness"] == "astronstudio")
+    for key in ("models", "scenarios", "reasoning_efforts", "desktop_runtime", "default_model"):
+        assert dedicated[0][key] == shared[key]
+    assert dedicated[0]["custom_models_supported"] and dedicated[0]["allow_unlisted_builtin_models"]
+    assert dedicated[0]["scenarios"] == ["general", "web"]
+    assert len(dedicated[0]["models"]) == 11
+    assert next(p for p in profiles if p["harness"] == "astronstudio") == dedicated[0]
+    assert any(p["template"] == LEGACY_DEFAULT_AGENTCUBE_TEMPLATE for p in profiles if p["harness"] == "astronstudio")
+    for harness in ("workbuddy", "qwenwork", "doubaowork"):
         candidates = [profile for profile in profiles if profile["harness"] == harness]
         assert candidates[0]["template"] == "winarena-pc-20261211-d"
         assert candidates[0]["controller_revision"] == "1e10366714047c2623cbe42e39568982862d3f95"
@@ -52,16 +66,27 @@ def test_execution_plan_defaults_pin_new_template_and_keep_explicit_legacy_bindi
     source = {
         "selection": {"scenario": "general", "library_dataset": "general-regression"},
         "units": [
-            {"harness": "astronstudio", "model": "auto"},
+            {"harness": "astronstudio", "model": "spark-x2.6"},
             {"harness": "workbuddy", "model": "GLM-5.3"},
             {"harness": "qwenwork", "model": "高级"},
             {"harness": "doubaowork", "model": "自动"},
+            {"harness": "astronstudio", "model": "auto", "template": DEFAULT_AGENTCUBE_TEMPLATE},
             {"harness": "workbuddy", "model": "GLM-5.3", "template": LEGACY_DEFAULT_AGENTCUBE_TEMPLATE},
             {"harness": "workbuddy", "model": "GLM-5.3", "template": "winarena-pc-20261210-a"},
         ],
     }
-    *defaults, legacy, previous = normalize_plan(source)["units"]
-    for unit in defaults:
+    *defaults, shared_astudio, legacy, previous = normalize_plan(source)["units"]
+    astudio = defaults[0]
+    assert astudio["template"] == "winarena-pc-20261213-astudio-exec-a"
+    assert astudio["template_binding"] == {
+        "namespace": "agentcube-windows",
+        "profile_id": "astudio-winarena-pc-20261213-astudio-exec-a",
+        "image_digest": "sha256:571ff5ebc7ddf7922ba17966f2599f76d8289aecc860aed89d4cb017044f1244",
+        "waa_revision": "891c096ebbf0429295ff360484d9423517046d78",
+        "desktop_runtime": {"custom_model_reasoning_efforts": ["low", "medium", "high", "xhigh", "max"]},
+    }
+    assert shared_astudio["template_binding"]["profile_id"] == "astudio-winarena-pc-20261211-d"
+    for unit in [*defaults[1:], shared_astudio]:
         assert unit["template"] == "winarena-pc-20261211-d"
         assert unit["template_binding"]["namespace"] == "agentcube-windows"
         assert unit["template_binding"]["image_digest"] == (
@@ -82,6 +107,34 @@ def test_default_chatgpt_profile_is_independent_of_the_shared_template():
     assert desktop["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE
     desktop["models"].clear()
     assert next(row for row in default_profiles() if row["harness"] == "chatgpt-desktop")["models"]
+
+
+def test_published_defaults_keep_the_dedicated_template_exclusive_to_astudio():
+    catalog = builtin_catalog()
+    published = profiles_from_catalog(catalog)
+    assert [(row["harness"], row["template"]) for row in published] == [
+        ("astronstudio", DEFAULT_ASTUDIO_EXECUTION_TEMPLATE),
+        ("workbuddy", DEFAULT_AGENTCUBE_TEMPLATE),
+    ]
+    assert profiles_from_catalog(catalog, DEFAULT_ASTUDIO_EXECUTION_TEMPLATE) == [published[0]]
+    assert next(p for p in default_profiles(DEFAULT_AGENTCUBE_TEMPLATE)
+                if p["harness"] == "astronstudio")["template"] == DEFAULT_AGENTCUBE_TEMPLATE
+
+
+def test_external_astudio_profile_takes_priority_without_injecting_a_builtin_binding(tmp_path, monkeypatch):
+    external = tmp_path / "profiles.json"
+    previous = next(p for p in default_profiles(DEFAULT_AGENTCUBE_TEMPLATE) if p["harness"] == "astronstudio")
+    external.write_text(json.dumps({"profiles": [previous]}))
+    monkeypatch.setenv("WCB_E2E_CAPABILITIES_FILE", str(external))
+    raw = {"selection": {"scenario": "web"}, "units": [{"harness": "astronstudio", "model": "auto"}]}
+    unit = normalize_plan(raw)["units"][0]
+    assert unit["template"] == previous["template"]
+    assert unit["template_binding"]["profile_id"] == previous["id"]
+    assert unit["template_binding"]["image_digest"] == previous["image_digest"]
+    del previous["image_digest"]
+    external.write_text(json.dumps({"profiles": [previous]}))
+    unit = normalize_plan(raw)["units"][0]
+    assert "template_binding" not in unit
 
 
 def test_describe_publishes_default_chatgpt_and_preserves_explicit_file_replacement(tmp_path, monkeypatch):

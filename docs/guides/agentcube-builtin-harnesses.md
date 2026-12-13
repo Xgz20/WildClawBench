@@ -12,7 +12,9 @@ Windows 执行和桌面评分共用控制器探测。每次新派发先读取该
 
 执行产品与内置模型候选来自 WindowsAgentArena 控制层。更新默认候选后可用 `tools/e2e-build/publish_controller_capabilities.py --controller-root /path/to/WindowsAgentArena --output /new/path/capabilities.json --template <template>` 发布新的只含非敏感元数据的能力文件，再配置 `WCB_E2E_CAPABILITIES_FILE`；输出文件已存在时拒绝覆盖。
 
-AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的默认执行模板是 `agentcube-windows/winarena-pc-20261211-d`。能力清单记录控制器提交与镜像摘要。ChatGPT 使用独立模板。AStudio 和 WorkBuddy 允许透传其他产品内置模型标识并在实际菜单与原生轨迹中验证。ChatGPT 按快照列出的模型校验。
+框架按被测客户端选择执行模板。AStudio 默认使用 `agentcube-windows/winarena-pc-20261213-astudio-exec-a`，WorkBuddy、QwenWork 和 DoubaoWork 继续使用 `agentcube-windows/winarena-pc-20261211-d`。ChatGPT 使用独立模板。显式选择旧模板时按客户端和模板名匹配原能力清单，保留对应的控制器提交、镜像摘要与运行参数。评分默认模板独立配置。
+
+AStudio 专用模板沿用原执行模板的通用和 Web 能力。11 个内置候选含 Auto，推理档为 `none`、`high`、`max`。独立执行时，AStudio 和 WorkBuddy 可传入菜单中的其他内置模型标识。平台托管模板以管理员发布的模型列表为准。执行时仍需核对菜单和原生轨迹。第三方模型由平台模型管理提供，AStudio 使用 OpenAI Responses 协议，支持配置 `low`、`medium`、`high`、`xhigh`、`max`。发布候选与实机验收分开记录。该专用模板在云端已验证 Spark-X2.6 High，第三方模型的菜单选择曾失败，需核对实际运行回执。
 
 WorkBuddy 单元使用 `max_mode: true|false`，与 AStudio `reasoning_effort: none|high|max` 分开；框架先检查已部署控制层的请求字段，再下发开关。WorkBuddy 复用模板登录，AStudio 的运行时与登录注入只作用于 AStudio 驱动。
 
@@ -74,7 +76,7 @@ AStudio 的 11 个模型、WorkBuddy 的 20 个模型和 ChatGPT 的 10 个模�
 | `controller_revision` | 模板对应的 WindowsAgentArena 源码修订，ChatGPT 评分会与平台模板绑定核对 |
 | `enabled` | 是否发布该 profile，执行器还会检查对应驱动是否已注册 |
 
-示例的 AStudio、WorkBuddy 部分来自框架当前默认快照。ChatGPT 部分由模板台账
+示例的 AStudio、WorkBuddy 部分展示共享模板的配置格式。ChatGPT 部分由模板台账
 `winarena-pc-20261122-193046-chatgpt-pro-37fa332a-v5` 对应的 WindowsAgentArena
 `37fa332a3a2c360406e7b830c5b0036582346ed7` 的客户端驱动生成，并明确发布
 `subscription` 评分及 `general`、`web` 场景。该台账记录了 Pro 订阅模板的 Web 评分与截图验收。
@@ -89,9 +91,11 @@ ChatGPT 执行使用网关地址和 `WCB_CHATGPT_API_KEY`。`chatgpt_scoring_aut
 WCB_E2E_CAPABILITIES_FILE=/etc/wcb/e2e-capabilities.json
 ```
 
-由 CICD 将该文件以相同绝对路径挂载到后端容器。通过执行器只读 `describe` 命令验证
-返回的 `profiles` 包含所需客户端。平台还会根据“镜像与模板”中启用的默认模板绑定
-补充实际模板信息，ChatGPT 的评分默认模板需要与能力文件中的模板和修订一致。
+由 CICD 将该文件以相同绝对路径挂载到后端容器。通过执行器只读 `describe` 命令验证返回的 `profiles` 包含所需客户端。
+
+### 在已有部署切换默认执行模板
+
+平台优先使用数据库中该客户端已启用的执行默认绑定。升级框架或重启服务会保留管理员选择。管理员在「镜像与模板」同步模板台账，预览目标执行模板的客户端、镜像、模型和场景，再登记并勾选 AStudio 执行默认。若此前已保存过该模板的能力快照，需核对并重新发布最新能力。独立 OpenAPI 使用单独的模板快照和数据库，需另行同步。保留旧模板身份及评分绑定，避免影响冻结批次。
 
 修改或新增能力时可以使用现有发布工具，控制器路径应对应目标沙箱镜像的源码修订。
 
@@ -105,7 +109,7 @@ python3 tools/e2e-build/publish_controller_capabilities.py \
   --output /absolute/path/to/new-e2e-capabilities.json
 ```
 
-发布工具会生成三个客户端的完整 `profiles`。当前工具不自动写入
+上例使用共享模板，发布工具会生成三个客户端的完整 `profiles`。省略 `--template` 时，AStudio、WorkBuddy 分别采用各自的内置执行快照。显式传入 AStudio 专用模板时仅发布对应的 AStudio 配置。当前工具不自动写入
 `desktop_scoring_scenarios`，需要在所生成的 ChatGPT profile 中依据验收结果设置该字段。
 ChatGPT 的 Web 评分要求 `scenarios` 和 `desktop_scoring_scenarios` 都包含 `web`。
 
