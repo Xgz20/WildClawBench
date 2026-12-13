@@ -177,12 +177,12 @@ _ASTUDIO_BACKGROUND_METADATA_PROMPT = (
     "Return only the final JSON value required by the provided output schema."
 )
 _ASTUDIO_TITLE_EVENTS = {
-    "task_started", "user_message", "agent_reasoning", "agent_message", "token_count", "task_complete",
+    "task_started", "user_message", "agent_reasoning", "agent_message", "token_count", "task_complete", "turn_aborted",
 }
 _ASTUDIO_TITLE_JSON_FENCE = re.compile(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", re.IGNORECASE | re.DOTALL)
 
 
-def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
+def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool = False) -> dict | None:
     """Identify the closed, tool-free AStudio title turn from checked native records."""
     records = {}
     messages = {"developer": [], "user": [], "assistant": []}
@@ -218,7 +218,10 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
         start_line, start = records["task_started"]
         context_line, context = records["turn_context"]
         user_line, user = records["user_message"]
-        terminal_line, terminal = records["task_complete"]
+        aborted = "turn_aborted" in records
+        if interrupted_only and not aborted:
+            return None
+        terminal_line, terminal = records["turn_aborted" if aborted else "task_complete"]
         (developer_line, developer), = messages["developer"]
         session_id, turn_id = header.get("id"), context.get("turn_id")
         message = user.get("message")
@@ -236,6 +239,18 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
             or not any(developer_line < line < user_line and content == [message] for line, content in messages["user"])
         ):
             return None
+        if aborted:
+            # This is a metadata-only interruption, never evidence of a completed main turn.
+            if ("task_complete" in records or "agent_message" in records or messages["assistant"]
+                    or terminal.get("reason") != "interrupted" or terminal.get("last_agent_message") is not None
+                    or number != terminal_line):
+                return None
+            followups = [parts for line, parts in messages["user"] if line > user_line]
+            if (len(followups) != 1 or len(followups[0]) != 1
+                    or not followups[0][0].startswith("<turn_aborted>\n")
+                    or not followups[0][0].endswith("\n</turn_aborted>")):
+                return None
+            return {"session_id": session_id, "turn_id": turn_id}
         # AStudio can finish the metadata turn without producing a title.
         # Both representations must be absent and the terminal explicitly null.
         if "agent_message" not in records and not messages["assistant"] and terminal["last_agent_message"] is None:

@@ -7,14 +7,6 @@ from pathlib import Path
 import sqlite3
 
 
-def requires_final_answer(task: dict) -> bool:
-    evidence = task.get("judge_evidence") or {}
-    return any(
-        isinstance(item, dict) and item.get("role") == "evaluator_extracted_candidate_final"
-        for item in evidence.get("required") or []
-    )
-
-
 def last_step(log: Path) -> dict | None:
     """Read the last step of the CLI stream, never a tool's nested output."""
     if log.is_symlink() or not log.is_file():

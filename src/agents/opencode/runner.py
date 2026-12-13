@@ -13,13 +13,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from src.agents.base import AgentExecution, AgentTaskSpec, BaseAgent
+from src.agents.base import AgentExecution, AgentTaskSpec, BaseAgent, requires_final_answer
 from src.agents.opencode.backend import (
     OPENCODE_PROMPT_PATH,
     load_skill_documents,
     prepare_opencode_prompt,
 )
-from src.agents.opencode.transcript import bind_final, last_step, requires_final_answer
+from src.agents.opencode.transcript import bind_final, last_step
 from src.utils.docker_utils import container_resource_args, run_warmup, setup_skills, snapshot_workspace_state
 from src.utils.endpoint_utils import normalize_openrouter_base_url_for_openclaw
 from src.utils.model_limits import resolve_opencode_model_limits

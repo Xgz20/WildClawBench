@@ -91,18 +91,57 @@ def freeze_input(container, output, task, transcript):
     })
 
 
-def _opencode_scoring_transcript(source, output, rows):
-    from .agents.opencode.runner import OpenCodeAgent
-    from .agents.opencode.transcript import bind_final, last_step, requires_final_answer
+def _codex_final(source, rows):
+    """Reproduce the entire frozen projection and verify its final public message."""
+    from .agents.codex.runner import CodexAgent
 
-    original = source / 'transcript.jsonl'
-    if not requires_final_answer(read_json(source / 'task.json')):
-        return original
-    last = rows[-1].get('message') if rows else None
-    if not isinstance(last, dict):
-        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
-    if last.get('role') == 'assistant' and last.get('channel') == 'final' and last.get('end_turn') is True:
-        return original
+    native = source.parent / 'chat.jsonl'
+    error = 'CLI_CODEX_FINAL_UNVERIFIED'
+    if native.is_symlink() or not native.is_file():
+        raise ValueError(error)
+    raw = native.read_bytes()
+    try:
+        events = [json.loads(line) for line in raw.decode('utf-8-sig').split('\n') if line.strip()]
+        if not all(isinstance(e, dict) and isinstance(e.get('payload'), dict) for e in events):
+            raise ValueError(error)
+        header, = [e['payload'] for e in events if e.get('type') == 'session_meta']
+        markers = [e['payload'] for e in events if e.get('type') == 'event_msg'
+                   and e['payload'].get('type') in {'task_started', 'task_complete', 'turn_aborted', 'error'}]
+        start, end = markers
+        turn = start.get('turn_id')
+        answer = end.get('last_agent_message')
+        # Only token accounting may intervene between the response and its receipt.
+        items = [e for e in events[:-1] if e.get('type') != 'token_usage_record'
+                 and not (e.get('type') == 'event_msg' and e['payload'].get('type') == 'token_count')]
+        item = items[-1]['payload']
+        block, = item.get('content', [])
+        if (not header.get('id') or header.get('session_id', header['id']) != header['id']
+                or not turn or start.get('type') != 'task_started'
+                or not any(e['payload'] is start for e in items[:-1])
+                or any(e['payload'].get('turn_id') != turn for e in events if e.get('type') == 'turn_context')
+                or end.get('type') != 'task_complete' or end.get('turn_id') != turn
+                or events[-1]['payload'] is not end or not isinstance(answer, str) or not answer.strip()
+                or items[-1].get('type') != 'response_item' or item.get('type') != 'message'
+                or item.get('role') != 'assistant' or item.get('status') != 'completed'
+                or item.get('phase') not in (None, 'final_answer') or item.get('channel') not in (None, 'final')
+                or block.get('type') != 'output_text' or block.get('text') != answer):
+            raise ValueError(error)
+        converter = object.__new__(CodexAgent)
+        projected = [row for event in events for row in converter._codex_entry_to_openclaw(event)]
+    except (ValueError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError(error) from exc
+    sha = hashlib.sha256(raw).hexdigest()
+    if (projected != rows or file_sha256(native) != sha or rows[-1].get('message') != {
+            'role': 'assistant', 'content': [{'type': 'text', 'text': answer}]}):
+        raise ValueError(error)
+    return {'schema': 'wildclawbench.cli-codex-final-replay/v1', 'native_sha256': sha,
+            'session_id': header['id'], 'turn_id': turn, 'answer_sha256': hashlib.sha256(answer.encode()).hexdigest()}
+
+
+def _opencode_final(source, rows):
+    from .agents.opencode.runner import OpenCodeAgent
+    from .agents.opencode.transcript import bind_final, last_step
+
     run = source.parent
     native = run / 'opencode_data/opencode.db'
     wal = native.with_name('opencode.db-wal')
@@ -130,20 +169,13 @@ def _opencode_scoring_transcript(source, output, rows):
     if not verified or any(file_sha256(path) != hashes[path.name] for path in paths):
         raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
     # Accept the old projection only when it differs by the two lost flags.
-    expected = {**last, 'channel': 'final', 'end_turn': True}
-    if (rows[:-1] != qualified[:-1] or {**rows[-1], 'message': expected} != qualified[-1]
-            or 'channel' in last or 'end_turn' in last):
+    if rows != qualified:
         raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
-    transcript = output / 'rule-transcript.jsonl'
-    transcript.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified), encoding='utf-8')
-    atomic_json(output / 'rule-transcript-replay.json', {
+    return {
         'schema': 'wildclawbench.cli-opencode-final-replay/v1',
         'native_sha256': hashes, 'session_id': step['session'], 'message_id': step['message'],
         'text_id': step['text']['id'], 'step_finish_id': step['finish_id'], 'finish': step['finish'],
-        'frozen_transcript_sha256': file_sha256(original),
-        'derived_transcript_sha256': file_sha256(transcript),
-    })
-    return transcript
+    }
 
 
 def scoring_transcript(source, output, rows):
@@ -158,9 +190,22 @@ def scoring_transcript(source, output, rows):
         return original
     if not isinstance(execution, dict):
         return original
-    if (execution.get('harness') == 'opencode' and execution.get('status') == 'finished'
+    harness = execution.get('harness')
+    if (harness in ('codex', 'opencode') and execution.get('status') == 'finished'
             and execution.get('exit_code') == 0 and not execution.get('timed_out') and not execution.get('error')):
-        return _opencode_scoring_transcript(source, output, rows)
+        from .agents.base import requires_final_answer
+        if not requires_final_answer(read_json(source / 'task.json')):
+            return original
+        last = rows[-1].get('message') if rows else None
+        if not isinstance(last, dict):
+            raise ValueError(f'CLI_{harness.upper()}_FINAL_UNVERIFIED')
+        if last.get('role') == 'assistant' and last.get('channel') == 'final' and last.get('end_turn') is True:
+            return original
+        if 'channel' in last or 'end_turn' in last:
+            raise ValueError(f'CLI_{harness.upper()}_FINAL_UNVERIFIED')
+        qualified = [*rows[:-1], {**rows[-1], 'message': {**last, 'channel': 'final', 'end_turn': True}}]
+        receipt = _codex_final(source, rows) if harness == 'codex' else _opencode_final(source, qualified)
+        return _write_replay(original, output, qualified, receipt)
     if (execution.get('harness') != 'claudecode' or native.parent.is_symlink()
             or native.is_symlink() or not native.is_file()):
         return original
@@ -179,12 +224,17 @@ def scoring_transcript(source, output, rows):
     qualified = replay_frozen_final(native, rows)
     if qualified is None or file_sha256(native) != native_sha:
         return original
+    return _write_replay(original, output, qualified, {
+        'schema': 'wildclawbench.cli-claudecode-final-replay/v1', 'native_sha256': native_sha,
+    })
+
+
+def _write_replay(original, output, qualified, receipt):
     transcript = output / 'rule-transcript.jsonl'
     transcript.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified), encoding='utf-8')
     atomic_json(output / 'rule-transcript-replay.json', {
-        'schema': 'wildclawbench.cli-claudecode-final-replay/v1',
+        **receipt,
         'frozen_transcript_sha256': file_sha256(original),
-        'native_sha256': native_sha,
         'derived_transcript_sha256': file_sha256(transcript),
     })
     return transcript

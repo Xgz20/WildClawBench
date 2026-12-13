@@ -54,6 +54,15 @@ def empty_title_rows():
     return rows
 
 
+def interrupted_title_rows():
+    rows = empty_title_rows()[:-1]
+    rows.append({"type": "response_item", "payload": {"type": "message", "role": "user",
+                 "content": [{"type": "input_text", "text": "<turn_aborted>\nInterrupted\n</turn_aborted>"}]}})
+    rows.append({"type": "event_msg", "payload": {"type": "turn_aborted", "reason": "interrupted",
+                                                  "turn_id": "title-turn"}})
+    return rows
+
+
 class BackendTests(unittest.TestCase):
     def test_astudio_template_execution_and_scoring_bootstrap_use_separate_paths(self):
         config = AgentCubeConfig(astudio_runtime={"version": "3.6.3", "sync_clock": False})
@@ -257,6 +266,7 @@ class BackendTests(unittest.TestCase):
 
     def test_background_title_rollout_defaults_to_astudio(self):
         title = rollout_bytes(title_rollout_rows())
+        aborted = rollout_bytes(interrupted_title_rows())
         fenced_title = rollout_bytes(title_rollout_rows('```json\n{"title":"Example"}\n```'))
         flag = "WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS"
         for driver_type, setting, raw, accepted in (
@@ -266,6 +276,8 @@ class BackendTests(unittest.TestCase):
             (AStudioSandboxDriver, "1", title, True),
             (ScoringDriver, None, title, True),
             (ScoringDriver, None, rollout_bytes(empty_title_rows()), True),
+            (ScoringDriver, None, aborted, True),
+            (ScoringDriver, "0", aborted, False),
             (ScoringDriver, "0", title, False),
             (AStudioSandboxDriver, None, b'{"type":"unrelated"}\n', False),
             (ScoringDriver, None, b'{"type":"unrelated"}\n', False),
@@ -293,8 +305,8 @@ class BackendTests(unittest.TestCase):
                 driver.client.windows_download.side_effect = lambda sid, path: inputs[path]
                 primary = {"session": {"session_id": "main-session", "turn_id": "main-turn"},
                            "events": [{"type": "assistant_message"}]}
-                with patch("src.e2e.backend.normalize_rollout",
-                           side_effect=[primary, E2EError("NATIVE_PROMPT_MISMATCH")]):
+                error = "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS" if raw == aborted else "NATIVE_PROMPT_MISMATCH"
+                with patch("src.e2e.backend.normalize_rollout", side_effect=[primary, E2EError(error)]):
                     if not accepted:
                         with self.assertRaisesRegex(E2EError, "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"):
                             driver._bound_native("sid", {}, {}, {}, "prompt", "before-cleanup")
@@ -307,6 +319,26 @@ class BackendTests(unittest.TestCase):
                     "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
                 }])
                 self.assertEqual(native.with_name("rollout-title.jsonl").read_bytes(), raw)
+
+    def test_interrupted_title_requires_bound_turn_and_only_metadata(self):
+        for change in ("new-user", "wrong-turn", "tool", "both", "main", "reply", "no-marker"):
+            rows = interrupted_title_rows()
+            if change == "new-user":
+                rows[-2]["payload"]["content"][0]["text"] = "An unrelated user request"
+            elif change == "wrong-turn":
+                rows[-1]["payload"]["turn_id"] = "other"
+            elif change == "tool":
+                rows.insert(-1, {"type": "response_item", "payload": {"type": "function_call"}})
+            elif change == "both":
+                rows.insert(-1, empty_title_rows()[-1])
+            elif change == "main":
+                rows[2]["payload"]["content"][0]["text"] = "Original scoring instructions"
+            elif change == "reply":
+                rows.insert(-1, title_rollout_rows()[-2])
+            else:
+                del rows[-2]
+            with self.subTest(change=change):
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
 
     def test_background_title_signature_rejects_tool_use_and_ambiguous_turns(self):
         original = title_rollout_rows()

@@ -7,7 +7,8 @@ from unittest.mock import patch
 import pytest
 
 from src.agents.codex.runner import CodexAgent, OPENCLAW_TRANSCRIPT_PATH, CODEX_SESSIONS_DIR
-from src.cli_scoring import freeze_input, score, input_inventory, workspace_inventory
+from src.cli_scoring import freeze_input, score, input_inventory, workspace_inventory, scoring_transcript
+from src.cli_case_session import _trace_events
 from src.cli_scoring_inputs import read_scoring_transcript, recover_codex_input
 from src.e2e.common import atomic_json, file_sha256
 
@@ -21,6 +22,58 @@ def native_events(prompt='task prompt', model='candidate'):
         {'type': 'response_item', 'payload': {'type': 'function_call_output', 'call_id': 'call-one', 'output': 'source text'}},
         {'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'The delivered final answer.'}]}},
     ]
+
+
+@pytest.mark.parametrize('fault', [None, 'abort', 'receipt', 'foreign', 'tool', 'drift', 'draft', 'extra', 'no-native'])
+def test_codex_public_final_requires_native_turn_and_exact_projection(tmp_path, fault):
+    source = tmp_path / 'scoring-input'
+    output = tmp_path / 'score'
+    source.mkdir()
+    output.mkdir()
+    atomic_json(source / 'task.json', {
+        'judge_evidence': {'required': [{'role': 'evaluator_extracted_candidate_final'}]}})
+    atomic_json(tmp_path / 'execution_status.json', {'harness': 'codex', 'status': 'finished', 'exit_code': 0})
+    events = native_events()
+    events[1]['payload']['turn_id'] = 'turn'
+    events.insert(1, {'type': 'event_msg', 'payload': {'type': 'task_started', 'turn_id': 'turn'}})
+    events[-1]['payload']['status'] = 'completed'
+    events[-1]['payload']['content'][0]['annotations'] = []
+    if fault == 'draft':
+        events[-1]['payload']['phase'] = 'commentary'
+    if fault == 'tool':
+        events.append(events[4])
+    events.append({'type': 'event_msg', 'payload': {'type': 'token_count'}})
+    events.append({'type': 'event_msg', 'payload': {
+        'type': 'turn_aborted' if fault == 'abort' else 'task_complete',
+        'turn_id': 'other' if fault == 'foreign' else 'turn',
+        'last_agent_message': 'wrong' if fault == 'receipt' else 'The delivered final answer.'}})
+    if fault == 'extra':
+        events.append(events[-1])
+    native = tmp_path / 'chat.jsonl'
+    native.write_text(''.join(json.dumps(e) + '\n' for e in events))
+    frozen = source / 'transcript.jsonl'
+    object.__new__(CodexAgent)._translate_codex_to_openclaw(native, frozen)
+    if fault == 'drift':
+        frozen.write_text(frozen.read_text().replace('task prompt', 'unrelated task'))
+    if fault == 'no-native':
+        native.unlink()
+    before = file_sha256(frozen)
+    rows = read_scoring_transcript(frozen)
+    if fault:
+        with pytest.raises(ValueError, match='CLI_CODEX_FINAL_UNVERIFIED'):
+            scoring_transcript(source, output, rows)
+        assert not list(output.iterdir())
+    else:
+        path = scoring_transcript(source, output, rows)
+        derived = read_scoring_transcript(path)
+        assert derived[:-1] == rows[:-1]
+        assert derived[-1]['message'] == {**rows[-1]['message'], 'channel': 'final', 'end_turn': True}
+        assert _trace_events(derived, {}, 'replayed.jsonl')[-1]['final'] is True
+        receipt = json.loads((output / 'rule-transcript-replay.json').read_text())
+        assert receipt['native_sha256'] == file_sha256(native)
+        assert receipt['frozen_transcript_sha256'] == before
+        assert receipt['derived_transcript_sha256'] == file_sha256(path)
+    assert before == file_sha256(frozen)
 
 
 def legacy(root):

@@ -695,8 +695,12 @@ try {
                                             desktop=self.product == "chatgpt-desktop")
                 bound.append((local, binding))
             except E2EError as error:
-                if accept_background_titles and str(error) == "NATIVE_PROMPT_MISMATCH":
-                    background = astudio_title_rollout(data, GUEST_WORKSPACE)
+                if accept_background_titles and str(error) in {
+                    "NATIVE_PROMPT_MISMATCH", "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
+                }:
+                    background = astudio_title_rollout(
+                        data, GUEST_WORKSPACE, interrupted_only=str(error) == "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
+                    )
                     if background:
                         background_titles.append({
                             **background, "file": name, "size": len(data), "sha256": after[path]["Sha256"],

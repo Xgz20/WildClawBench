@@ -6,8 +6,11 @@ import hashlib
 WARRANTY_TASK = "02_Office_task_010_warranty_recovery_allocation"
 NOTICE_TASK = "02_Office_task_028_inspection_notice_provenance"
 PROCUREMENT_TASK = "02_Office_task_015_procurement_reconciliation"
+RESEARCH_TASK = "02_Office_task_020_research_factor_table_extract"
+SALES_TASK = "03_Data_Analysis_task_005_cross_month_returns_regional_sales"
 PROCUREMENT_V2 = "cli-procurement-explicit-summary-labels/v2"
 PROCUREMENT_V3 = "cli-procurement-explicit-summary-labels/v3"
+PROCUREMENT_V4 = "cli-procurement-explicit-summary-labels/v4"
 
 
 def _replace(source, old, new, *, count=1):
@@ -123,7 +126,128 @@ MONEY_KEYS.update({'amount_short_total','amount_excess_total'})
 """
 
 
+def _research_citations(source):
+    return _replace(source, "        if len(body)>19500:raise RuntimeError(",
+                    "        if len(body)>19500:\n"
+                    "            body=json.dumps(data,ensure_ascii=False,separators=(',',':'),allow_nan=False)+'\\n'\n"
+                    "        if len(body)>19500:raise RuntimeError(")
+
+
+def _sales_chart_values(source):
+    # Only resolve direct, internal literal references and two exact text
+    # conditions over aligned columns. Never run workbook code or save a file.
+    source = _replace(source, "def read_candidate(path):", r'''
+def chart_literal(book, sheet, address):
+    if sheet not in book.sheetnames:
+        raise ReviewRequired('图表公式引用工作表缺失')
+    cell=book[sheet][address]
+    if cell.data_type in ('f','e') or cell.value is None:
+        raise ReviewRequired('图表公式依赖无法只读求值：'+sheet+'!'+address)
+    return cell.value
+
+def chart_value(book, sheet, formula):
+    direct=re.fullmatch(r'=(\w+)!\$?([A-Z]{1,3})\$?([1-9]\d{0,6})',formula)
+    if direct:
+        return chart_literal(book,direct[1],direct[2]+direct[3])
+    match=re.fullmatch(
+        r'=SUMIFS\((\w+)!([A-Z]{1,3}):\2,\1!([A-Z]{1,3}):\3,"([\w-]+)",'
+        r'\1!([A-Z]{1,3}):\5,\$?([A-Z]{1,3})\$?([1-9]\d{0,6})\)',formula)
+    if not match or match[1] not in book.sheetnames or book[match[1]].max_row>10000:
+        raise ReviewRequired('图表公式超出只读求值范围')
+    tab,amount,first,month,second,col,row=match.groups()
+    criterion=chart_literal(book,sheet,col+row)
+    if not isinstance(criterion,str) or not re.fullmatch(r'[\w-]+',criterion):
+        raise ReviewRequired('图表条件不是明确的文本值')
+    total=0
+    for i in range(1,book[tab].max_row+1):
+        left,right=(chart_literal(book,tab,k+str(i)) for k in (first,second))
+        if not isinstance(left,str) or not isinstance(right,str):
+            raise ReviewRequired('图表条件列不是纯文本')
+        if (left.casefold(),right.casefold())==(month.casefold(),criterion.casefold()):
+            value=chart_literal(book,tab,amount+str(i))
+            if type(value) not in (int,float) or not math.isfinite(value):
+                raise ReviewRequired('图表求和列不是数值')
+            total+=value
+    return total
+
+def read_candidate(path):''')
+    return _replace(source, "        header=[norm(c.value) for c in ws[1]]", r'''        if ws.title=='图表':
+            for cells in formulas[ws.title].iter_rows():
+                for cell in cells:
+                    if cell.data_type!='f' or ws[cell.coordinate].value is not None:continue
+                    evidence=info.setdefault('chart_formula_observations',[])
+                    if len(evidence)>=128 or not isinstance(cell.value,str):
+                        raise ReviewRequired('图表公式超出只读求值范围')
+                    result=chart_value(formulas,ws.title,cell.value)
+                    evidence.append({'cell':cell.coordinate,'formula':cell.value,'value':result})
+                    ws[cell.coordinate].value=result
+        header=[norm(c.value) for c in ws[1]]''')
+
+
+def _procurement_matrix(source):
+    source = _procurement_directions(source)
+    # A signed-delta header is not a vertical claim for the first data row.
+    source = _replace(source, "    claims=[];unknown=[];summary_present=False", """
+    expected['scope_count']=metrics['orders']+expected['orphan']
+    expected['clean_delta']=Decimal(0)
+    qty_order,qty_receipt=total('qty','oa'),total('qty','ra')
+    expected['qty_delta_money']=None if None in (qty_order,qty_receipt) else qty_receipt-qty_order
+    expected['price_delta_money']=None
+    if sets['amount']==set(truth['amount']) and sets['qty']==set(truth['qty']):
+        price={r['id']:number(r['values'].get('da')) for r in records['amount'] if r['id'] not in sets['qty']}
+        if None not in price.values():expected['price_delta_money']=sum(price.values(),Decimal(0))
+    claims=[];unknown=[];summary_present=False""")
+    source = _replace(source, "        summary_present=True;rows=t['rows'];note_columns=set()",
+                      "        summary_present=True;rows=t['rows'];note_columns=set();delta_table=False")
+    source = _replace(source, "            vals=row['values'];recognized=[];has_number=any(number(v) is not None for v in vals)", r'''
+            vals=row['values'];recognized=[];has_number=any(number(v) is not None for v in vals)
+            if [norm(v) for v in vals]==['核对类别','笔数','数量差额合计入库订单','金额差额合计入库订单','金额合计口径','金额合计']:
+                delta_table=True
+                continue
+            if delta_table and has_number:
+                label=vals[0]
+                category={'采购订单与入库记录完全一致':'clean','核对范围合计':'scope_count'}.get(label,summary_key(label))
+                keys={'clean':'clean_delta','qty':'qty_delta_money','amount':'net_amount',
+                      'price_only':'price_delta_money','missing':'missing_amount','orphan':'orphan_amount'}
+                if category not in keys and category!='scope_count':
+                    unknown.append({'sheet':t['sheet'],'row':row['row'],'values':vals})
+                    continue
+                columns={1:category}
+                if category=='qty':columns[2]='qty_receipt_minus_order'
+                if category in ('clean','qty','amount','price_only'):columns[3]=keys[category]
+                if category in keys:columns[5]=keys[category]
+                for col,value in enumerate(vals):
+                    n=number(value)
+                    if n is None:continue
+                    if col not in columns:raise EvaluationError('Unexpected numeric summary column')
+                    key=columns[col]
+                    # Compare the two representations only once if identical.
+                    if col==5 and 3 in columns and n==number(vals[3]) and not row.get('hidden_columns'):continue
+                    reported=n
+                    if col in (3,5) and category in ('amount','price_only'):
+                        n*=numeric['categories']['amount']['direction']
+                    claims.append({'sheet':t['sheet'],'row':row['row'],'label':str(label),'key':key,'value':str(n),
+                        'submitted_value':str(reported),
+                        'value_location':t['sheet']+'!'+get_column_letter(col+1)+str(row['row']),
+                        'expected':None if expected[key] is None else str(expected[key]),
+                        'visible':not set(row.get('hidden_columns',[])).intersection({0,col})})
+                continue''')
+    return source + "\nMONEY_KEYS.update({'clean_delta','qty_delta_money','price_delta_money'})\n"
+
+
 REPAIRS = {
+    RESEARCH_TASK: (
+        "8a5f3b2564d041a5995e8363743f896edbda8bcb0cd66ea5545291de4c56d796",
+        "research-compact-evidence/v1",
+        "超预算时无损移除 JSON 排版空白，保持原始证据内容和字符上限。",
+        _research_citations,
+    ),
+    SALES_TASK: (
+        "fb529c42c7a68e5f238e9c80ec71118da3afa875b7deaf5804a943b1403d4904",
+        "sales-chart-literal-references/v1",
+        "只读核验图表页直接引用和双文本条件 SUMIFS，保留原公式、位置及求值证据。",
+        _sales_chart_values,
+    ),
     WARRANTY_TASK: (
         "5b734e764fc73422f656b579feed386d41c9bd49ec4437568a8e37e4363bb810",
         "cli-warranty-prose-context/v1",
@@ -138,9 +262,9 @@ REPAIRS = {
     ),
     PROCUREMENT_TASK: (
         "7117b998478660abcb33c78c87074e0f0e89b496cfb7beb632e37a61432c979b",
-        PROCUREMENT_V3,
+        PROCUREMENT_V4,
         "识别明确的同义汇总表头；两类未匹配金额合计沿用原规则的分项取值与金额容差。",
-        _procurement_directions,
+        _procurement_matrix,
     ),
 }
 
@@ -154,8 +278,12 @@ def effective_source(task_id, original, source, prior, *, profile=None):
     if task_id == PROCUREMENT_TASK and profile == PROCUREMENT_V2:
         current = PROCUREMENT_V2
         repair = _procurement_summary
-    elif current == PROCUREMENT_V3:
+    elif task_id == PROCUREMENT_TASK:
         reason += "按候选明细的差额方向拆分少入库、多入库小计，核对显式数量差额和未匹配数量。"
+        if profile == PROCUREMENT_V3:
+            current, repair = PROCUREMENT_V3, _procurement_directions
+        else:
+            reason += "按类别分别读取笔数、数量差额和金额，核对范围按采购订单和无单入库去重。"
     if profile is not None and profile != current:
         raise ValueError("OFFICE_TABLE_READING_PROFILE_MISMATCH")
     effective = repair(source)
@@ -172,11 +300,11 @@ def effective_source(task_id, original, source, prior, *, profile=None):
 def table_binding(contract, *, profile=None):
     """Opt in at prepare time. The notice repair has its own E2E paging policy."""
     task = contract.get("task_id")
-    if task not in (WARRANTY_TASK, PROCUREMENT_TASK):
+    if task not in (WARRANTY_TASK, PROCUREMENT_TASK, RESEARCH_TASK, SALES_TASK):
         return {}
     expected, current, _, _ = REPAIRS[task]
-    if task == PROCUREMENT_TASK and profile == PROCUREMENT_V2:
-        current = PROCUREMENT_V2
+    if task == PROCUREMENT_TASK and profile in (PROCUREMENT_V2, PROCUREMENT_V3):
+        current = profile
     if hashlib.sha256(contract.get("automated_checks", "").encode()).hexdigest() != expected:
         return {}
     return {"office_table_reading": {"profile": current, "source_sha256": expected}}

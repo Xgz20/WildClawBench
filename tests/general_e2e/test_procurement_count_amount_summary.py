@@ -87,12 +87,37 @@ class ProcurementCountAmountSummaryTests(unittest.TestCase):
         with self.assertRaisesRegex(RUNTIME.ScoringRuntimeError, "OFFICE_TABLE_READING_PROFILE_MISMATCH"):
             RUNTIME._effective_rule_source(manifest, self.source)
 
+    def test_delta_columns_keep_real_locations_and_flag_incorrect_scope_and_amount(self):
+        contract = {"task_id": self.manifest["identity"]["task_id"], "automated_checks": self.source}
+        self.manifest["runtime"].update(RUNTIME.shared_source_repairs.table_binding(contract))
+        code, _ = RUNTIME._effective_rule_source(self.manifest, self.source)
+        scope = {}
+        exec(code, scope)
+        scope["_pl_matrix_view"] = lambda tables, *_: (tables, {}, {}, [])
+        table = {"kind": "summary", "sheet": "汇总", "rows": [
+            {"row": 1, "values": ["核对类别", "笔数", "数量差额合计\n(入库-订单)", "金额差额合计\n(入库-订单)", "金额合计口径", "金额合计"]},
+            {"row": 2, "values": ["采购订单与入库记录完全一致", 1, None, 0, "订单金额=入库金额", 0]},
+            {"row": 3, "values": ["金额差异", 1, None, 777, "订单金额与入库金额之差", -9]},
+            {"row": 4, "values": ["无对应订单的入库记录", 1, None, None, "入库金额", 8]},
+            {"row": 5, "values": ["核对范围合计", 4]},
+        ]}
+        records = {"qty": [], "missing": [], "amount": [{"id": "A", "values": {"da": -9}}],
+                   "orphan": [{"id": "B", "values": {"ra": 8}}]}
+        truth = {key: {row["id"] for row in values} for key, values in records.items()}
+        numeric = {"categories": {"qty": {"direction": 1}, "amount": {"direction": 1}}}
+        metrics = {"orders": 2, "receipts": 3, "orders_amount": 30, "receipts_amount": 29}
+        result = scope["summary_diagnostics"]([table], records, metrics, numeric, truth)
+        self.assertEqual(result["unrecognized_numeric_rows"], [])
+        self.assertFalse(any(c["row"] == 1 for c in result["claims"]))
+        self.assertEqual([c["value_location"] for c in result["claims"] if not c["matches"]],
+                         ["汇总!D3", "汇总!B5"])
+
     def test_directional_summary_uses_submitted_deltas_and_replays_old_binding(self):
         contract = {"task_id": self.manifest["identity"]["task_id"], "automated_checks": self.source}
         manifest = deepcopy(self.manifest)
         manifest["runtime"].update(RUNTIME.shared_source_repairs.table_binding(contract))
         code, receipt = RUNTIME._effective_rule_source(manifest, self.source)
-        self.assertEqual(receipt["correction_id"], "cli-procurement-explicit-summary-labels/v3")
+        self.assertEqual(receipt["correction_id"], "cli-procurement-explicit-summary-labels/v4")
         scope = {}
         exec(code, scope)
         scope["_pl_matrix_view"] = lambda tables, *_: (tables, {}, {}, [])
@@ -116,6 +141,10 @@ class ProcurementCountAmountSummaryTests(unittest.TestCase):
         truth["missing"].add("D")
         result = scope["summary_diagnostics"]([summary], records, metrics, numeric, truth)
         self.assertIsNone(result["claims"][-1]["matches"])
+        manifest["runtime"]["office_table_reading"]["profile"] = "cli-procurement-explicit-summary-labels/v3"
+        previous, _ = RUNTIME._effective_rule_source(manifest, self.source)
+        self.assertIn("amount_short_total", previous)
+        self.assertNotIn("delta_table", previous)
         manifest["runtime"]["office_table_reading"]["profile"] = "cli-procurement-explicit-summary-labels/v2"
         legacy, receipt = RUNTIME._effective_rule_source(manifest, self.source)
         self.assertNotIn("amount_short_total", legacy)
