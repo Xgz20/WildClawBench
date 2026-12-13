@@ -169,7 +169,11 @@ def _opencode_final(source, rows):
             raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED') from exc
     if not verified or any(file_sha256(path) != hashes[path.name] for path in paths):
         raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
-    # Accept the old projection only when it differs by the two lost flags.
+    # Legacy exports omitted sessionId on every row. For comparison only,
+    # require the full native projection to match the verified root session.
+    # Never fill partial IDs or collapse a child session into the parent.
+    if not any('sessionId' in row for row in rows):
+        rows = [{**row, 'sessionId': step['session']} for row in rows]
     if rows != qualified:
         raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
     return {

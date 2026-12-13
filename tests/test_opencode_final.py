@@ -74,6 +74,49 @@ def test_new_and_historical_opencode_preserve_the_same_final_answer(tmp_path):
     assert read_scoring_transcript(tmp_path / "chat_openclaw.jsonl") == replay
 
 
+def test_legacy_transcript_without_session_ids_replays_only_the_final_flags(tmp_path):
+    source, output, rows = native_run(tmp_path)
+    for row in rows:
+        assert row["sessionId"] == "s"
+        del row["sessionId"]
+    original = source / "transcript.jsonl"
+    original.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    before = original.read_bytes()
+    replay = scoring_transcript(source, output, read_scoring_transcript(original))
+    assert original.read_bytes() == before
+    assert read_scoring_transcript(replay) == [
+        rows[0], {**rows[1], "message": {**rows[1]["message"], "channel": "final", "end_turn": True}},
+    ]
+    assert read_json(output / "rule-transcript-replay.json")["session_id"] == "s"
+
+
+@pytest.mark.parametrize("fault", ["partial", "wrong", "empty", "foreign", "drift", "nested", "missing"])
+def test_legacy_replay_rejects_session_ambiguity_and_message_drift(tmp_path, fault):
+    source, output, rows = native_run(tmp_path)
+    if fault == "partial":
+        del rows[0]["sessionId"]
+    elif fault in {"wrong", "empty"}:
+        rows[0]["sessionId"] = "different" if fault == "wrong" else ""
+    else:
+        for row in rows:
+            del row["sessionId"]
+        if fault == "foreign":
+            with closing(sqlite3.connect(tmp_path / "opencode_data/opencode.db")) as db:
+                db.execute("INSERT INTO session VALUES ('child', 's')")
+                db.execute("UPDATE message SET session_id='child' WHERE id='u'")
+                db.execute("UPDATE part SET session_id='child' WHERE message_id='u'")
+                db.commit()
+        elif fault == "drift":
+            rows[0]["message"]["content"][0]["text"] = "different task"
+        elif fault == "nested":
+            rows[0]["message"]["sessionId"] = "s"
+        else:
+            rows.pop(0)
+    with pytest.raises(ValueError, match="CLI_OPENCODE_FINAL_UNVERIFIED"):
+        scoring_transcript(source, output, rows)
+    assert not list(output.iterdir())
+
+
 def test_length_blocks_tasks_requiring_an_answer_but_keeps_file_grading(tmp_path):
     source, output, _ = native_run(tmp_path, finish="length", kind="reasoning")
     agent = OpenCodeAgent(openrouter_api_key="test", openrouter_base_url="https://example.test")
