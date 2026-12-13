@@ -25,6 +25,7 @@ from .common import E2EError, atomic_json, digest, file_sha256, identifier, insi
 from .batch_sql import StateDatabaseError
 from .session_receipts import read_created_session, write_created_session
 from .trace import astudio_title_rollout, normalize_rollout, windows_equal
+from .prompt_transport import PromptVerificationError
 from .windows_runtime import scoring_runtime_options
 from . import acode_witness, custom_models, execution_templates, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
@@ -58,6 +59,20 @@ def _check_native_binding(staging, stage, changed, bound, failures):
     # Keep the existing outer code, but preserve the parser cause in public
     # errors instead of making one rejected rollout look like multiple matches.
     raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: " + ", ".join(reasons))
+
+
+def _verify_astudio_turn(diagnostics: Path, session: dict) -> None:
+    """Check the guest's observed turn against the independently replayed raw log."""
+    if not diagnostics.is_file():
+        return
+    data = read_json(diagnostics)
+    if data.get("code") == 0 and isinstance(data.get("data"), dict):
+        data = data["data"]
+    native = data.get("native_trajectory")
+    if not isinstance(native, dict) or native.get("binding") != "native-turn-v1":
+        return  # Older controllers did not report a native turn binding.
+    if any(not native.get(key) or native[key] != session.get(key) for key in ("session_id", "turn_id")):
+        raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: CONTROLLER_TURN_MISMATCH")
 
 
 def astudio_model_from_catalog(catalog, model):
@@ -680,6 +695,7 @@ try {
                     and lock.get("attempt") == identity.get("attempt_id")):
                 title_skill = lock.get("name")
         background_titles = []
+        rejected_prompts = []
         filenames = set()
         for path in changed:
             if not path.casefold().startswith(self.native_root.casefold() + "\\"):
@@ -703,7 +719,7 @@ try {
                 bound.append((local, binding))
             except E2EError as error:
                 if accept_background_titles and str(error) in {
-                    "NATIVE_PROMPT_MISMATCH", "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
+                    "NATIVE_PROMPT_MISMATCH", "NATIVE_PROMPT_UNVERIFIED", "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
                 }:
                     background = astudio_title_rollout(
                         data, GUEST_WORKSPACE, interrupted_only=str(error) == "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
@@ -714,8 +730,17 @@ try {
                             **background, "file": name, "size": len(data), "sha256": after[path]["Sha256"],
                         })
                         continue
-                atomic_json(self.staging / "metadata" / (stage + "-" + name + ".binding-error.json"), {"error": str(error)})
+                diagnostic = {"error": str(error)}
+                if isinstance(error, PromptVerificationError):
+                    diagnostic["prompt_verification"] = error.verification
+                    rejected_prompts.append((name, error))
+                atomic_json(self.staging / "metadata" / (stage + "-" + name + ".binding-error.json"), diagnostic)
                 failures.append({"file": name, "error": str(error)})
+        if rejected_prompts and not bound and len(failures) == 1:
+            name, rejection = rejected_prompts[0]
+            atomic_json(self.staging / "metadata/prompt-verification.json",
+                        {**rejection.verification, "file": name, "stage": stage})
+            raise rejection
         _check_native_binding(self.staging, stage, changed, bound, failures)
         local, binding = bound[0]
         if len(changed) != 1:
@@ -729,6 +754,9 @@ try {
                            for row in background_titles)):
                 raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")
             binding["background_title_rollouts"] = background_titles
+        if self.product == "astudio" and binding.get("prompt_transport"):
+            atomic_json(self.staging / "metadata/prompt-verification.json",
+                        {**binding["prompt_transport"], "file": local.name, "stage": stage})
         return local, binding
 
     def _prepare_runtime(self, sid):
@@ -864,6 +892,8 @@ try {
         validate_collect(collected, allow_symlinks=True)
         windows_workspace.restore_collection(self, collected)
         native_path, binding = self._bound_native(sid, before, report, identity, prompt, "after-cleanup")
+        if self.product == "astudio":
+            _verify_astudio_turn(collected / "evidence/diagnostics.json", binding["session"])
         if (before_binding["session"] != binding["session"]
                 or not native_path.read_bytes().startswith(before_close.read_bytes())):
             raise E2EError("NATIVE_CHANGED_DURING_CLEANUP")

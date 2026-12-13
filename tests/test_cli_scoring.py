@@ -311,6 +311,42 @@ class CliScoringTests(unittest.TestCase):
                 active = json.loads((work / 'control/state.json').read_text())
                 self.assertEqual(active['resource_held'], not release_confirmed)
 
+    def test_desktop_judge_mismatch_preserves_native_evidence_and_does_not_retry(self):
+        from types import SimpleNamespace
+        from src.e2e.agentcube import AgentCubeConfig
+        from src.e2e.backend import AStudioSandboxDriver
+        from src.e2e.prompt_transport import PromptVerificationError, verify_astudio_prompt
+
+        events = []
+
+        class ProbeDriver(AStudioSandboxDriver):
+            def execute(self):
+                events.append('submit')
+                self._phase('COLLECTING', session_id='session', resource_held=True, report={'status': 'completed'})
+                self.client = SimpleNamespace(delete_session=lambda sid: events.append('release') or {'confirmed': True},
+                                              close=lambda: None)
+                try:
+                    verify_astudio_prompt('Changed rubric', 'Frozen rubric')
+                except PromptVerificationError as error:
+                    atomic_json(self.staging / 'metadata/prompt-verification.json', error.verification)
+                    raise
+
+            def salvage(self):
+                events.append('salvage')
+                return {'complete': True}
+
+        with tempfile.TemporaryDirectory() as tmp, patch('src.e2e.backend.AStudioSandboxDriver', ProbeDriver):
+            work = Path(tmp)
+            (work / 'candidate').mkdir()
+            atomic_json(work / 'judge-request.json', {'messages': []})
+            (work / 'PROMPT.md').write_text('Frozen rubric')
+            config = {'harness': 'astudio', 'model': 'fixture', 'template': 'fixture', 'timeout_seconds': 60}
+            with self.assertRaisesRegex(PromptVerificationError, 'NATIVE_PROMPT_MISMATCH'):
+                desktop_judge(work, config, AgentCubeConfig(user_id='fixture'))
+            self.assertEqual(events, ['submit', 'salvage', 'release'])
+            receipt = work / 'desktop/staging/metadata/prompt-salvage.json'
+            self.assertTrue(json.loads(receipt.read_text())['complete'])
+
     def test_desktop_candidate_integrity_still_rejects_content_and_file_set_changes(self):
         import shutil
         for mutation in ('edit', 'add', 'delete', 'rename', 'type'):

@@ -8,6 +8,19 @@ Windows 执行和桌面评分共用控制器探测。每次新派发先读取该
 - 原批次恢复依据执行记录中的 `wgui_profile` 还原派发命令。已派发且没有该字段的历史记录使用旧命令。提交结果不明时只核对原作业，禁止改用另一模式重新发题。
 - 排查时可查看 `metadata/health.json`、`metadata/report.json` 和成功采集后的 `metadata/controller-runtime.json`。后者的 `wgui_profile` 记录本次采用的模式。
 
+### AStudio 题面与原生回执
+
+执行和桌面评分共用框架校验。发送前冻结包含环境说明、插件引用等内容的生效题面。采集时核对工作目录、原生会话、轮次和终态，再比对 `event_msg.user_message`。新控制器给出 `native-turn-v1` 时，框架还会复核其会话和轮次。旧模板仍可能在控制器内部因题面匹配失败而提前终止。
+
+| 结果 | 处理 |
+| --- | --- |
+| `exact` | 原生消息与生效题面逐字一致 |
+| `equivalent` | 只接受换行格式和首尾换行差异、单段纯文本 `<pasted_text>` 包装、独立 `github.com/owner/repo` 补全 HTTPS。采集、评分和报告用冻结内容独立复核 |
+| `NATIVE_PROMPT_MISMATCH` | 正文、路径、插件指令等发生变化，或折叠结构不符合约定 |
+| `NATIVE_PROMPT_UNVERIFIED` | 缺少可读消息或含无法还原的对象占位符 |
+
+后两类不能用于评分或记为被测对象零分。先查本轮 `metadata/prompt-verification.json` 的摘要、状态和原因，再对照原始轨迹与生效题面。存在多份无法排除的原生会话时应先排查归属。禁止因核验失败自动重复发题。留存的异常回复仅供诊断。
+
 ## 客户端适配
 
 执行产品与内置模型候选来自 WindowsAgentArena 控制层。更新默认候选后可用 `tools/e2e-build/publish_controller_capabilities.py --controller-root /path/to/WindowsAgentArena --output /new/path/capabilities.json --template <template>` 发布新的只含非敏感元数据的能力文件，再配置 `WCB_E2E_CAPABILITIES_FILE`；输出文件已存在时拒绝覆盖。

@@ -536,6 +536,35 @@ class DesktopScoringTests(unittest.TestCase):
             self.assertEqual(list(frames), ["screenshot_final"])
             self.assertEqual(frames["screenshot_final"]["sha256"], hashlib.sha256(png).hexdigest())
 
+    def test_rejected_judge_prompt_is_archived_without_accepting_a_score_or_resubmitting(self):
+        from src.e2e.prompt_transport import verify_astudio_prompt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            driver = Mock()
+            driver.staging = root / "job/work/desktop/staging"
+            driver.client.delete_session.return_value = {"confirmed": True}
+            driver.archive_prompt_failure.return_value = {"log": {"path": "prompt-verification.json"}}
+
+            def setup(**kwargs):
+                def execute():
+                    kwargs["store"].update(None, "COLLECTING", session_id="session", resource_held=True)
+                    verify_astudio_prompt("grade only", "grade only this response")
+
+                driver.execute.side_effect = execute
+                return driver
+
+            with patch.object(scoring, "_prepare", return_value={}), patch.object(scoring, "ScoringDriver", side_effect=setup):
+                row = scoring._job(root, ITEM, CONFIG, AgentCubeConfig(),
+                                   root / "job", "desk-test", root / "cancel.json")
+            self.assertEqual(row["status"], "evaluation_error")
+            self.assertEqual(row["error"], "NATIVE_PROMPT_MISMATCH")
+            self.assertEqual(row["artifacts"]["log"]["path"], "prompt-verification.json")
+            self.assertTrue(row["container_released"])
+            driver.execute.assert_called_once()
+            calls = [name for name, _, _ in driver.mock_calls]
+            self.assertLess(calls.index("archive_prompt_failure"), calls.index("client.delete_session"))
+
     def test_incomplete_desktop_run_archives_diagnostics_before_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

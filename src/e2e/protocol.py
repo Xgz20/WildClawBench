@@ -554,6 +554,8 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
         binding_path = source / "metadata/native-binding.json"
         binding = read_json(binding_path) if binding_path.exists() else {}
         error = row.get("error")
+        prompt_check = error.get("prompt_verification") if isinstance(error, dict) else None
+        prompt_check = prompt_check or binding.get("prompt_transport")
         for collected in ("collect", "failure-quiesced-collect"):
             diagnostics = source / collected / "evidence/diagnostics.json"
             if diagnostics.is_file():
@@ -572,6 +574,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
             ("original_backup", execution / "backups/execution-original.zip"),
             ("backup_receipt", backup),
             ("final_response", final),
+            ("diagnostic_response", source / "failure-quiesced-collect/evidence/final.txt"),
             ("trace", source / "trace"),
             ("trace", source / "native/failure-quiesced"),
             ("workspace", source / "collect/workspace"),
@@ -632,6 +635,11 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 }} if (row.get("attention_reconciliation") or {}).get("status") == "not_dispatched" else {}),
                 "error": error,
                 **({"preprocessing": row["preprocess_receipt"]} if row.get("preprocess_receipt") else {}),
+                **({"prompt_verification": {key: prompt_check[key] for key in (
+                    "status", "reason", "transforms", "native_message_sha256",
+                    "effective_prompt_sha256", "decoded_text_sha256"
+                ) if key in prompt_check}} if isinstance(prompt_check, dict)
+                    and prompt_check.get("profile") == "astudio-effective-prompt/v1" else {}),
                 **({"prompt_plugins": row["prompt_plugin_witness"]} if row.get("prompt_plugin_witness") else {}),
                 **({'client_identity':{key:row['client_identity'].get(key) for key in
                     ('profile','product_version','executable_sha256','running_path_verified','observed_at','status','stage','reason')}}

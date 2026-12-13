@@ -9,6 +9,7 @@ import re
 import uuid
 from pathlib import Path
 
+from .prompt_transport import verify_astudio_prompt
 from .common import E2EError, atomic_json, file_sha256, utc_now
 
 
@@ -94,33 +95,7 @@ def _text(content) -> str:
 
 
 def _prompt_binding(actual, expected: str) -> dict:
-    def canonical(value):
-        return value.replace("\r\n", "\n").strip()
-
-    if not isinstance(actual, str):
-        raise E2EError("NATIVE_PROMPT_MISMATCH")
-    kind = "plain-text"
-    decoded = actual
-    if canonical(actual) != canonical(expected):
-        # 新版客户端会折叠长粘贴；只接受单个纯文本块，正文仍须完整匹配冻结题目。
-        # 不丢弃附加正文、多附件或未知字段，原始 user_message 继续按原字节留证。
-        value = canonical(actual)
-        opening, closing = "<pasted_text>\n", "\n</pasted_text>"
-        if not value.startswith(opening) or not value.endswith(closing):
-            raise E2EError("NATIVE_PROMPT_MISMATCH")
-        try:
-            entries = json.loads(value[len(opening):-len(closing)])
-        except json.JSONDecodeError as error:
-            raise E2EError("NATIVE_PROMPT_MISMATCH") from error
-        if (not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict)
-                or set(entries[0]) != {"text"} or not isinstance(entries[0]["text"], str)):
-            raise E2EError("NATIVE_PROMPT_MISMATCH")
-        decoded = entries[0]["text"]
-        if canonical(decoded) != canonical(expected):
-            raise E2EError("NATIVE_PROMPT_MISMATCH")
-        kind = "astudio-single-pasted-text-json"
-    return {"kind": kind, "native_message_sha256": hashlib.sha256(actual.encode("utf-8")).hexdigest(),
-            "decoded_text_sha256": hashlib.sha256(decoded.encode("utf-8")).hexdigest()}
+    return verify_astudio_prompt(actual, expected)
 
 
 def _is_desktop_user(item: dict) -> bool:
@@ -359,7 +334,7 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
             item.get("type") == "event_msg" and item["payload"].get("type") == "user_message")
     ]
     terminals = [(line, item) for line, item in rows if item.get("type") == "event_msg" and item["payload"].get("type") == "task_complete"]
-    if len(headers) != 1 or not contexts or len(users) != 1 or len(terminals) != 1:
+    if len(headers) != 1 or not contexts or len(users) > 1 or len(terminals) != 1 or (desktop and not users):
         raise E2EError("NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS")
     header = headers[0]
     turn_ids = {context.get("turn_id") for context in contexts}
@@ -374,12 +349,14 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
         if (header.get("originator") != "Codex Desktop" or len(starts) != 1
                 or starts[0][1].get("turn_id") != turn_id or starts[0][0] >= users[0][0]):
             raise E2EError("NATIVE_DESKTOP_ORIGIN_OR_TURN_MISMATCH")
-    if terminals[0][1]["payload"].get("turn_id") != turn_id or terminals[0][0] <= users[0][0]:
+    if terminals[0][1]["payload"].get("turn_id") != turn_id or (users and terminals[0][0] <= users[0][0]):
         raise E2EError("NATIVE_TERMINAL_MISMATCH")
     if any(not isinstance(context.get("cwd"), str) or not windows_equal(context["cwd"], guest_cwd)
            for context in [header, *contexts]):
         raise E2EError("NATIVE_WORKSPACE_MISMATCH")
-    user_payload = users[0][1]["payload"]
+    user_payload = users[0][1]["payload"] if users else {}
+    if not desktop and user_payload.get("turn_id", turn_id) != turn_id:
+        raise E2EError("NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS")
     if desktop:
         native_prompt, transport = _desktop_prompt(
             user_payload, session_id=header["id"], turn_id=turn_id, expected=prompt

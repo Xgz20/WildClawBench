@@ -127,6 +127,51 @@ function workspaceProcessesVerified(processes, workspace) {
   return owned.size === candidates.size;
 }
 
+// Recompute equivalence from frozen bytes, not the controller's normalized transcript.
+const bareRepository = /(?:^|(?<=[\s：，。；、（“‘【《"'`(<\[]))github\.com\/(?=[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]*[A-Za-z0-9_]\.?(?:$|[\s，。；、：）”’】》,;"'`)\]>]))/gu;
+const normalizePrompt = text => text.replaceAll('\r\n', '\n').replace(/^\n+|\n+$/g, '');
+
+async function verifyEffectivePrompt(unitRoot, record, transport, actual) {
+  const code = 'AGENTCUBE_NATIVE_PROMPT_MISMATCH';
+  const actualHash = sha(Buffer.from(actual));
+  requireValue(transport.native_message_sha256 === actualHash
+    && transport.effective_prompt_sha256 === record.prompt.sha256, code);
+  if (actualHash === record.prompt.sha256) {
+    requireValue(transport.status === 'exact' && transport.kind === 'plain-text'
+      && transport.decoded_text_sha256 === actualHash && same(transport.transforms, []), code);
+    return;
+  }
+  const taskId = record.identity.task_id;
+  requireValue(typeof taskId === 'string' && /^[A-Za-z0-9_.-]+$/.test(taskId) && !['.', '..'].includes(taskId), code);
+  const frozen = await child(unitRoot, 'execution/tasks/' + taskId + '/PROMPT.md');
+  requireValue(sha(frozen) === record.prompt.sha256 && transport.status === 'equivalent', code);
+  const expected = frozen.toString('utf8'), target = normalizePrompt(expected), value = normalizePrompt(actual);
+  let decoded = actual;
+  const transforms = [];
+  if (value !== target && value.startsWith('<pasted_text>') && value.endsWith('</pasted_text>')) {
+    const body = value.slice('<pasted_text>'.length, -'</pasted_text>'.length);
+    let entries;
+    try { entries = JSON.parse(body); } catch {}
+    // JSON.parse alone would silently keep the last duplicate text key.
+    requireValue(Array.isArray(entries) && entries.length === 1 && typeof entries[0]?.text === 'string'
+      && Object.keys(entries[0]).length === 1
+      && body.match(/"(?:[^"\\]|\\.)*"/gu)?.length === 2, code);
+    decoded = entries[0].text;
+    transforms.push('pasted_text');
+    requireValue(transport.kind === 'astudio-single-pasted-text-json', code);
+  } else {
+    requireValue(transport.kind === 'plain-text', code);
+  }
+  const text = normalizePrompt(decoded);
+  requireValue(transport.decoded_text_sha256 === sha(Buffer.from(decoded)) && text.trim(), code);
+  if (decoded !== expected && (decoded !== text || expected !== target)) transforms.push('line_endings');
+  if (text !== target) {
+    requireValue(!text.includes('\ufffc') && text === target.replace(bareRepository, 'https://github.com/'), code);
+    transforms.push('github_https');
+  }
+  requireValue(same(transport.transforms, transforms), code);
+}
+
 /** Replay the remote profile independently from the execution controller. */
 export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateBytes, record }) {
   const state = JSON.parse(stateBytes.toString('utf8'));
@@ -209,7 +254,8 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
   requireValue(headers.length === 1 && headers[0].id === record.session.session_id && contexts.length > 0
     && contexts.every(item => item.turn_id === record.session.turn_id
       && win32.normalize(item.cwd).toLowerCase() === win32.normalize(record.session.cwd).toLowerCase())
-    && users.length === 1 && terminals.length === 1 && terminals[0].turn_id === record.session.turn_id,
+    && users.length === 1 && (!Object.hasOwn(users[0], 'turn_id') || users[0].turn_id === record.session.turn_id)
+    && terminals.length === 1 && terminals[0].turn_id === record.session.turn_id,
   'AGENTCUBE_NATIVE_BINDING_INVALID');
   const decodeModel = value => value.startsWith('builtin/')
     ? Buffer.from(value.slice('builtin/'.length), 'base64').toString('utf8') : value;
@@ -247,9 +293,12 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
   }
   let promptText = users[0].message;
   requireValue(typeof promptText === 'string', 'AGENTCUBE_NATIVE_PROMPT_MISMATCH');
-  if (sha(Buffer.from(promptText, 'utf8')) !== record.prompt.sha256) {
+  const transport = state.native_binding.prompt_transport;
+  requireValue(record.prompt.sha256 === state.prompt_sha256, 'AGENTCUBE_NATIVE_PROMPT_MISMATCH');
+  if (transport?.profile === 'astudio-effective-prompt/v1') {
+    await verifyEffectivePrompt(unitRoot, record, transport, promptText);
+  } else if (sha(Buffer.from(promptText, 'utf8')) !== record.prompt.sha256) {
     // 独立重放长粘贴传输，不信任执行器自报的解码结果，也不改写原始消息。
-    const transport = state.native_binding.prompt_transport;
     const opening = '<pasted_text>\n', closing = '\n</pasted_text>';
     requireValue(transport?.kind === 'astudio-single-pasted-text-json'
       && transport.native_message_sha256 === sha(Buffer.from(promptText, 'utf8'))
@@ -260,9 +309,8 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
       && Object.keys(entries[0]).length === 1 && typeof entries[0].text === 'string', 'AGENTCUBE_NATIVE_PROMPT_MISMATCH');
     promptText = entries[0].text;
     requireValue(transport.decoded_text_sha256 === sha(Buffer.from(promptText, 'utf8')), 'AGENTCUBE_NATIVE_PROMPT_MISMATCH');
+    requireValue(sha(Buffer.from(promptText, 'utf8')) === record.prompt.sha256, 'AGENTCUBE_NATIVE_PROMPT_MISMATCH');
   }
-  requireValue(sha(Buffer.from(promptText, 'utf8')) === record.prompt.sha256
-    && record.prompt.sha256 === state.prompt_sha256, 'AGENTCUBE_NATIVE_PROMPT_MISMATCH');
   const transcript = (await child(traceRoot, index.transcript.path)).toString('utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse);
   const { calls, results } = nativeToolItems(rows, record.session.turn_id);
   const mcpEnds = rows.filter(item => item.type === 'event_msg' && item.payload?.type === 'mcp_tool_call_end').map(item => item.payload);

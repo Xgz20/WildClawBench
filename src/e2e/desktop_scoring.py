@@ -20,6 +20,7 @@ from src.wildclawbench_web3d import METRIC_PROFILE as WEB_3D_PROFILE
 
 from . import scoring_workspace, windows_preprocess
 from .screenshots import PNG_HEADER, WINDOW_STAGES, screenshots
+from .prompt_transport import PromptVerificationError
 from .agentcube import AgentCubeConfig, PlatformError, TEMPLATE_NOT_FOUND
 from .artifacts import extract_zip, inventory, remove_temporary_tree
 from .backend import (
@@ -270,7 +271,7 @@ def _prepare(batch, item, work, attempt, config):
         preflight = tooling / "astudio-web"
         support = preflight / "src/e2e"
         support.mkdir(parents=True)
-        for name in ("common.py", "desktop_web_evidence.py", "trace.py"):
+        for name in ("common.py", "desktop_web_evidence.py", "trace.py", "prompt_transport.py"):
             shutil.copyfile(Path(__file__).with_name(name), support / name)
         workspace_module = support.parent / "wildclawbench_workspace"
         workspace_module.mkdir()
@@ -291,6 +292,17 @@ class RulesReady(Exception):
 
 
 class ScoringWorkspace:
+    def archive_prompt_failure(self, work):
+        # The judge already ran. Retain raw, reply and workspace before release;
+        # do not interpret the output as a score or dispatch another judge.
+        receipt = self.staging / "metadata/prompt-verification.json"
+        try:
+            preservation = self.salvage()
+        except (ValueError, OSError) as error:
+            preservation = {"complete": False, "error": type(error).__name__}
+        atomic_json(self.staging / "metadata/prompt-salvage.json", preservation)
+        return _artifacts(work, log=receipt, **screenshots(self.staging))
+
     def _archive_astudio_failure(self, sid, diagnostic):
         # The controller projects only a stage and a generic product error.
         # Match the guest's detailed failure to the exact instruction before saving it.
@@ -1038,6 +1050,13 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
                         failure = read_json(diagnostic)
                         row["failure_diagnostics"] = {"domain": "scoring_runtime", "occurred_at": failure["occurred_at"],
                                                       "message": "AStudio 沙箱准备失败（" + failure["error_code"] + "）"}
+        if driver and isinstance(error, PromptVerificationError):
+            row["artifacts"].update(driver.archive_prompt_failure(work))
+            row["failure_diagnostics"] = {
+                "domain": "scoring_verification", "occurred_at": utc_now(),
+                "message": "桌面裁判实际收到的评分指令与本次指令不一致，未采纳分数"
+                if error.verification["status"] == "mismatch" else "桌面裁判的评分指令证据不足，未采纳分数",
+            }
         if driver and code == "CONTROLLER_EXECUTION_INCOMPLETE":
             row["artifacts"].update(driver.archive_incomplete_run(work))
             failure = (state.data.get("report") or {}).get("failure") or {}

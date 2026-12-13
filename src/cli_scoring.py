@@ -383,6 +383,7 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
     from .e2e.agentcube import AgentCubeConfig, PlatformError
     from .e2e.backend import AStudioSandboxDriver, GUEST_WORKSPACE, WGUI, powershell
     from .e2e.common import E2EError
+    from .e2e.prompt_transport import PromptVerificationError
     from .e2e.desktop_scoring import AStudioScoringRuntime, ChatGPTScoringDriver, JobState, ScoringWorkspace, Stop
     from .e2e import scoring_workspace
 
@@ -442,6 +443,9 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
                         and state.data['phase'] == 'CREATING' and not state.data.get('session_id')):
                     state.update(None, 'CREATING', resource_held=False)
                 report = state.data.get('report') or {}
+                if isinstance(exc, PromptVerificationError):
+                    driver.archive_prompt_failure(work)
+                    raise
                 incomplete = str(exc).startswith('CONTROLLER_EXECUTION_INCOMPLETE:')
                 if incomplete and state.data.get('session_id'):
                     diagnostics = {'status': report.get('status'),

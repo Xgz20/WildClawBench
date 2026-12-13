@@ -8,6 +8,7 @@ import pytest
 from src.e2e.common import E2EError, atomic_json, digest
 from src.e2e.engine import _failure, run_batch
 from src.e2e.protocol import snapshot
+from src.e2e.prompt_transport import verify_astudio_prompt
 from src.e2e.retention import preserve_failure, reap
 from src.e2e.store import BatchStore
 from tests.e2e import test_scheduler as fixtures
@@ -175,6 +176,44 @@ def test_completed_native_binding_rejection_seals_before_releasing_its_slot(fixt
         with pytest.raises(E2EError, match='RERUN_REQUIRES_RECONCILED'):
             store.rerun_case('unit', 't0', 'unsafe-rerun')
         store.rerun_case('unit', 't1', 'rerun-other-case')
+
+
+def test_changed_prompt_seals_evidence_without_publishing_a_scorable_execution(fixture):
+    sent = []
+
+    class Driver(fixtures.FakeDriver):
+        def execute(self):
+            if self.item['task_id'] != 't0':
+                return super().execute()
+            sent.append(self.item['key'])
+            self.store.update(self.item['key'], 'COLLECTING', session_id='changed-session',
+                              report={'status': 'completed'}, runtime=self.config.public(),
+                              dispatch_armed_at='2026-11-25T00:00:00+00:00')
+            verify_astudio_prompt('chmod Tmp', 'chmod /tmp')
+
+        def salvage(self):
+            evidence = self.staging / 'failure-quiesced-collect/evidence'
+            evidence.mkdir(parents=True)
+            (evidence / 'final.txt').write_text('done')
+            return {'complete': True}
+
+    run_batch(fixture.root, fixture.config, driver_factory=lambda **kw: Driver(**kw, provider=fixture.provider))
+    row = BatchStore(fixture.root).rows()[0]
+    assert sent == [row['key']]
+    assert row['phase'] == 'FAILED' and row['sandbox_retention']['evidence_sealed']
+    assert row['error']['failure_stage'] == 'prompt_verification'
+    assert row['error']['code'] == 'NATIVE_PROMPT_MISMATCH'
+    assert row['error']['scoring_allowed'] is False
+    execution = fixture.root / row['execution_root']
+    assert (execution / 'original/failure-quiesced-collect/evidence/final.txt').read_text() == 'done'
+    assert (execution / 'backups/backup-receipt.json').is_file()
+    assert not (execution / 'execution-ready.json').exists()
+    public = {item['execution_key']: item for item in snapshot(fixture.root)['executions']}
+    assert public[row['key']]['prompt_verification']['status'] == 'mismatch'
+    assert public[row['key']]['final_response'] is None
+    assert any(item['kind'] == 'diagnostic_response' for item in public[row['key']]['artifacts'])
+    assert 'chmod' not in json.dumps(public[row['key']]['error'])
+    assert any(item.get('prompt_verification', {}).get('status') == 'exact' for item in public.values())
 
 
 def test_restart_reaper_waits_until_deadline_and_does_not_inflate_duration(fixture):

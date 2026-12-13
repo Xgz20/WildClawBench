@@ -21,6 +21,7 @@ from .common import E2EError, atomic_json, digest, file_sha256, inside, read_jso
 from .batch_sql import StateDatabaseError
 from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
 from .trace import resource_metrics, write_trace
+from .prompt_transport import PromptVerificationError
 from .screenshots import screenshots
 from .retention import execution_held, retained, preserve_failure, reap
 from .preprocessing import has_login_step
@@ -55,6 +56,9 @@ def _execution_heartbeat(root):
 
 def _error_record(error):
     value = {"code": type(error).__name__, "message": str(error)}
+    if isinstance(error, PromptVerificationError):
+        value.update(code=str(error), failure_stage="prompt_verification",
+                     prompt_verification=error.verification, scoring_allowed=False)
     if str(error) == 'EXECUTION_RUNTIME_CONFIGURATION_DRIFT':
         value['fault_scope'] = 'batch'
     if is_sqlite_busy(error) or isinstance(error, (SessionStateWriteError, StateDatabaseError)):
@@ -326,7 +330,9 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
         row = store.get(item["key"])
         binding_failure = (isinstance(error, E2EError)
                            and str(error).split(":", 1)[0] == "TASK_NATIVE_BINDING_AMBIGUOUS")
-        if row.get("report", {}).get("status") == "completed" and binding_failure:
+        if row.get("report", {}).get("status") == "completed" and (
+            binding_failure or isinstance(error, PromptVerificationError)
+        ):
             # A deterministic parser rejection is not an unknown remote job.
             # The failure path must stop the owned processes, collect and seal
             # diagnostic evidence before retention can free the execution slot.
