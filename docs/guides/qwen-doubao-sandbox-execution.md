@@ -78,3 +78,20 @@ DoubaoWork 在同一调度范围内每次只创建一个沙箱。跨批次、配
 核心用例位于 `tests/e2e/test_windows_office_products.py`，覆盖会话隔离、题面完整回读、推理档读回、Token 对账、缺失值、原生时间口径，以及 General/Web 冻结评分材料交接。平台对应回归位于 `tests/test_e2e_capabilities.py`，确认两个客户端只开放执行能力，未增加桌面评分后端。
 
 实机验收记录与批次结果另行保存；模拟回放通过不能替代登录后的真实发题、采集、评分和报告验收。
+
+## 千问办公的执行证据和历史备份恢复
+
+执行时先检查配置单元要求的模型、工作区和完全访问权限。控制器优先使用当前会话的原生 JSONL。如果客户端仅在本地引擎中留下终稿，支持新版回执的控制器会导出本轮的消息和工具记录，并附带发送时间、会话更新时间和文件摘要。框架复核题面、会话、消息父子关系、工具结果和结束标记。此路径不导出整个数据库，不推算缺失的用量，也不把窗口文本当作终稿。
+
+控制器将持续出现的澄清卡片记为 `clarification_required`，将明确的积分耗尽提示记为 `credits_exhausted`。两者均需人工处理。若界面已经出现回复，宽限期内仍无可核验的原生终态，则记录 `native_terminal_missing`。核验时先看这轮的 `metadata/report.json`、`failure-quiesced-collect/evidence/diagnostics.json` 和客户窗口截图。
+
+当旧版本执行已正常提交并完成，只有轨迹归属校验失败，且原沙箱已释放时，可以用下列命令重新校验该执行版本。参数来自同一轮次的当前记录与 `backups/backup-receipt.json`。
+
+```bash
+python eval/run_e2e.py --api-version 1 recover-qwenwork-backup \
+  --workspace-root "$WORKSPACE_ROOT" --batch-id "$BATCH_KEY" \
+  --execution-key "$EXECUTION_KEY" --expected-attempt-id "$ATTEMPT_ID" \
+  --expected-backup-sha256 "$ARCHIVE_SHA256"
+```
+
+该命令会更新所指定批次的执行状态并生成可评分材料。离线验证时应使用独立副本和独立状态库。工具会拒绝其他执行版本、仍占用资源的轮次、已有评分记录、未完成报告、缺失或发生变化的原生记录，以及与终稿不一致的采集结果。校验通过后保留原失败备份，在同一执行版本下另存恢复结果。对同一份备份再次执行时仅核验已有结果。平台托管批次还需同步执行快照。

@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import PureWindowsPath
+import re
 import shlex
 
 from .common import E2EError, atomic_json
@@ -9,6 +10,25 @@ from .product_trace import normalize_product
 
 
 class ProductSandboxMixin:
+    def _failed_qwen_session(self, sid):
+        """Scope failed-turn diagnostics to a fresh session for this exact prompt."""
+        row = self.store.get(self.key)
+        if (not row.get("dispatch_armed_at") or row.get("session_id") != sid
+                or not isinstance(row.get("native_before"), dict)):
+            return None
+        try:
+            diagnostics = self._read_diagnostics(sid)
+            selected = diagnostics.get("native_session_id")
+            if (diagnostics.get("product") != "qwenwork"
+                    or diagnostics.get("answer_source") != "qwenwork_native_trace"
+                    or not isinstance(selected, str) or not re.fullmatch(r"[0-9A-Za-z_-]{1,128}", selected)
+                    or any(PureWindowsPath(p).stem == selected for p in row["native_before"])
+                    or diagnostics.get("instruction_sha256") != hashlib.sha256(self._prompt_input()[0]).hexdigest()):
+                return None
+            return selected
+        except (OSError, ValueError, AttributeError):
+            return None
+
     def salvage(self):
         # A failure before native-before was saved must not turn the synced
         # browser history into this attempt's diagnostic export.
@@ -22,7 +42,9 @@ class ProductSandboxMixin:
         if self.product != "doubaowork":
             selected = getattr(self, "_native_session_id", None)
             if getattr(self, "_failure_inventory_scope", False) and not selected:
-                return {}
+                selected = self._failed_qwen_session(sid)
+                if not selected:
+                    return {}
             rows = super()._inventory_native(sid)
             return {path: info for path, info in rows.items()
                     if not selected or PureWindowsPath(path).stem == selected}
@@ -43,7 +65,6 @@ class ProductSandboxMixin:
                 # Failed submissions without a bound UI identity must never
                 # export other users' synchronized conversation caches.
                 return {}
-        import re
         if selected and not re.fullmatch(r"[0-9A-Za-z_-]{1,128}", selected):
             raise E2EError("PRODUCT_NATIVE_SESSION_INVALID")
         script = r"""$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$rows=@();
@@ -117,8 +138,13 @@ $out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write(
     def _bound_native(self, sid, before, report, identity, prompt, stage):
         from .backend import GUEST_WORKSPACE, _check_native_binding
         product = json.loads(self.client.download(sid, f"/logs/agent/native-trajectory/{self.product}-trajectory/report.json"))
+        if self.product == "qwenwork" and product.get("completion_source") == "qwenwork_engine_sqlite":
+            return self._bound_qwen_engine(sid, report, identity, prompt, stage, product)
         if product.get("completion_source") == self.product + "_native_trace":
-            self._native_session_id = product.get("session_id")
+            selected = product.get("session_id")
+            if not isinstance(selected, str) or not re.fullmatch(r"[0-9A-Za-z_-]{1,128}", selected):
+                raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: PRODUCT_SESSION_INVALID")
+            self._native_session_id = selected
         after = self._inventory_native(sid)
         atomic_json(self.staging / "metadata" / ("native-" + stage + ".json"), after)
         changed = [path for path in after if before.get(path) != after[path]]
@@ -164,3 +190,32 @@ $out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write(
                 failures.append({"file": name, "error": str(error)})
         _check_native_binding(self.staging, stage, changed, bound, failures)
         return bound[0]
+
+    def _bound_qwen_engine(self, sid, report, identity, prompt, stage, product):
+        """Read only the controller's turn export. Never download a profile database."""
+        from .backend import GUEST_WORKSPACE
+        raw_path = "/logs/agent/native-trajectory/qwenwork-trajectory/native/messages.json"
+        proof = product.get("engine_evidence") or {}
+        if (proof.get("schema") != "qwenwork.engine-messages/v1"
+                or product.get("native_files") != ["native/messages.json"]):
+            raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: PRODUCT_ENGINE_PROOF_REQUIRED")
+        raw = self.client.download(sid, raw_path)
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest != proof.get("sha256"):
+            raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: PRODUCT_ENGINE_EXPORT_DRIFT")
+        local = self.staging / "native" / stage / "messages.json"
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(raw)
+        diagnostics = self._read_diagnostics(sid)
+        atomic_json(self.staging / "metadata/qwenwork-product-report.json", product)
+        atomic_json(self.staging / "metadata/qwenwork-diagnostics.json", diagnostics)
+        try:
+            binding = normalize_product(
+                local, product=self.product, identity=identity, prompt=prompt, guest_cwd=GUEST_WORKSPACE,
+                requested_model=self.unit["model"], requested_effort=self.unit.get("reasoning_effort"),
+                report=report, product_report=product, diagnostics=diagnostics, usage_rows=[],
+                ownership={"source_path": raw_path, "session_id": product.get("session_id"), "raw_sha256": digest},
+            )
+        except E2EError as exc:
+            raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: " + str(exc)) from exc
+        return local, binding

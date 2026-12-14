@@ -158,11 +158,12 @@ def build_parser() -> argparse.ArgumentParser:
     recovery.add_argument("--capsule", type=Path, required=True)
     recovery.add_argument("--post-cleanup", type=Path, required=True)
     recovery.add_argument("--expected-capsule-sha256", required=True)
-    backup_recovery = commands.add_parser("recover-workbuddy-backup", help="从已校验的 WorkBuddy 备份恢复取证")
-    _batch(backup_recovery)
-    backup_recovery.add_argument("--execution-key", required=True)
-    backup_recovery.add_argument("--expected-attempt-id", required=True)
-    backup_recovery.add_argument("--expected-backup-sha256", required=True)
+    for product in ("WorkBuddy", "QwenWork"):
+        backup_recovery = commands.add_parser(f"recover-{product.lower()}-backup", help=f"从已校验的 {product} 备份恢复取证")
+        _batch(backup_recovery)
+        backup_recovery.add_argument("--execution-key", required=True)
+        backup_recovery.add_argument("--expected-attempt-id", required=True)
+        backup_recovery.add_argument("--expected-backup-sha256", required=True)
     cleanup = commands.add_parser("cleanup", help="回收本批次登记的沙箱")
     _batch(cleanup)
     _agentcube(cleanup)
@@ -322,6 +323,12 @@ def _resume(args):
     return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config, for_execution=True), unit_ids=args.unit_id,
                      task_ids=args.task_id, progress=progress,
                      recovery=read_json(args.recovery_receipt) if args.recovery_receipt else None)
+
+
+def _recover_qwenwork_backup(args):
+    from .qwenwork_backup_recovery import recover_qwenwork_backup
+    return recover_qwenwork_backup(_batch_root(args), args.execution_key, args.expected_attempt_id,
+                                   args.expected_backup_sha256)
 
 
 def _recover_workbuddy_backup(args):
@@ -660,6 +667,7 @@ def main(argv=None) -> int:
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup,
                 "close-interrupted-execution": _close_interrupted_execution, "retention-reap": _retention_reap,
                 "recover-workbuddy-backup": _recover_workbuddy_backup,
+                "recover-qwenwork-backup": _recover_qwenwork_backup,
                 "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "reconcile-attention-batch": _reconcile_attention_batch,
                 "validate-preprocess": _validate_preprocess,
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score,
