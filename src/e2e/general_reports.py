@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import unicodedata
 import uuid
 
 from .common import E2EError, atomic_json, digest, file_sha256, inside, load_script, read_json, identifier
@@ -401,6 +402,7 @@ def build_report(definition: dict, staging: Path):
             unit = {'unit_id': report_unit_id, 'harness': rows[0]['harness'], 'model': rows[0]['model'], 'execution_mode': 'automatic'}
         unit = {**unit, 'unit_id': report_unit_id, 'task_ids': [row['task_id'] for row in rows]}
         summary = core.unit_summary(rows, unit)
+        summary['unit_display'] = source.get('display', {}).get('unit_display', {})
         if original_unit.get("custom_model"):
             from .custom_models import report_binding
             summary["custom_model"] = report_binding(original_unit["custom_model"])
@@ -539,6 +541,22 @@ def xlsx(data, destination):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.comments import Comment
     book = Workbook(); book.remove(book.active); used = set()
+    labels = data['presentation'].get('unit_labels', {})
+    tagged_widths = {}
+    for unit in data.get('units', []):
+        if unit.get('unit_display', {}).get('tags'):
+            label = labels[unit['unit_id']]
+            tagged_widths[label] = sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in label)
+
+    def fit_unit_label(cell):
+        if not isinstance(cell.value, str) or cell.value not in tagged_widths:
+            return
+        # Leave space for wrapping at word boundaries in Excel's 34/24-character columns.
+        width = 29 if cell.column == 1 else 20
+        lines = (tagged_widths[cell.value] + width - 1) // width
+        dimension = cell.parent.row_dimensions[cell.row]
+        dimension.height = max(dimension.height or 0, min(409, 18 * lines + 4))
+
     for name in data['presentation']['sheet_order']:
         view = data['presentation']['tables'][name]
         title = re.sub(r'[\\/*?:\[\]]', '_', name)[:31]; base = title; serial = 1
@@ -557,6 +575,7 @@ def xlsx(data, destination):
                 if groups and not grouped:sheet.merge_cells(start_row=header_row,start_column=col,end_row=header_row+1,end_column=col)
                 cell = sheet.cell(line, col, label); cell.font = Font(color='FFFFFF', bold=True); cell.fill = PatternFill('solid', fgColor=grouped.get('color','#334155').lstrip('#') if grouped else '334155')
                 cell.alignment=Alignment(wrap_text=True,vertical='center',horizontal='center')
+                fit_unit_label(cell)
             for group in groups:
                 sheet.merge_cells(start_row=header_row,start_column=group['start']+1,end_row=header_row,end_column=group['end']+1)
                 cell=sheet.cell(header_row,group['start']+1,group['title']);cell.font=Font(color='FFFFFF',bold=True)
@@ -564,6 +583,7 @@ def xlsx(data, destination):
                 cell.alignment=Alignment(horizontal='center',vertical='center',wrap_text=True)
             for index, row in enumerate(matrix['rows']):
                 r = header_row + index + depth
+                sheet.row_dimensions[r].height = 54 if any(isinstance(v, str) and len(v) > 60 for v in row) else 24
                 for c, value in enumerate(row, 1):
                     span=matrix.get('cell_spans',{}).get(f'{index}:{c-1}',{})
                     if span.get('row_span',1)==0 or span.get('col_span',1)==0:continue
@@ -571,6 +591,7 @@ def xlsx(data, destination):
                         sheet.merge_cells(start_row=r,start_column=c,end_row=r+span.get('row_span',1)-1,end_column=c+span.get('col_span',1)-1)
                     if isinstance(value, str) and len(value) > 32700: value = value[:32650] + '…（节选，完整内容见报告 JSON）'
                     cell = sheet.cell(r, c, '-' if value is None else value)
+                    fit_unit_label(cell)
                     if isinstance(cell.value, str): cell.data_type = 's'
                     cell.alignment = Alignment(vertical='top', wrap_text=True)
                     if isinstance(value, (int, float)) and not isinstance(value, bool): cell.number_format = matrix.get('formats', {}).get(str(c - 1), '0.00' if isinstance(value, float) else '#,##0')
@@ -581,7 +602,6 @@ def xlsx(data, destination):
                     annotation = matrix.get('cell_annotations', {}).get(f'{index}:{c - 1}')
                     if annotation and annotation.get('status') == 'partial':
                         cell.fill = PatternFill('solid', fgColor='FFFBE6');cell.comment = Comment('部分统计，均值和分位数仅使用完整样本：' + json.dumps(annotation.get('coverage', {}), ensure_ascii=False), 'AStudio Eval')
-                sheet.row_dimensions[r].height = 54 if any(isinstance(v, str) and len(v) > 60 for v in row) else 24
             end = header_row + depth - 1 + len(matrix['rows'])
             if offset == 1 or not sheet.auto_filter.ref:
                 sheet.auto_filter.ref = f'A{header_row+depth-1}:{sheet.cell(max(header_row, end), len(matrix["headers"])).column_letter}{max(header_row, end)}';sheet.freeze_panes = f'B{header_row + depth}'

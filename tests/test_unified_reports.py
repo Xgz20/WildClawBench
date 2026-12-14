@@ -146,6 +146,24 @@ echo true
         self.assertIn('different-readback', data['presentation']['unit_metadata'][1][-1])
         self.assertIn('spark-x2.6@Claude Code 2.1.330', reports.report_layouts.markdown(data))
 
+    def test_batch_tags_are_frozen_display_only_for_mixed_sources(self):
+        previous = reports.prepare(self.spec)
+        self.sources[0]['unit_display'] = {'tags': ['测试|一']}
+        self.sources[1]['unit_display'] = {
+            'model': 'Spark-X2.6', 'harness': 'AStudio', 'tags': ['替换 ACode + libexec', '新版系统提示词']}
+        snapshot = reports.prepare(self.spec)
+        self.assertEqual(snapshot['dataset'], previous['dataset'])
+        self.assertEqual(snapshot['comparison'], previous['comparison'])
+        self.assertNotEqual(snapshot['snapshot_sha256'], previous['snapshot_sha256'])
+        data = reports.build(snapshot)
+        labels = {'cli': 'model@cli-测试|一', 'e2e': 'Spark-X2.6@AStudio-替换 ACode + libexec-新版系统提示词'}
+        self.assertEqual(data['presentation']['unit_labels'], labels)
+        self.assertEqual(reports.preflight(snapshot)['unit_labels'], labels)
+        self.assertEqual(data['presentation']['tables']['用例对比']['headers'][1:3], list(labels.values()))
+        self.assertIn(r'model@cli-测试\|一', reports.report_layouts.markdown(data))
+        self.assertIn(labels['e2e'], reports.report_layouts.html(data))
+        self.assertEqual([row['total_score'] for row in data['rounds']], [0, 1, 0, 1])
+
     def test_reused_execution_resources_are_not_double_counted_or_selected_by_high_value(self):
         first=copy.deepcopy(self.sources[0])
         for row in first['rows']:row['resources']={'total_tokens':10}

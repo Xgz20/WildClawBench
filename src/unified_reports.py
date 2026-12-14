@@ -624,6 +624,7 @@ def prepare(spec):
             if len(scenes)>1:raise ValueError('REPORT_SCENARIO_MISMATCH')
             rows.append(row)
         units.append({'id': source['id'], 'kind': source['kind'], 'label': source['label'],
+            'unit_display': source.get('unit_display', {}),
             'dataset': source['dataset'], 'harness': source['harness'], 'model': source['model'],
             'scorer': source['scorer'], 'selection': source['selection'], 'rows': rows})
     dataset, versions, expected_tasks = report_versions.summarize(units)
@@ -723,6 +724,7 @@ def build(snapshot):
             (source['scorer'].get('judge_template') or {}).get('template_revision_id') or ' / '.join(actual_templates) or '用例/场景冻结模板',
             ' / '.join(actual_template_hashes) or (source['scorer'].get('judge_template') or {}).get('template_sha256'),source['dataset'].get('release'), comparison_validity.session_label(source['scorer']), source['id']])
         units.append({'unit_id': source['id'], 'label': label, 'kind': source['kind'], 'harness': source['harness'],
+            'unit_display': source.get('unit_display', {}),
             'model': model, 'scorer': source['scorer'], 'source': source['selection'], 'score': stats,
             'execution_mode':'automatic','resources':core.resource_summary(cases),'judge_groups':core.judge_groups(cases)})
         tasks.extend(cases);rounds.extend(source['rows'])
@@ -839,6 +841,7 @@ def preflight(snapshot):
     with tempfile.TemporaryDirectory(prefix='wcb-report-preflight-') as temporary:
         general.xlsx(data,Path(temporary)/'report.xlsx')
     return {'schema':PREFLIGHT,'snapshot_sha256':snapshot['snapshot_sha256'],
+            'unit_labels': data['presentation']['unit_labels'],
             'presentation_schema':data['presentation'].get('schema_version'),
             'sheet_order':data['presentation']['sheet_order']}
 

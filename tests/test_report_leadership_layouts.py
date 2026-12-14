@@ -150,6 +150,9 @@ echo true
         timing = p['tables']['效率对比']['render_blocks'][1]['view']['rows']
         self.assertEqual(timing[0], [label, 100, 50, 50, 58])
         self.assertEqual(timing[1], [label, None, None, None, None])
+        self.spec['units'][0]['unit_display'] = {'tags': ['新版系统提示词']}
+        tagged = reports.build(reports.prepare(self.spec))['presentation']
+        self.assertEqual(tagged['unit_labels'], {'alpha': label + '-新版系统提示词', 'beta': label})
 
     def test_binding_material_and_profile_mismatch_fail_without_regrading(self):
         broken=copy.deepcopy(self.spec);broken['units'][0]['rows'][0]['execution_attempt_id']='other'
