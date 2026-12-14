@@ -20,22 +20,68 @@ const ordered = value => Array.isArray(value) ? value.map(ordered)
 const same = (a, b) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 const deliveryHint = '\n\n请在对话中直接用文字完整作答，不要生成文档文件。';
 
-function qwenSkillContext(row, nodes) {
+// The client may prepend a Skill invocation instruction to the frozen user input.
+// Accept the exact wrapper only, then verify its actual launch on the active turn.
+function qwenPrompt(row, prompt) {
   const r = row.value;
-  if (r.type !== 'user' || r.isMeta !== true || r.humanInput != null
-      || typeof r.message?.content !== 'string') return false;
-  const match = /^Base directory for this skill: ([^\r\n]+)\r?\n/.exec(r.message.content);
-  if (!match) return false;
-  const result = nodes.get(r.parentUuid)?.value;
-  const owner = nodes.get(result?.parentUuid)?.value;
-  if (result?.type !== 'user' || result.isSidechain || owner?.type !== 'assistant'
-      || owner.isSidechain || !Array.isArray(result.message?.content)
-      || !Array.isArray(owner.message?.content)) return false;
-  const skill = win32.basename(match[1].trim());
-  return /^[A-Za-z0-9_-]+$/.test(skill) && result.message.content.some(block =>
-    block.type === 'tool_result' && canonical(textOf(block.content)) === 'Launching skill: ' + skill
-    && owner.message.content.some(call => call.type === 'tool_use' && call.name === 'Skill'
-      && call.id === block.tool_use_id && call.input?.skill === skill));
+  if (r.type !== 'user' || r.isMeta) return null;
+  const actual = canonical(r.humanInput?.text);
+  if (actual === canonical(prompt)) return {row};
+  const skill = /^This request must be fulfilled using the "([A-Za-z0-9_-]+)" skill\./.exec(actual)?.[1];
+  if (!skill || r.origin?.kind !== 'human' || r.humanInput.mode !== 'prompt') return null;
+  const prefix = `This request must be fulfilled using the "${skill}" skill. `
+    + 'Invoke the Skill tool with that exact name first, then follow the returned instructions. '
+    + "The returned content is the skill's SKILL.md; do not reread it merely to load the skill. "
+    + 'Resolve any required referenced files relative to the exact base directory returned by the tool; '
+    + 'never guess, shorten, or reconstruct its cache path. If loading fails, report the tool error '
+    + 'rather than searching unrelated directories. Do NOT claim this capability is unavailable without trying to load it.\n\n';
+  const blocks = r.message?.content;
+  if (actual !== prefix + canonical(prompt) || !Array.isArray(blocks)
+      || !blocks.some(b => b.type === 'text' && canonical(b.text) === actual)) return null;
+  return {row, skill};
+}
+
+function qwenSkillContexts(scoped, owners) {
+  // Parallel launches have sibling tool results followed by a chain of meta
+  // messages. Each launch can authorize one context, within that group only.
+  const contexts = new Map(), pending = new Map();
+  let previousMeta;
+  for (const {value: r, line} of scoped) {
+    const content = r.message?.content;
+    if (r.type === 'assistant') {
+      pending.clear();
+      previousMeta = undefined;
+      continue;
+    }
+    if (r.type !== 'user' || r.humanInput != null) continue;
+    if (Array.isArray(content) && content.length && content.every(b => b.type === 'tool_result')) {
+      if (previousMeta) pending.clear();
+      previousMeta = undefined;
+      for (const result of content) {
+        const owner = owners.get(result.tool_use_id);
+        if (!owner || owner.uuid !== r.parentUuid || owner.line >= line) continue;
+        const call = owner.call;
+        const skill = call?.input?.skill;
+        if (call?.name === 'Skill' && typeof skill === 'string' && /^[A-Za-z0-9_-]+$/.test(skill)
+            && !result.is_error && canonical(textOf(result.content)) === 'Launching skill: ' + skill) {
+          pending.set(skill, {result: r.uuid, call: call.id});
+        }
+      }
+      continue;
+    }
+    if (r.isMeta !== true || typeof content !== 'string') continue;
+    const path = /^Base directory for this skill: ([^\r\n]+)\r?\n/.exec(content)?.[1];
+    const skill = path && win32.basename(path.trim());
+    const launch = pending.get(skill);
+    if (!launch || !r.parentUuid) continue;
+    const linked = previousMeta ? r.parentUuid === previousMeta
+      : [...pending.values()].some(item => item.result === r.parentUuid);
+    if (!linked) continue;
+    contexts.set(line, launch.call);
+    pending.delete(skill);
+    previousMeta = r.uuid;
+  }
+  return contexts;
 }
 
 function qwenTurn(rows, prompt, sid) {
@@ -52,15 +98,10 @@ function qwenTurn(rows, prompt, sid) {
     leaf = row.value.parentUuid;
   }
   branch.reverse();
-  const users = branch.filter(r => r.value.type === 'user' && !r.value.isMeta
-    && canonical(r.value.humanInput?.text) === canonical(prompt));
+  const users = branch.map(r => qwenPrompt(r, prompt)).filter(Boolean);
   ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
-  const start = branch.indexOf(users[0]);
+  const start = branch.indexOf(users[0].row);
   const turn = branch.slice(start);
-  const skillContexts = new Set(turn.filter(row => qwenSkillContext(row, nodes)).map(row => row.line));
-  ensure(!turn.slice(1).some(r => r.value.type === 'user' && !skillContexts.has(r.line) && !(
-    Array.isArray(r.value.message?.content) && r.value.message.content.length
-    && r.value.message.content.every(b => b.type === 'tool_result'))), 'ADDITIONAL_USER_TURN');
   // Parallel tool results may be siblings of the active parent chain.
   // Reattach only direct result children of calls owned by this exact turn.
   const owners = new Map();
@@ -68,7 +109,7 @@ function qwenTurn(rows, prompt, sid) {
       && Array.isArray(row.value.message?.content)) {
     for (const block of row.value.message.content) if (block.type === 'tool_use') {
       ensure(!owners.has(block.id), 'TOOL_CALL_INVALID');
-      owners.set(block.id, row.value.uuid);
+      owners.set(block.id, {uuid: row.value.uuid, line: row.line, call: block});
     }
   }
   const included = new Set(turn.map(row => row.line));
@@ -76,9 +117,19 @@ function qwenTurn(rows, prompt, sid) {
     && !row.value.isSidechain && Array.isArray(row.value.message?.content)
     && row.value.message.content.length && row.value.message.content.every(block =>
       block.type === 'tool_result' && owners.has(block.tool_use_id)
-      && owners.get(block.tool_use_id) === row.value.parentUuid));
-  return [...turn, ...results].sort((a, b) => a.line - b.line)
-    .map(row => skillContexts.has(row.line) ? {...row, nativeMeta: 'skill_context'} : row);
+      && owners.get(block.tool_use_id).uuid === row.value.parentUuid));
+  const scoped = [...turn, ...results].sort((a, b) => a.line - b.line);
+  const skillContexts = qwenSkillContexts(scoped, owners);
+  ensure(!scoped.slice(1).some(r => r.value.type === 'user' && !skillContexts.has(r.line) && !(
+    r.value.humanInput == null && Array.isArray(r.value.message?.content) && r.value.message.content.length
+    && r.value.message.content.every(b => b.type === 'tool_result'))), 'ADDITIONAL_USER_TURN');
+  const skill = users[0].skill;
+  if (skill) {
+    const first = owners.values().next().value?.call;
+    ensure(first?.name === 'Skill' && first.input?.skill === skill && [...skillContexts.values()].includes(first.id),
+      'SKILL_PREFIX_UNVERIFIED');
+  }
+  return {skill, rows: scoped.map(row => skillContexts.has(row.line) ? {...row, nativeMeta: 'skill_context'} : row)};
 }
 
 function qwenUsage(rows, requestIds, sid, product) {
@@ -154,8 +205,11 @@ export function analyzeProduct(bytes, input) {
     .map(r => ({line: r.line, value: JSON.parse(r.text)}));
   ensure(rows.length && rows.every(r => r.value && typeof r.value === 'object'), 'RAW_INVALID');
   let scoped = rows, promptKind = 'exact-native-user';
-  if (product === 'qwenwork') scoped = qwenTurn(rows, prompt, sid);
-  else {
+  if (product === 'qwenwork') {
+    const turn = qwenTurn(rows, prompt, sid);
+    scoped = turn.rows;
+    if (turn.skill) promptKind = 'qwenwork-verified-skill-prefix';
+  } else {
     const users = rows.filter(r => r.value.role === 'user');
     if (users.length) {
       ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
