@@ -8,6 +8,7 @@ import pytest
 
 from src.e2e import engine, rerun_intents, store as state
 from src.e2e.agentcube import PlatformError
+from src.e2e.batch_sql import StateDatabaseError
 from src.e2e.backend import AStudioSandboxDriver, SessionStateWriteError
 from src.e2e.engine import _worker, run_batch
 from src.e2e.interruption import close_interrupted
@@ -193,6 +194,25 @@ def test_drain_fences_worker_with_uncertain_write_without_resending(scheduler, m
     assert row["phase"] == "NEEDS_ATTENTION" and row["resource_held"]
     assert row["session_id"] == "existing-session" and row["error"]["fault_domain"] == "execution_store"
     assert store.get(second)["phase"] == "COMPLETED"
+
+
+def test_mysql_event_disconnect_cannot_stop_dispatch_or_duplicate_events(scheduler, monkeypatch):
+    publish = state.BatchStore.export_events
+    delivered = []
+    remaining = 4
+
+    def interrupted(store):
+        nonlocal remaining
+        if remaining:
+            remaining -= 1
+            raise StateDatabaseError("BATCH_MYSQL_ERROR_2013")
+        return publish(store)
+
+    monkeypatch.setattr(state.BatchStore, "export_events", interrupted)
+    result = run_batch(scheduler.root, scheduler.config, driver_factory=scheduler.factory, progress=delivered.append)
+    assert result["phase_counts"] == {"COMPLETED": 10}
+    assert len(set(scheduler.provider.calls)) == len(scheduler.provider.calls) == 10
+    assert delivered == state.BatchStore(scheduler.root).events()
 
 
 @pytest.mark.parametrize("observer_exited", [False, True])

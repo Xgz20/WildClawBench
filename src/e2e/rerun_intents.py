@@ -8,7 +8,7 @@ from .common import E2EError, digest, identifier, inside, read_json, utc_now
 from .execution_templates import effective_unit
 from .preprocessing import budget
 from .retention import execution_held
-from .store import BatchStore
+from .store import BatchStore, retry_state_read
 
 PREFIX = "round-rerun:"
 REGISTRATION_SCHEMA = "wildclawbench.rerun-registration-status/v1"
@@ -198,6 +198,7 @@ def apply_waiting(store, revision, busy_keys, control, only_request=None):
                 db.update("metadata", "value=?", "`key`=?", (json.dumps(intent), record["key"]))
 
 
+@retry_state_read
 def concurrency(store, request_id, initial):
     with store.read_transaction() as db:
         record = db.one("metadata", "`key`=?", (PREFIX + request_id,), fields="value")
@@ -206,6 +207,7 @@ def concurrency(store, request_id, initial):
         return json.loads(record[0])["request"].get("run_options", {}).get("concurrency", initial)
 
 
+@retry_state_read
 def status(store, request_id):
     with store.read_transaction() as db:
         record = db.one("metadata", "`key`=?", (PREFIX + request_id,), fields="value")

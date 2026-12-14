@@ -20,7 +20,7 @@ from .backend import DRIVERS, ObservationPaused, SessionStateWriteError, validat
 from . import doubao_serial
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
 from .batch_sql import StateDatabaseError
-from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
+from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat, retry_state_read
 from .trace import resource_metrics, write_trace
 from .prompt_transport import PromptVerificationError
 from .screenshots import screenshots
@@ -79,6 +79,7 @@ def _error_record(error):
     return value
 
 
+@retry_state_read
 def load_batch(root: Path) -> dict:
     manifest = read_json(root / "batch.json")
     if manifest.get("schema") != "wildclawbench.sandbox-batch/v1" or manifest["plan"]["batch_id"] != root.name:
@@ -525,10 +526,11 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
             nonlocal cursor
             try:
                 events = store.export_events()
-            except sqlite3.OperationalError as error:
-                if not is_sqlite_busy(error):
+            except (StateDatabaseError, sqlite3.OperationalError) as error:
+                if not _transient_store_error(error):
                     raise
                 # The next poll can read from the last delivered cursor.
+                logging.getLogger(__name__).warning("Event export deferred for batch %s: %s", root.name, error)
                 return
             if progress:
                 for event in events:
@@ -646,7 +648,10 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         "Execution store busy batch=%s request=%s active=%d retry=%d/%d error=%s",
                         root.name, drain_request, len(futures), store_failures, SCHEDULER_STORE_RETRIES, error,
                     )
-                    stop.wait(store_failures)
+                    # A lost connection may outlast a short SQL lock. Keep
+                    # the controller heartbeat and recheck durable ownership.
+                    delay = min(30, 5 * (2 ** store_failures - 1)) if isinstance(error, StateDatabaseError) else store_failures
+                    stop.wait(delay)
                 except KeyboardInterrupt:
                     interrupted = True
                     stop.set()

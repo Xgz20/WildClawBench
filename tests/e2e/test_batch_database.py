@@ -158,7 +158,8 @@ def test_state_retry_preserves_attempt_and_emits_one_event(tmp_path, monkeypatch
     assert [e["type"] for e in store.events()].count("PREPARING") == 1
 
 
-def test_read_reopens_snapshot_after_mysql_connection_loss(tmp_path, monkeypatch):
+@pytest.mark.parametrize("read", ["get", "rows", "summary", "events", "history_summary"])
+def test_read_reopens_snapshot_after_mysql_connection_loss(tmp_path, monkeypatch, read):
     from contextlib import contextmanager
 
     monkeypatch.delenv("WCB_E2E_STATE_BACKEND", raising=False)
@@ -175,5 +176,6 @@ def test_read_reopens_snapshot_after_mysql_connection_loss(tmp_path, monkeypatch
                 raise StateDatabaseError("BATCH_MYSQL_ERROR_2013")
 
     monkeypatch.setattr(store, "read_transaction", disconnect_once)
-    assert store.get("1")["attempt_id"] == "exec-1"
+    value = store.get("1") if read == "get" else getattr(store, read)()
+    assert value is not None
     assert len(attempts) == 2

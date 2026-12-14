@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 import json
 import logging
 import os
@@ -33,6 +34,14 @@ def _retry_transient_state(operation):
             if not error.transient or delay is None:
                 raise
             time.sleep(delay)
+
+
+def retry_state_read(read):
+    """Reopen a fresh transaction after a transient read failure, never replay a command."""
+    @wraps(read)
+    def wrapped(*args, **kwargs):
+        return _retry_transient_state(lambda: read(*args, **kwargs))
+    return wrapped
 
 
 def is_sqlite_busy(error):
@@ -227,6 +236,7 @@ class BatchStore:
             for order, item in enumerate(items):
                 db.insert("executions", (item["key"], item["unit_id"], item["run_index"], item["task_id"], order, 'PENDING', 0, json.dumps(item)))
 
+    @retry_state_read
     def rows(self) -> list[dict]:
         with self.read_transaction() as db:
             return self._rows(db, self._retentions_by_attempt(db))
@@ -322,6 +332,7 @@ class BatchStore:
                  "is_final": active.get(row["key"]) == row["attempt_id"]}
                 for row in [*history, *current] if key is None or row["key"] == key]
 
+    @retry_state_read
     def history_summary(self):
         with self.read_transaction() as db:
             if not db.has_table("execution_history"):
@@ -637,6 +648,7 @@ class BatchStore:
             data.update(fields, updated_at=utc_now())
             db.update("scoring", "phase=?,data=?", "`key`=?", (phase, json.dumps(data), key))
 
+    @retry_state_read
     def events(self, after: int = 0) -> list[dict]:
         with self.read_transaction() as db:
             return [{"sequence": r["sequence"], "at": r["at"], "type": r["kind"], "key": r["item_key"],
@@ -674,6 +686,7 @@ class BatchStore:
                 self._delivered = delivered[-1]["sequence"]
             return delivered
 
+    @retry_state_read
     def summary(self) -> dict:
         from .retention import execution_held, public_record, HELD_STATES
         with self.read_transaction() as db:
