@@ -28,7 +28,7 @@
 
 - 按专用会话授权范围发布独立镜像和新模板。创建全新临时实例，按同一 sessionId 确认 running，核对实际镜像、Pod 调度条件、节点的 onlytest 标签和生效的探针。无法读取的项目标为未核验，不得据此宣称调度验收通过。创建结果不明时先核对原请求，结束后回查实例已释放。
 - 验证创建项目、完全访问、模型和推理强度。确认 `wgui vm health` 包含 `task-run-native-v1`，用 `--profile native` 完成单题写文件，核对单次提交、原生终态、退出前截图、终稿、产物与轨迹。确认回执 usage 为空、未生成 ATIF，框架可回放 Token、工具调用和耗时。
-- 另行验证账号快照替换、ACode 与同级 libexec 预处理、三方模型和推理档位。若声明 harbor 模式，显式传入 `--profile harbor` 验证用量与 ATIF，并单独核对无参数时的默认行为。仅记录实测能力，不发起正式批量评测。
-- 台账填写 `owner=astudio-eval-platform`、`purpose=execution`、`waa_branch=main`、`supported_harnesses=[astudio]`、`supported_frameworks=[astroncode-eval]`，按实测填写 controller_profiles。补齐 message、environment、完整 waa_commit 和实际提交的 CR。
+- 另行验证账号快照替换、ACode 与同级 libexec 预处理、三方模型和推理档位。另验省略 `--profile` 时仍使用 native，保持原始轨迹完整。仅记录实测能力，不发起正式批量评测。
+- 台账填写 `owner=astudio-eval-platform`、`purpose=execution`、`waa_branch=main`、`supported_harnesses=[astudio]`、`supported_frameworks=[astroncode-eval]`，新控制器验收后填写 `controller_profiles: [native]`。补齐 message、environment、完整 waa_commit 和实际提交的 CR。
 - 将 `<模板名>.yaml` 和 `<模板名>-capabilities.json` 一起放入 `templates/platform/execution/`。能力清单使用 `wildclawbench.e2e-capabilities/v1`，仅含 `astronstudio`，核对模板名、Namespace、WAA 提交和镜像摘要。
 - 交付模板身份、版本和体积对比、CR 差异、实机与回收证据、台账文件、提交号及未核验项。仓库推送和外部通知遵循专用会话授权。可同步并预览台账，未经明确要求不确认平台登记、不启用或更换默认模板。

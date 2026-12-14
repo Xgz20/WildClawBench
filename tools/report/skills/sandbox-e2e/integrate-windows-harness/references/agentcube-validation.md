@@ -15,9 +15,9 @@
 
 ### 注册平台模板的来源参数
 
-使用 `createWindowsCR_private_auth_a.py` 的 `--print-spec` 先检查来源及 CR。把这些参数带到正式注册命令。平台执行示例参数为 `--owner astudio-eval-platform --purpose execution --waa-branch main --waa-commit "$WAA_COMMIT" --supported-harnesses astudio --supported-frameworks astroncode-eval --controller-profiles native harbor`。评分使用 `--purpose scoring`。各列表按实测填写，多个值用空格分开。通过完整 CR 发布时，使用相同字段调用 `template_record.prepare_record` 预检，成功后再调用 `write_record`，并核对实际提交的完整 CR。
+使用 `createWindowsCR_private_auth_a.py` 的 `--print-spec` 先检查来源及 CR。把这些参数带到正式注册命令。平台执行示例参数为 `--owner astudio-eval-platform --purpose execution --waa-branch main --waa-commit "$WAA_COMMIT" --supported-harnesses astudio --supported-frameworks astroncode-eval --controller-profiles native`。评分使用 `--purpose scoring`。各列表按实测填写，多个值用空格分开。通过完整 CR 发布时，使用相同字段调用 `template_record.prepare_record` 预检，成功后再调用 `write_record`，并核对实际提交的完整 CR。
 
-核对当前实际代码是否包含上述台账写入逻辑，不能只根据远端分支名推断。普通模板脚本不支持新目录时，先取得对应版本再注册。受支持的框架和控制器输出模式分开记录。用冷启动实例的 `wgui vm health` 检查 `task-run-native-v1`，并实际验证 `--profile native` 任务产出、原生轨迹及框架用量回放。声明 `harbor` 模式前显式传入 `--profile harbor` 核对回执用量及 ATIF 文件，另测不带参数的默认行为。仅此验证不足以声明整个 Harbor Coding 场景可用。
+核对当前实际代码是否包含上述台账写入逻辑，不能只根据远端分支名推断。普通模板脚本不支持新目录时，先取得对应版本再注册。受支持的框架和控制器输出模式分开记录。用冷启动实例的 `wgui vm health` 检查 `task-run-native-v1`，并实际验证 `--profile native` 任务产出、原生轨迹及框架用量回放。新控制器仅支持 `native`。核对未指定模式的调用同样导出原始证据、`usage=null`，不会生成 ATIF 或占位轨迹。旧模板历史记录保留实际支持的模式。
 
 ## 执行模板调度与探针继承
 

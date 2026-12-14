@@ -2,7 +2,7 @@
 
 ## wgui 运行模式协商
 
-Windows 执行和桌面评分共用控制器探测。每次新派发先读取该会话的 `wgui vm health`。仅当能力列表包含 `task-run-native-v1` 时，框架向 `task run` 传递 `--profile native`。旧版 v2 模板继续使用原命令，无须更改模板名称、产品能力 JSON 或 Harbor 配置。
+Windows 执行和桌面评分共用控制器探测。每次新派发先读取该会话的 `wgui vm health`。仅当能力列表包含 `task-run-native-v1` 时，框架向 `task run` 传递 `--profile native`。新版控制器省略参数时也使用 native。旧版 v2 模板继续使用原命令，保留历史回执和模板绑定。
 
 - native 模式回执中的 `usage` 为空。用量、工具调用和耗时由框架根据本轮原始证据计算，证据不足时保持缺失。仍校验轨迹摘要、会话、模型、指令及终态。
 - 原批次恢复依据执行记录中的 `wgui_profile` 还原派发命令。已派发且没有该字段的历史记录使用旧命令。提交结果不明时只核对原作业，禁止改用另一模式重新发题。
