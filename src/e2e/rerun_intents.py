@@ -110,14 +110,17 @@ def allowed_while_paused(row, dispatch):
 
 
 def apply_waiting(store, revision, busy_keys, control, only_request=None):
+    # A dedicated drain cannot admit other requests. Do not let their waiting
+    # rounds force this poll into a write transaction on every scheduler tick.
+    where, args = ("`key`=?", (PREFIX + only_request,)) if only_request else ("`key` LIKE ?", (PREFIX + "%",))
     with store.read_transaction() as db:
-        records = db.select("metadata", "`key` LIKE ?", (PREFIX + "%",), fields="value")
+        records = db.select("metadata", where, args, fields="value")
         if not any(info["state"] == "waiting" for record in records
                    for info in json.loads(record[0])["rounds"].values()):
             return
     with store.transaction() as db:
         retentions = store._retentions_by_attempt(db)
-        for record in db.select("metadata", "`key` LIKE ?", (PREFIX + "%",), fields="`key`,value", tail="ORDER BY rowid"):
+        for record in db.select("metadata", where, args, fields="`key`,value", tail="ORDER BY rowid"):
             intent = json.loads(record["value"])
             req = intent["request"]
             if req["executor_revision"] != revision or (

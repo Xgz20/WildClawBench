@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+import logging
 from pathlib import Path
 import re
 import os
@@ -29,6 +30,11 @@ from .preprocessing import has_login_step
 
 READY_SCHEMA = "wildclawbench.task-execution-handoff/v1"
 HEARTBEAT_INTERVAL_SECONDS = 5
+SCHEDULER_STORE_RETRIES = 3
+
+
+def _transient_store_error(error):
+    return error.transient if isinstance(error, StateDatabaseError) else is_sqlite_busy(error)
 
 
 @contextmanager
@@ -618,8 +624,8 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     for future in done:
                         try:
                             future.result()
-                        except StateDatabaseError as error:
-                            if not error.transient:
+                        except (StateDatabaseError, sqlite3.OperationalError) as error:
+                            if not _transient_store_error(error):
                                 raise
                             key, _ = futures[future]
                             current = store.get(key)
@@ -630,12 +636,16 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         futures.pop(future)
                     publish_progress()
                     store_failures = 0
-                except StateDatabaseError as error:
-                    if not error.transient or store_failures >= 3:
+                except (StateDatabaseError, sqlite3.OperationalError) as error:
+                    if not _transient_store_error(error) or store_failures >= SCHEDULER_STORE_RETRIES:
                         raise
                     store_failures += 1
-                    # Re-read durable state and retain the set of submitted futures.
-                    # Do not replay a transaction or a remote command.
+                    # Retry the poll outside the dispatch gate. Keep seen and
+                    # futures so an already submitted attempt cannot run twice.
+                    logging.getLogger(__name__).warning(
+                        "Execution store busy batch=%s request=%s active=%d retry=%d/%d error=%s",
+                        root.name, drain_request, len(futures), store_failures, SCHEDULER_STORE_RETRIES, error,
+                    )
                     stop.wait(store_failures)
                 except KeyboardInterrupt:
                     interrupted = True
