@@ -2,7 +2,7 @@
 
 ## AStudio 评测模板命名
 
-平台自制模板统一登记到 `waa-agentcube` 的 `master`。先用 `git worktree list` 定位实际 checkout，核对本地和远程提交，避免覆盖未发布的本地改动。WAA 控制器源码使用 `feature/astudio-eval-platform` 或用户明确指定的实际构建分支，单独记录 commit。
+平台自制模板统一登记到 `waa-agentcube` 的 `master`。先用 `git worktree list` 定位实际 checkout，核对本地和远程提交，避免覆盖未发布的本地改动。新发布的执行与评分模板使用 WindowsAgentArena 的 `origin/main`。先获取远程分支，再用 `git rev-parse origin/main` 锁定完整 WAA_COMMIT，核对所需修复均已合入。Linux 端和 Windows 端按同一提交构建。历史模板沿用原有来源记录。
 
 | 用途 | 平台专用模板命名规则 | 示例 | 台账目录 |
 | --- | --- | --- | --- |
@@ -15,9 +15,9 @@
 
 ### 注册平台模板的来源参数
 
-使用 `createWindowsCR_private_auth_a.py` 的 `--print-spec` 先检查来源及 CR。把这些参数带到正式注册命令。平台执行示例参数为 `--owner astudio-eval-platform --purpose execution --waa-branch feature/astudio-eval-platform --waa-commit "$WAA_COMMIT" --supported-harnesses astudio --supported-frameworks astroncode-eval --controller-profiles native harbor`。评分使用 `--purpose scoring`。各列表按实测填写，多个值用空格分开。通过完整 CR 发布时，使用相同字段调用 `template_record.prepare_record` 预检，成功后再调用 `write_record`，并核对实际提交的完整 CR。
+使用 `createWindowsCR_private_auth_a.py` 的 `--print-spec` 先检查来源及 CR。把这些参数带到正式注册命令。平台执行示例参数为 `--owner astudio-eval-platform --purpose execution --waa-branch main --waa-commit "$WAA_COMMIT" --supported-harnesses astudio --supported-frameworks astroncode-eval --controller-profiles native harbor`。评分使用 `--purpose scoring`。各列表按实测填写，多个值用空格分开。通过完整 CR 发布时，使用相同字段调用 `template_record.prepare_record` 预检，成功后再调用 `write_record`，并核对实际提交的完整 CR。
 
-核对当前实际代码是否包含上述台账写入逻辑，不能只根据远端分支名推断。普通模板脚本不支持新目录时，先取得对应版本再注册。受支持的框架和控制器输出模式分开记录。用冷启动实例的 `wgui vm health` 检查 `task-run-native-v1`，并实际验证 `--profile native` 任务产出、原生轨迹及框架用量回放。声明 `harbor` 模式前核对默认命令的回执用量及 ATIF 文件。仅此验证不足以声明整个 Harbor Coding 场景可用。
+核对当前实际代码是否包含上述台账写入逻辑，不能只根据远端分支名推断。普通模板脚本不支持新目录时，先取得对应版本再注册。受支持的框架和控制器输出模式分开记录。用冷启动实例的 `wgui vm health` 检查 `task-run-native-v1`，并实际验证 `--profile native` 任务产出、原生轨迹及框架用量回放。声明 `harbor` 模式前显式传入 `--profile harbor` 核对回执用量及 ATIF 文件，另测不带参数的默认行为。仅此验证不足以声明整个 Harbor Coding 场景可用。
 
 ## 执行模板调度与探针继承
 
