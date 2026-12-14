@@ -108,6 +108,25 @@ session 不存在，才释放本地资源占位。存活、超时、鉴权错误
 通过核验的轮次返回 `not_dispatched`。其中 `sandbox_disposition: unknown` 表示
 原沙箱状态未知，只有调度占位获准清除。核验回执不会派发新轮次。
 
+## 批量核验执行结果
+
+平台在端到端执行明细中提供「批量核验执行结果」。勾选后，待核验轮次沿用原沙箱检查，已释放沙箱且存在可恢复证据的失败轮次走离线备份核验。确认窗口按两种方式分别计数。核验不会创建新沙箱、重新发题或自动重跑。「从备份恢复副本」仍用于单独提取备份副本。
+
+发布 `execution-backup-recovery-v1` 的框架提供两条命令。
+
+```bash
+python eval/run_e2e.py --api-version 1 preview-execution-backups \
+  --workspace-root "$WORKSPACE_ROOT" --batch-id "$BATCH_KEY"
+python eval/run_e2e.py --api-version 1 recover-execution-backup \
+  --workspace-root "$WORKSPACE_ROOT" --batch-id "$BATCH_KEY" \
+  --execution-key "$EXECUTION_KEY" --expected-attempt-id "$ATTEMPT_ID" \
+  --expected-backup-sha256 "$ARCHIVE_SHA256"
+```
+
+预检只读取当前执行记录和备份回执，返回 `wildclawbench.execution-backup-preview/v1`。每个候选项包含执行键、预期执行版本、预期沙箱 ID 和源备份 SHA-256。预检通过仍须完整核验。恢复命令从冻结的配置单元识别客户端，使用对应适配器核对身份、归档、原生终态、轨迹和评分条件。通过后在原执行版本下保存独立的可评分结果及来源摘要。已有成功结果、正在占用资源或已有评分的失败轮次不进入候选。原备份保持不变。
+
+当前提供 QwenWork、WorkBuddy 适配器。旧命令 `recover-qwenwork-backup` 和 `recover-workbuddy-backup` 兼容原脚本，并继续校验客户端类型。新增适配器在 `src/e2e/backup_recovery.py` 注册，复用通用命令、批量接口和页面。
+
 ## 本地接续与覆盖
 
 结果包的 `selected_scope` 是本次导出范围，`parent_scope` 保留父批次全部执行身份。`not_exported` 与 `unavailable_executions` 区分未选择和未封存条目。选中题目的 `task-inputs/` 同时保留题目定义、发送 Prompt、依赖和私有评分材料。

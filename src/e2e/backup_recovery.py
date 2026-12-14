@@ -1,9 +1,10 @@
 """Revalidate a sealed desktop binding failure without dispatching an execution."""
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
-from .artifacts import remove_temporary_tree, restore_execution, verify_backup
+from .artifacts import BACKUP_SCHEMA, remove_temporary_tree, restore_execution, verify_backup
 from .backend import GUEST_WORKSPACE, validate_collect
 from .common import E2EError, atomic_json, file_sha256, inside, read_json
 from .engine import _publish, load_batch, verify_ready
@@ -11,6 +12,55 @@ from .execution_templates import effective_unit
 from .preprocessing import execution_prompt
 from .store import BatchStore, controller_lock
 from .trace import windows_equal
+
+CAPABILITY = "execution-backup-recovery-v1"
+PREVIEW_SCHEMA = "wildclawbench.execution-backup-preview/v1"
+
+
+def _adapters():
+    from .qwenwork_backup_recovery import _replay as qwenwork
+    from .workbuddy_backup_recovery import _replay as workbuddy
+    return {"qwenwork": ("PRODUCT_", qwenwork), "workbuddy": ("WORKBUDDY_", workbuddy)}
+
+
+def _eligible(item, rejection):
+    error = item.get("error") or {}
+    return (item["phase"] == "FAILED" and not item["resource_held"] and isinstance(error, dict)
+            and error.get("report_status") in (None, "completed")
+            and str(error.get("message", "")).startswith("TASK_NATIVE_BINDING_AMBIGUOUS: " + rejection))
+
+
+def _identity(root, item):
+    return {"batch_id": f"{root.name}-r{item['run_index']:04d}", "unit_id": item["unit_id"],
+            "task_id": item["task_id"], "attempt_id": item["attempt_id"]}
+
+
+def preview_execution_backups(root):
+    """Read receipt metadata only. Full ZIP and evidence validation runs under the recovery locks."""
+    manifest = load_batch(root)
+    units = {u["unit_id"]: u for u in manifest["units"]}
+    store = BatchStore(root)
+    scored = {row["key"] for row in store.scoring_rows()}
+    adapters = _adapters()
+    candidates = []
+    for item in store.rows():
+        adapter = adapters.get(units[item["unit_id"]]["harness"])
+        if not adapter or item["key"] in scored or not _eligible(item, adapter[0]):
+            continue
+        try:
+            execution = inside(root, item["execution_root"])
+            receipt = read_json(inside(execution, "backups/backup-receipt.json"))
+            sha = receipt.get("archive_sha256")
+            if (receipt.get("schema") != BACKUP_SCHEMA or receipt.get("identity") != _identity(root, item)
+                    or not isinstance(sha, str)
+                    or not re.fullmatch("[a-f0-9]{64}", sha)
+                    or not inside(execution, receipt["archive"]).is_file()):
+                continue
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+        candidates.append({"execution_key": item["key"], "expected_attempt_id": item["attempt_id"],
+                           "expected_session_id": item.get("session_id"), "expected_backup_sha256": sha})
+    return {"schema": PREVIEW_SCHEMA, "batch_id": root.name, "rounds": candidates}
 
 
 def _derive(root, store, item, manifest, unit, task, execution, target, receipt, recovery, replay):
@@ -67,32 +117,39 @@ def _derive(root, store, item, manifest, unit, task, execution, target, receipt,
                     remove_temporary_tree(path)
 
 
-def recover_binding_backup(root, execution_key, expected_attempt_id, expected_backup_sha256,
-                           *, harness, rejection, replay):
-    product = harness.upper()
+def recover_execution_backup(root, execution_key, expected_attempt_id, expected_backup_sha256,
+                             *, expected_harness=None):
     with controller_lock(root), controller_lock(root, "scoring-queue"):
         manifest = load_batch(root)
         store = BatchStore(root)
         item = store.get(execution_key)
+        unit = effective_unit(next(u for u in manifest["units"] if u["unit_id"] == item["unit_id"]), item)
+        harness = unit["harness"]
+        if expected_harness and harness != expected_harness:
+            raise E2EError(f"{expected_harness.upper()}_BACKUP_RECOVERY_NOT_ELIGIBLE")
+        product = harness.upper()
+        adapter = _adapters().get(harness)
+        if not adapter:
+            raise E2EError("EXECUTION_BACKUP_HARNESS_UNSUPPORTED")
+        rejection, replay = adapter
         if item["attempt_id"] != expected_attempt_id:
             raise E2EError(f"{product}_BACKUP_ATTEMPT_MISMATCH")
-        unit = effective_unit(next(u for u in manifest["units"] if u["unit_id"] == item["unit_id"]), item)
-        if unit["harness"] != harness:
-            raise E2EError(f"{product}_BACKUP_RECOVERY_NOT_ELIGIBLE")
         existing = item.get("backup_recovery") or {}
-        if item["phase"] == "COMPLETED" and existing.get("archive_sha256") == expected_backup_sha256:
-            return verify_ready(root, item, manifest)
-        failure = (item.get("error") or {}).get("message", "")
-        if (item["phase"] != "FAILED" or item["resource_held"]
-                or not failure.startswith("TASK_NATIVE_BINDING_AMBIGUOUS: " + rejection)):
+        if (item["phase"] == "COMPLETED" and not item["resource_held"]
+                and existing.get("identity") == _identity(root, item)
+                and existing.get("archive_sha256") == expected_backup_sha256):
+            ready = verify_ready(root, item, manifest)
+            if read_json(inside(root, item["execution_root"]) / "original/metadata/backup-recovery.json") != existing:
+                raise E2EError(f"{product}_BACKUP_RECOVERY_SOURCE_DRIFT")
+            return ready
+        if not _eligible(item, rejection):
             raise E2EError(f"{product}_BACKUP_RECOVERY_NOT_ELIGIBLE")
         if any(row["key"] == execution_key for row in store.scoring_rows()):
             raise E2EError(f"{product}_BACKUP_SCORING_ALREADY_EXISTS")
         task = next(t for t in manifest["tasks"] if t["task_id"] == item["task_id"])
         execution = inside(root, item["execution_root"])
         receipt, _ = verify_backup(execution)
-        identity = {"batch_id": f"{root.name}-r{item['run_index']:04d}", "unit_id": item["unit_id"],
-                    "task_id": item["task_id"], "attempt_id": item["attempt_id"]}
+        identity = _identity(root, item)
         if receipt["archive_sha256"] != expected_backup_sha256 or receipt["identity"] != identity:
             raise E2EError(f"{product}_BACKUP_SOURCE_MISMATCH")
         recovery = {"schema": f"wildclawbench.{harness}-backup-recovery/v1", "identity": identity,

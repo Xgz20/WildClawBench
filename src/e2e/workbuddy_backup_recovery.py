@@ -1,6 +1,6 @@
 """WorkBuddy-specific evidence checks for sealed desktop backups."""
 from .backend import GUEST_WORKSPACE
-from .backup_recovery import recover_binding_backup
+from .backup_recovery import recover_execution_backup
 from .common import E2EError, file_sha256, read_json
 from .workbuddy_trace import normalize_workbuddy
 
@@ -37,5 +37,5 @@ def _replay(source, item, unit, report, identity, prompt):
 
 
 def recover_workbuddy_backup(root, execution_key, expected_attempt_id, expected_backup_sha256):
-    return recover_binding_backup(root, execution_key, expected_attempt_id, expected_backup_sha256,
-                                  harness="workbuddy", rejection="WORKBUDDY_", replay=_replay)
+    return recover_execution_backup(root, execution_key, expected_attempt_id, expected_backup_sha256,
+                                    expected_harness="workbuddy")

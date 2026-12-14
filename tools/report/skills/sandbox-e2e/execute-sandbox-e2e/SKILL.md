@@ -28,7 +28,7 @@ Web 使用 `--scenario web`。多配置单元使用 `--plan <batch-plan.json>`�
 
 平台确认部署前的执行器已退出且未留下正式回执时，通过 `close-interrupted-execution --interruption-id <id>` 收口原派发。已验收轮次保留，未派发轮次可重新选择，已派发轮次须先核验原沙箱。处理补跑计划时加 `--request-id <原补跑请求 ID>`，限定为该计划。
 
-WorkBuddy 已完成但轨迹绑定失败，且原沙箱已释放时，可通过 `recover-workbuddy-backup --execution-key <轮次> --expected-attempt-id <原尝试> --expected-backup-sha256 <原备份摘要>` 重新验收。原始归档保留，验收通过后仍使用同一执行身份。
+客户端已完成但轨迹绑定失败且原沙箱已释放时，使用平台「批量核验执行结果」，或在原批次通过 `preview-execution-backups` 只读预检，再按所选候选项调用 `recover-execution-backup --execution-key <轮次> --expected-attempt-id <原尝试> --expected-backup-sha256 <原备份摘要>`。框架按冻结配置选择适配器。原始归档保留，验收通过后仍使用同一执行身份。
 
 结果操作使用同一入口的 restore、export、import。restore 生成新工作副本，source archive SHA 作为恢复依据。export 支持按 execution-key、unit 和 run 选择，purpose=scoring 会生成独立评分材料及锁定 Skill。
 

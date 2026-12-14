@@ -158,12 +158,14 @@ def build_parser() -> argparse.ArgumentParser:
     recovery.add_argument("--capsule", type=Path, required=True)
     recovery.add_argument("--post-cleanup", type=Path, required=True)
     recovery.add_argument("--expected-capsule-sha256", required=True)
-    for product in ("WorkBuddy", "QwenWork"):
-        backup_recovery = commands.add_parser(f"recover-{product.lower()}-backup", help=f"从已校验的 {product} 备份恢复取证")
+    for command in ("recover-execution-backup", "recover-workbuddy-backup", "recover-qwenwork-backup"):
+        backup_recovery = commands.add_parser(command, help="按原执行版本和备份摘要恢复取证")
         _batch(backup_recovery)
         backup_recovery.add_argument("--execution-key", required=True)
         backup_recovery.add_argument("--expected-attempt-id", required=True)
         backup_recovery.add_argument("--expected-backup-sha256", required=True)
+    preview = commands.add_parser("preview-execution-backups", help="只读列出可尝试恢复的备份")
+    _batch(preview)
     cleanup = commands.add_parser("cleanup", help="回收本批次登记的沙箱")
     _batch(cleanup)
     _agentcube(cleanup)
@@ -323,6 +325,18 @@ def _resume(args):
     return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config, for_execution=True), unit_ids=args.unit_id,
                      task_ids=args.task_id, progress=progress,
                      recovery=read_json(args.recovery_receipt) if args.recovery_receipt else None)
+
+
+def _preview_execution_backups(args):
+    from .backup_recovery import preview_execution_backups
+    return preview_execution_backups(_batch_root(args))
+
+
+def _recover_execution_backup(args):
+    from .backup_recovery import recover_execution_backup
+    ready = recover_execution_backup(_batch_root(args), args.execution_key, args.expected_attempt_id,
+                                     args.expected_backup_sha256)
+    return {**ready, "execution_key": args.execution_key, "source_backup_sha256": args.expected_backup_sha256}
 
 
 def _recover_qwenwork_backup(args):
@@ -665,6 +679,8 @@ def main(argv=None) -> int:
             return 2
     handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "drain-rerun": _drain_rerun, "rerun-registration-status": _rerun_registration_status, "execution-history": _execution_history,
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup,
+                "preview-execution-backups": _preview_execution_backups,
+                "recover-execution-backup": _recover_execution_backup,
                 "close-interrupted-execution": _close_interrupted_execution, "retention-reap": _retention_reap,
                 "recover-workbuddy-backup": _recover_workbuddy_backup,
                 "recover-qwenwork-backup": _recover_qwenwork_backup,

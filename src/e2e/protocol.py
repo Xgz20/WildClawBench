@@ -75,6 +75,7 @@ def profiles() -> list[dict]:
 
 def describe(repo: Path) -> dict:
     from .legal_policy import snapshot as legal_policy
+    from .backup_recovery import CAPABILITY as backup_capability
     return {
         "legal_acceptance_policy": legal_policy(),
         "supported_api_versions": [API_VERSION],
@@ -126,6 +127,7 @@ def describe(repo: Path) -> dict:
             "dispatch-controls-v1",
             "failed-sandbox-retention-v1",
             "execution-version-history-v1",
+            backup_capability,
             "versioned-result-export-v1",
             "events",
             "artifacts",
@@ -660,6 +662,9 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "scene": tasks[row["task_id"]].get("scene", "general"),
                 "trace_completeness": trace_status,
                 "backup_status": "verified" if backup.exists() else "pending",
+                **({"recovered_from_backup_sha256": row["backup_recovery"]["archive_sha256"],
+                    "backup_sha256": ready.get("backup_sha256")}
+                   if row.get("backup_recovery") and row["phase"] == "COMPLETED" else {}),
                 "exportable": backup.exists(),
                 "artifact_root": str(source.relative_to(batch))
                 if source.exists()

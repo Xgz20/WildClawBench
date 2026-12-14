@@ -4,7 +4,7 @@ import json
 from pathlib import PureWindowsPath
 
 from .backend import GUEST_WORKSPACE, QwenWorkSandboxDriver
-from .backup_recovery import recover_binding_backup
+from .backup_recovery import recover_execution_backup
 from .common import E2EError, file_sha256, read_json
 from .product_trace import normalize_product
 
@@ -55,5 +55,5 @@ def _replay(source, item, unit, report, identity, prompt):
 
 
 def recover_qwenwork_backup(root, execution_key, expected_attempt_id, expected_backup_sha256):
-    return recover_binding_backup(root, execution_key, expected_attempt_id, expected_backup_sha256,
-                                  harness="qwenwork", rejection="PRODUCT_", replay=_replay)
+    return recover_execution_backup(root, execution_key, expected_attempt_id, expected_backup_sha256,
+                                    expected_harness="qwenwork")

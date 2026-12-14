@@ -5,6 +5,7 @@ from pathlib import PureWindowsPath
 import pytest
 
 from src.e2e.artifacts import remove_temporary_tree, seal_execution, verify_backup
+from src.e2e.backup_recovery import preview_execution_backups, recover_execution_backup
 from src.e2e.backend import GUEST_WORKSPACE
 from src.e2e.common import E2EError, atomic_json, file_sha256
 from src.e2e.qwenwork_backup_recovery import recover_qwenwork_backup
@@ -77,11 +78,40 @@ def test_only_recover_complete_frozen_turn(tmp_path, mutation):
             recover_qwenwork_backup(root, key, "different", sha)
         with pytest.raises(E2EError, match="SOURCE_MISMATCH"):
             recover_qwenwork_backup(root, key, "original", "0" * 64)
-        ready = recover_qwenwork_backup(root, key, "original", sha)
+        assert preview_execution_backups(root)["rounds"] == [
+            {"execution_key": key, "expected_attempt_id": "original", "expected_session_id": "sandbox",
+             "expected_backup_sha256": sha}]
+        assert store.get(key)["phase"] == "FAILED" and not store.scoring_rows()
+        store.update(key, "FAILED", resource_held=True)
+        assert not preview_execution_backups(root)["rounds"]
+        store.update(key, "FAILED", resource_held=False)
+        manifest["units"][0]["harness"] = "other"
+        atomic_json(root / "batch.json", manifest)
+        with pytest.raises(E2EError, match="BATCH_MANIFEST_DRIFT"):
+            recover_execution_backup(root, key, "original", sha)
+        manifest["units"][0]["harness"] = "qwenwork"
+        atomic_json(root / "batch.json", manifest)
+        ready = recover_execution_backup(root, key, "original", sha)
         assert ready == recover_qwenwork_backup(root, key, "original", sha)
+        assert not preview_execution_backups(root)["rounds"]
         assert ready["identity"] == identity and ready["trace_status"] == "complete"
         assert store.get(key)["backup_recovery"]["prior_error"] == error
         assert store.get(key)["phase"] == "COMPLETED" and len(store.scoring_rows()) == 1
         assert verify_backup(source)[0]["archive_sha256"] == sha
     finally:
         remove_temporary_tree(root)
+
+
+def test_unknown_harness_cannot_use_another_clients_backup_adapter(tmp_path):
+    root = tmp_path / "batch"
+    manifest = {"schema": "wildclawbench.sandbox-batch/v1", "plan": {"batch_id": "batch"},
+                "units": [{"unit_id": "other", "harness": "other"}]}
+    atomic_json(root / "batch.json", manifest)
+    key = "other/run-0001/case"
+    store = BatchStore(root)
+    store.initialize(manifest, [dict(key=key, unit_id="other", task_id="case", run_index=1, attempt_id="a")])
+    store.update(key, "FAILED", resource_held=False,
+                 error={"message": "TASK_NATIVE_BINDING_AMBIGUOUS: PRODUCT_PROMPT_AMBIGUOUS"})
+    assert not preview_execution_backups(root)["rounds"]
+    with pytest.raises(E2EError, match="EXECUTION_BACKUP_HARNESS_UNSUPPORTED"):
+        recover_execution_backup(root, key, "a", "0" * 64)

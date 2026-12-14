@@ -88,7 +88,7 @@ DoubaoWork 在同一调度范围内每次只创建一个沙箱。跨批次、配
 当旧版本执行已正常提交并完成，只有轨迹归属校验失败，且原沙箱已释放时，可以用下列命令重新校验该执行版本。参数来自同一轮次的当前记录与 `backups/backup-receipt.json`。
 
 ```bash
-python eval/run_e2e.py --api-version 1 recover-qwenwork-backup \
+python eval/run_e2e.py --api-version 1 recover-execution-backup \
   --workspace-root "$WORKSPACE_ROOT" --batch-id "$BATCH_KEY" \
   --execution-key "$EXECUTION_KEY" --expected-attempt-id "$ATTEMPT_ID" \
   --expected-backup-sha256 "$ARCHIVE_SHA256"
