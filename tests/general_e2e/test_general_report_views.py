@@ -313,10 +313,11 @@ class GeneralReportViewsTests(unittest.TestCase):
     def test_tool_count_deduplicates_ids_without_claiming_success_and_checks_identity(self):
         identity = {"batch_id": "batch", "unit_id": "unit", "task_id": "task", "attempt_id": "attempt"}
         events = [{"identity": identity, "type": "tool_call", "tool": {"call_id": "one", "name": "Bash"}},
-                  {"identity": identity, "type": "tool_result", "tool": {"call_id": "one", "status": "completed", "result": "Exit Code: 2"}}]
+                  {"identity": identity, "type": "tool_result", "tool": {"call_id": "one", "status": "completed",
+                   "result": "Exit Code: 2\u0085details\u2028line\u2029paragraph"}}]
         events.append(copy.deepcopy(events[0]))
         transcript = self.root / "transcript.jsonl"
-        transcript.write_text("\n".join(json.dumps(row) for row in events))
+        transcript.write_bytes("\r\n".join(json.dumps(row, ensure_ascii=False) for row in events).encode())
         index = {"identity": identity, "completeness": {"status": "complete"},
                  "transcript": {"path": transcript.name, "sha256": sha256(transcript), "size": transcript.stat().st_size}}
         write_json(self.root / "index.json", index)

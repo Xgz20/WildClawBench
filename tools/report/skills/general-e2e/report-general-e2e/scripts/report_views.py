@@ -247,19 +247,21 @@ def trace_tools(root, execution, resolve_file, sha256_file, *, resource_metrics=
                 "rollout_sha256": verified["source"]["sha256"], "trace_index_sha256": sha256_file(path),
                 "transcript_sha256": ref["sha256"]}
     calls = {}
-    for line in transcript.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        event = json.loads(line)
-        if event.get("identity") != execution["identity"]:
-            raise ValueError("REPORT_TRANSCRIPT_IDENTITY_MISMATCH")
-        if event.get("type") != "tool_call":
-            continue
-        tool = event.get("tool") or {}
-        call_id, name = tool.get("call_id"), tool.get("name") or "未命名工具"
-        if not call_id or (call_id in calls and calls[call_id] != name):
-            raise ValueError("REPORT_TOOL_CALL_ID_CONFLICT")
-        calls[call_id] = name
+    # JSON strings can contain U+0085, U+2028 and U+2029. Only LF delimits JSONL records.
+    with transcript.open(encoding="utf-8", newline="\n") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if event.get("identity") != execution["identity"]:
+                raise ValueError("REPORT_TRANSCRIPT_IDENTITY_MISMATCH")
+            if event.get("type") != "tool_call":
+                continue
+            tool = event.get("tool") or {}
+            call_id, name = tool.get("call_id"), tool.get("name") or "未命名工具"
+            if not call_id or (call_id in calls and calls[call_id] != name):
+                raise ValueError("REPORT_TOOL_CALL_ID_CONFLICT")
+            calls[call_id] = name
     status = "complete" if index.get("completeness", {}).get("status") == "complete" else "partial"
     count_refs = [r for r in index.get("raw_trace", []) if r.get("path") == "raw/tool-count-summary.json"]
     if count_refs:

@@ -48,10 +48,11 @@ def test_request_provenance_is_independent_of_coverage():
 def test_cli_source_keeps_child_call_ids_and_never_uses_flow_as_task_time(tmp_path):
     original = tmp_path / 'scoring-input'
     original.mkdir()
-    block = {'type': 'tool_use', 'name': 'Read', 'id': 'same-id'}
+    block = {'type': 'tool_use', 'name': 'Read', 'id': 'same-id', 'input': 'a\u0085b\u2028c\u2029d'}
     rows = [{'sessionId': sid, 'message': {'role': 'assistant', 'content': [block]}}
             for sid in ('main', 'child', 'child')]
-    (original / 'transcript.jsonl').write_text('\n'.join(map(json.dumps, rows)))
+    (original / 'transcript.jsonl').write_text(
+        '\n'.join(json.dumps(row, ensure_ascii=False) for row in rows), encoding='utf-8-sig')
     usage, detail = cli.read_round(tmp_path, 'opencode', {}, {'total_tokens': 0}, {'elapsed_time': 300},
                                    parse_report_tool_metrics)
     assert usage['call_count'] == detail['total'] == 2
