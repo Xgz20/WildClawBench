@@ -1,4 +1,4 @@
-"""Keep real guest links out of WGUI's regular-file-only transport."""
+"""Prepare verified Windows workspace snapshots for WGUI collection."""
 import json
 import hashlib
 from pathlib import Path, PureWindowsPath
@@ -15,7 +15,7 @@ def specs(driver):
             for path in sorted(public.rglob('*')) if path.is_symlink()]
 
 
-def _run(driver, sid, action, powershell):
+def _run(driver, sid, action, powershell, *, exclude_node_modules=False):
     from .windows_preprocess import PYTHON
     from .backend import WGUI, GUEST_WORKSPACE
     row = driver.store.get(driver.key)
@@ -24,6 +24,8 @@ def _run(driver, sid, action, powershell):
     guest = PureWindowsPath(r'C:\ProgramData\WGUI\workspace-links') / attempt
     identity = {'attempt_id': attempt, 'task_id': driver.task['task_id'], 'unit_id': row['unit_id']}
     spec = {'identity': identity, 'links': specs(driver)}
+    if exclude_node_modules:
+        spec['exclude_node_modules'] = True
     worker = Path(workspace_links.__file__).read_bytes()
     payload = json.dumps(spec, ensure_ascii=False, sort_keys=True).encode('utf-8')
     driver.client.checked(sid, 'mkdir -p ' + shlex.quote(linux))
@@ -34,7 +36,9 @@ def _run(driver, sid, action, powershell):
     receipt = guest / (action + '.bin')
     destination = guest / 'snapshot'
     root = getattr(driver, 'guest_workspace', GUEST_WORKSPACE)
-    script = ("$ErrorActionPreference='Stop';$python=" + PYTHON + ";& $python -X utf8 '" + str(guest / 'worker.py')
+    script = ("$ErrorActionPreference='Stop';$python=" + PYTHON + ";"
+              + "if(!(Test-Path -LiteralPath $python)){$python=(Get-Command python.exe).Source};"
+              + "& $python -X utf8 '" + str(guest / 'worker.py')
               + "' " + action + " --root '" + root + "' --spec '" + str(guest / 'spec.json')
               + "' --receipt '" + str(receipt) + "'"
               + (" --destination '" + str(destination) + "'" if action == 'snapshot' else '')
@@ -43,6 +47,8 @@ def _run(driver, sid, action, powershell):
     value = json.loads(driver.client.windows_download(sid, str(receipt)))
     if value.get('schema') != workspace_links.SCHEMA or value.get('identity') != identity:
         raise E2EError('WORKSPACE_LINK_RECEIPT_IDENTITY_MISMATCH')
+    if exclude_node_modules and not isinstance(value.get('excluded_directories'), list):
+        raise E2EError('WORKSPACE_COLLECTION_POLICY_MISMATCH')
     value['transport'] = {'worker_sha256': hashlib.sha256(worker).hexdigest(),
                           'spec_sha256': hashlib.sha256(payload).hexdigest()}
     atomic_json(driver.staging / ('metadata/workspace-links-' + action + '.json'), value)
@@ -55,10 +61,46 @@ def install(driver, sid, powershell):
     _run(driver, sid, 'install', powershell)
 
 
-def prepare_collection(driver, sid, powershell):
-    if not getattr(driver, 'capture_complete_workspace', False) and not specs(driver):
+def _has_node_modules(driver, sid, powershell):
+    from .backend import GUEST_WORKSPACE
+    # Most text tasks have no dependencies. Look only at directories and stop
+    # at the first match, avoiding an extra copy of ordinary deliverables.
+    root = getattr(driver, 'guest_workspace', GUEST_WORKSPACE)
+    script = r"""
+$ErrorActionPreference='Stop'
+$root=[IO.DirectoryInfo]::new('__ROOT__')
+$pending=[Collections.Stack]::new()
+if($root.Exists){$pending.Push($root)}
+while($pending.Count){
+    $directory=$pending.Pop()
+    if($directory.Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
+    foreach($child in $directory.EnumerateDirectories()){
+        if($child.Name -ieq 'node_modules'){[Console]::Out.Write('yes');return}
+        $pending.Push($child)
+    }
+}
+[Console]::Out.Write('no')
+""".replace('__ROOT__', root.replace("'", "''"))
+    result = driver.client.windows_execute(sid, powershell(script), timeout=120)
+    answer = result.get('output', '').strip()
+    if answer not in ('yes', 'no'):
+        raise E2EError('WORKSPACE_DEPENDENCY_PROBE_FAILED')
+    return answer == 'yes'
+
+
+def prepare_collection(driver, sid, powershell, *, job_name='task-collect'):
+    complete = getattr(driver, 'capture_complete_workspace', False)
+    exclude = not complete and driver.task.get('modality') == 'pure-text'
+    if exclude and job_name in driver.store.get(driver.key).get('jobs', {}):
+        # An already submitted collect job owns its original request and manifest.
         return None
-    receipt, destination = _run(driver, sid, 'snapshot', powershell)
+    if not complete and not specs(driver):
+        if not exclude:
+            return None
+        previous = driver.staging / 'metadata/workspace-links-snapshot.json'
+        if not previous.is_file() and not _has_node_modules(driver, sid, powershell):
+            return None
+    receipt, destination = _run(driver, sid, 'snapshot', powershell, exclude_node_modules=exclude)
     request = {'schema_version': 2, 'workspace': {'guest': destination}}
     driver.client.upload(sid, '/run/wgui/collect-request.json', json.dumps(request).encode('utf-8'))
     atomic_json(driver.staging / 'metadata/collect-request.json', request)

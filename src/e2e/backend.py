@@ -1005,7 +1005,7 @@ finally{$g.Dispose();$b.Dispose()}
             collect_name = "failure-quiesced-collect" if quiesced else "collect"
             job_name = "failure-quiesced-task-collect" if quiesced else "failure-task-collect"
             from . import windows_workspace
-            windows_workspace.prepare_collection(self, sid, powershell)
+            windows_workspace.prepare_collection(self, sid, powershell, job_name=job_name)
             self._checked_job(job_name, WGUI + " task collect --request /run/wgui/collect-request.json --output /logs/artifacts/" + collect_name, timeout=600)
             results["collect_command"] = True
         except Exception as error:

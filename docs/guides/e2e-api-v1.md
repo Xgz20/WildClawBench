@@ -135,6 +135,8 @@ python eval/run_e2e.py --api-version 1 recover-execution-backup \
 
 产物清单的 `source` 说明来源。`final_response` 来自绑定原生完成轨迹。`completeness=present` 表示当前文件可读取，其 SHA 供传输对账，执行完整性和备份校验以快照、原始 seal 及 backup receipt 为依据。失败原生轨迹明确标为 partial 或 missing。原始包导入会重新验证整包成员集合、成员摘要及 capsule 绑定。
 
+Windows 沙箱回收 `modality=pure-text` 的被测用例时，如果工作区内有 `node_modules` 目录，执行器会在沙箱内生成过滤后的快照，交给 `wgui task collect` 打包。正常回收和失败现场回收都会跳过任意层级的这个目录，匹配时忽略大小写。快照保留源码、包清单、锁文件、构建产物和同名普通文件，`metadata/workspace-links-snapshot.json` 的 `excluded_directories` 记录跳过的相对目录。已提交的回收作业按原回执续接。
+
 取消沿原身份停止派发，采集并封存已派发任务后释放沙箱。采集或进程清理尚未核验时保留 NEEDS_ATTENTION。Windows 清理回执在进程变更前落盘，恢复复用已观察的 PID、创建时间和路径，补充收口已记录的工作区服务。观察中断与取消分别记录，`resume` 接续原远端 job。
 
 执行器发行使用只读版本目录部署。批次保存 root、Python、Git revision、api_version 和冻结参数。该路径在批次生命周期内需保留原发行，平台默认发行的更新仅影响新批次。
