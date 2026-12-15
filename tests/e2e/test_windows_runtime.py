@@ -239,6 +239,38 @@ class WindowsRuntimeTests(unittest.TestCase):
                 self.assertIn("$scopes -contains $catalog.accountScopeHash -and $fresh", script)
                 self.assertIn("ASTUDIO_MODEL_CATALOG_NOT_READY", script)
 
+    def test_catalog_diagnostics_include_only_safe_observations_after_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            spec = specification()
+            identity = digest({**spec, "model": "auto", "session_sha256": None})
+            driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(),
+                                     key="key", staging=Path(directory), client=Mock(), checkpoint=Mock())
+            driver.store.get.return_value = {"runtime_prepare": {
+                "identity": identity, "launch_intent": "earlier", "status_attempt": "same-attempt",
+            }}
+            observation = {
+                "catalogState": "model_missing", "catalogAttempt": 2,
+                "previousCatalogState": "missing", "catalogFresh": True,
+                "catalogModelMatched": False, "catalogAccountMatched": True,
+                "catalogCount": 4, "catalogFetchedAt": "2026-12-14T15:35:11.0000000+00:00",
+                "clientRunning": True,
+            }
+            driver.client.windows_execute.return_value = {"output": json.dumps({
+                "stage": "failed", "identity": identity, "attempt": "same-attempt",
+                "details": {**observation, "error": "ASTUDIO_MODEL_CATALOG_NOT_READY",
+                            "phase": "warming-model-catalog", "accountScopeHash": "private",
+                            "models": ["private"], "token": "private"},
+            })}
+            with self.assertRaisesRegex(E2EError, "ASTUDIO_MODEL_CATALOG_NOT_READY"):
+                prepare_runtime(driver, "sid", "wgui", lambda s: s)
+            driver.client.upload.assert_not_called()
+            for name in (FAILURE_LOG, "astudio-runtime.json"):
+                raw = (driver.staging / "metadata" / name).read_text()
+                self.assertNotIn("private", raw)
+                data = json.loads(raw)
+                details = data.get("details", data)
+                self.assertEqual({k: details[k] for k in observation}, observation)
+
     def test_status_publish_uses_atomic_swap_and_bounded_sharing_retries(self):
         script = preparation_script(specification(), attempt="exec-test")
         self.assertIn("[IO.File]::WriteAllText($pending,$receipt", script)

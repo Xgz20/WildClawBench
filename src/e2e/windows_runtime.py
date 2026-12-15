@@ -75,7 +75,7 @@ def execution_session(asset):
 
 
 def preparation_script(spec, identity=None, model="auto", *, attempt=None, execution_login=False,
-                       any_catalog_model=False):
+                       any_catalog_model=False, timeout=900):
     values = {"GUEST": GUEST, "DATA": DATA,
               "IDENTITY": identity or digest(spec), "MODEL": model, "ATTEMPT": attempt or "",
               "RESTORE_SESSION": "$true" if spec.get("session_file") or execution_login else "$false",
@@ -83,11 +83,15 @@ def preparation_script(spec, identity=None, model="auto", *, attempt=None, execu
               # Cold scoring VMs can take most of three minutes just to start
               # the desktop backend. The controller still enforces its deadline.
               "CATALOG_POLLS": "180" if execution_login else "480",
+              "TIMEOUT_SECONDS": str(int(timeout)),
               "ANY_CATALOG_MODEL": "$true" if any_catalog_model else "$false"}
     script = r'''$ErrorActionPreference='Stop'
 $dir='__GUEST__';$data='__DATA__';$exe='C:\Users\Docker\AppData\Local\Programs\AStudio\AStudio.exe';$restoreSession=__RESTORE_SESSION__
 $runtimeStage='starting';$publishingStatus=$false
 $executionLogin=__EXECUTION_LOGIN__;$allowAnyModel=__ANY_CATALOG_MODEL__
+$runtimeClock=[Diagnostics.Stopwatch]::StartNew()
+$catalogBudget=__TIMEOUT_SECONDS__
+$probe=$null
 function State($stage,$details,$name='status.json'){
  $script:runtimeStage=$stage
  $script:publishingStatus=$true
@@ -111,6 +115,21 @@ function State($stage,$details,$name='status.json'){
  } finally {
   Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
  }
+}
+function Test-WarmupClient {
+ return [bool](Get-Process -Name AStudio -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe })
+}
+function Stop-WarmupClient {
+ if(!(Test-WarmupClient)){return}
+ $stopper=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru
+ $wait=[Math]::Max(1.0,[Math]::Min(30.0,$catalogBudget-$runtimeClock.Elapsed.TotalSeconds))
+ if(!$stopper.WaitForExit([int]($wait*1000))){throw 'ASTUDIO_WARMUP_STILL_RUNNING'}
+ for($i=0;$i -lt 30;$i++){
+  if(!(Test-WarmupClient)){return}
+  if($runtimeClock.Elapsed.TotalSeconds -ge $catalogBudget){break}
+  Start-Sleep -Seconds 1
+ }
+ if(Test-WarmupClient){throw 'ASTUDIO_WARMUP_STILL_RUNNING'}
 }
 try{
  if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'ASTUDIO_TEMPLATE_CLIENT_MISSING'}
@@ -137,35 +156,74 @@ try{
   # 没有显式请求账号覆盖时，旧暂存文件不得改变模板账号。
   Remove-Item "$dir\session.json" -Force
  }
- if(Test-Path "$data\userdata\provider-model-catalog-v1.json"){Move-Item "$data\userdata\provider-model-catalog-v1.json" "$dir\previous-provider-model-catalog.json" -Force}
- State 'warming-model-catalog' @{model='__MODEL__'}
- $started=[DateTimeOffset]::UtcNow
- if(!(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe})){Start-Process $exe|Out-Null}
  $session=Get-Content -Raw -Encoding UTF8 "$data\userdata\astron-session.json"|ConvertFrom-Json
  if($executionLogin -and $session.accountId -cne $s.accountId){throw 'ASTUDIO_LOGIN_ACCOUNT_MISMATCH'}
  $sha=[Security.Cryptography.SHA256]::Create()
  $scopes=@();foreach($namespace in @('AStudio','AstronStudio')){$key=$namespace+':provider-model-catalog:v1:account'+[char]0+$session.accountId;$scopes+=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($key)))).Replace('-','').ToLower()}
- $matched=$false;$catalog=$null
- for($i=0;$i -lt __CATALOG_POLLS__;$i++){
-  try{
-   $catalog=Get-Content -Raw -Encoding UTF8 "$data\userdata\provider-model-catalog-v1.json"|ConvertFrom-Json
-   $models=@($catalog.models|Where-Object{$allowAnyModel -or $_.name -ieq '__MODEL__' -or $_.slug -ieq '__MODEL__'})
-   $fresh=[DateTimeOffset]::Parse($catalog.fetchedAt) -ge $started.AddSeconds(-2)
-   if($scopes -contains $catalog.accountScopeHash -and $fresh -and $models.Count -gt 0){$matched=$true;break}
-  }catch{}
-  Start-Sleep -Seconds 1
+ $catalogPath=Join-Path $data 'userdata\provider-model-catalog-v1.json'
+ $matched=$false
+ $priorState=$null
+ for($round=1;$round -le 2;$round++){
+  if(Test-Path -LiteralPath $catalogPath){
+   Move-Item -LiteralPath $catalogPath -Destination "$dir\previous-provider-model-catalog.json" -Force
+  }
+  $probe=@{catalogAttempt=$round;catalogState='starting';previousCatalogState=$priorState}
+  State 'warming-model-catalog' $probe
+  $started=[DateTimeOffset]::UtcNow
+  if(!(Test-WarmupClient)){Start-Process $exe|Out-Null}
+  for($i=0;$i -lt __CATALOG_POLLS__;$i++){
+   $probe=@{catalogAttempt=$round;previousCatalogState=$priorState;catalogState='missing'}
+   if([IO.File]::Exists($catalogPath)){
+    try{
+     $probe.catalogState='unreadable'
+     $catalog=Get-Content -Raw -Encoding UTF8 -LiteralPath $catalogPath|ConvertFrom-Json
+     $fetched=[DateTimeOffset]::Parse($catalog.fetchedAt)
+     $models=@($catalog.models|Where-Object{$allowAnyModel -or $_.name -ieq '__MODEL__' -or $_.slug -ieq '__MODEL__'})
+     $fresh=$fetched -ge $started.AddSeconds(-2)
+     $probe.catalogFetchedAt=$fetched.ToUniversalTime().ToString('o')
+     $probe.catalogCount=@($catalog.models).Count
+     $probe.catalogAccountMatched=$scopes -contains $catalog.accountScopeHash
+     $probe.catalogFresh=$fresh
+     $probe.catalogModelMatched=$models.Count -gt 0
+     if($scopes -contains $catalog.accountScopeHash -and $fresh -and $models.Count -gt 0){
+      $probe.catalogState='ready'
+      $matched=$true
+      break
+     }
+     if(!$fresh){$probe.catalogState='stale'}
+     elseif(!$probe.catalogAccountMatched){$probe.catalogState='account_mismatch'}
+     else{$probe.catalogState='model_missing'}
+    }catch{$probe.catalogState='unreadable'}
+   }
+   if($i % 10 -eq 0){
+    $probe.clientRunning=Test-WarmupClient
+    State 'warming-model-catalog' $probe
+   }
+   if($executionLogin -and $runtimeClock.Elapsed.TotalSeconds -ge $catalogBudget-5){break}
+   Start-Sleep -Seconds 1
+  }
+  if($matched){break}
+  $probe.clientRunning=Test-WarmupClient
+  State 'warming-model-catalog' $probe
+  # Only retry a transient catalog failure. Never replay login or reset the step deadline.
+  if(!$executionLogin -or $round -eq 2 -or $probe.catalogState -notin @('missing','stale','unreadable') -or
+     $catalogBudget-$runtimeClock.Elapsed.TotalSeconds -lt 45){break}
+  $priorState=$probe.catalogState
+  Stop-WarmupClient
+  if($catalogBudget-$runtimeClock.Elapsed.TotalSeconds -lt 20){break}
+  $current=Get-Content -Raw -Encoding UTF8 "$data\userdata\astron-session.json"|ConvertFrom-Json
+  if($current.accountId -cne $session.accountId){throw 'ASTUDIO_LOGIN_ACCOUNT_MISMATCH'}
  }
  if(!$matched){throw 'ASTUDIO_MODEL_CATALOG_NOT_READY'}
  # 目录预热不能替控制器占有实例；持久化目录后退出本准备步骤启动的客户端。
- $p=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru -Wait
- for($i=0;$i -lt 30;$i++){if(!(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe})){break};Start-Sleep -Seconds 1}
- if(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe}){throw 'ASTUDIO_WARMUP_STILL_RUNNING'}
- State 'ready' @{clientVersion=$clientVersion;model='__MODEL__';catalogCount=@($catalog.models).Count;catalogAccountMatched=$true;catalogFetchedAt=$catalog.fetchedAt;warmupStopped=$true;sessionRestored=$restoreSession;loginSource=$(if($restoreSession){'explicit_snapshot'}else{'template'})}
+ Stop-WarmupClient
+ State 'ready' ($probe + @{clientVersion=$clientVersion;model='__MODEL__';warmupStopped=$true;sessionRestored=$restoreSession;loginSource=$(if($restoreSession){'explicit_snapshot'}else{'template'})})
 }catch{
  $failure=$_;$cause=$failure.Exception.GetBaseException()
  $reason=$cause.Message
  if($executionLogin -and $reason -cnotmatch '^(?:ASTUDIO|ASTRON)_[A-Z0-9_]{1,80}$'){$reason='ASTUDIO_RUNTIME_PREPARATION_ERROR'}
  $details=@{error=$reason;errorType=$cause.GetType().FullName;errorId=$failure.FullyQualifiedErrorId;phase=$runtimeStage;statusWrite=$publishingStatus;clientVersion=$clientVersion}
+ if($probe){$details+=$probe}
  if($cause -is [IO.IOException]){$details.winerror=$cause.HResult -band 0xFFFF}
  # A locked progress receipt must not prevent reporting a terminal failure.
  State 'failed' $details 'status-failure.json'
@@ -232,6 +290,18 @@ def _failure_receipt(driver, status, *, unresolved=False, execution_login=False)
             receipt[field] = value
     if type(details.get("winerror")) is int and 0 <= details["winerror"] <= 0xFFFF:
         receipt["winerror"] = details["winerror"]
+    for field in ("catalogState", "previousCatalogState"):
+        if details.get(field) in ("starting", "missing", "unreadable", "stale", "account_mismatch", "model_missing", "ready"):
+            receipt[field] = details[field]
+    for field in ("catalogFresh", "catalogAccountMatched", "catalogModelMatched", "clientRunning"):
+        if type(details.get(field)) is bool:
+            receipt[field] = details[field]
+    for field in ("catalogAttempt", "catalogCount"):
+        if type(details.get(field)) is int and 0 <= details[field] <= 100000:
+            receipt[field] = details[field]
+    fetched = details.get("catalogFetchedAt")
+    if isinstance(fetched, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT[0-9:.]{8,18}(?:Z|[+-]\d\d:\d\d)", fetched):
+        receipt["catalogFetchedAt"] = fetched
     atomic_json(driver.staging / "metadata" / FAILURE_LOG, receipt)
     return receipt
 
@@ -268,7 +338,7 @@ def prepare_runtime(driver, sid, wgui, powershell, *, login_asset=None, timeout=
         # Windows PowerShell 5.1 对无 BOM 脚本按本地代码页读取，中文注释可能吞掉后续行。
         driver.client.upload(sid, remote + "/prepare.ps1",
                              preparation_script(spec, identity, model, attempt=attempt, execution_login=execution_login,
-                                                any_catalog_model=any_catalog_model).encode("utf-8-sig"))
+                                                any_catalog_model=any_catalog_model, timeout=timeout).encode("utf-8-sig"))
         secure = "$d='" + GUEST + "';New-Item -ItemType Directory -Force $d|Out-Null;$who=[Security.Principal.WindowsIdentity]::GetCurrent().Name;icacls $d /inheritance:r /grant:r \"$($who):(OI)(CI)F\" 'SYSTEM:(OI)(CI)F'|Out-Null"
         driver.client.windows_execute(sid, powershell(secure), timeout=30)
         try:
@@ -316,7 +386,8 @@ def prepare_runtime(driver, sid, wgui, powershell, *, login_asset=None, timeout=
             if stage == "failed":
                 diagnostic = _failure_receipt(driver, status, execution_login=execution_login)
                 status["details"] = {"error": diagnostic["error_code"], **{
-                    key: diagnostic[key] for key in ("phase", "errorType", "errorId", "winerror") if key in diagnostic}}
+                    key: value for key, value in diagnostic.items()
+                    if key not in ("schema", "domain", "error_code", "occurred_at")}}
             atomic_json(driver.staging / "metadata/astudio-runtime.json", status)
             if stage == "failed":
                 if execution_login:
