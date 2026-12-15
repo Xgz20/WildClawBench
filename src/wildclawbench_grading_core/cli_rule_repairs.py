@@ -6,11 +6,13 @@ import hashlib
 WARRANTY_TASK = "02_Office_task_010_warranty_recovery_allocation"
 NOTICE_TASK = "02_Office_task_028_inspection_notice_provenance"
 PROCUREMENT_TASK = "02_Office_task_015_procurement_reconciliation"
+QUOTE_TASK = "02_Office_task_024_sterilization_quote"
 RESEARCH_TASK = "02_Office_task_020_research_factor_table_extract"
 SALES_TASK = "03_Data_Analysis_task_005_cross_month_returns_regional_sales"
 PROCUREMENT_V2 = "cli-procurement-explicit-summary-labels/v2"
 PROCUREMENT_V3 = "cli-procurement-explicit-summary-labels/v3"
 PROCUREMENT_V4 = "cli-procurement-explicit-summary-labels/v4"
+PROCUREMENT_V5 = "cli-procurement-explicit-summary-labels/v5"
 
 
 def _replace(source, old, new, *, count=1):
@@ -235,7 +237,110 @@ def _procurement_matrix(source):
     return source + "\nMONEY_KEYS.update({'clean_delta','qty_delta_money','price_delta_money'})\n"
 
 
+def _procurement_signed_totals(source):
+    source = _procurement_matrix(source)
+    anchor = "    claims=[];unknown=[];summary_present=False"
+    source = _replace(source, anchor, """
+    expected['qty_absolute_delta'] = total('qty', 'dq', True)
+    for category in ('qty', 'amount'):
+        direction = numeric['categories'][category]['direction']
+        short = expected[category + '_short_total']
+        excess = expected[category + '_excess_total']
+        expected[category + '_signed_short'] = None if short is None else -direction * short
+        expected[category + '_signed_excess'] = None if excess is None else direction * excess
+    matched_order = expected['matched_order_amount']
+    matched_receipt = expected['matched_receipt_amount']
+    expected['matched_order_minus_receipt'] = (
+        None if matched_order is None or matched_receipt is None else matched_order - matched_receipt)
+    expected['all_order_minus_receipt'] = metrics['orders_amount'] - metrics['receipts_amount']
+""" + anchor)
+    source = _replace(source, "            tables.append(table)", """            if kind == 'summary':
+                _record_summary_annotations(table, ws, values)
+            tables.append(table)""")
+    source = _replace(source, "    summary=summary_diagnostics(tables,records,metrics,nd,truth)", """
+    summary=summary_diagnostics(tables,records,metrics,nd,truth)
+    summary['annotation_formula_errors'] = [item for table in tables for item in table.get('annotation_formula_errors', [])]""")
+    return source + r'''
+
+_comparison_labels = {
+    '成功匹配笔数(订单↔入库)': 'matched',
+    '订单>入库(入库不足)笔数': 'qty_down',
+    '订单<入库(入库多计)笔数': 'qty_up',
+    '订单>入库数量合计': 'qty_signed_short',
+    '订单<入库数量合计': 'qty_signed_excess',
+    '数量差额绝对值合计': 'qty_absolute_delta',
+    '订单金额>入库金额(入库少计)笔数': 'amount_down',
+    '订单金额<入库金额(入库多计)笔数': 'amount_up',
+    '订单金额>入库金额金额合计': 'amount_signed_short',
+    '订单金额<入库金额金额合计': 'amount_signed_excess',
+    '无对应订单的入库记录金额合计': 'orphan_amount',
+    '匹配成功订单金额合计': 'matched_order_amount',
+    '匹配成功入库金额合计': 'matched_receipt_amount',
+    '匹配部分金额差额合计': 'matched_net',
+    '匹配订单金额-匹配入库金额': 'matched_order_minus_receipt',
+    '全部订单金额合计': 'orders_amount',
+    '全部入库金额合计': 'receipts_amount',
+    '全部订单-全部入库(含未匹配)': 'all_order_minus_receipt',
+}
+MONEY_KEYS.update({'matched_order_minus_receipt', 'all_order_minus_receipt',
+                   'amount_signed_short', 'amount_signed_excess'})
+_previous_summary_key = summary_key
+
+def summary_key(value):
+    # Retain inequality signs, the subtraction order and the full qualifier.
+    label = re.sub(r'\s+', '', unicodedata.normalize('NFKC', str(value)))
+    return _comparison_labels.get(label) or _previous_summary_key(value)
+
+def _record_summary_annotations(table, sheet, values):
+    # These equations refer to undefined labels. Column B carries the independent
+    # numeric assertion. Retain the annotation error for the semantic judge.
+    notes = {
+        'matched_net': '=匹配订单金额-匹配入库金额',
+        'all_order_minus_receipt': '=匹配差额+未入库订单金额-无对应订单入库金额',
+    }
+    for row in table['rows']:
+        fields = row['values']
+        if len(fields) != 2 or row.get('hidden_columns') or number(fields[1]) is None:
+            continue
+        expression = notes.get(summary_key(fields[0]))
+        if not expression:
+            continue
+        cell = sheet.cell(row['row'], 3)
+        location = sheet.title + '!' + cell.coordinate
+        if (cell.data_type != 'f' or cell.value != expression or location not in values.unresolved
+                or sheet.cell(row['row'], 2).data_type != 'n' or not cell_visible(sheet, cell)):
+            continue
+        names = re.split(r'[+-]', expression[1:])
+        if any(name in values.formulas.defined_names or name in getattr(sheet, 'defined_names', {}) for name in names):
+            continue
+        values.unresolved.remove(location)
+        table.setdefault('annotation_formula_errors', []).append({
+            'location': location, 'formula': expression, 'value_location': sheet.title + '!B' + str(row['row']),
+            'reason': 'undefined symbolic names in annotation', 'candidate_formula_corrected': False,
+        })
+'''
+
+
+def _quote_delivery_headers(source):
+    return source + '''
+
+_previous_quote_role = role
+def role(value):
+    return _previous_quote_role(value) or {
+        'totaldeliveredpriceusd': 'grand',
+        'estimateddeliveryafterorderconfirmation': 'elapsed',
+        'freightratevalidity': 'validity',
+    }.get(norm(value))
+'''
+
+
 REPAIRS = {
+    QUOTE_TASK: (
+        "9db04e9b4d6dd9abbfbe990454b84022847355ca37093c52109770674ba4a5ee",
+        "quote-delivered-price-and-terms/v1",
+        "识别交付总价、确认订单后交期与运价有效期的明确英文表头，按原单元格数值核验。",
+        _quote_delivery_headers,
+    ),
     RESEARCH_TASK: (
         "8a5f3b2564d041a5995e8363743f896edbda8bcb0cd66ea5545291de4c56d796",
         "research-compact-evidence/v1",
@@ -262,9 +367,9 @@ REPAIRS = {
     ),
     PROCUREMENT_TASK: (
         "7117b998478660abcb33c78c87074e0f0e89b496cfb7beb632e37a61432c979b",
-        PROCUREMENT_V4,
+        PROCUREMENT_V5,
         "识别明确的同义汇总表头；两类未匹配金额合计沿用原规则的分项取值与金额容差。",
-        _procurement_matrix,
+        _procurement_signed_totals,
     ),
 }
 
@@ -284,6 +389,10 @@ def effective_source(task_id, original, source, prior, *, profile=None):
             current, repair = PROCUREMENT_V3, _procurement_directions
         else:
             reason += "按类别分别读取笔数、数量差额和金额，核对范围按采购订单和无单入库去重。"
+            if profile == PROCUREMENT_V4:
+                current, repair = PROCUREMENT_V4, _procurement_matrix
+            else:
+                reason += "按明细方向核验带符号的条件小计，单独留证汇总说明列的未定义名称公式。"
     if profile is not None and profile != current:
         raise ValueError("OFFICE_TABLE_READING_PROFILE_MISMATCH")
     effective = repair(source)
@@ -300,10 +409,10 @@ def effective_source(task_id, original, source, prior, *, profile=None):
 def table_binding(contract, *, profile=None):
     """Opt in at prepare time. The notice repair has its own E2E paging policy."""
     task = contract.get("task_id")
-    if task not in (WARRANTY_TASK, PROCUREMENT_TASK, RESEARCH_TASK, SALES_TASK):
+    if task not in (WARRANTY_TASK, PROCUREMENT_TASK, RESEARCH_TASK, SALES_TASK, QUOTE_TASK):
         return {}
     expected, current, _, _ = REPAIRS[task]
-    if task == PROCUREMENT_TASK and profile in (PROCUREMENT_V2, PROCUREMENT_V3):
+    if task == PROCUREMENT_TASK and profile in (PROCUREMENT_V2, PROCUREMENT_V3, PROCUREMENT_V4):
         current = profile
     if hashlib.sha256(contract.get("automated_checks", "").encode()).hexdigest() != expected:
         return {}

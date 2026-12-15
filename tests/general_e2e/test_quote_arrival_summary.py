@@ -24,6 +24,39 @@ class QuoteArrivalSummaryTests(unittest.TestCase):
         code,receipt=RUNTIME._effective_rule_source(self.m,self.source);scope={};exec(code,scope)
         return scope,code,receipt
 
+    def test_delivered_price_terms_are_bound_to_visible_source_cells(self):
+        previous, _, old_receipt = self.scope()
+        self.assertIsNone(previous['role']('Total delivered price (USD)'))
+        self.m['runtime'].update(RUNTIME.shared_source_repairs.table_binding(self.contract))
+        scope, _, receipt = self.scope()
+        self.assertEqual(receipt['prior_correction'], old_receipt)
+        self.assertIsNone(scope['role']('Estimated delivery'))
+        self.assertIsNone(scope['role']('Total delivered price (EUR)'))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'quote.xlsx'
+            self.workbook(path, mode='unknown')
+            book = openpyxl.load_workbook(path)
+            sheet = book.active
+            sheet['C8'] = 'Estimated delivery after order confirmation'
+            sheet['D8'] = 'Freight rate validity'
+            sheet['E8'] = 'Total delivered price (USD)'
+            sheet['E9'] = 1234
+            sheet['E10'] = 98
+            sheet.row_dimensions[11].hidden = True
+            book.save(path)
+            book.close()
+            reader = scope['Book'](path)
+            try:
+                _, options, _ = reader.extract()
+                air = options['air'][0]
+                self.assertEqual([air[x]['cell'] for x in ('elapsed', 'validity', 'grand')], ['C9', 'D9', 'E9'])
+                self.assertEqual(air['grand']['value'], 1234)
+                self.assertEqual(options['sea'][0]['grand']['value'], 98)
+                self.assertFalse(options['road'])
+            finally:
+                reader.w.close()
+                reader.cache.close()
+
     def workbook(self,path,*,mode='sea',formula=True,hidden_header=False,hidden_summary=False,duplicate=False):
         w=openpyxl.Workbook();s=w.active;s.title='Synthetic'
         s.append(['Quantity','Unit price','Description']);s.append([3,4,'Synthetic product'])
