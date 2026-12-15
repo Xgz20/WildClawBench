@@ -196,8 +196,27 @@ def scoring_transcript(source, output, rows):
     if not isinstance(execution, dict):
         return original
     harness = execution.get('harness')
-    if (harness in ('codex', 'opencode') and execution.get('status') == 'finished'
-            and execution.get('exit_code') == 0 and not execution.get('timed_out') and not execution.get('error')):
+    completed = (execution.get('status') == 'finished' and execution.get('exit_code') == 0
+                 and not execution.get('timed_out') and not execution.get('error'))
+    if harness == 'deepseek-harness' and completed:
+        from .agents.base import requires_final_answer
+        from .agents.deepseek_harness.transcript import replay_frozen_transcript
+
+        require_final = requires_final_answer(read_json(source / 'task.json'))
+        last = rows[-1].get('message') or {}
+        needs_final = require_final and not (last.get('end_turn') is True or last.get('channel') == 'final')
+        has_empty_result = any(
+            isinstance(block, dict) and block.get('type') == 'tool_result' and not block.get('content')
+            for event in rows for block in ((event.get('message') or {}).get('content') or [])
+        )
+        if not needs_final and not has_empty_result:
+            return original
+        replay = replay_frozen_transcript(source.parent, rows, require_final=require_final)
+        if replay is None:
+            return original
+        qualified, receipt = replay
+        return _write_replay(original, output, qualified, receipt)
+    if harness in ('codex', 'opencode') and completed:
         from .agents.base import requires_final_answer
         if not requires_final_answer(read_json(source / 'task.json')):
             return original
@@ -236,12 +255,22 @@ def scoring_transcript(source, output, rows):
 
 def _write_replay(original, output, qualified, receipt):
     transcript = output / 'rule-transcript.jsonl'
-    transcript.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified), encoding='utf-8')
-    atomic_json(output / 'rule-transcript-replay.json', {
+    proof = output / 'rule-transcript-replay.json'
+    data = ''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified).encode('utf-8')
+    expected = {
         **receipt,
         'frozen_transcript_sha256': file_sha256(original),
-        'derived_transcript_sha256': file_sha256(transcript),
-    })
+        'derived_transcript_sha256': hashlib.sha256(data).hexdigest(),
+    }
+    if transcript.is_symlink() or proof.is_symlink():
+        raise ValueError('CLI_SCORING_TRANSCRIPT_REPLAY_DRIFT')
+    if proof.exists():
+        if (read_json(proof) != expected or not transcript.is_file()
+                or file_sha256(transcript) != expected['derived_transcript_sha256']):
+            raise ValueError('CLI_SCORING_TRANSCRIPT_REPLAY_DRIFT')
+        return transcript
+    transcript.write_bytes(data)
+    atomic_json(proof, expected)
     return transcript
 
 

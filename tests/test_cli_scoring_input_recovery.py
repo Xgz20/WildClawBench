@@ -13,6 +13,97 @@ from src.cli_scoring_inputs import read_scoring_transcript, recover_codex_input
 from src.e2e.common import atomic_json, file_sha256
 
 
+def dsh_history(tmp_path):
+    from src.agents.deepseek_harness.transcript import write_conversion
+
+    native = tmp_path / 'dsh_sessions' / 'main' / 'session.v4.jsonl'
+    native.parent.mkdir(parents=True)
+    records = [
+        {'type': 'session', 'id': 'main', 'version': 4, 'createdAt': 10},
+        {'type': 'user/message', 'data': {'role': 'user', 'content': 'check totals'}},
+        {'type': 'turn/start', 'data': {'turn': 1}},
+        {'type': 'tool/call', 'data': {'name': 'read', 'callId': 'lookup'}},
+        {'type': 'tool/result', 'data': {'message': {
+            'role': 'tool', 'source': {'kind': 'tool', 'callId': 'lookup'}, 'toolCallId': 'lookup',
+            'content': [{'type': 'text', 'text': 'read failed\u2028retry'}], 'isError': True}}},
+        {'type': 'step/start', 'data': {'turn': 1, 'step': 2}},
+        {'type': 'assistant/message', 'data': {'turn': 1, 'step': 2, 'message': {
+            'role': 'assistant', 'content': [{'type': 'reasoning', 'text': 'notes'}, {'type': 'text', 'text': 'done'}]}}},
+        {'type': 'step/end', 'data': {'turn': 1, 'step': 2}},
+        {'type': 'turn/end', 'data': {'turn': 1, 'reason': {'kind': 'completed'}}},
+    ]
+    native.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in records))
+    source = tmp_path / 'scoring-input'
+    source.mkdir()
+    atomic_json(tmp_path / 'execution_status.json', {'harness': 'deepseek-harness', 'status': 'finished', 'exit_code': 0})
+    atomic_json(source / 'task.json', {'judge_evidence': {'required': [{'role': 'evaluator_extracted_candidate_final'}]}})
+    converted = write_conversion(tmp_path / 'dsh_sessions', tmp_path)
+    assert converted.messages[-1]['message']['end_turn'] is True
+    assert converted.messages[-2]['message']['content'][0]['content'] == 'read failed\u2028retry'
+    legacy = [dict(type='message', message=row['message'].copy()) for row in converted.messages]
+    legacy[-2]['message']['content'] = [{'type': 'tool_result', 'tool_use_id': 'lookup', 'content': '', 'status': 'error'}]
+    del legacy[-1]['message']['end_turn'], legacy[-1]['message']['channel']
+    (source / 'transcript.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in legacy))
+    return native, records, source
+
+
+def test_dsh_native_replay_is_bound_to_frozen_input_and_preserves_error_and_terminal(tmp_path):
+    native, _, source = dsh_history(tmp_path)
+    frozen = source / 'transcript.jsonl'
+    before = file_sha256(frozen)
+    replay = scoring_transcript(source, tmp_path, read_scoring_transcript(frozen))
+    assert replay != frozen and file_sha256(frozen) == before
+    rows = read_scoring_transcript(replay)
+    fresh = tmp_path / 'fresh-input'
+    fresh.mkdir()
+    shutil.copyfile(source / 'task.json', fresh / 'task.json')
+    shutil.copyfile(replay, fresh / 'transcript.jsonl')
+    assert scoring_transcript(fresh, tmp_path, rows) == fresh / 'transcript.jsonl'
+    events = _trace_events(rows, {}, 'replayed.jsonl')
+    assert [event['type'] for event in events].count('tool_call') == 1
+    results = [e['tool'] for e in events if e['type'] == 'tool_result']
+    assert results == [{'call_id': 'lookup', 'name': 'read', 'status': 'error', 'result': 'read failed\u2028retry'}]
+    assert events[-1]['content'] == 'done' and events[-1]['final'] is True
+    assert [e['type'] for e in events if e['message'].get('channel') == 'final'] == ['assistant_message']
+    receipt = json.loads((tmp_path / 'rule-transcript-replay.json').read_text())
+    assert receipt['native_sha256'] == {'main/session.v4.jsonl': file_sha256(native)}
+    assert receipt['restored_tool_results'] == 1 and receipt['completed_turn'] == 1
+    assert receipt['frozen_transcript_sha256'] == before and receipt['derived_transcript_sha256'] == file_sha256(replay)
+    assert scoring_transcript(source, tmp_path, read_scoring_transcript(frozen)) == replay
+    native.write_text(native.read_text().replace('read failed', 'replaced result'))
+    with pytest.raises(ValueError, match='REPLAY_DRIFT'):
+        scoring_transcript(source, tmp_path, read_scoring_transcript(frozen))
+    assert file_sha256(replay) == receipt['derived_transcript_sha256']
+
+
+@pytest.mark.parametrize('fault', ['turn', 'step', 'truncated', 'child', 'call', 'text', 'missing', 'mixed_ids'])
+def test_dsh_replay_rejects_mismatched_or_unfinished_native_evidence(tmp_path, fault):
+    native, events, source = dsh_history(tmp_path)
+    frozen = source / 'transcript.jsonl'
+    rows = read_scoring_transcript(frozen)
+    if fault == 'turn':
+        events[-1]['data']['turn'] += 1
+    elif fault == 'step':
+        events[-2]['data']['step'] += 1
+    elif fault == 'truncated':
+        events[-1]['data']['reason']['kind'] = 'max-tokens'
+    elif fault == 'child':
+        events[0]['parentSession'] = 'parent'
+    elif fault == 'call':
+        events[4]['data']['message']['toolCallId'] = 'unrelated'
+    elif fault == 'text':
+        events[-3]['data']['message']['content'][-1]['text'] = 'different answer'
+    elif fault == 'mixed_ids':
+        rows[0]['sessionId'] = 'main'
+    if fault == 'missing':
+        native.unlink()
+    else:
+        native.write_text(''.join(json.dumps(e) + '\n' for e in events))
+    with pytest.raises(ValueError, match='CLI_DSH|conflicting native|no supported session'):
+        scoring_transcript(source, tmp_path, rows)
+    assert not (tmp_path / 'rule-transcript.jsonl').exists()
+
+
 def native_events(prompt='task prompt', model='candidate'):
     return [
         {'type': 'session_meta', 'payload': {'id': 'session-one', 'cwd': '/tmp_workspace'}},

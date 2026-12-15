@@ -144,7 +144,9 @@ def _trace_events(rows, identity, raw_name):
         role = str(message.get('role', '')).lower()
         content = message.get('content', [])
         parts = list(_message_parts(content)) or [(None, [])]
-        if role in {'tool', 'toolresult'}:
+        standalone_call = role == 'tool' and all(
+            isinstance(block, dict) and block.get('type') in {'tool_use', 'toolCall'} for block, _ in parts)
+        if role in {'tool', 'toolresult'} and not standalone_call:
             parts = [({'type': 'tool_result', 'tool_use_id': message.get('toolCallId') or message.get('tool_call_id'),
                        'name': message.get('toolName'), 'content': content, 'is_error': message.get('isError')}, content)]
         for part, (block, original) in enumerate(parts):
@@ -155,6 +157,11 @@ def _trace_events(rows, identity, raw_name):
                      'source': {'adapter': 'frozen-cli-scoring-input/v1', 'raw_ref': f'{raw_name}#event={index + 1}', 'redacted': False},
                      'role': role if role in {'user', 'assistant', 'system'} else None,
                      'message': {**message, 'content': original if isinstance(content, list) else content}}
+            # A single assistant message can split into a reasoning event and a public answer.
+            if role == 'assistant' and part < len(parts) - 1:
+                event['message'].pop('end_turn', None)
+                if event['message'].get('channel') == 'final':
+                    event['message'].pop('channel')
             if kind in {'toolCall', 'tool_use', 'tool_result'}:
                 result = kind == 'tool_result'
                 call = block.get('tool_use_id' if result else 'id')
@@ -167,7 +174,8 @@ def _trace_events(rows, identity, raw_name):
                 if name:
                     tool['name'] = name
                 if result:
-                    tool.update(result=block.get('content'), status='error' if block.get('is_error') else 'unknown')
+                    status = {'completed': 'success', 'error': 'error'}.get(block.get('status'), 'unknown')
+                    tool.update(result=block.get('content'), status='error' if block.get('is_error') else status)
                 else:
                     tool['arguments'] = block.get('input', block.get('arguments'))
                 event.update(type='tool_result' if result else 'tool_call', tool=tool)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from src.utils.dsh_session_files import DshSessionFormatError, load_session_records
+from src.utils.dsh_session_files import DshSessionFormatError, discover_session_files, load_session_records
 
 
 @dataclass(frozen=True)
@@ -146,7 +147,7 @@ def _assistant_tool_ids(entry: dict[str, Any]) -> set[str]:
     }
 
 
-def _tool_result_entry(data: dict[str, Any]) -> dict[str, Any]:
+def _tool_result_entry(data: dict[str, Any], *, legacy: bool = False) -> dict[str, Any]:
     message = data.get("message") if isinstance(data.get("message"), dict) else {}
     source = message.get("source") if isinstance(message.get("source"), dict) else {}
     raw_blocks = message.get("content")
@@ -160,6 +161,19 @@ def _tool_result_entry(data: dict[str, Any]) -> dict[str, Any]:
     found = found or {}
     call_id = str(found.get("toolCallId") or found.get("tool_use_id") or source_call_id)
     raw_content = found.get("content", "")
+    if not legacy:
+        ids = {str(value) for value in (call_id, source.get("callId"), message.get("toolCallId"),
+                                        data.get("callId"), found.get("tool_use_id")) if value}
+        if len(ids) > 1:
+            raise DshSessionFormatError("conflicting native tool result IDs")
+        call_id = next(iter(ids), "")
+        if not found:
+            # Native v4 also emits role=tool with the result directly in content.
+            # Keep rich / multiple blocks intact instead of dropping non-text evidence.
+            raw_content = message.get("content", "")
+            if (len(blocks) == 1 and isinstance(blocks[0], dict) and blocks[0].get("type") == "text"
+                    and isinstance(blocks[0].get("text"), str)):
+                raw_content = blocks[0]["text"]
     is_error = (
         data.get("error") is not None
         or message.get("isError") is True
@@ -177,6 +191,8 @@ def _tool_result_entry(data: dict[str, Any]) -> dict[str, Any]:
 def _convert_events(
     events: Iterable[dict[str, Any]],
     usage: dict[str, Any],
+    *,
+    legacy: bool = False,
 ) -> list[dict[str, Any]]:
     output: list[dict[str, Any]] = []
     seen_tool_ids: set[str] = set()
@@ -229,18 +245,69 @@ def _convert_events(
             seen_tool_ids.add(call_id)
             output.append(row)
         elif event_type == "tool/result":
-            output.append(_tool_result_entry(data))
+            output.append(_tool_result_entry(data, legacy=legacy))
     return output
 
 
-def convert_sessions(session_root: Path) -> ConversionResult:
-    session_root = Path(session_root)
+def _completed_turn(events: list[dict[str, Any]]) -> int | None:
+    """Only a completed root turn with a matching last public message proves delivery."""
+    if len(events) < 4:
+        return None
+    reply, step_end, turn_end = events[-3:]
+    if [row.get("type") for row in (reply, step_end, turn_end)] != ["assistant/message", "step/end", "turn/end"]:
+        return None
+    if not all(isinstance(row.get("data"), dict) for row in (reply, step_end, turn_end)):
+        return None
+    data, step_receipt, terminal = reply["data"], step_end["data"], turn_end["data"]
+    message = data.get("message")
+    if not isinstance(message, dict) or not isinstance(terminal.get("reason"), dict):
+        return None
+    step, turn = data.get("step"), data.get("turn")
+    if (type(turn) is not int or type(step) is not int or terminal.get("turn") != turn
+            or step_receipt.get("turn") != turn or step_receipt.get("step") != step
+            or terminal["reason"].get("kind") != "completed"
+            or message.get("role") != "assistant" or message.get("channel") not in (None, "final")
+            or message.get("end_turn") is False or message.get("isError") or data.get("error")):
+        return None
+    # Only the step belonging to the final, uninterrupted turn can be the answer.
+    active_turn = active_step = None
+    for event in events[:-3]:
+        if event.get("type") == "turn/start":
+            active_turn = (event.get("data") or {}).get("turn")
+            active_step = None
+        elif event.get("type") == "turn/end":
+            active_turn = active_step = None
+        elif event.get("type") == "step/start":
+            start = event.get("data") or {}
+            active_step = (start.get("turn"), start.get("step"))
+        elif event.get("type") == "step/end":
+            active_step = None
+    if active_turn != turn or active_step != (turn, step):
+        return None
+    content = _content_blocks(message.get("content"))
+    if (not content or content[-1].get("type") != "text" or not content[-1]["text"].strip()
+            or any(b.get("type") not in ("reasoning", "text") for b in content)):
+        return None
+    return turn
+
+
+def _root_session(records):
+    roots = [(meta, events) for meta, events in records
+             if not meta.get("parentSession") and not meta.get("delegationDepth")]
+    return roots[0] if len(roots) == 1 else None
+
+
+def _project_sessions(records, *, legacy=False) -> ConversionResult:
     aggregate = _empty_usage()
     messages: list[dict[str, Any]] = []
     sessions: list[dict[str, Any]] = []
-    for metadata, events in load_session_records(session_root):
+    root = _root_session(records)
+    for metadata, events in records:
         sessions.append(metadata)
-        for row in _convert_events(events, aggregate):
+        converted = _convert_events(events, aggregate, legacy=legacy)
+        if not legacy and root and metadata is root[0] and _completed_turn(events) is not None:
+            converted[-1]["message"].update(channel="final", end_turn=True)
+        for row in converted:
             row["sessionId"] = metadata["id"]
             messages.append(row)
     aggregate["total_tokens"] = sum(
@@ -262,6 +329,70 @@ def convert_sessions(session_root: Path) -> ConversionResult:
             }
         )
     return ConversionResult(messages=messages, usage=aggregate, sessions=sessions)
+
+
+def convert_sessions(session_root: Path) -> ConversionResult:
+    return _project_sessions(load_session_records(Path(session_root)))
+
+
+def _source_hashes(root: Path) -> dict[str, str]:
+    if root.is_symlink() or not root.is_dir():
+        raise DshSessionFormatError("CLI_DSH_NATIVE_SESSIONS_MISSING")
+    root = root.resolve()
+    hashes = {}
+    for path in discover_session_files(root):
+        if path.is_symlink() or path.resolve() != path.absolute():
+            raise DshSessionFormatError("CLI_DSH_NATIVE_SESSION_LINK")
+        hashes[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashes
+
+
+def replay_frozen_transcript(run: Path, frozen: list[dict[str, Any]], *, require_final: bool):
+    """Reconstruct only a verified, complete legacy conversion in the judge's output."""
+    root = run / "dsh_sessions"
+    hashes = _source_hashes(root)
+    records = load_session_records(root)
+    current = _project_sessions(records)
+    if hashes != _source_hashes(root):
+        raise DshSessionFormatError("CLI_DSH_NATIVE_SESSION_DRIFT")
+    primary = _root_session(records)
+    if not primary:
+        raise DshSessionFormatError("CLI_DSH_ROOT_SESSION_AMBIGUOUS")
+    meta, events = primary
+    turn = _completed_turn(events)
+    if require_final and (turn is None or current.messages[-1]["sessionId"] != meta["id"]):
+        raise DshSessionFormatError("CLI_DSH_FINAL_UNVERIFIED")
+    if frozen == current.messages:
+        return None
+    legacy = _project_sessions(records, legacy=True).messages
+    if not any("sessionId" in row for row in frozen):
+        # Older conversions omitted session IDs. Bind their order to the archived manifest.
+        manifest = run / "conversion_manifest.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            raise DshSessionFormatError("CLI_DSH_CONVERSION_MANIFEST_MISSING")
+        saved = json.loads(manifest.read_bytes())
+        if saved.get("source_sessions") != current.sessions or saved.get("message_count") != len(legacy):
+            raise DshSessionFormatError("CLI_DSH_CONVERSION_MANIFEST_DRIFT")
+        for row in legacy:
+            row.pop("sessionId")
+    if legacy != frozen:
+        raise DshSessionFormatError("CLI_DSH_FROZEN_TRANSCRIPT_MISMATCH")
+    calls = set()
+    restored = 0
+    for row, original in zip(current.messages, frozen):
+        for block in row["message"]["content"]:
+            if block.get("type") == "tool_use" and block.get("id"):
+                calls.add((row["sessionId"], block["id"]))
+            if block.get("type") == "tool_result" and original["message"] != row["message"]:
+                if (row["sessionId"], block.get("tool_use_id")) not in calls:
+                    raise DshSessionFormatError("CLI_DSH_UNBOUND_TOOL_RESULT")
+                restored += 1
+    receipt = {
+        "schema": "wildclawbench.cli-dsh-transcript-replay/v1",
+        "native_sha256": hashes, "session_id": meta["id"], "completed_turn": turn,
+        "restored_tool_results": restored,
+    }
+    return current.messages, receipt
 
 
 def _atomic_write(path: Path, content: str) -> None:
