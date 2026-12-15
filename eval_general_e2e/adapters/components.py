@@ -26,7 +26,7 @@ class SharedComponentSpec:
 
 EXPECTED_COMPONENTS: Tuple[SharedComponentSpec, ...] = (
     SharedComponentSpec(
-        name="workspace-paths", version="1.0.0",
+        name="workspace-paths", version="1.0.1",
         source_root="src/wildclawbench_workspace",
         vendor_root="vendor/e2e-shared/workspace-paths",
         entrypoints=("__init__.py", "rules.py"),
@@ -60,7 +60,7 @@ EXPECTED_COMPONENTS: Tuple[SharedComponentSpec, ...] = (
         vendor_root="vendor/e2e-shared/sqlite-snapshot", entrypoints=("index.mjs",),
     ),
     SharedComponentSpec(
-        name="general-resource-supplements", version="1.3.28",
+        name="general-resource-supplements", version="1.3.29",
         source_root="tools/report/e2e-shared/general-resource-supplements",
         vendor_root="vendor/e2e-shared/general-resource-supplements",
         entrypoints=(
