@@ -17,7 +17,7 @@ class RoundIntentTests(unittest.TestCase):
             "u/run-0001/" + key
             for key in ("failed", "pending", "running", "held", "valid")
         ]
-        self.manifest = {"units": [{"unit_id": "u", "max_concurrency": 4}], "plan": {}}
+        self.manifest = {"units": [{"unit_id": "u", "harness": "astronstudio", "max_concurrency": 4}], "plan": {}}
         self.store.initialize(
             self.manifest,
             [

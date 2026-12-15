@@ -5,7 +5,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.e2e import custom_models as custom, execution_templates
+from src.e2e import (
+    DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_ASTUDIO_EXECUTION_TEMPLATE,
+    custom_models as custom, execution_templates,
+)
 from src.e2e.common import E2EError
 from src.e2e.preparation import normalize_plan
 from src.e2e.trace import custom_model_identity
@@ -19,9 +22,11 @@ def plan(harness, api_format):
                                         "api_format": api_format, "base_url": "https://fixture.invalid/v1"}}]}
 
 
-def test_custom_model_plan_enforces_template_protocols_and_default_astudio_reasoning():
+def test_custom_model_plan_enforces_template_protocols_and_default_astudio_reasoning(monkeypatch):
+    monkeypatch.delenv("WCB_E2E_CAPABILITIES_FILE", raising=False)
     valid = normalize_plan(plan("astronstudio", "openai_response"))["units"][0]
     assert valid["model"] == "org/model" and valid["custom_model"]["api_format"] == "openai_response"
+    assert valid["template"] == DEFAULT_ASTUDIO_EXECUTION_TEMPLATE and valid["reasoning_effort"] == "high"
     with pytest.raises(E2EError, match="CUSTOM_MODEL_API_FORMAT_UNSUPPORTED"):
         normalize_plan(plan("astronstudio", "openai_chat"))
     with pytest.raises(E2EError, match="CUSTOM_MODEL_API_FORMAT_UNSUPPORTED"):
@@ -32,8 +37,42 @@ def test_custom_model_plan_enforces_template_protocols_and_default_astudio_reaso
         normalize_plan(invalid)
     custom_reasoning = plan("astronstudio", "openai_response")
     custom_reasoning["units"][0]["reasoning_effort"] = "high"
+    assert normalize_plan(custom_reasoning)["units"][0]["reasoning_effort"] == "high"
+    custom_reasoning["units"][0]["template"] = custom.TEMPLATE
     with pytest.raises(E2EError, match="CUSTOM_MODEL_REASONING_UNSUPPORTED"):
         normalize_plan(custom_reasoning)
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_default_astudio_template_supports_custom_reasoning(monkeypatch, effort):
+    monkeypatch.delenv("WCB_E2E_CAPABILITIES_FILE", raising=False)
+    raw = plan("astronstudio", "openai_response")
+    raw["units"][0]["reasoning_effort"] = effort
+    unit = normalize_plan(raw)["units"][0]
+    assert unit["template"] == DEFAULT_ASTUDIO_EXECUTION_TEMPLATE
+    assert unit["reasoning_effort"] == effort
+
+
+def test_external_astudio_capabilities_bind_only_the_published_custom_efforts(tmp_path, monkeypatch):
+    from src.e2e.controller_catalog import default_profiles
+
+    profile = next(p for p in default_profiles() if p["template"] == DEFAULT_ASTUDIO_EXECUTION_TEMPLATE)
+    profile["desktop_runtime"] = {"custom_model_reasoning_efforts": ["medium"]}
+    external = tmp_path / "astudio.json"
+    monkeypatch.setenv("WCB_E2E_CAPABILITIES_FILE", str(external))
+    external.write_text(json.dumps({"profiles": [profile]}))
+    raw = plan("astronstudio", "openai_response")
+    unit = normalize_plan(raw)["units"][0]
+    assert unit["reasoning_effort"] == "medium"
+    assert unit["template_binding"]["image_digest"] == profile["image_digest"]
+    assert unit["template_binding"]["desktop_runtime"] == profile["desktop_runtime"]
+    raw["units"][0].update(template=profile["template"], reasoning_effort="high")
+    with pytest.raises(E2EError, match="CUSTOM_MODEL_REASONING_UNSUPPORTED"):
+        normalize_plan(raw)
+    profile["custom_models_supported"] = False
+    external.write_text(json.dumps({"profiles": [profile]}))
+    with pytest.raises(E2EError, match="CUSTOM_MODEL_TEMPLATE_UNSUPPORTED"):
+        normalize_plan(raw)
 
 
 def test_astudio_custom_model_alias_preserves_the_exact_api_id():
@@ -55,12 +94,14 @@ def test_astudio_custom_model_alias_preserves_the_exact_api_id():
 ])
 @pytest.mark.parametrize("template,requested,expected", [
     (custom.TEMPLATE, None, None),
+    (DEFAULT_AGENTCUBE_TEMPLATE, None, "high"),
     (custom.REASONING_TEMPLATE, None, "high"),
     (custom.REASONING_TEMPLATE, "low", "low"),
 ])
 def test_prepare_uses_private_credential_and_binds_run_to_its_session(
         tmp_path, monkeypatch, harness, api_format, pin, template, requested, expected):
     key = "synthetic-prepare-key"
+    monkeypatch.delenv("WCB_E2E_CAPABILITIES_FILE", raising=False)
     monkeypatch.setenv(custom.KEYS_ENV, json.dumps({"4": key}))
     raw = plan(harness, api_format)
     raw["units"][0].update(template=template, reasoning_effort=requested)

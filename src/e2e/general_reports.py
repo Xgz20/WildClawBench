@@ -10,15 +10,18 @@ import json
 from pathlib import Path
 import re
 import shutil
+import unicodedata
 import uuid
 
 from .common import E2EError, atomic_json, digest, file_sha256, inside, load_script, read_json, identifier
 from .engine import load_batch, verify_ready
+from .artifacts import execution_source
+from . import execution_resources
 from .handoff import export_scoring_context
 from .headless import _check_files
 from .store import BatchStore, controller_lock
 from .trace import normalize_rollout, resource_metrics, ADAPTER
-from .. import confirmed_candidate_failure, report_retries
+from .. import comparison_validity, confirmed_candidate_failure, report_retries
 
 REPORT_SCHEMA = 'wildclawbench.platform-general-report/v1'
 SCORE_TABLES = {'总览', '分类对比', '难度对比', 'Agent能力对比', '模态对比'}
@@ -358,13 +361,21 @@ def build_report(definition: dict, staging: Path):
                 dataset = frozen_dataset
             elif any(dataset.get(key) != frozen_dataset.get(key) for key in ['id', 'digest']):
                 raise E2EError('REPORT_DATASET_VERSION_MISMATCH')
+            verified = None
             if item['phase'] == 'COMPLETED':
-                verify_ready(batch, item, manifest)
+                if item.get('execution_root'):
+                    verified = execution_source(inside(batch, item['execution_root']))
+                verify_ready(batch, item, manifest, verified_source=verified)
             if history and item['phase'] == 'COMPLETED' and not item.get('is_final', True) and not outcome.get('work_root'):
                 row = _unavailable_row(core, item, task, original_unit, outcome)
                 row.update(execution_status='completed', invalid_reason='定稿的历史执行尚无所选评分记录')
             else:
                 row = _source_row(core, source, item, task, original_unit, result, target)
+            if verified:
+                original, backup = verified
+                row['tool_calls'] = execution_resources.project(core, original, backup['identity'],
+                    row['resource'], row['tool_calls'], supplement=True)
+                row['resource_collection_status'] = execution_resources.status(row['resource'])
             if history:
                 row.update(retry_attempts=history, run_index=item['run_index'], execution_version=item.get('execution_version', 1))
                 if 'candidate_retry_limit' in outcome:
@@ -391,12 +402,14 @@ def build_report(definition: dict, staging: Path):
             unit = {'unit_id': report_unit_id, 'harness': rows[0]['harness'], 'model': rows[0]['model'], 'execution_mode': 'automatic'}
         unit = {**unit, 'unit_id': report_unit_id, 'task_ids': [row['task_id'] for row in rows]}
         summary = core.unit_summary(rows, unit)
+        summary['unit_display'] = source.get('display', {}).get('unit_display', {})
         if original_unit.get("custom_model"):
             from .custom_models import report_binding
             summary["custom_model"] = report_binding(original_unit["custom_model"])
         if original_unit['harness']=='workbuddy': summary['execution_options']={'max_mode':original_unit.get('max_mode',False)}
         summary['scorer'] = {key: result['config'].get(key) for key in ['harness', 'model', 'reasoning_effort', 'concurrency', 'timeout_seconds', 'api_format', 'image_id']}
         summary['scorer']['judge_template']=result['config'].get('judge_instructions')
+        summary['scorer']['judge_session_mode'] = source.get('judge_session_mode')
         summary['source'] = {'batch_id': result['batch_id'], 'unit_id': source['unit_id'], 'run_index': source['run_index'],
                              'score_operation_id': source['id'], 'agent_invocation_count': sum(bool(row.get('agent_used')) for row in result['executions'] if row['unit_id'] == source['unit_id'] and row['run_index'] == source['run_index'])}
         units.append(summary)
@@ -443,9 +456,9 @@ def build_report(definition: dict, staging: Path):
         profile = unit['scorer']
         configuration.append([unit['unit_id'], data['presentation']['unit_labels'][unit['unit_id']],
             unit['source']['batch_id'], unit['source']['score_operation_id'], profile['harness'], profile['model'],
-            profile['reasoning_effort'], profile.get('concurrency'), profile.get('timeout_seconds'), profile.get('image_id'), unit['source']['agent_invocation_count']])
+            profile['reasoning_effort'], profile.get('concurrency'), profile.get('timeout_seconds'), profile.get('image_id'), unit['source']['agent_invocation_count'], comparison_validity.session_label(profile)])
     data['presentation']['tables']['评分配置'] = {
-        'headers': ['报告单元ID', '被测模型@Harness', '原执行批次', '评分操作', '评分Harness', '评分模型', '推理强度', '评分并发数', '评分超时（秒）', '评分镜像SHA', '实际模型评分任务数'],
+        'headers': ['报告单元ID', '被测模型@Harness', '原执行批次', '评分操作', '评分Harness', '评分模型', '推理强度', '评分并发数', '评分超时（秒）', '评分镜像SHA', '实际模型评分任务数', '裁判会话组织方式'],
         'rows': configuration, 'formats': {},
         'notes': ['评分 Harness 与被测 Harness 分开记录。纯自动规则任务不调用评分模型；规则与语义组件均按原冻结契约验分。']}
     if definition.get('group_rounds'):
@@ -528,6 +541,22 @@ def xlsx(data, destination):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.comments import Comment
     book = Workbook(); book.remove(book.active); used = set()
+    labels = data['presentation'].get('unit_labels', {})
+    tagged_widths = {}
+    for unit in data.get('units', []):
+        if unit.get('unit_display', {}).get('tags'):
+            label = labels[unit['unit_id']]
+            tagged_widths[label] = sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in label)
+
+    def fit_unit_label(cell):
+        if not isinstance(cell.value, str) or cell.value not in tagged_widths:
+            return
+        # Leave space for wrapping at word boundaries in Excel's 34/24-character columns.
+        width = 29 if cell.column == 1 else 20
+        lines = (tagged_widths[cell.value] + width - 1) // width
+        dimension = cell.parent.row_dimensions[cell.row]
+        dimension.height = max(dimension.height or 0, min(409, 18 * lines + 4))
+
     for name in data['presentation']['sheet_order']:
         view = data['presentation']['tables'][name]
         title = re.sub(r'[\\/*?:\[\]]', '_', name)[:31]; base = title; serial = 1
@@ -546,6 +575,7 @@ def xlsx(data, destination):
                 if groups and not grouped:sheet.merge_cells(start_row=header_row,start_column=col,end_row=header_row+1,end_column=col)
                 cell = sheet.cell(line, col, label); cell.font = Font(color='FFFFFF', bold=True); cell.fill = PatternFill('solid', fgColor=grouped.get('color','#334155').lstrip('#') if grouped else '334155')
                 cell.alignment=Alignment(wrap_text=True,vertical='center',horizontal='center')
+                fit_unit_label(cell)
             for group in groups:
                 sheet.merge_cells(start_row=header_row,start_column=group['start']+1,end_row=header_row,end_column=group['end']+1)
                 cell=sheet.cell(header_row,group['start']+1,group['title']);cell.font=Font(color='FFFFFF',bold=True)
@@ -553,6 +583,7 @@ def xlsx(data, destination):
                 cell.alignment=Alignment(horizontal='center',vertical='center',wrap_text=True)
             for index, row in enumerate(matrix['rows']):
                 r = header_row + index + depth
+                sheet.row_dimensions[r].height = 54 if any(isinstance(v, str) and len(v) > 60 for v in row) else 24
                 for c, value in enumerate(row, 1):
                     span=matrix.get('cell_spans',{}).get(f'{index}:{c-1}',{})
                     if span.get('row_span',1)==0 or span.get('col_span',1)==0:continue
@@ -560,6 +591,7 @@ def xlsx(data, destination):
                         sheet.merge_cells(start_row=r,start_column=c,end_row=r+span.get('row_span',1)-1,end_column=c+span.get('col_span',1)-1)
                     if isinstance(value, str) and len(value) > 32700: value = value[:32650] + '…（节选，完整内容见报告 JSON）'
                     cell = sheet.cell(r, c, '-' if value is None else value)
+                    fit_unit_label(cell)
                     if isinstance(cell.value, str): cell.data_type = 's'
                     cell.alignment = Alignment(vertical='top', wrap_text=True)
                     if isinstance(value, (int, float)) and not isinstance(value, bool): cell.number_format = matrix.get('formats', {}).get(str(c - 1), '0.00' if isinstance(value, float) else '#,##0')
@@ -569,8 +601,7 @@ def xlsx(data, destination):
                         color = 'DCFCE7' if observed >= 90 else 'DBEAFE' if observed >= 70 else 'FEF3C7' if observed >= 50 else 'FEE2E2';cell.fill = PatternFill('solid', fgColor=color)
                     annotation = matrix.get('cell_annotations', {}).get(f'{index}:{c - 1}')
                     if annotation and annotation.get('status') == 'partial':
-                        cell.fill = PatternFill('solid', fgColor='FFFBE6');cell.comment = Comment('部分统计/已知小计：' + json.dumps(annotation.get('coverage', {}), ensure_ascii=False), 'AStudio Eval')
-                sheet.row_dimensions[r].height = 54 if any(isinstance(v, str) and len(v) > 60 for v in row) else 24
+                        cell.fill = PatternFill('solid', fgColor='FFFBE6');cell.comment = Comment('部分统计，均值和分位数仅使用完整样本：' + json.dumps(annotation.get('coverage', {}), ensure_ascii=False), 'AStudio Eval')
             end = header_row + depth - 1 + len(matrix['rows'])
             if offset == 1 or not sheet.auto_filter.ref:
                 sheet.auto_filter.ref = f'A{header_row+depth-1}:{sheet.cell(max(header_row, end), len(matrix["headers"])).column_letter}{max(header_row, end)}';sheet.freeze_panes = f'B{header_row + depth}'

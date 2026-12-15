@@ -19,10 +19,10 @@ class ControllerLifecycleTests(unittest.TestCase):
 
     def expire_pipeline_lease(self):
         with self.store.transaction() as db:
-            row = db.execute("SELECT value FROM metadata WHERE key='pipeline_owner_lease'").fetchone()
+            row = db.one("metadata", "`key`='pipeline_owner_lease'", fields="value")
             lease = json.loads(row[0])
             lease.update(heartbeat_at="2000-01-01T00:00:00+00:00", lease_expires_at="2000-01-01T00:02:00+00:00")
-            db.execute("UPDATE metadata SET value=? WHERE key='pipeline_owner_lease'", (json.dumps(lease),))
+            db.update("metadata", "value=?", "`key`='pipeline_owner_lease'", (json.dumps(lease),))
 
     def test_execution_heartbeat_is_owned_and_marked_released(self):
         with controller_lock(self.root) as owner:
@@ -68,7 +68,7 @@ class ControllerLifecycleTests(unittest.TestCase):
     def test_old_controller_metadata_remains_readable_and_can_be_renewed(self):
         atomic_json(self.root / "control/execution-owner.json", {"pid": 123, "host": "legacy", "instance_id": "legacy"})
         with self.store.transaction() as db:
-            db.execute("INSERT INTO metadata VALUES ('pipeline_owner','legacy')")
+            db.insert("metadata", ("pipeline_owner", "legacy"))
         before = self.store.summary()["controllers"]
         self.assertEqual(before["execution"]["lease_status"], "unknown")
         self.assertEqual(before["pipeline"]["lease_status"], "unknown")

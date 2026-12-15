@@ -100,7 +100,32 @@ session 不存在，才释放本地资源占位。存活、超时、鉴权错误
 仅表示资源已确认收口。原阶段、错误、attempt、已采集材料和其他轮次不改变；
 处理回执另存于旧执行目录的 `control/`。不创建任务、不发送 Prompt、不生成评分
 交接。随后由用户单独请求重跑，旧记录保留为历史，新版本需要重新评分。
-缺少 session ID 的创建异常仍须使用前述创建观测与归属核验流程，禁止猜测实例。
+
+发布 `execution-attention-reconcile-creation-v1` 后，`reconcile-attention-batch`
+的 `--targets` JSON 可在 `rounds` 中显式提交 `expected_session_id: null`。
+执行器核对原 attempt、运行身份和发题记录。创建前已保存 session ID 时，按该 ID 精确查询。
+旧记录既无 session ID 又无发题证据时，须等冻结配置的创建等待和沙箱到期窗口结束。
+通过核验的轮次返回 `not_dispatched`。其中 `sandbox_disposition: unknown` 表示
+原沙箱状态未知，只有调度占位获准清除。核验回执不会派发新轮次。
+
+## 批量核验执行结果
+
+平台在端到端执行明细中提供「批量核验执行结果」。勾选后，待核验轮次沿用原沙箱检查，已释放沙箱且存在可恢复证据的失败轮次走离线备份核验。确认窗口按两种方式分别计数。核验不会创建新沙箱、重新发题或自动重跑。「从备份恢复副本」仍用于单独提取备份副本。
+
+发布 `execution-backup-recovery-v1` 的框架提供两条命令。
+
+```bash
+python eval/run_e2e.py --api-version 1 preview-execution-backups \
+  --workspace-root "$WORKSPACE_ROOT" --batch-id "$BATCH_KEY"
+python eval/run_e2e.py --api-version 1 recover-execution-backup \
+  --workspace-root "$WORKSPACE_ROOT" --batch-id "$BATCH_KEY" \
+  --execution-key "$EXECUTION_KEY" --expected-attempt-id "$ATTEMPT_ID" \
+  --expected-backup-sha256 "$ARCHIVE_SHA256"
+```
+
+预检只读取当前执行记录和备份回执，返回 `wildclawbench.execution-backup-preview/v1`。每个候选项包含执行键、预期执行版本、预期沙箱 ID 和源备份 SHA-256。预检通过仍须完整核验。恢复命令从冻结的配置单元识别客户端，使用对应适配器核对身份、归档、原生终态、轨迹和评分条件。通过后在原执行版本下保存独立的可评分结果及来源摘要。已有成功结果、正在占用资源或已有评分的失败轮次不进入候选。原备份保持不变。
+
+当前提供 QwenWork、WorkBuddy 适配器。旧命令 `recover-qwenwork-backup` 和 `recover-workbuddy-backup` 兼容原脚本，并继续校验客户端类型。新增适配器在 `src/e2e/backup_recovery.py` 注册，复用通用命令、批量接口和页面。
 
 ## 本地接续与覆盖
 
@@ -110,15 +135,17 @@ session 不存在，才释放本地资源占位。存活、超时、鉴权错误
 
 产物清单的 `source` 说明来源。`final_response` 来自绑定原生完成轨迹。`completeness=present` 表示当前文件可读取，其 SHA 供传输对账，执行完整性和备份校验以快照、原始 seal 及 backup receipt 为依据。失败原生轨迹明确标为 partial 或 missing。原始包导入会重新验证整包成员集合、成员摘要及 capsule 绑定。
 
+Windows 沙箱回收 `modality=pure-text` 的被测用例时，如果工作区内有 `node_modules` 目录，执行器会在沙箱内生成过滤后的快照，交给 `wgui task collect` 打包。正常回收和失败现场回收都会跳过任意层级的这个目录，匹配时忽略大小写。快照保留源码、包清单、锁文件、构建产物和同名普通文件，`metadata/workspace-links-snapshot.json` 的 `excluded_directories` 记录跳过的相对目录。已提交的回收作业按原回执续接。
+
 取消沿原身份停止派发，采集并封存已派发任务后释放沙箱。采集或进程清理尚未核验时保留 NEEDS_ATTENTION。Windows 清理回执在进程变更前落盘，恢复复用已观察的 PID、创建时间和路径，补充收口已记录的工作区服务。观察中断与取消分别记录，`resume` 接续原远端 job。
 
 执行器发行使用只读版本目录部署。批次保存 root、Python、Git revision、api_version 和冻结参数。该路径在批次生命周期内需保留原发行，平台默认发行的更新仅影响新批次。
 
-支持 `windows-astudio-runtime-bootstrap` 的发行可在 AgentCube 身份 JSON 中显式配置 `astudio_runtime`：`version`、HTTPS `download_url`、`size`、`sha512` 固定官方 Windows 安装包；可选 `session_file` 指向本机 0600 的原生 AStudio 登录快照，`sync_clock` 默认 true。登录快照必须来自用户授权的账号，不包含在输入包、日志或结果导出中。AgentCube Token 仍只从环境注入，两类凭据不能混用。
+端到端被测端执行、重跑和环境预处理验证使用所选执行模板里的客户端。执行器忽略旧执行连接文件里的 `astudio_runtime`，所选模板和实际观测到的客户端版本随执行记录保留。历史轮次在派发后仍可沿原任务恢复取证。旧版执行器若已启动安装但尚未派发，需要让原轮次收口后重跑，以使用模板原装客户端。
 
-该准备步骤在题目派发前运行，校验安装包大小及 SHA-512、核验 app.asar 版本，并在候选 Workspace 之外保留受保护的旧状态备份。它按明确运行配置准备克隆沙箱，不改共享模板或既有冻结发行。Windows 时钟与控制器 UTC 偏差超过 120 秒时先校正，原有轨迹不改写。安装和登录恢复意图、配置指纹及状态回执可恢复；启动回执不明时只观察原状态文件，不重复启动安装。恢复时拒绝替换已有运行配置或登录快照。
+AStudio 桌面评分直接运行所选评分模板预装的客户端。支持 `windows-astudio-scoring-environment-v1` 的发行允许专用 AgentCube 评分连接在 `astudio_runtime` 中设置 `session_file` 和 `sync_clock`。旧评分配置中的安装包字段会被忽略。登录快照须来自用户授权的账号，文件权限为 0600，保存在评分输入包、日志和导出之外。AgentCube Token 仍经环境注入。
 
-恢复登录后先启动客户端，等待当前账号范围内的新模型目录包含请求模型，才允许进入控制器选择/派发阶段，避免冷启动的 Auto 回退目录被误当成最终能力。准备阶段还把 `C:\tmp_workspace` 作为执行目录的 Junction，以保留原题 `/tmp_workspace` 语义；如果该路径已有非目标目录或链接则拒绝覆盖。
+配置评分准备后，执行器记录模板客户端的实际版本，按配置校准时钟，并用当前评分账号预热模型目录，然后将客户端交给控制器。启动回执不明时继续观察已有准备任务。Windows 执行工作区单独准备 `C:\tmp_workspace` Junction，以保留原题 `/tmp_workspace` 语义。
 
 新版 AStudio 的长粘贴可能在原生 user_message 中保存为单个 `<pasted_text>` JSON 块。绑定仅允许一个仅含 `text` 字段的条目，解码正文必须完整匹配冻结 PROMPT；额外正文、多附件或未知字段均拒绝。原始消息不改写，绑定证据同时记录传输类型及原文、解码正文 SHA-256。恢复继续复用原 session 和 task-run job，不重复发送题目。
 
@@ -163,3 +190,26 @@ Windows 绝对目录。缺失目录自动创建，同名文件覆盖，其他文
 投递先压缩并切块，每次 WGUI 工作区上传最多 32 MiB，以兼容单次 64 MiB 限制。Windows 端核验完整包和成员摘要后才执行。回执在同一个 Windows 会话中回读，文件未发布时继续等待，发布后核对本次步骤身份。
 
 支持 `windows-preprocess-validation` 的执行器可用 `validate-preprocess --request REQUEST --workspace-root DIRECTORY` 在临时沙箱独立执行已冻结的方案。请求包含 `profile_id`、`model` 和 `recipe`，附件放在验证目录的 `preprocess-assets/<sha256>`。结果持续写入 `validation.json`，包含阶段、逐步结果、失败码与资源释放确认。该流程使用正常的 AgentCube 身份与模板配置，只执行预处理。PowerShell 使用非零退出码或未处理异常报告失败，返回结构化错误类别、错误标识及可定位的行号。需要验证具体副作用时可编写断言，也可用 `Write-Error -ErrorId PREPROCESS_ASSERTION_FAILED` 标明失败原因。
+
+## 端到端批次状态存储
+
+独立运行 Python CLI 时默认使用 SQLite。平台新建批次默认使用 MySQL 8 的 InnoDB 表。可用
+`WCB_E2E_STATE_BACKEND=sqlite` 或 `mysql` 选择**新批次**的存储。执行器从进程环境读取
+`MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD`。
+请通过部署环境提供凭据，禁止写入执行计划。MySQL 模式依赖 requirements.txt 中的 PyMySQL。
+
+- 旧批次继续读取 `control/state.sqlite`。MySQL 批次的 `control/state-store.json` 保存随机批次标识及存储版本，重启、核验、重跑、评分和导出沿用该绑定。连接失败时终止操作，不切换到空库。两种存储同时存在会报绑定冲突。
+- 在新建批次的准备阶段，执行器会创建共享表 `wcb_e2e_state_*`。这些表保存执行、事件、评分交接、历史版本、保留沙箱及元数据，按随机批次标识隔离。调度控制文件和取证包仍位于批次目录。备份与恢复必须同时覆盖数据库和批次目录。
+- 同批写入先在批次目录排队，事件在事务提交前统一领取连续序号。执行观察器在工作线程收尾期间持续更新心跳。短暂数据库故障后重新读取持久化状态；结果不确定的远端作业按原 attempt 核验。
+- `control/events.jsonl` 是增量导出，游标文件与导出文件配套使用。进程中断后根据游标丢弃未确认的尾部并从数据库补写。事件中的 `job_changes` 只含变化的作业标识、提交状态、时间和退出码。完整作业回执留在批次存储中。
+- 平台部署应先更新框架，再更新后端和前端。将新批次默认值切回 SQLite 不会迁移现有批次。保留能读取 MySQL 批次的框架发行，并确保恢复操作能访问原数据库。
+
+## AStudio 替换包与原任务补收
+
+ZIP 校验仍覆盖全部条目，打包时忽略 `__MACOSX` 目录、`.DS_Store` 和 `._*` 文件。仅在上传命令已返回退出码 11 时对相同载荷重试一次。Windows 步骤已发出但未收到回执时只观察原调用，不重复启动脚本。
+
+使用替换包时，执行器在发题前启动沙箱内观察进程，记录本轮新启动且属于 AStudio 进程树的 ACode app-server。框架可在进程退出后读取签名回执，复核沙箱、执行版本、派发时间、原作业标识与二进制摘要。旧批次兼容实时进程核验。无法取得运行证明时，完成采集的产物仍会封存，状态为 `NEEDS_ATTENTION`，不生成评分交接文件。仅有磁盘文件摘要无法证明本轮使用了该版本。
+
+单轮及批量核验原沙箱时，只有原执行身份匹配、原 task-run 退出码为 0 且控制器报告完成才尝试补收。补收沿用原任务，保留已有评分和其他轮次。核验返回 `identity_unverified` 表示产物已封存但版本证据不足，仍不具备评分资格。启用失败现场保留时，普通 AStudio 执行还会尝试在启动阶段截取一帧，仅在失败时下载供排查。自定义模型和登录预处理场景不做此截取。
+
+ACode 取证诊断保存在执行版本的 `metadata/acode-observation.json`（封存后位于 `original/metadata`）。诊断按观察进程启动、签名文件读取和实时探测记录。可查看候选进程、app-server、归属 AStudio 的进程数及读取超时次数。文件是否存在以最近一次成功读取的时间为准；读取失败时状态仍可能未知。只有签名回执或实际运行进程的摘要校验通过，才能生成 ACode 运行证明。

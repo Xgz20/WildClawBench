@@ -10,18 +10,28 @@ from .utils.task_timing import read_task_timing
 def transcript_tools(path):
     if path.stat().st_size>64*1024*1024:return {'status':'unavailable','total':None,'by_tool':{},'basis':'归档超过只读明细解析上限'}
     calls={};standard=False;partial=False
-    for line in path.read_text(encoding='utf-8-sig').splitlines():
-        if not line.strip():continue
-        event=json.loads(line);message=event.get('message')
-        if not isinstance(message,dict) or not isinstance(message.get('content'),list):continue
-        standard=True
-        for block in message['content']:
-            if block.get('type') not in {'toolCall','tool_use'}:continue
-            identifier=block.get('id') or block.get('call_id');name=block.get('name')
-            if not identifier or not name:partial=True;continue
-            key=(event.get('sessionId'),identifier)
-            if key in calls and calls[key]!=name:raise ValueError('REPORT_TOOL_CALL_ID_CONFLICT')
-            calls[key]=name
+    # Keep Unicode line separators inside JSON strings intact.
+    with path.open(encoding='utf-8-sig', newline='\n') as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            message = event.get('message')
+            if not isinstance(message, dict) or not isinstance(message.get('content'), list):
+                continue
+            standard = True
+            for block in message['content']:
+                if block.get('type') not in {'toolCall', 'tool_use'}:
+                    continue
+                identifier = block.get('id') or block.get('call_id')
+                name = block.get('name')
+                if not identifier or not name:
+                    partial = True
+                    continue
+                key = (event.get('sessionId'), identifier)
+                if key in calls and calls[key] != name:
+                    raise ValueError('REPORT_TOOL_CALL_ID_CONFLICT')
+                calls[key] = name
     if not standard:return {'status':'unavailable','total':None,'by_tool':{}}
     return {'status':'partial' if partial else 'complete','total':len(calls),'by_tool':dict(Counter(calls.values())),
             'basis':'冻结标准轨迹中的原始调用 ID 去重；未识别格式保持未知'}

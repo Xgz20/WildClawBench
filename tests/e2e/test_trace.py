@@ -283,6 +283,14 @@ class NativeMcpTests(unittest.TestCase):
         self.end["call_id"] = "unbound-call"
         self.assertIn("mcp-end-without-canonical-pair", self.normalize()["missing"])
 
+    def test_legacy_counter_reset_is_not_filled_from_the_controller(self):
+        self.rows.insert(-2, {"type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": 200, "output_tokens": 10}
+        }}})
+        binding = self.normalize()
+        self.assertIsNone(binding["usage"])
+        self.assertIsNone(resource_metrics(binding["identity"], binding, [])["metrics"]["usage"]["total_tokens"]["value"])
+
     def test_resource_coverage_reaches_existing_general_report(self):
         binding = self.normalize()
         metrics = resource_metrics(binding["identity"], binding, [])

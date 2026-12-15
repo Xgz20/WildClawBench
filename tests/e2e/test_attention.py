@@ -1,9 +1,10 @@
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
 
-from src.e2e.attention import reconcile_attention
+from src.e2e.attention import inspect_attention_batch, reconcile_attention
 from src.e2e.agentcube import AgentCubeConfig, PlatformError
 from src.e2e.common import E2EError
 from src.e2e.store import BatchStore
@@ -50,11 +51,16 @@ def test_confirmed_absence_releases_only_selected_reservation_without_dispatch(a
     assert store.versions(row['key'])[0]['attempt_id']==row['attempt_id']
 
 
-def test_interrupted_inspection_collects_only_a_completed_original_job(attention, monkeypatch):
+@pytest.mark.parametrize("error", [
+    {"code": "EXECUTION_OBSERVER_INTERRUPTED"},
+    {"code": "OperationalError", "fault_domain": "execution_store"},
+    {"code": "E2EError", "message": "ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED"},
+])
+def test_interrupted_inspection_collects_only_a_completed_original_job(attention, monkeypatch, error):
     f, store, row, client = attention
     original_job = {'job_id': 'task-run-original', 'remote_directory': '/tmp/wcb-e2e-jobs/task-run-original'}
     store.update(row['key'], 'NEEDS_ATTENTION', jobs={'task-run': original_job},
-                 error={'code': 'EXECUTION_OBSERVER_INTERRUPTED'})
+                 error=error)
     client.download.side_effect = [b'0', b'{"schema_version":2,"status":"completed"}']
 
     def collect(root, ledger, attempt, manifest, unit, task, config, stop):
@@ -123,7 +129,7 @@ def test_machine_command_returns_resolution_receipt_not_execution_snapshot(atten
     from src.e2e.cli import main
     from src.e2e import attention as module
     f,store,row,client=attention
-    monkeypatch.setattr(AgentCubeConfig,'load',lambda _:f.config)
+    monkeypatch.setattr(AgentCubeConfig, 'load', lambda _, *, for_execution: f.config)
     monkeypatch.setattr(module,'AgentCubeClient',lambda _:client)
     # The CLI uses workspace/batches/<batch-id> while this fixture uses a direct root.
     target=f.root.parent/'batches'/f.root.name;target.parent.mkdir();f.root.rename(target);f.root=target
@@ -187,7 +193,7 @@ def test_bulk_machine_command_is_inspect_only(attention, monkeypatch, capsys):
     path = target.parent / "targets.json"
     path.write_text(json.dumps({"rounds": [{"execution_key": row["key"], "expected_attempt_id": row["attempt_id"],
                                             "expected_session_id": "original-session"}]}))
-    monkeypatch.setattr(AgentCubeConfig, "load", lambda _: fixture.config)
+    monkeypatch.setattr(AgentCubeConfig, "load", lambda _, *, for_execution: fixture.config)
     monkeypatch.setattr(module, "AgentCubeClient", lambda _: client)
     client.inspect_session.return_value = {"confirmed": True, "session_id": "original-session",
                                             "disposition": "already_absent"}
@@ -197,3 +203,74 @@ def test_bulk_machine_command_is_inspect_only(attention, monkeypatch, capsys):
     assert reply["data"]["schema"] == module.BATCH_SCHEMA
     assert reply["data"]["rows"][0]["status"] == "reconciled"
     client.delete_session.assert_not_called()
+
+
+def test_bulk_verifies_expired_legacy_creation_without_changing_successful_rounds(attention):
+    fixture, store, _, client = attention
+    old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    fresh = datetime.now(timezone.utc).isoformat()
+    common = {"resource_held": True, "runtime": fixture.config.public(), "creation_intent_at": old,
+              "interruption_id": "prior-observer", "error": {"code": "EXECUTION_OBSERVER_INTERRUPTED"}}
+    rows = store.rows()
+    store.update(rows[0]["key"], "COMPLETED", resource_held=False)
+    store.update(rows[1]["key"], "NEEDS_ATTENTION", **common)
+    store.update(rows[2]["key"], "NEEDS_ATTENTION", **{**common, "creation_intent_at": fresh})
+    store.update(rows[3]["key"], "NEEDS_ATTENTION", **common, jobs={"task-run": {"submission": "intent"}})
+    store.update(rows[4]["key"], "NEEDS_ATTENTION", **common, creation_session_id="present-sandbox")
+    store.update(rows[5]["key"], "NEEDS_ATTENTION", **common, creation_session_id="absent-sandbox")
+    store.update(rows[6]["key"], "NEEDS_ATTENTION", **{**common, "creation_intent_at": fresh},
+                 creation_session_id="still-creating")
+    for row in rows[7:]:
+        store.update(row["key"], "CANCELLED", resource_held=False)
+    client.inspect_session.side_effect = lambda sid: {
+        "session_id": sid, "confirmed": sid != "present-sandbox",
+        "disposition": "present" if sid == "present-sandbox" else "already_absent"}
+    before = store.get(rows[0]["key"])
+    targets = [{"execution_key": row["key"], "expected_attempt_id": row["attempt_id"], "expected_session_id": None}
+               for row in rows[1:7]]
+
+    result = inspect_attention_batch(fixture.root, targets, "creation-check", fixture.config, client_factory=lambda _: client)
+    legacy, too_early, dispatched, present, absent, still_creating = result["rows"]
+    assert legacy["status"] == absent["status"] == "not_dispatched"
+    assert legacy["sandbox_disposition"] == "unknown" and "proof" not in legacy
+    assert absent["proof"]["session_id"] == "absent-sandbox" and absent["sandbox_disposition"] == "absent"
+    assert too_early["reason"] == still_creating["reason"] == "creation_window_open"
+    assert dispatched["reason"] == "dispatch_cannot_be_ruled_out"
+    assert present["status"] == "present" and store.get(rows[4]["key"])["session_id"] == "present-sandbox"
+    assert {call.args[0] for call in client.inspect_session.call_args_list} == {
+        "present-sandbox", "absent-sandbox", "still-creating"}
+    repeat = inspect_attention_batch(fixture.root, [targets[0], targets[4]], "creation-check", fixture.config,
+                                     client_factory=lambda _: client)
+    assert [row["sandbox_disposition"] for row in repeat["rows"]] == ["unknown", "absent"]
+    verified = store.get(rows[1]["key"])
+    assert verified["phase"] == "NEEDS_ATTENTION" and not verified["resource_held"]
+    assert verified["error"] == common["error"] and not verified.get("cleanup")
+    from src.e2e.protocol import snapshot
+    assert snapshot(fixture.root)["executions"][1]["attention_reconciliation"] == {
+        "status": "not_dispatched", "sandbox_disposition": "unknown", "checked_at": legacy["checked_at"]}
+    assert store.get(rows[0]["key"]) == before
+    client.create_session.assert_not_called()
+    client.submit_job.assert_not_called()
+    client.delete_session.assert_not_called()
+    for row in (rows[2], rows[3], rows[4], rows[6]):
+        assert store.get(row["key"])["resource_held"]
+        store.update(row["key"], "CANCELLED", resource_held=False)
+    store.rerun_selected([verified["key"]], "chosen-rerun", expected_attempts={verified["key"]: verified["attempt_id"]})
+    assert store.get(rows[0]["key"]) == before
+    assert store.get(verified["key"])["execution_version"] == 2
+    assert store.versions(verified["key"])[0]["attention_reconciliation"]["sandbox_disposition"] == "unknown"
+
+
+@pytest.mark.parametrize("exit_code,report", [(b"1", b"{}"), (b"0", b'{"schema_version":2,"status":"running"}')])
+def test_store_error_requires_original_terminal_job_before_collection(attention, monkeypatch, exit_code, report):
+    fixture, store, row, client = attention
+    original = {"job_id": "task-run-original", "remote_directory": "/tmp/wcb-e2e-jobs/task-run-original"}
+    store.update(row["key"], "NEEDS_ATTENTION", jobs={"task-run": original},
+                 error={"code": "OperationalError", "fault_domain": "execution_store"})
+    client.download.side_effect = [exit_code, report]
+    worker = Mock()
+    monkeypatch.setattr("src.e2e.engine._worker", worker)
+    invoke(fixture, store, row, client)
+    worker.assert_not_called()
+    client.submit_job.assert_not_called()
+    client.create_session.assert_not_called()

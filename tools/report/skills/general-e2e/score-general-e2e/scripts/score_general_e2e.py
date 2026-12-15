@@ -52,6 +52,7 @@ import semantic_aggregation
 import public_office_profiles
 import office001_native_profile
 import pptx_roundtrip
+import presentation_evidence
 import office001_rule_review
 import office001_semantic_ranges
 import private_reference_guard
@@ -1842,6 +1843,10 @@ def prepare_attempt(
     scoring_task, contract_bytes, task_bytes, gt_entries = _task_package_materials(
         package_members, scoring_manifest, task_id
     )
+    revision = scoring_manifest.get("scoring_revision")
+    if revision is not None:
+        _check_scoring_revision(revision, dataset, task_id, _sha256_bytes(task_bytes),
+                                _sha256_bytes(contract_bytes), scoring_task["private_scoring"]["tree_sha256"])
     try:
         contract = json.loads(contract_bytes.decode("utf-8"))
     except (UnicodeError, json.JSONDecodeError) as exc:
@@ -2062,6 +2067,7 @@ def prepare_attempt(
                 "execution_record_sha256": _sha256_file(execution_record_path),
                 "candidate_sha256": candidate_sha,
                 "scoring_package_sha256": _sha256_file(scoring_package),
+                **({"scoring_revision": revision} if revision is not None else {}),
             },
             "paths": {
                 "candidate_original": "candidate-original/workspace",
@@ -2166,6 +2172,8 @@ def prepare_attempt(
                 **({'shared_rule_source_repair': shared_source_repairs.marker(contract)}
                    if shared_source_repairs.marker(contract) is not None else {}),
                 **shared_source_repairs.pdf_integrity_binding(contract),
+                **shared_source_repairs.table_binding(contract),
+                **presentation_evidence.binding(contract),
                 **pptx_roundtrip.binding(contract),
                 **({'acl_index_header_profile':acl_index_headers.marker(contract)}
                    if acl_index_headers.marker(contract) is not None else {}),
@@ -2244,6 +2252,26 @@ def prepare_attempt(
     }
 
 
+def _check_scoring_revision(revision, dataset, task_id, task_sha, contract_sha, gt_sha):
+    # The assembler resolves both frozen locks. Verify their binding again offline.
+    try:
+        target = revision["scoring_dataset"]
+        expected = revision["scoring_digests"]
+        old = revision["execution_digests"]
+        valid = (revision["schema"] == "wildclawbench.scoring-release/v1"
+                 and target["id"] and target["id"] != dataset["id"]
+                 and re.fullmatch(r"[0-9a-f]{64}", target["digest"])
+                 and revision["task_id"] == task_id and revision["execution_dataset"] == dataset
+                 and all(old[k] and old[k] == expected[k] for k in
+                         ("prompt_sha256", "execution_contract_sha256", "workspace_exec_sha256"))
+                 and (task_sha, contract_sha, gt_sha) == (expected["task_sha256"],
+                       expected["scoring_contract_sha256"], expected["private_scoring_sha256"]))
+    except (KeyError, TypeError):
+        valid = False
+    if not valid:
+        raise ScoringRuntimeError("SCORING_REVISION_INVALID", "private materials or execution mismatch")
+
+
 def verify_attempt(attempt_root: Path, *, require_runtime: bool = True) -> dict[str, Any]:
     root = attempt_root.expanduser().resolve(strict=True)
     manifest = _read_json(root / "attempt-manifest.json", code="ATTEMPT_MANIFEST_INVALID")
@@ -2262,6 +2290,10 @@ def verify_attempt(attempt_root: Path, *, require_runtime: bool = True) -> dict[
     digests = manifest.get("digests")
     if not isinstance(paths, dict) or not isinstance(digests, dict):
         raise ScoringRuntimeError("ATTEMPT_MANIFEST_INVALID", "shape")
+    revision = manifest.get("source", {}).get("scoring_revision")
+    if revision is not None:
+        _check_scoring_revision(revision, manifest["dataset"], manifest["identity"]["task_id"],
+                                digests["task_sha256"], digests["contract_sha256"], digests["private_scoring_tree_sha256"])
     if manifest.get("trace_bundle"):
         execution = _read_json(_resolve_within(root, paths.get("execution_record"), "execution_record"))
         trace = trace_handoff.verify(root, manifest["trace_bundle"], execution)
@@ -2540,10 +2572,21 @@ def _sanitized_environment(
         length = ctypes.windll.kernel32.GetSystemDirectoryW(system, len(system))
         if 0 < length < len(system):
             system_directory = PureWindowsPath(system.value)
-            env["PATH"] = os.pathsep.join((
-                env["PATH"], str(system_directory),
-                str(system_directory / "WindowsPowerShell" / "v1.0"),
-            ))
+            paths = [str(runtime_python.parent), str(system_directory),
+                     str(system_directory / "WindowsPowerShell" / "v1.0")]
+            # Only trusted, fixed install locations. A candidate's working
+            # directory and the desktop user's PATH are outside the allowlist.
+            for directory in (
+                r"C:\Program Files\LibreOffice\program",
+                r"C:\ProgramData\WildClawBench\scoring-runtime\tools\poppler\Library\bin",
+                r"C:\Program Files\Pandoc",
+                r"C:\Program Files\QPDF\bin",
+                r"C:\ffmpeg\bin",
+                r"C:\Program Files\PowerShell\7",
+            ):
+                if Path(directory).is_dir():
+                    paths.append(directory)
+            env["PATH"] = os.pathsep.join(paths)
         for name in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATHEXT"):
             value = os.environ.get(name)
             if value:
@@ -2856,6 +2899,7 @@ class _WorkerExecutor:
         rule_review_configuration: Mapping[str, Any] | None = None,
         office_runtime: dict | None = None,
         office_render_runtime: dict | None = None,
+        render_submission: bool = False,
         html_runtime: dict | None = None,
         research_source_binding: dict | None = None,
         workspace_path_profile: str | None = None,
@@ -2868,6 +2912,7 @@ class _WorkerExecutor:
         self.playwright_browsers_path = playwright_browsers_path
         self.office_runtime = office_runtime
         self.office_render_runtime = office_render_runtime
+        self.render_submission = render_submission
         self.html_runtime = html_runtime
         self.research_source_binding = research_source_binding
         self.workspace_path_profile = workspace_path_profile
@@ -2908,6 +2953,7 @@ class _WorkerExecutor:
             "transcript": context["transcript"],
             "rule_result_adapter": self.rule_result_adapter,
             **({"workspace_path_profile": self.workspace_path_profile} if self.workspace_path_profile else {}),
+            **({"render_submission": True} if self.render_submission else {}),
             **({'rule_review':self.rule_review_configuration} if self.rule_review_configuration is not None else {}),
         }
         request_path.write_bytes(_pretty_json_bytes(request))
@@ -3635,6 +3681,7 @@ def _effective_rule_source(
         corrected, receipt = procurement_signed_summary.effective_source(manifest, source, corrected, receipt)
         corrected, receipt = procurement_category_subtotals.effective_source(manifest, source, corrected, receipt)
         corrected, receipt = procurement_count_amount_summary.effective_source(manifest, source, corrected, receipt)
+        corrected, receipt = shared_source_repairs.apply_table_reading(manifest, source, corrected, receipt)
         corrected, receipt = promotion_formula_values.effective_source(manifest, source, corrected, receipt)
         corrected, receipt = acl_index_headers.effective_source(manifest,source,corrected,receipt)
         corrected, receipt = work_order_equivalent_headers.effective_source(manifest,source,corrected,receipt)
@@ -3940,6 +3987,16 @@ def run_rules_attempt(
     if requirements.get("office") and office_runtime is None:
         raise ScoringRuntimeError("OFFICE_RUNTIME_REQUIRED", "freeze and provide --office-runtime-lock before evaluating this task")
     render_runtime = frozen_runtime_lock.get("office_render_runtime") if requirements.get("office_render") else None
+    submission = manifest["runtime"].get("submission_render")
+    if submission is not None:
+        if (submission.get("profile") != presentation_evidence.PROFILE
+                or submission.get("source_sha256") != _sha256_bytes(contract["automated_checks"].encode())
+                or requirements):
+            raise ScoringRuntimeError("PRESENTATION_RENDER_PROFILE_MISMATCH")
+        render_runtime = submission["render_lock"]
+        if office_runtime is not None and office_runtime != render_runtime["office_runtime"]:
+            raise ScoringRuntimeError("OFFICE_RUNTIME_CONFLICT")
+        office_runtime = render_runtime["office_runtime"]
     html_runtime = frozen_runtime_lock.get("html_runtime") if requirements.get("html_render") else None
     if requirements.get("html_render"):
         if html_runtime is None:
@@ -3950,7 +4007,7 @@ def run_rules_attempt(
             validate_html_lock(html_runtime)
         except HtmlRuntimeError as exc:
             raise ScoringRuntimeError(exc.code, exc.message) from exc
-    if requirements.get("office_render"):
+    if requirements.get("office_render") or submission is not None:
         if render_runtime is None:
             raise ScoringRuntimeError("OFFICE_RENDER_RUNTIME_REQUIRED", "freeze engine and font files with bootstrap-office-render")
         _import_grading_core()
@@ -4010,6 +4067,7 @@ def run_rules_attempt(
         rule_review_configuration=review_configuration,
         office_runtime=office_runtime,
         office_render_runtime=render_runtime,
+        render_submission=submission is not None,
         html_runtime=html_runtime,
         research_source_binding=research_binding,
         workspace_path_profile=manifest.get("runtime", {}).get("workspace_path_profile"),
@@ -4449,6 +4507,7 @@ def _semantic_reference_inputs(
         contract = _read_json(attempt_root / manifest["paths"]["contract"])
         for artifact in _verify_rule_derived_evidence(attempt_root, contract.get("scoring_runtime") or {}):
             add_file("rule_derived_artifact", attempt_root / artifact["path"])
+        presentation_evidence.verify(sys.modules[__name__], attempt_root, manifest)
     context_receipt = attempt_root / "rule-input-context.json"
     if context_receipt.is_file():
         add_file("rule_audit", context_receipt)
@@ -6916,6 +6975,8 @@ def _verified_independent_capabilities(root,manifest,contract,component):
 def _verify_rule_source_correction(root: Path, manifest: Mapping[str, Any]) -> None:
     path = root / "rule-source-correction.json"
     if not path.exists():
+        if manifest.get("runtime", {}).get("office_table_reading"):
+            raise ScoringRuntimeError("OFFICE_TABLE_READING_BINDING_MISSING")
         if manifest.get('runtime',{}).get('rule_review_profile'):
             raise ScoringRuntimeError('RULE_REVIEW_BINDING_MISSING')
         if manifest.get("runtime", {}).get("pdf_content_integrity"):
@@ -7331,6 +7392,7 @@ def verify_score_attempt(attempt_root: Path, *, archived: bool = False) -> dict[
     contract = _read_json(root / manifest["paths"]["contract"])
     _research_source_binding(root, required=True, archived=archived)
     _verify_rule_derived_evidence(root, contract.get("scoring_runtime") or {}, archived=archived)
+    presentation_evidence.verify(sys.modules[__name__], root, manifest)
     if (
         audit.get("schema_version") != SCORE_AUDIT_SCHEMA
         or audit.get("status") != "completed"
@@ -7666,6 +7728,8 @@ def prepare_rescore_attempt(
                 **({'shared_rule_source_repair': shared_source_repairs.marker(_read_json(staging/source_paths['contract']))}
                    if shared_source_repairs.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
                 **shared_source_repairs.pdf_integrity_binding(_read_json(staging / source_paths["contract"])),
+                **shared_source_repairs.table_binding(_read_json(staging / source_paths["contract"])),
+                **presentation_evidence.binding(_read_json(staging / source_paths["contract"])),
                 **pptx_roundtrip.binding(_read_json(staging / source_paths["contract"])),
                 **({'acl_index_header_profile':acl_index_headers.marker(_read_json(staging/source_paths['contract']))}
                    if acl_index_headers.marker(_read_json(staging/source_paths['contract'])) is not None else {}),
@@ -7821,11 +7885,26 @@ def run_api_score_attempt(
 
 
 def _default_lock_path() -> Path:
-    return Path(__file__).resolve().parents[1] / "references/scoring-runtime-lock.json"
+    filename = "scoring-runtime-lock-windows.json" if os.name == "nt" else "scoring-runtime-lock.json"
+    return Path(__file__).resolve().parents[1] / "references" / filename
 
 
 def _default_requirements_path() -> Path:
     return Path(__file__).resolve().parents[1] / "references/scoring-runtime-requirements.txt"
+
+
+def _publish_runtime(staging: Path, destination: Path) -> None:
+    # Windows can briefly keep browser files open after the smoke probe.
+    # Retry only the final rename, never the installer or a scoring command.
+    for delay in (0.1, 0.2, 0.4, 0.8, 1.6, None):
+        try:
+            os.replace(staging, destination)
+            return
+        except PermissionError as exc:
+            if (delay is None or os.name != "nt" or getattr(exc, "winerror", None) not in (5, 32)
+                    or destination.exists()):
+                raise
+            time.sleep(delay)
 
 
 def bootstrap_runtime(
@@ -7893,7 +7972,8 @@ def bootstrap_runtime(
         if install_browser:
             browser_root.mkdir()
             completed = subprocess.run(
-                [str(python), "-m", "playwright", "install", "chromium"],
+                [str(python), "-m", "playwright", "install",
+                 *(["--only-shell"] if os.name == "nt" else []), "chromium"],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -7928,7 +8008,7 @@ def bootstrap_runtime(
             "probe": marker_probe,
         }
         _write_new_json(staging / "general-e2e-runtime.json", marker)
-        os.replace(staging, destination)
+        _publish_runtime(staging, destination)
     except BaseException:
         _remove_tree(staging)
         raise
@@ -8211,6 +8291,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == 'check-aggregation':
             result=semantic_aggregation.check(sys.modules[__name__],attempt_root=args.attempt_root,response_path=args.response,runtime_python=args.runtime_python)
         elif args.command in {"check-semantics", "record-semantics"}:
+            # A judge can invoke the CLI importer without running the advertised
+            # preflight. Reject a bad draft before entering the terminal writer.
+            if args.command == "record-semantics":
+                record_semantics_attempt(
+                    attempt_root=args.attempt_root, response_path=args.response, check_only=True
+                )
             result = record_semantics_attempt(
                 attempt_root=args.attempt_root,
                 response_path=args.response,

@@ -19,7 +19,7 @@ from src.e2e.pipeline import init_orchestration
 from src.e2e.packages import export_package, import_package
 from src.e2e.store import BatchStore
 from src.e2e.preprocessing import augment_prompt, frozen_prompt_directives, frozen_recipe
-from tests.e2e.test_scheduler import FakeDriver, Provider
+from tests.e2e.test_scheduler import FakeDriver, Provider, native_fixture
 
 
 class GeneralImportTests(unittest.TestCase):
@@ -89,8 +89,13 @@ class GeneralImportTests(unittest.TestCase):
                 driver.task['prompt'] = payload.decode()
                 return driver
 
+            def folded_native(prompt, session_id, turn_id):
+                folded = "<pasted_text>" + json.dumps([{"text": prompt.replace("\n", "\r\n")}]) + "</pasted_text>"
+                return native_fixture(folded, session_id, turn_id)
+
             try:
-                execution_result = run_batch(batch, AgentCubeConfig(user_id="synthetic", auth_token="synthetic"), driver_factory=factory)
+                with patch("tests.e2e.test_scheduler.native_fixture", side_effect=folded_native):
+                    execution_result = run_batch(batch, AgentCubeConfig(user_id="synthetic", auth_token="synthetic"), driver_factory=factory)
                 self.assertEqual(execution_result['phase_counts'], {'COMPLETED': 2})
                 archive = root / "result.zip"
                 export_package(batch, archive, purpose="scoring",

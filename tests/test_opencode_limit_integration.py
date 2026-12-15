@@ -21,6 +21,7 @@ import copy, json, os, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 config = __CONFIG__
+runner_command = __RUNNER_COMMAND__
 requests = []
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args): pass
@@ -76,6 +77,15 @@ try:
     results['wire'] = {'returncode': run.returncode, 'requests': requests,
                        'completion_seen': 'limit-probe-ok' in run.stdout}
     if run.returncode: results['wire']['diagnostic'] = (run.stderr + run.stdout)[-1500:]
+    # Exercise the actual runner command above the CLI's default output cap.
+    requests = []
+    os.makedirs('/tmp_workspace', exist_ok=True)
+    with open('/tmp/limit-prompt.txt', 'w') as prompt:
+        prompt.write('Reply with limit-probe-ok only. Do not use tools.')
+    run = subprocess.run(['/bin/bash', '-c', runner_command.replace('__LOCAL_URL__', config['provider']['openrouter']['options']['baseURL'])],
+                         env=env, text=True, capture_output=True, timeout=45)
+    results['high_budget'] = {'returncode': run.returncode, 'requests': requests,
+                              'completion_seen': 'limit-probe-ok' in run.stdout}
 finally:
     server.shutdown(); server.server_close()
 print(json.dumps(results))
@@ -94,9 +104,16 @@ class OpenCodeLimitIntegrationTests(unittest.TestCase):
                 "OPENCODE_CONTEXT_WINDOW": "65536",
             }, clear=True):
                 config = json.loads(agent._render_opencode_config("openrouter/spark-x2.6", redact_secrets=False))
+                os.environ.update(MAAS_MAX_TOKENS="131072", OPENCODE_CONTEXT_WINDOW="393216")
+                high = json.loads(agent._render_opencode_config("openrouter/spark-x2.6", redact_secrets=False))
+                high["provider"]["openrouter"]["options"]["baseURL"] = "__LOCAL_URL__"
+                high["small_model"] = "openrouter/spark-x2.6"
+                runner_command = agent._build_exec_command(
+                    "openrouter/spark-x2.6", "/tmp/limit-prompt.txt", json.dumps(high), "high"
+                )
         finally:
             clear_model_limit_caches()
-        script = CONTAINER_PROBE.replace("__CONFIG__", repr(config))
+        script = CONTAINER_PROBE.replace("__CONFIG__", repr(config)).replace("__RUNNER_COMMAND__", repr(runner_command))
         command = ['docker', 'run', '--rm', '--pull=never', '--network', 'none', '-i',
                    '--entrypoint', 'python3', 'wildclawbench-opencode-ubuntu:v0.1', '-']
         remote = os.environ.get("WCB_OPENCODE_DOCKER_SSH")
@@ -123,6 +140,11 @@ class OpenCodeLimitIntegrationTests(unittest.TestCase):
         self.assertTrue(all(call['model'] == 'spark-x2.6' for call in calls))
         self.assertTrue(all(call['path'] == '/v1/chat/completions' for call in calls))
         self.assertTrue(any(call['max_tokens'] == 4096 for call in calls))
+        high_budget = observed["high_budget"]
+        self.assertEqual(high_budget["returncode"], 0)
+        self.assertTrue(high_budget["completion_seen"])
+        self.assertTrue(high_budget["requests"])
+        self.assertTrue(all(call["max_tokens"] == 131072 for call in high_budget["requests"]))
 
 
 if __name__ == '__main__':

@@ -28,9 +28,8 @@ class GeneralLayoutTests(unittest.TestCase):
                         if key.endswith('_earned'):row['checkpoints']['values'][key[:-7]+'_max']=1
                 snapshot['units']=[unit];snapshot['task_ids']=[task]
                 snapshot['comparison']=reports.comparison_validity.assess(snapshot['units'])
-                definitions={task:digest({'definition':unit['rows'][0]['task_definition']['source_task_sha256'],
-                    'contract':unit['rows'][0]['task_definition']['contract_sha256'],'materials':unit['rows'][0]['task_definition']['materials']})}
-                snapshot['dataset']['digest']=digest(definitions);snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
+                snapshot['dataset'],snapshot['version_comparison'],snapshot['task_ids']=reports.report_versions.summarize([unit])
+                snapshot.pop('snapshot_sha256');snapshot['snapshot_sha256']=digest(snapshot)
                 data=reports.build(snapshot);view=data['presentation']['tables']['Agent能力对比']
                 self.assertEqual(len(view['headers']),expected)
                 self.assertTrue(any(value==60 for value in view['rows'][0][2:] if value is not None))
@@ -151,6 +150,9 @@ echo true
         timing = p['tables']['效率对比']['render_blocks'][1]['view']['rows']
         self.assertEqual(timing[0], [label, 100, 50, 50, 58])
         self.assertEqual(timing[1], [label, None, None, None, None])
+        self.spec['units'][0]['unit_display'] = {'tags': ['新版系统提示词']}
+        tagged = reports.build(reports.prepare(self.spec))['presentation']
+        self.assertEqual(tagged['unit_labels'], {'alpha': label + '-新版系统提示词', 'beta': label})
 
     def test_binding_material_and_profile_mismatch_fail_without_regrading(self):
         broken=copy.deepcopy(self.spec);broken['units'][0]['rows'][0]['execution_attempt_id']='other'

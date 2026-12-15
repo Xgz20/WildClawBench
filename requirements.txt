@@ -8,3 +8,5 @@ python-dotenv
 pyyaml
 openpyxl>=3.1
 pyarrow>=12,<18
+
+PyMySQL[rsa]>=1.1.1,<2

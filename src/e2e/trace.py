@@ -9,6 +9,7 @@ import re
 import uuid
 from pathlib import Path
 
+from .prompt_transport import verify_astudio_prompt
 from .common import E2EError, atomic_json, file_sha256, utc_now
 
 
@@ -94,33 +95,7 @@ def _text(content) -> str:
 
 
 def _prompt_binding(actual, expected: str) -> dict:
-    def canonical(value):
-        return value.replace("\r\n", "\n").strip()
-
-    if not isinstance(actual, str):
-        raise E2EError("NATIVE_PROMPT_MISMATCH")
-    kind = "plain-text"
-    decoded = actual
-    if canonical(actual) != canonical(expected):
-        # 新版客户端会折叠长粘贴；只接受单个纯文本块，正文仍须完整匹配冻结题目。
-        # 不丢弃附加正文、多附件或未知字段，原始 user_message 继续按原字节留证。
-        value = canonical(actual)
-        opening, closing = "<pasted_text>\n", "\n</pasted_text>"
-        if not value.startswith(opening) or not value.endswith(closing):
-            raise E2EError("NATIVE_PROMPT_MISMATCH")
-        try:
-            entries = json.loads(value[len(opening):-len(closing)])
-        except json.JSONDecodeError as error:
-            raise E2EError("NATIVE_PROMPT_MISMATCH") from error
-        if (not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict)
-                or set(entries[0]) != {"text"} or not isinstance(entries[0]["text"], str)):
-            raise E2EError("NATIVE_PROMPT_MISMATCH")
-        decoded = entries[0]["text"]
-        if canonical(decoded) != canonical(expected):
-            raise E2EError("NATIVE_PROMPT_MISMATCH")
-        kind = "astudio-single-pasted-text-json"
-    return {"kind": kind, "native_message_sha256": hashlib.sha256(actual.encode("utf-8")).hexdigest(),
-            "decoded_text_sha256": hashlib.sha256(decoded.encode("utf-8")).hexdigest()}
+    return verify_astudio_prompt(actual, expected)
 
 
 def _is_desktop_user(item: dict) -> bool:
@@ -177,19 +152,60 @@ _ASTUDIO_BACKGROUND_METADATA_PROMPT = (
     "Return only the final JSON value required by the provided output schema."
 )
 _ASTUDIO_TITLE_EVENTS = {
-    "task_started", "user_message", "agent_reasoning", "agent_message", "token_count", "task_complete",
+    "task_started", "user_message", "agent_reasoning", "agent_message", "token_count", "task_complete", "turn_aborted",
 }
+_ASTUDIO_TITLE_JSON_FENCE = re.compile(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", re.IGNORECASE | re.DOTALL)
 
 
-def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
-    """Identify the closed, tool-free AStudio title turn from checked native records."""
+def _unique_title_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate title metadata field")
+    return fields
+
+
+def _quotes_scoring_prompt(message, prompt, skill):
+    if (not prompt or skill not in ("score-general-e2e", "score-web-e2e")
+            or f"desktop-scoring-tooling/{skill}/SKILL.md" not in prompt):
+        return False
+    _, separator, quoted = message.replace("\r\n", "\n").partition("\n\nUser message:\n")
+    return bool(separator) and quoted.strip() == prompt.replace("\r\n", "\n").strip()
+
+
+def _rejected_title_skill_read(calls, message, prompt, skill, user_line, reply_line):
+    """Only a failed metadata lookup for the exact scoring instruction is harmless."""
+    if not _quotes_scoring_prompt(message, prompt, skill):
+        return None
+    (start, call), (end, result) = calls
+    call_id = call.get("call_id")
+    if (not user_line < start < end < reply_line
+            or call.get("type") != "function_call" or call.get("name") != "skills__read"
+            or not isinstance(call_id, str) or not call_id.strip()
+            or result.get("type") != "function_call_output" or result.get("call_id") != call_id
+            or result.get("output") != "skill package is not available from the requested authority"):
+        return None
+    arguments = json.loads(call["arguments"], object_pairs_hook=_unique_title_fields)
+    if arguments != {"authority": {"kind": "orchestrator"}, "package": skill, "resource": "SKILL.md"}:
+        return None
+    return {"call_id": call_id, "call_line": start, "result_line": end, "package": skill}
+
+
+def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool = False,
+                          scoring_prompt: str | None = None, scoring_skill: str | None = None) -> dict | None:
+    """Identify AStudio title metadata without admitting unbound tool activity."""
     records = {}
     messages = {"developer": [], "user": [], "assistant": []}
+    calls = []
     try:
         for number, row in _rollout_rows(raw):
             kind, payload = row.get("type"), row["payload"]
             if kind == "response_item":
                 if payload.get("type") == "reasoning":
+                    continue
+                if payload.get("type") in ("function_call", "function_call_output"):
+                    if not scoring_skill or len(calls) >= 2:
+                        return None
+                    calls.append((number, payload))
                     continue
                 role, content = payload.get("role"), payload.get("content")
                 if payload.get("type") != "message" or role not in messages or not isinstance(content, list):
@@ -217,12 +233,13 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
         start_line, start = records["task_started"]
         context_line, context = records["turn_context"]
         user_line, user = records["user_message"]
-        reply_line, reply = records["agent_message"]
-        terminal_line, terminal = records["task_complete"]
+        aborted = "turn_aborted" in records
+        if interrupted_only and not aborted:
+            return None
+        terminal_line, terminal = records["turn_aborted" if aborted else "task_complete"]
         (developer_line, developer), = messages["developer"]
-        (assistant_line, assistant), = messages["assistant"]
         session_id, turn_id = header.get("id"), context.get("turn_id")
-        message, response = user.get("message"), reply.get("message")
+        message = user.get("message")
         if (
             header.get("originator") != "astudio_desktop" or header.get("source") != "vscode"
             or not isinstance(session_id, str) or not session_id or header.get("session_id") != session_id
@@ -230,21 +247,94 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str) -> dict | None:
             or start.get("turn_id") != turn_id or terminal.get("turn_id") != turn_id
             or any(not isinstance(item.get("cwd"), str) or not windows_equal(item["cwd"], guest_cwd)
                    for item in (header, context))
-            or not header_line < start_line < developer_line < context_line < user_line < reply_line < terminal_line
-            or not developer_line < assistant_line < terminal_line
+            or not header_line < start_line < developer_line < context_line < user_line < terminal_line
             or _ASTUDIO_BACKGROUND_METADATA_PROMPT not in developer
             or not isinstance(message, str) or not message.startswith("You generate concise chat thread titles.\n")
             or any(user.get(key) for key in ("images", "local_images", "text_elements"))
             or not any(developer_line < line < user_line and content == [message] for line, content in messages["user"])
-            or not isinstance(response, str) or assistant != [response] or terminal.get("last_agent_message") != response
         ):
             return None
-        value = json.loads(response)
+        binding = {"session_id": session_id, "turn_id": turn_id}
+        if calls:
+            if (aborted or "agent_message" not in records or len(messages["assistant"]) != 1
+                    or [parts for line, parts in messages["user"] if line > context_line] != [[message]]):
+                return None
+            denied = _rejected_title_skill_read(
+                calls, message, scoring_prompt, scoring_skill, user_line,
+                min(records["agent_message"][0], messages["assistant"][0][0]),
+            )
+            if not denied:
+                return None
+            binding["rejected_skill_read"] = denied
+        reply_limit = terminal_line
+        if aborted:
+            # This is a metadata-only interruption, never evidence of a completed main turn.
+            if ("task_complete" in records
+                    or terminal.get("reason") != "interrupted" or terminal.get("last_agent_message") is not None
+                    or number != terminal_line):
+                return None
+            (reply_limit, followup), = [(line, parts) for line, parts in messages["user"] if line > user_line]
+            if (len(followup) != 1 or not followup[0].startswith("<turn_aborted>\n")
+                    or not followup[0].endswith("\n</turn_aborted>")):
+                return None
+            if "agent_message" not in records and not messages["assistant"]:
+                return binding
+        # AStudio can finish the metadata turn without producing a title.
+        # Both representations must be absent and the terminal explicitly null.
+        if "agent_message" not in records and not messages["assistant"] and terminal["last_agent_message"] is None:
+            return binding
+        reply_line, reply = records["agent_message"]
+        (assistant_line, assistant), = messages["assistant"]
+        response = reply.get("message")
+        if (not user_line < reply_line < reply_limit or not developer_line < assistant_line < reply_limit
+                or not isinstance(response, str) or assistant != [response]
+                or (not aborted and terminal.get("last_agent_message") != response)):
+            return None
+        body = response.strip()
+        wrapped = re.fullmatch(r"<completion>\s*(.*?)\s*</completion>", body, re.DOTALL)
+        # A scoring title may have been emitted just before the metadata turn was interrupted.
+        if aborted or wrapped:
+            if (calls or not _quotes_scoring_prompt(message, scoring_prompt, scoring_skill)
+                    or not user_line < assistant_line < reply_limit
+                    or [parts for line, parts in messages["user"] if context_line < line < reply_limit] != [[message]]):
+                return None
+            if wrapped:
+                body = wrapped.group(1)
+        fence = _ASTUDIO_TITLE_JSON_FENCE.fullmatch(body)
+        value = json.loads(fence.group(1) if fence else body, object_pairs_hook=_unique_title_fields)
         if isinstance(value, dict) and set(value) == {"title"} and isinstance(value["title"], str) and value["title"].strip():
-            return {"session_id": session_id, "turn_id": turn_id}
+            return binding
     except (E2EError, KeyError, TypeError, ValueError):
         pass
     return None
+
+
+def _legacy_cumulative_usage(snapshots: list[dict]) -> dict | None:
+    """Only use a coherent cumulative series in a verified single-turn trace."""
+    previous = {}
+    for info in snapshots:
+        counters = info.get("total_token_usage")
+        if not isinstance(counters, dict):
+            return None
+        current = {}
+        for key in ("input_tokens", "output_tokens", "cached_input_tokens"):
+            if key == "cached_input_tokens" and key not in counters:
+                continue
+            value = counters.get(key)
+            if type(value) is not int or value < previous.get(key, 0):
+                return None
+            current[key] = value
+        if current.get("cached_input_tokens", 0) > current["input_tokens"]:
+            return None
+        if "total_tokens" in counters and (
+            type(counters["total_tokens"]) is not int
+            or counters["total_tokens"] != current["input_tokens"] + current["output_tokens"]
+        ):
+            return None
+        previous = current
+    if "cached_input_tokens" in previous:
+        previous["cache_tokens"] = previous.pop("cached_input_tokens")
+    return previous or None
 
 
 def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str,
@@ -260,7 +350,7 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
             item.get("type") == "event_msg" and item["payload"].get("type") == "user_message")
     ]
     terminals = [(line, item) for line, item in rows if item.get("type") == "event_msg" and item["payload"].get("type") == "task_complete"]
-    if len(headers) != 1 or not contexts or len(users) != 1 or len(terminals) != 1:
+    if len(headers) != 1 or not contexts or len(users) > 1 or len(terminals) != 1 or (desktop and not users):
         raise E2EError("NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS")
     header = headers[0]
     turn_ids = {context.get("turn_id") for context in contexts}
@@ -275,12 +365,14 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
         if (header.get("originator") != "Codex Desktop" or len(starts) != 1
                 or starts[0][1].get("turn_id") != turn_id or starts[0][0] >= users[0][0]):
             raise E2EError("NATIVE_DESKTOP_ORIGIN_OR_TURN_MISMATCH")
-    if terminals[0][1]["payload"].get("turn_id") != turn_id or terminals[0][0] <= users[0][0]:
+    if terminals[0][1]["payload"].get("turn_id") != turn_id or (users and terminals[0][0] <= users[0][0]):
         raise E2EError("NATIVE_TERMINAL_MISMATCH")
     if any(not isinstance(context.get("cwd"), str) or not windows_equal(context["cwd"], guest_cwd)
            for context in [header, *contexts]):
         raise E2EError("NATIVE_WORKSPACE_MISMATCH")
-    user_payload = users[0][1]["payload"]
+    user_payload = users[0][1]["payload"] if users else {}
+    if not desktop and user_payload.get("turn_id", turn_id) != turn_id:
+        raise E2EError("NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS")
     if desktop:
         native_prompt, transport = _desktop_prompt(
             user_payload, session_id=header["id"], turn_id=turn_id, expected=prompt
@@ -443,16 +535,11 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
     assistant = [event for event in events if event["type"] == "assistant_message"]
     if not assistant or assistant[-1]["content"].strip() != final.strip():
         raise E2EError("NATIVE_FINAL_RESPONSE_MISMATCH")
-    native_usage = [item["payload"]["info"].get("total_token_usage") for _, item in rows
-                    if item["payload"].get("type") == "token_count" and isinstance(item["payload"].get("info"), dict)]
-    usage = report.get("usage")
-    usage_valid = isinstance(usage, dict)
-    if usage_valid:
-        for report_key, native_key in (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
-                                       ("cache_tokens", "cached_input_tokens")):
-            value = usage.get(report_key)
-            if type(value) is not int or value < 0 or not native_usage or value != (native_usage[-1] or {}).get(native_key):
-                usage_valid = False
+    # Legacy single-turn rollouts have only cumulative counters. Never use a
+    # controller estimate for missing native values or add reasoning twice.
+    snapshots = [item["payload"]["info"] for _, item in rows
+                 if item.get("type") == "event_msg" and item["payload"].get("type") == "token_count"
+                 and isinstance(item["payload"].get("info"), dict)]
     full_access = desktop and all(
         context.get("approval_policy") == "never"
         and isinstance(context.get("sandbox_policy"), dict)
@@ -473,18 +560,33 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
             "events": events, "calls": [{"call_id": key, "call_sequence": sequence,
                                            "result_sequence": results.get(key)} for key, sequence in calls.items()],
             "missing": sorted(set(missing)), "final_response": final,
-            "usage": usage if usage_valid else None,
-            "usage_warning": None if usage_valid else "report-usage-native-reconciliation-unavailable",
+            "usage": None, "usage_warning": None,
             "native_duration_ms": terminals[0][1]["payload"].get("duration_ms")}
     # Current clients expose complete native last/cumulative usage; replay the exact
     # same deduplication/reconciliation profile used by the General report Skill.
-    if any(isinstance(item["payload"].get("info"), dict) and "last_token_usage" in item["payload"]["info"]
-           for _, item in rows if item["payload"].get("type") == "token_count"):
+    if any("last_token_usage" in info for info in snapshots):
         from .native_resources import replay_resources
         try:
-            binding["native_resources"] = replay_resources(path, binding)
+            native = binding["native_resources"] = replay_resources(path, binding)
+            if native["usage_reconciliation"]["reconciled"]:
+                values = native["metrics"]["usage"]
+                binding["usage"] = {
+                    key: values[field]["value"] for key, field in (
+                        ("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
+                        ("cache_tokens", "cache_read_input_tokens"))
+                    if type(values.get(field, {}).get("value")) is int and values[field]["value"] >= 0
+                }
         except E2EError as error:
             binding["native_resource_error"] = str(error)
+    else:
+        binding["usage"] = _legacy_cumulative_usage(snapshots)
+    observed = binding["usage"]
+    if not observed:
+        binding["usage_warning"] = "bound-native-usage-unavailable"
+    elif isinstance(report.get("usage"), dict) and any(
+        report["usage"].get(key) != value for key, value in observed.items()
+    ):
+        binding["usage_warning"] = "controller-usage-differs; bound native usage is authoritative"
     return binding
 
 
@@ -571,13 +673,13 @@ def resource_metrics(identity: dict, binding: dict, sources: list[dict]) -> dict
                            "sources": sources, "warnings": [binding["usage_warning"]] if binding.get("usage_warning") else [],
                            "excluded_scope": ["controller", "judge", "unbound_background_activity"]},
             "metrics": {"usage": {
-                "input_tokens": metric(input_tokens, "wgui RunReport usage reconciled with native cumulative usage"),
-                "output_tokens": metric(output_tokens, "wgui RunReport usage reconciled with native cumulative usage"),
+                "input_tokens": metric(input_tokens, "bound native cumulative usage"),
+                "output_tokens": metric(output_tokens, "bound native cumulative usage"),
                 "total_tokens": metric(input_tokens + output_tokens if input_tokens is not None and output_tokens is not None else None, "input plus output"),
-                "cache_read_input_tokens": metric(usage.get("cache_tokens"), "wgui RunReport cache_tokens"),
-                "cache_creation_input_tokens": metric(None, "not supplied by controller v2"),
-                "reasoning_output_tokens": metric(None, "not supplied by controller v2")},
-                "requests": {"request_count": metric(None, "controller v2 does not expose a verified model request count"),
+                "cache_read_input_tokens": metric(usage.get("cache_tokens"), "bound native cached_input_tokens"),
+                "cache_creation_input_tokens": metric(None, "not supplied by legacy native trace"),
+                "reasoning_output_tokens": metric(None, "not supplied by legacy native trace")},
+                "requests": {"request_count": metric(None, "legacy native trace has no verified request count"),
                              "request_attempt_count": metric(None, "HTTP attempts unavailable")},
                 "tools": {"call_count": metric(len(binding["calls"]) if not binding["missing"] else None,
                                                 "unique bound native call IDs with paired results")},
@@ -595,11 +697,6 @@ def resource_metrics(identity: dict, binding: dict, sources: list[dict]) -> dict
         document['collection']['native_usage_reconciliation'] = native['usage_reconciliation']
         document['collection']['native_parser'] = native['parser']
         document['collection']['warnings'] += native['collection']['warnings']
-        if native['usage_reconciliation']['reconciled']:
-            document['collection']['warnings'] = [w for w in document['collection']['warnings']
-                if w != 'report-usage-native-reconciliation-unavailable']
-            if not binding.get('usage'):
-                document['collection']['warnings'].append('controller-usage-differs; bound native usage is authoritative; reasoning is included in output')
     elif binding.get('native_resource_error'):
         document['collection']['warnings'].append(binding['native_resource_error'])
         for group in ('usage', 'requests'):

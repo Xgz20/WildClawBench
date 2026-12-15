@@ -7,6 +7,8 @@ from src.e2e.backend import GUEST_WORKSPACE
 from src.e2e.common import E2EError, atomic_json, file_sha256
 from src.e2e.store import BatchStore
 from src.e2e.workbuddy_backup_recovery import recover_workbuddy_backup
+from src.e2e.backup_recovery import preview_execution_backups, recover_execution_backup
+from src.e2e.qwenwork_backup_recovery import recover_qwenwork_backup
 
 
 def test_workbuddy_failure_backup_recovers_same_attempt_without_changing_source(tmp_path):
@@ -73,8 +75,12 @@ def test_workbuddy_failure_backup_recovers_same_attempt_without_changing_source(
         with pytest.raises(E2EError, match="WORKBUDDY_BACKUP_SOURCE_MISMATCH"):
             recover_workbuddy_backup(root, key, "original", "0" * 64)
         assert store.get(key)["phase"] == "FAILED"
-        ready = recover_workbuddy_backup(root, key, "original", sha)
+        assert preview_execution_backups(root)["rounds"][0]["expected_backup_sha256"] == sha
+        with pytest.raises(E2EError, match="QWENWORK_BACKUP_RECOVERY_NOT_ELIGIBLE"):
+            recover_qwenwork_backup(root, key, "original", sha)
+        ready = recover_execution_backup(root, key, "original", sha)
         assert ready == recover_workbuddy_backup(root, key, "original", sha)
+        assert preview_execution_backups(root)["rounds"] == []
         assert store.get(key)["phase"] == "COMPLETED"
         assert ready["identity"]["attempt_id"] == "original" and ready["trace_status"] == "complete"
         output = root / ready["execution_root"] / "original"

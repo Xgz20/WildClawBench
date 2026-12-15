@@ -336,6 +336,7 @@ class DeepSeekHarnessAgent(BaseAgent):
             "cost_scope": "none",
             "cost_reason": "",
         }
+        usage["usage_complete"] = False
         usage_path = Path(output_dir) / "usage.json"
         try:
             loaded = json.loads(usage_path.read_text(encoding="utf-8"))
@@ -347,6 +348,8 @@ class DeepSeekHarnessAgent(BaseAgent):
             value = loaded.get(field)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
                 usage[field] = int(value)
+        if loaded.get("usage_complete", bool(usage["request_count"])):
+            usage.pop("usage_complete")
         cost = loaded.get("cost_usd")
         if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
             usage["cost_usd"] = float(cost)

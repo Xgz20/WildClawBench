@@ -468,11 +468,15 @@ def unit_summary(
     aesthetic_scored = [value for value in aesthetic_values if value is not None]
     resources = resource_summary(tasks)
     durations = complete_values([resource_value(task, "execution", "duration_seconds") for task in tasks])
-    agent_durations = complete_values([resource_value(task, "execution", "agent_duration_seconds") for task in tasks])
+    # Each metric has its own complete sample. Never substitute flow timing for a missing task clock.
+    def observed(group, key):
+        return [v for task in tasks if (v := resource_value(task, group, key)) is not None]
+
+    agent_durations = observed("execution", "agent_duration_seconds")
     costs = complete_values([(task.get("usage") or {}).get("cost_usd") for task in tasks])
-    total_token_values = complete_values([resource_value(task, "usage", "total_tokens") for task in tasks])
-    input_token_values = complete_values([resource_value(task, "usage", "input_tokens") for task in tasks])
-    output_token_values = complete_values([resource_value(task, "usage", "output_tokens") for task in tasks])
+    total_token_values = observed("usage", "total_tokens")
+    input_token_values = observed("usage", "input_tokens")
+    output_token_values = observed("usage", "output_tokens")
     return {
         "model": unit["model_display_name"],
         "model_id": unit["model_id"],
@@ -508,7 +512,7 @@ def unit_summary(
         "average_total_tokens": average(total_token_values),
         "average_input_tokens": average(input_token_values),
         "average_output_tokens": average(output_token_values),
-        "total_tokens": round(sum(total_token_values), 6) if total_token_values else None,
+        "total_tokens": resources["total_tokens"]["total"],
         "total_requests": resources["request_count"]["total"],
         "total_duration_seconds": resources["duration_seconds"]["total"],
         "total_cost_usd": complete_sum([(task.get("usage") or {}).get("cost_usd") for task in tasks]),

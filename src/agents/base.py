@@ -7,6 +7,14 @@ import subprocess
 from typing import Any
 
 
+def requires_final_answer(task: dict) -> bool:
+    evidence = task.get("judge_evidence") or {}
+    return any(
+        isinstance(item, dict) and item.get("role") == "evaluator_extracted_candidate_final"
+        for item in evidence.get("required") or []
+    )
+
+
 @dataclass(frozen=True)
 class AgentTaskSpec:
     task_id: str

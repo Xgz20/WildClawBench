@@ -123,6 +123,10 @@ def num(value, digits=2, percent=False, grouping=False):
     return fixed_number(value, digits, grouping=grouping, multiplier=100 if percent else 1) + ("%" if percent else "")
 
 
+def sample_only(cell):
+    return cell.get("status") == "partial" and cell.get("basis") == "complete-per-task-observations-only"
+
+
 def average_token_comparisons(data, peer_labels=None):
     """Compare unrounded workbook values while retaining each coverage bound."""
     label = data["target"]["label"]
@@ -149,6 +153,8 @@ def average_token_comparisons(data, peer_labels=None):
         if result["target_average_tokens"] is None:
             continue
         peer_coverage = annotations.get(f"{i}:2", {})
+        if sample_only(coverage) or sample_only(peer_coverage):
+            continue
         statuses = (coverage.get("status"), peer_coverage.get("status"))
         basis = {("complete", "complete"): "complete",
                  ("partial", "complete"): "lower_bound",
@@ -165,6 +171,10 @@ def render_efficiency_summary(data, comparison):
     value = comparison["target_average_tokens"]
     if value is None:
         return f"{label} 的 Token 消耗不可用，不能据此作消耗排名。"
+    if sample_only(comparison["target_coverage"]):
+        cell = comparison["target_coverage"]
+        return (f"{label} 的完整样本平均 Token 为 {num(value, grouping=True)}"
+                f"（覆盖 {cell['complete_cases']}/{cell['total_cases']}），不参与全量排名和倍数比较。")
     text = f"{label} 每个冻结用例平均 Token 为 {num(value, grouping=True)}"
     peers = comparison["comparisons"]
     if peers:
@@ -208,7 +218,11 @@ def render_task_timing_summary(data, peer_labels=None):
     p90 = indices["任务耗时P90(s)"]
     if row[avg] is None:
         return f"{label} 的原生任务耗时不可用，不用流程耗时替代。"
-    text = f"{label} 每个冻结用例平均任务耗时为 {num(row[avg], 3, grouping=True)} 秒"
+    def partial_mean(i):
+        return sample_only(timing.get("cell_annotations", {}).get(f"{i}:{avg}", {}))
+
+    population = "完整样本" if partial_mean(index) else "每个冻结用例"
+    text = f"{label} {population}平均任务耗时为 {num(row[avg], 3, grouping=True)} 秒"
     if row[p50] is not None and row[p90] is not None:
         text += f"，任务耗时中位数（P50）为 {num(row[p50], 3, grouping=True)} 秒，P90 为 {num(row[p90], 3, grouping=True)} 秒"
         sample = timing.get("cell_annotations", {}).get(f"{index}:{p50}", {})
@@ -216,15 +230,17 @@ def render_task_timing_summary(data, peer_labels=None):
             text += f"（{sample['complete_cases']}/{sample['total_cases']}题有完整原生计时，仅代表已知样本分布）"
     text += "。"
     peers = [f"{peer[0]} 的 {num(Decimal(str(row[avg])) / Decimal(str(peer[avg])))} 倍"
-             for peer in timing["rows"] if peer[0] != label and (peer_labels is None or peer[0] in peer_labels)
+             for i, peer in enumerate(timing["rows"]) if not partial_mean(index) and not partial_mean(i) and peer[0] != label and (peer_labels is None or peer[0] in peer_labels)
              and isinstance(peer[avg], (int, float)) and peer[avg] > 0]
     if peers:
         text += "按可核验用量，平均任务耗时约为" + "、".join(peers) + "。"
-    if timing.get("cell_annotations", {}).get(f"{index}:{avg}", {}).get("status") == "partial":
+    if partial_mean(index):
+        text += "目标组计时覆盖不完整，仅展示已知样本，不参与全量排名和倍数比较。"
+    elif timing.get("cell_annotations", {}).get(f"{index}:{avg}", {}).get("status") == "partial":
         text += "目标组计时覆盖不足，平均值是已知用量下限；中位数及分位数按已有完整计时的题目统计，样本覆盖另列。"
     if any(timing.get("cell_annotations", {}).get(f"{i}:{avg}", {}).get("status") == "partial"
            for i, peer in enumerate(timing["rows"]) if peer[0] != label and (peer_labels is None or peer[0] in peer_labels)):
-        text += "部分参照计时不完整，相关倍数只比较已知用量。"
+        text += "部分参照计时不完整，完整样本均值不参与全量倍数比较。"
     text += "任务耗时包含已确认失败任务的原生耗时，流程等待另计。"
     model = indices.get("总模型耗时(s)")
     if model is not None:

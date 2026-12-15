@@ -20,22 +20,68 @@ const ordered = value => Array.isArray(value) ? value.map(ordered)
 const same = (a, b) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 const deliveryHint = '\n\n请在对话中直接用文字完整作答，不要生成文档文件。';
 
-function qwenSkillContext(row, nodes) {
+// The client may prepend a Skill invocation instruction to the frozen user input.
+// Accept the exact wrapper only, then verify its actual launch on the active turn.
+function qwenPrompt(row, prompt) {
   const r = row.value;
-  if (r.type !== 'user' || r.isMeta !== true || r.humanInput != null
-      || typeof r.message?.content !== 'string') return false;
-  const match = /^Base directory for this skill: ([^\r\n]+)\r?\n/.exec(r.message.content);
-  if (!match) return false;
-  const result = nodes.get(r.parentUuid)?.value;
-  const owner = nodes.get(result?.parentUuid)?.value;
-  if (result?.type !== 'user' || result.isSidechain || owner?.type !== 'assistant'
-      || owner.isSidechain || !Array.isArray(result.message?.content)
-      || !Array.isArray(owner.message?.content)) return false;
-  const skill = win32.basename(match[1].trim());
-  return /^[A-Za-z0-9_-]+$/.test(skill) && result.message.content.some(block =>
-    block.type === 'tool_result' && canonical(textOf(block.content)) === 'Launching skill: ' + skill
-    && owner.message.content.some(call => call.type === 'tool_use' && call.name === 'Skill'
-      && call.id === block.tool_use_id && call.input?.skill === skill));
+  if (r.type !== 'user' || r.isMeta) return null;
+  const actual = canonical(r.humanInput?.text);
+  if (actual === canonical(prompt)) return {row};
+  const skill = /^This request must be fulfilled using the "([A-Za-z0-9_-]+)" skill\./.exec(actual)?.[1];
+  if (!skill || r.origin?.kind !== 'human' || r.humanInput.mode !== 'prompt') return null;
+  const prefix = `This request must be fulfilled using the "${skill}" skill. `
+    + 'Invoke the Skill tool with that exact name first, then follow the returned instructions. '
+    + "The returned content is the skill's SKILL.md; do not reread it merely to load the skill. "
+    + 'Resolve any required referenced files relative to the exact base directory returned by the tool; '
+    + 'never guess, shorten, or reconstruct its cache path. If loading fails, report the tool error '
+    + 'rather than searching unrelated directories. Do NOT claim this capability is unavailable without trying to load it.\n\n';
+  const blocks = r.message?.content;
+  if (actual !== prefix + canonical(prompt) || !Array.isArray(blocks)
+      || !blocks.some(b => b.type === 'text' && canonical(b.text) === actual)) return null;
+  return {row, skill};
+}
+
+function qwenSkillContexts(scoped, owners) {
+  // Parallel launches have sibling tool results followed by a chain of meta
+  // messages. Each launch can authorize one context, within that group only.
+  const contexts = new Map(), pending = new Map();
+  let previousMeta;
+  for (const {value: r, line} of scoped) {
+    const content = r.message?.content;
+    if (r.type === 'assistant') {
+      pending.clear();
+      previousMeta = undefined;
+      continue;
+    }
+    if (r.type !== 'user' || r.humanInput != null) continue;
+    if (Array.isArray(content) && content.length && content.every(b => b.type === 'tool_result')) {
+      if (previousMeta) pending.clear();
+      previousMeta = undefined;
+      for (const result of content) {
+        const owner = owners.get(result.tool_use_id);
+        if (!owner || owner.uuid !== r.parentUuid || owner.line >= line) continue;
+        const call = owner.call;
+        const skill = call?.input?.skill;
+        if (call?.name === 'Skill' && typeof skill === 'string' && /^[A-Za-z0-9_-]+$/.test(skill)
+            && !result.is_error && canonical(textOf(result.content)) === 'Launching skill: ' + skill) {
+          pending.set(skill, {result: r.uuid, call: call.id});
+        }
+      }
+      continue;
+    }
+    if (r.isMeta !== true || typeof content !== 'string') continue;
+    const path = /^Base directory for this skill: ([^\r\n]+)\r?\n/.exec(content)?.[1];
+    const skill = path && win32.basename(path.trim());
+    const launch = pending.get(skill);
+    if (!launch || !r.parentUuid) continue;
+    const linked = previousMeta ? r.parentUuid === previousMeta
+      : [...pending.values()].some(item => item.result === r.parentUuid);
+    if (!linked) continue;
+    contexts.set(line, launch.call);
+    pending.delete(skill);
+    previousMeta = r.uuid;
+  }
+  return contexts;
 }
 
 function qwenTurn(rows, prompt, sid) {
@@ -52,15 +98,10 @@ function qwenTurn(rows, prompt, sid) {
     leaf = row.value.parentUuid;
   }
   branch.reverse();
-  const users = branch.filter(r => r.value.type === 'user' && !r.value.isMeta
-    && canonical(r.value.humanInput?.text) === canonical(prompt));
+  const users = branch.map(r => qwenPrompt(r, prompt)).filter(Boolean);
   ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
-  const start = branch.indexOf(users[0]);
+  const start = branch.indexOf(users[0].row);
   const turn = branch.slice(start);
-  const skillContexts = new Set(turn.filter(row => qwenSkillContext(row, nodes)).map(row => row.line));
-  ensure(!turn.slice(1).some(r => r.value.type === 'user' && !skillContexts.has(r.line) && !(
-    Array.isArray(r.value.message?.content) && r.value.message.content.length
-    && r.value.message.content.every(b => b.type === 'tool_result'))), 'ADDITIONAL_USER_TURN');
   // Parallel tool results may be siblings of the active parent chain.
   // Reattach only direct result children of calls owned by this exact turn.
   const owners = new Map();
@@ -68,7 +109,7 @@ function qwenTurn(rows, prompt, sid) {
       && Array.isArray(row.value.message?.content)) {
     for (const block of row.value.message.content) if (block.type === 'tool_use') {
       ensure(!owners.has(block.id), 'TOOL_CALL_INVALID');
-      owners.set(block.id, row.value.uuid);
+      owners.set(block.id, {uuid: row.value.uuid, line: row.line, call: block});
     }
   }
   const included = new Set(turn.map(row => row.line));
@@ -76,9 +117,19 @@ function qwenTurn(rows, prompt, sid) {
     && !row.value.isSidechain && Array.isArray(row.value.message?.content)
     && row.value.message.content.length && row.value.message.content.every(block =>
       block.type === 'tool_result' && owners.has(block.tool_use_id)
-      && owners.get(block.tool_use_id) === row.value.parentUuid));
-  return [...turn, ...results].sort((a, b) => a.line - b.line)
-    .map(row => skillContexts.has(row.line) ? {...row, nativeMeta: 'skill_context'} : row);
+      && owners.get(block.tool_use_id).uuid === row.value.parentUuid));
+  const scoped = [...turn, ...results].sort((a, b) => a.line - b.line);
+  const skillContexts = qwenSkillContexts(scoped, owners);
+  ensure(!scoped.slice(1).some(r => r.value.type === 'user' && !skillContexts.has(r.line) && !(
+    r.value.humanInput == null && Array.isArray(r.value.message?.content) && r.value.message.content.length
+    && r.value.message.content.every(b => b.type === 'tool_result'))), 'ADDITIONAL_USER_TURN');
+  const skill = users[0].skill;
+  if (skill) {
+    const first = owners.values().next().value?.call;
+    ensure(first?.name === 'Skill' && first.input?.skill === skill && [...skillContexts.values()].includes(first.id),
+      'SKILL_PREFIX_UNVERIFIED');
+  }
+  return {skill, rows: scoped.map(row => skillContexts.has(row.line) ? {...row, nativeMeta: 'skill_context'} : row)};
 }
 
 function qwenUsage(rows, requestIds, sid, product) {
@@ -114,14 +165,70 @@ function qwenUsage(rows, requestIds, sid, product) {
   return {input_tokens: total[0], output_tokens: total[1], cache_tokens: total[2], request_count: requests.length};
 }
 
+// QwenWork may stop appending to projects/*.jsonl while its local engine
+// still records the turn. Replay the exact scoped DB rows emitted by wgui.
+function qwenEngineRows(bytes, input) {
+  const {product_report: product, diagnostics, prompt, report, guest_cwd: cwd} = input;
+  const proof = product.engine_evidence;
+  ensure(proof?.schema === 'qwenwork.engine-messages/v1' && proof.sha256 === sha(bytes)
+    && same(product.native_files, ['native/messages.json'])
+    && diagnostics.answer_source === 'qwenwork_engine_sqlite', 'ENGINE_PROOF_REQUIRED');
+  const messages = JSON.parse(bytes.toString('utf8'));
+  const start = Date.parse(report.accepted_at), end = Date.parse(report.finished_at);
+  ensure(Array.isArray(messages) && messages.length >= 2 && Number.isSafeInteger(proof.send_started_ms)
+    && Number.isSafeInteger(proof.session_updated_ms) && start <= proof.send_started_ms
+    && proof.session_updated_ms <= end, 'ENGINE_BOUNDARY_INVALID');
+  const ids = new Set(), rows = [];
+  let previous = proof.send_started_ms;
+  for (const [i, row] of messages.entries()) {
+    const {id, session_id, time_created, data, parts} = row;
+    ensure(session_id === product.session_id && typeof id === 'string' && id && !ids.has(id)
+      && Number.isSafeInteger(time_created) && previous <= time_created && time_created <= proof.session_updated_ms
+      && Array.isArray(parts) && data && (!data.sessionID || data.sessionID === session_id)
+      && parts.every(p => p && (!p.sessionID || p.sessionID === session_id) && (!p.messageID || p.messageID === id))
+      && (!data.path?.cwd || pathEqual(data.path.cwd, cwd)), 'ENGINE_OWNERSHIP_INVALID');
+    ids.add(id);
+    previous = time_created;
+    const texts = parts.filter(p => p.type === 'text' && !p.synthetic && typeof p.text === 'string' && p.text.trim());
+    const blocks = [];
+    if (i === 0) {
+      ensure(data.role === 'user' && canonical(texts.map(p => p.text).join('\n')) === canonical(prompt),
+        'ENGINE_PROMPT_MISMATCH');
+      blocks.push({type: 'text', text: prompt});
+    } else {
+      ensure(data.role === 'assistant' && data.parentID === messages[0].id && !data.error, 'ENGINE_PARENT_INVALID');
+      if (texts.length) blocks.push({type: 'text', text: texts.map(p => p.text).join('\n\n')});
+      for (const part of parts.filter(p => p.type === 'tool')) {
+        const state = part.state;
+        ensure(['completed', 'error'].includes(state?.status) && (state.output != null || state.error != null),
+          'ENGINE_TOOL_UNFINISHED');
+        blocks.push({type: 'tool_use', id: part.callID, name: part.tool, input: state.input},
+          {type: 'tool_result', tool_use_id: part.callID, content: state.output ?? state.error, is_error: state.status === 'error'});
+      }
+      if (i === messages.length - 1) {
+        const finish = data.finish ?? parts.findLast(p => p.type === 'step-finish')?.reason;
+        ensure(finish === 'stop' && texts.length && !parts.some(p => p.type === 'tool'), 'ENGINE_TERMINAL_INVALID');
+      }
+    }
+    // The whole export is one raw JSON line. Do not invent JSONL line offsets.
+    const completed = data.time?.completed;
+    if (completed != null) ensure(Number.isSafeInteger(completed) && completed >= time_created
+      && completed <= proof.session_updated_ms, 'ENGINE_BOUNDARY_INVALID');
+    rows.push({line: 1, value: {type: data.role, timestamp: time_created, completed,
+      message: {content: blocks, model: data.modelID}}});
+  }
+  return rows;
+}
+
 export function analyzeProduct(bytes, input) {
   const { product, identity, prompt, guest_cwd: cwd, requested_model: model, report,
     product_report: productReport, diagnostics, ownership } = input;
   ensure(['qwenwork', 'doubaowork'].includes(product), 'UNSUPPORTED');
   const adapter = `agentcube-${product}-native`;
   ensure(report?.schema_version === 2 && report.status === 'completed', 'CONTROLLER_NOT_COMPLETED');
+  const engine = product === 'qwenwork' && productReport?.completion_source === 'qwenwork_engine_sqlite';
   ensure(productReport?.product_report === true && productReport.status === 'completed'
-    && productReport.completion_source === `${product}_native_trace`, 'NATIVE_SOURCE_REQUIRED');
+    && (engine || productReport.completion_source === `${product}_native_trace`), 'NATIVE_SOURCE_REQUIRED');
   ensure(pathEqual(productReport.workflow?.workspace, cwd) && productReport.workflow.model === model
     && productReport.workflow.permission === 'full_access', 'WORKFLOW_MISMATCH');
   ensure(diagnostics?.product === product && diagnostics.status === 'succeeded'
@@ -147,15 +254,19 @@ export function analyzeProduct(bytes, input) {
       && navigation.prompt_sha256 === sha(Buffer.from(prompt)), 'NAVIGATION_BINDING_MISMATCH');
   }
   ensure(typeof sid === 'string' && sid.length > 0 && ownership?.session_id === sid
-    && ownership.changed_count === 1 && ownership.fresh === true, 'FRESH_SESSION_REQUIRED');
+    && (engine || (ownership.changed_count === 1 && ownership.fresh === true)), 'FRESH_SESSION_REQUIRED');
   ensure(ownership.raw_sha256 === sha(bytes), 'RAW_HASH_MISMATCH');
-  const rows = bytes.toString('utf8').replace(/^\uFEFF/, '').split('\n')
+  const rows = engine ? qwenEngineRows(bytes, input) : bytes.toString('utf8').replace(/^\uFEFF/, '').split('\n')
     .map((line, i) => ({line: i + 1, text: line})).filter(r => r.text.trim())
     .map(r => ({line: r.line, value: JSON.parse(r.text)}));
   ensure(rows.length && rows.every(r => r.value && typeof r.value === 'object'), 'RAW_INVALID');
   let scoped = rows, promptKind = 'exact-native-user';
-  if (product === 'qwenwork') scoped = qwenTurn(rows, prompt, sid);
-  else {
+  if (engine) promptKind = 'qwenwork-engine-message';
+  else if (product === 'qwenwork') {
+    const turn = qwenTurn(rows, prompt, sid);
+    scoped = turn.rows;
+    if (turn.skill) promptKind = 'qwenwork-verified-skill-prefix';
+  } else {
     const users = rows.filter(r => r.value.role === 'user');
     if (users.length) {
       ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
@@ -212,7 +323,8 @@ export function analyzeProduct(bytes, input) {
   if ([...calls.keys()].some(id => !results.has(id)) || [...results.keys()].some(id => !calls.has(id))) missing.push('native-tool-trajectory-incomplete');
   if ([...calls].some(([id, c]) => results.has(id) && results.get(id) < c.call_sequence)) missing.push('native-tool-order-invalid');
   const started = product === 'qwenwork' ? stamp(scoped[0].value.timestamp) : report.accepted_at;
-  const finished = product === 'qwenwork' ? stamp(finalRow.value.timestamp) : report.finished_at;
+  const finished = engine ? stamp(finalRow.value.completed)
+    : product === 'qwenwork' ? stamp(finalRow.value.timestamp) : report.finished_at;
   const elapsed = started && finished ? Date.parse(finished) - Date.parse(started) : null;
   ensure(elapsed === null || elapsed >= 0, 'TIMING_INVALID');
   const anchors = new Set(scoped.map(r => r.value.requestTokenAnchor?.requestId).filter(Boolean));

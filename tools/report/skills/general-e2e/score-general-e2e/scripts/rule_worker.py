@@ -182,6 +182,14 @@ def execute(request_path: Path, result_path: Path) -> int:
             raw = grade(transcript=transcript, workspace_path=str(workspace))
         if not isinstance(raw, dict):
             raise ValueError("grade() must return a JSON object")
+        if request.get("render_submission"):
+            # -I excludes local paths. Import only the installed scorer's helpers.
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import presentation_evidence
+
+            render_lock = _read_json(Path(os.environ["GENERAL_E2E_OFFICE_RENDER_LOCK"]))
+            output = Path(os.environ["GENERAL_E2E_RULE_EVIDENCE_DIR"]) / "presentation"
+            presentation_evidence.render(workspace, output, render_lock)
         json.dumps(raw, ensure_ascii=False, allow_nan=False)
         discovery=review is not None and review['mode']=='discover'
         adapted = {} if discovery else adapt_rule_result(raw, request.get("rule_result_adapter"))

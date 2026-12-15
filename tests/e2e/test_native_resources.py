@@ -34,6 +34,11 @@ class NativeResourceTests(unittest.TestCase):
         duplicate = copy.deepcopy(next(row for row in self.rows if row['payload'].get('type') == 'token_count'))
         self.rows.insert(-1, duplicate)
         binding = self.binding();metrics = resource_metrics(self.identity, binding, [])
+        # The desktop judge reads the same projection even without controller usage.
+        self.assertEqual(binding['usage']['output_tokens'], 10)
+        without_report = normalize_rollout(self.path, identity=self.identity, prompt='prompt', guest_cwd=GUEST,
+            requested_model='spark-x2.6', requested_effort='high', report={})
+        self.assertEqual(without_report['usage'], binding['usage'])
         self.assertEqual(metrics['metrics']['usage']['output_tokens']['value'], 10)
         self.assertEqual(metrics['metrics']['usage']['reasoning_output_tokens']['value'], 4)
         self.assertEqual(metrics['metrics']['usage']['total_tokens']['value'], 110)
@@ -46,6 +51,7 @@ class NativeResourceTests(unittest.TestCase):
         row['payload']['info']['total_token_usage'] = {key: value*3 for key,value in self.usage.items()}
         self.rows.insert(-1, row)
         m=resource_metrics(self.identity,self.binding(),[])
+        self.assertIsNone(self.binding()['usage'])
         self.assertIsNone(m['metrics']['usage']['total_tokens']['value'])
         self.assertEqual(m['collection']['known_subtotals']['total_tokens'],220)
         self.assertIsNone(m['metrics']['requests']['request_count']['value'])

@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import posixpath
 import re
 import shutil
@@ -111,6 +111,14 @@ def create_office_lock(executable):
             "executable_sha256": sha(binary), "engine_version": version}
 
 
+def _absolute_asset_path(value, require_local):
+    # A Linux archive reader checks Windows lock identities without opening
+    # paths from the guest. Live use always requires a local absolute path.
+    return isinstance(value, str) and (
+        Path(value).is_absolute() or (not require_local and PureWindowsPath(value).is_absolute())
+    )
+
+
 def validate_office_lock(lock, *, require_executable=True):
     if (not isinstance(lock, dict) or set(lock) != {"schema_version", "profile", "executable", "executable_sha256", "engine_version"}
             or lock.get("schema_version") != LOCK_SCHEMA or lock.get("profile") != PROFILE
@@ -120,7 +128,7 @@ def validate_office_lock(lock, *, require_executable=True):
     if not isinstance(lock.get("executable"), str) or not lock["executable"]:
         raise OfficeRuntimeError("OFFICE_LOCK_INVALID", "Office executable path must be an absolute string")
     binary = Path(lock["executable"])
-    if not binary.is_absolute():
+    if not _absolute_asset_path(lock["executable"], require_executable):
         raise OfficeRuntimeError("OFFICE_LOCK_INVALID", "Office executable path must be absolute")
     if not require_executable:
         return binary
@@ -746,14 +754,14 @@ def validate_office_render_lock(lock, *, require_files=True):
                     or (lock.get("schema_version") == MULTI_RENDER_LOCK_SCHEMA and lock.get("profile") == MULTI_RENDER_PROFILE))
             or not isinstance(lock.get("fonts"), list) or not 1 <= len(lock["fonts"]) <= 512
             or not isinstance(lock.get("font_directories"), list) or len(lock["font_directories"]) > 16
-            or any(not isinstance(path, str) or not Path(path).is_absolute() for path in lock["font_directories"])
+            or any(not _absolute_asset_path(path, require_files) for path in lock["font_directories"])
             or len(set(lock["font_directories"])) != len(lock["font_directories"])):
         raise OfficeRuntimeError("OFFICE_RENDER_LOCK_INVALID", "render lock requires a bounded explicit font inventory")
     binary = validate_office_lock(lock["office_runtime"], require_executable=require_files)
     seen = set()
     for font in lock["fonts"]:
         if (not isinstance(font, dict) or set(font) != {"path", "sha256", "size"}
-                or not isinstance(font.get("path"), str) or not Path(font["path"]).is_absolute()
+                or not _absolute_asset_path(font.get("path"), require_files)
                 or Path(font["path"]).suffix.lower() not in {".ttf", ".otf", ".ttc"}
                 or not isinstance(font.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", font["sha256"])
                 or type(font.get("size")) is not int or not 0 < font["size"] <= 128 * 1024 * 1024

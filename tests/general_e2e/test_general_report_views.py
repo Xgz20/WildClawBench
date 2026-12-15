@@ -76,7 +76,7 @@ class GeneralReportViewsTests(unittest.TestCase):
         self.data["tasks"][1]["resource"]["agent_duration_seconds"].update(known_subtotal=10, status="partial")
         self.data["units"][0]["resources"] = REPORT.resource_summary(self.data["tasks"])
         view = VIEWS.build_views(self.data, self.references)["tables"]["效率对比"]["timing_table"]
-        self.assertEqual(view["rows"][0][1:], [10, None, None, 2.5, 0, 0, None, None, None])
+        self.assertEqual(view["rows"][0][1:], [10, None, None, 0, 0, 0, None, None, None])
         self.assertEqual(view["cell_annotations"]["0:4"]["status"], "partial")
         self.assertEqual(view["cell_annotations"]["0:5"]["sample_count"], 1)
         self.assertEqual(view["cell_annotations"]["0:5"]["status"], "partial")
@@ -149,12 +149,12 @@ class GeneralReportViewsTests(unittest.TestCase):
             "timing_table": {"rows": [["big", 1], ["zero", 100]]},
         }
         VIEWS.attach_token_comparison(view)
-        self.assertEqual([row[0] for row in view["rows"]], ["zero", "partial", "tie-a", "tie-b", "big", "missing"])
+        self.assertEqual([row[0] for row in view["rows"]], ["zero", "tie-a", "tie-b", "big", "partial", "missing"])
         self.assertEqual([row[0] for row in view["coverage_table"]["rows"]], [row[0] for row in view["rows"]])
         for i, row in enumerate(view["rows"]):
             self.assertEqual(view["cell_annotations"][f"{i}:1"]["unit"], row[0])
-        self.assertEqual(view["cell_annotations"]["1:1"]["status"], "partial")
-        self.assertEqual(view["coverage_table"]["rows"][1], ["partial", "1/2"])
+        self.assertEqual(view["cell_annotations"]["4:1"]["status"], "partial")
+        self.assertEqual(view["coverage_table"]["rows"][4], ["partial", "1/2"])
         self.assertEqual(view["timing_table"]["rows"], [["big", 1], ["zero", 100]])
         once = copy.deepcopy(view)
         VIEWS.attach_token_comparison(view)
@@ -313,10 +313,11 @@ class GeneralReportViewsTests(unittest.TestCase):
     def test_tool_count_deduplicates_ids_without_claiming_success_and_checks_identity(self):
         identity = {"batch_id": "batch", "unit_id": "unit", "task_id": "task", "attempt_id": "attempt"}
         events = [{"identity": identity, "type": "tool_call", "tool": {"call_id": "one", "name": "Bash"}},
-                  {"identity": identity, "type": "tool_result", "tool": {"call_id": "one", "status": "completed", "result": "Exit Code: 2"}}]
+                  {"identity": identity, "type": "tool_result", "tool": {"call_id": "one", "status": "completed",
+                   "result": "Exit Code: 2\u0085details\u2028line\u2029paragraph"}}]
         events.append(copy.deepcopy(events[0]))
         transcript = self.root / "transcript.jsonl"
-        transcript.write_text("\n".join(json.dumps(row) for row in events))
+        transcript.write_bytes("\r\n".join(json.dumps(row, ensure_ascii=False) for row in events).encode())
         index = {"identity": identity, "completeness": {"status": "complete"},
                  "transcript": {"path": transcript.name, "sha256": sha256(transcript), "size": transcript.stat().st_size}}
         write_json(self.root / "index.json", index)

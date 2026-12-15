@@ -19,12 +19,12 @@ from src.e2e.backend import (
 )
 from src.e2e.cli import build_parser, _run
 from src.e2e.common import E2EError, digest
+from src.e2e.desktop_scoring import ScoringDriver
 from src.e2e.trace import _ASTUDIO_BACKGROUND_METADATA_PROMPT, astudio_title_rollout
 
 
-def title_rollout_rows():
+def title_rollout_rows(reply='{"title":"Example"}'):
     prompt = "You generate concise chat thread titles.\nQuoted example"
-    reply = '{"title":"Example"}'
     return [
         {"type": "session_meta", "payload": {"id": "title-session", "session_id": "title-session",
             "originator": "astudio_desktop", "source": "vscode", "cwd": GUEST_WORKSPACE}},
@@ -47,7 +47,78 @@ def rollout_bytes(rows):
     return ("\n".join(json.dumps(row) for row in rows) + "\n").encode()
 
 
+def empty_title_rows():
+    rows = title_rollout_rows()
+    del rows[6:8]
+    rows[-1]["payload"]["last_agent_message"] = None
+    return rows
+
+
+def interrupted_title_rows():
+    rows = empty_title_rows()[:-1]
+    rows.append({"type": "response_item", "payload": {"type": "message", "role": "user",
+                 "content": [{"type": "input_text", "text": "<turn_aborted>\nInterrupted\n</turn_aborted>"}]}})
+    rows.append({"type": "event_msg", "payload": {"type": "turn_aborted", "reason": "interrupted",
+                                                  "turn_id": "title-turn"}})
+    return rows
+
+
+def denied_title_rows(prompt, package="score-general-e2e"):
+    rows = title_rollout_rows()
+    request = "You generate concise chat thread titles.\nRules:\nReturn JSON.\n\nUser message:\n" + prompt
+    rows[4]["payload"]["content"][0]["text"] = request
+    rows[5]["payload"]["message"] = request
+    rows[6:6] = [
+        {"type": "response_item", "payload": {
+            "type": "function_call", "name": "skills__read", "call_id": "lookup",
+            "arguments": json.dumps({"authority": {"kind": "orchestrator"}, "package": package,
+                                     "resource": "SKILL.md"})}},
+        {"type": "response_item", "payload": {
+            "type": "function_call_output", "call_id": "lookup",
+            "output": "skill package is not available from the requested authority"}},
+    ]
+    return rows
+
+
 class BackendTests(unittest.TestCase):
+    def test_astudio_template_execution_and_scoring_bootstrap_use_separate_paths(self):
+        config = AgentCubeConfig(astudio_runtime={"version": "3.6.3", "sync_clock": False})
+        with tempfile.TemporaryDirectory() as directory:
+            driver_args = dict(batch_root=Path(directory), store=Mock(), task={},
+                               item={"key": "case", "execution_root": "attempt"},
+                               unit={"template": "new-template"}, config=config,
+                               stop_event=Mock(), client_factory=Mock())
+            candidate = AStudioSandboxDriver(**driver_args)
+            scorer = ScoringDriver(**driver_args)
+            self.assertEqual(candidate.config.template, "new-template")
+            self.assertNotIn("astudio_runtime", candidate.config.public())
+            self.assertEqual(scorer.config.astudio_runtime, {"sync_clock": False})
+            with patch("src.e2e.desktop_scoring.prepare_runtime") as prepare:
+                candidate._prepare_runtime("session")
+                prepare.assert_not_called()
+                scorer._prepare_runtime("session")
+                self.assertIs(prepare.call_args.args[0], scorer)
+
+    def test_legacy_astudio_bootstrap_can_be_observed_but_not_used_to_dispatch(self):
+        driver = object.__new__(AStudioSandboxDriver)
+        driver.preflight = Mock()
+        driver.unit = {}
+        driver.key = "case"
+        driver.config = AgentCubeConfig()
+        driver.store = Mock()
+        driver._ensure_session = Mock(side_effect=E2EError("REACHED_SESSION"))
+        frozen = {**driver.config.public(), "astudio_runtime": {"version": "3.6.3"}}
+        row = {"runtime": frozen, "runtime_prepare": {"launch_intent": "earlier", "version": "3.6.3"}}
+        driver.store.get.return_value = row
+        with self.assertRaisesRegex(E2EError, "ASTUDIO_TEMPLATE_RUNTIME_REQUIRES_RERUN"):
+            driver.execute()
+        driver._ensure_session.assert_not_called()
+
+        driver.store.get.return_value = {**row, "dispatch_armed_at": "earlier"}
+        with self.assertRaisesRegex(E2EError, "REACHED_SESSION"):
+            driver.execute()
+        driver._ensure_session.assert_called_once_with(driver.store.get.return_value, driver.config.public())
+
     def test_workbuddy_diagnostics_accepts_raw_json_and_windows_proxy_envelope(self):
         driver = object.__new__(WorkBuddySandboxDriver)
         driver.client = Mock()
@@ -210,29 +281,39 @@ class BackendTests(unittest.TestCase):
                     self.assertEqual(diagnostic["failures"], [{"file": "rollout-0.jsonl", "error": reason}])
                     self.assertTrue((driver.staging / "native/before-cleanup/rollout-0.jsonl").is_file())
 
-    def test_background_title_rollout_requires_openapi_opt_in(self):
-        raw = rollout_bytes(title_rollout_rows())
+    def test_background_title_rollout_defaults_to_astudio(self):
+        title = rollout_bytes(title_rollout_rows())
+        aborted = rollout_bytes(interrupted_title_rows())
+        fenced_title = rollout_bytes(title_rollout_rows('```json\n{"title":"Example"}\n```'))
         flag = "WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS"
-        for product, setting, accepted in (
-            ("astudio", None, False),
-            ("astudio", "0", False),
-            ("astudio", "1", True),
-            ("chatgpt-desktop", "1", False),
+        for driver_type, setting, raw, accepted in (
+            (AStudioSandboxDriver, None, title, True),
+            (AStudioSandboxDriver, None, fenced_title, True),
+            (AStudioSandboxDriver, "0", title, False),
+            (AStudioSandboxDriver, "1", title, True),
+            (ScoringDriver, None, title, True),
+            (ScoringDriver, None, rollout_bytes(empty_title_rows()), True),
+            (ScoringDriver, None, aborted, True),
+            (ScoringDriver, "0", aborted, False),
+            (ScoringDriver, "0", title, False),
+            (AStudioSandboxDriver, None, b'{"type":"unrelated"}\n', False),
+            (ScoringDriver, None, b'{"type":"unrelated"}\n', False),
+            (ChatGPTDesktopSandboxDriver, "1", title, False),
         ):
-            with (self.subTest(product=product, setting=setting), patch.dict(os.environ),
+            with (self.subTest(driver=driver_type, setting=setting, valid_title=raw == title), patch.dict(os.environ),
                   tempfile.TemporaryDirectory() as directory):
                 if setting is None:
                     os.environ.pop(flag, None)
                 else:
                     os.environ[flag] = setting
-                driver = object.__new__(AStudioSandboxDriver)
-                driver.product = product
+                driver = object.__new__(driver_type)
                 driver.staging = Path(directory)
                 driver.unit = {"model": "test"}
+                driver._native_model = Mock(return_value="test")
                 driver.client = Mock()
                 inputs = {
-                    NATIVE_ROOT + r"\rollout-main.jsonl": b"main",
-                    NATIVE_ROOT + r"\rollout-title.jsonl": raw,
+                    driver.native_root + r"\rollout-main.jsonl": b"main",
+                    driver.native_root + r"\rollout-title.jsonl": raw,
                 }
                 driver._inventory_native = Mock(return_value={
                     path: {"Length": len(data), "Sha256": hashlib.sha256(data).hexdigest()}
@@ -241,8 +322,8 @@ class BackendTests(unittest.TestCase):
                 driver.client.windows_download.side_effect = lambda sid, path: inputs[path]
                 primary = {"session": {"session_id": "main-session", "turn_id": "main-turn"},
                            "events": [{"type": "assistant_message"}]}
-                with patch("src.e2e.backend.normalize_rollout",
-                           side_effect=[primary, E2EError("NATIVE_PROMPT_MISMATCH")]):
+                error = "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS" if raw == aborted else "NATIVE_PROMPT_MISMATCH"
+                with patch("src.e2e.backend.normalize_rollout", side_effect=[primary, E2EError(error)]):
                     if not accepted:
                         with self.assertRaisesRegex(E2EError, "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"):
                             driver._bound_native("sid", {}, {}, {}, "prompt", "before-cleanup")
@@ -256,10 +337,147 @@ class BackendTests(unittest.TestCase):
                 }])
                 self.assertEqual(native.with_name("rollout-title.jsonl").read_bytes(), raw)
 
+    def test_only_scoring_can_bind_a_denied_title_skill_read_to_the_frozen_attempt(self):
+        prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
+        raw = rollout_bytes(denied_title_rows(prompt))
+        identity = {"task_id": "one", "attempt_id": "A"}
+        for driver_type, attempt, accepted in (
+            (ScoringDriver, "A", True), (ScoringDriver, "different", False),
+            (AStudioSandboxDriver, "A", False),
+        ):
+            with (self.subTest(driver=driver_type, attempt=attempt), tempfile.TemporaryDirectory() as folder,
+                  patch.dict(os.environ, {"WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS": "1"})):
+                driver = object.__new__(driver_type)
+                driver.staging = Path(folder)
+                driver.unit = {"model": "test"}
+                driver.task = {"skill_lock": {"name": "score-general-e2e", "task_id": "one",
+                                              "attempt": attempt, "harness": "astudio"}}
+                driver._native_model = Mock(return_value="test")
+                driver.client = Mock()
+                inputs = {driver.native_root + r"\main.jsonl": b"main", driver.native_root + r"\title.jsonl": raw}
+                driver._inventory_native = Mock(return_value={
+                    path: {"Length": len(data), "Sha256": hashlib.sha256(data).hexdigest()}
+                    for path, data in inputs.items()})
+                driver.client.windows_download.side_effect = lambda sid, path: inputs[path]
+                primary = {"session": {"session_id": "primary", "turn_id": "turn"},
+                           "events": [{"type": "assistant_message"}]}
+                with patch("src.e2e.backend.normalize_rollout", side_effect=[primary, E2EError("NATIVE_PROMPT_MISMATCH")]):
+                    if not accepted:
+                        with self.assertRaisesRegex(E2EError, "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"):
+                            driver._bound_native("sid", {}, {}, identity, prompt, "before-cleanup")
+                        continue
+                    main, binding = driver._bound_native("sid", {}, {}, identity, prompt, "before-cleanup")
+                self.assertEqual(binding["events"], [{"type": "assistant_message"}])
+                self.assertEqual(main.with_name("title.jsonl").read_bytes(), raw)
+                self.assertEqual(binding["background_title_rollouts"][0]["rejected_skill_read"], {
+                    "call_id": "lookup", "call_line": 7, "result_line": 8, "package": "score-general-e2e"})
+
+    def test_title_skill_exception_rejects_success_other_tools_and_unlinked_calls(self):
+        prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
+        for change in ("success", "wrong-id", "tool", "package", "resource", "authority", "extra-argument",
+                       "ambiguous-json", "prompt", "missing-result", "second-call", "reversed", "no-title"):
+            rows = denied_title_rows(prompt)
+            call, result = rows[6]["payload"], rows[7]["payload"]
+            args = json.loads(call["arguments"])
+            if change == "success":
+                result["output"] = "the scoring skill contents"
+            elif change == "wrong-id":
+                result["call_id"] = "another-call"
+            elif change == "tool":
+                call["name"] = "shell"
+            elif change in ("package", "resource", "authority", "extra-argument"):
+                args[change] = "other"
+                call["arguments"] = json.dumps(args)
+            elif change == "ambiguous-json":
+                call["arguments"] = '{"resource":"other",' + call["arguments"][1:]
+            elif change == "prompt":
+                rows = denied_title_rows(prompt + " another attempt")
+            elif change == "missing-result":
+                del rows[7]
+            elif change == "second-call":
+                rows[8:8] = rows[6:8]
+            elif change == "reversed":
+                rows[6:8] = rows[6:8][::-1]
+            elif change == "no-title":
+                del rows[8:10]
+                rows[-1]["payload"]["last_agent_message"] = None
+            with self.subTest(change=change):
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE,
+                    scoring_prompt=prompt, scoring_skill="score-general-e2e"))
+
+    def test_interrupted_title_requires_bound_turn_and_only_metadata(self):
+        for change in ("new-user", "wrong-turn", "tool", "both", "main", "reply", "no-marker"):
+            rows = interrupted_title_rows()
+            if change == "new-user":
+                rows[-2]["payload"]["content"][0]["text"] = "An unrelated user request"
+            elif change == "wrong-turn":
+                rows[-1]["payload"]["turn_id"] = "other"
+            elif change == "tool":
+                rows.insert(-1, {"type": "response_item", "payload": {"type": "function_call"}})
+            elif change == "both":
+                rows.insert(-1, empty_title_rows()[-1])
+            elif change == "main":
+                rows[2]["payload"]["content"][0]["text"] = "Original scoring instructions"
+            elif change == "reply":
+                rows.insert(-1, title_rollout_rows()[-2])
+            else:
+                del rows[-2]
+            with self.subTest(change=change):
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
+
+    def test_scoring_title_wrapped_or_interrupted_after_reply_is_strictly_bound(self):
+        prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
+        for interrupted in (False, True):
+            reply = '{"title":"A short title"}'
+            if not interrupted:
+                reply = "<completion>\n" + reply + "\n</completion>"
+            rows = title_rollout_rows(reply)
+            question = "You generate concise chat thread titles.\nRules:\nReturn JSON.\n\nUser message:\n" + prompt
+            rows[4]["payload"]["content"][0]["text"] = question
+            rows[5]["payload"]["message"] = question
+            if interrupted:
+                rows[-1:] = interrupted_title_rows()[-2:]
+
+            def bind(events, original=prompt):
+                return astudio_title_rollout(rollout_bytes(events), GUEST_WORKSPACE, interrupted_only=interrupted,
+                                             scoring_prompt=original, scoring_skill="score-general-e2e")
+
+            self.assertEqual(bind(rows), {"session_id": "title-session", "turn_id": "title-turn"})
+            self.assertIsNone(bind(rows, prompt + " other"))
+            self.assertIsNone(bind(rows, None))
+            self.assertIsNone(bind(rows[:6] + denied_title_rows(prompt)[6:8] + rows[6:]))
+            for bad in ('{"title": "A", "score": 1}', '{"title":"A","title":"B"}', reply + " trailing"):
+                corrupt = json.loads(json.dumps(rows))
+                corrupt[6]["payload"]["message"] = bad
+                corrupt[7]["payload"]["content"][0]["text"] = bad
+                if not interrupted:
+                    corrupt[-1]["payload"]["last_agent_message"] = bad
+                self.assertIsNone(bind(corrupt))
+            self.assertIsNone(bind(rows[:6] + rows[7:]))
+            if interrupted:
+                self.assertIsNone(bind(rows[:6] + rows[-2:-1] + rows[6:8] + rows[-1:]))
+
     def test_background_title_signature_rejects_tool_use_and_ambiguous_turns(self):
         original = title_rollout_rows()
         self.assertEqual(astudio_title_rollout(rollout_bytes(original), GUEST_WORKSPACE),
                          {"session_id": "title-session", "turn_id": "title-turn"})
+        for change in ("missing-result", "unexpected-result", "assistant", "reply", "tool", "other-prompt"):
+            with self.subTest(empty_title=change):
+                rows = empty_title_rows()
+                if change == "missing-result":
+                    del rows[-1]["payload"]["last_agent_message"]
+                elif change == "unexpected-result":
+                    rows[-1]["payload"]["last_agent_message"] = "unverified"
+                elif change == "assistant":
+                    rows.insert(-1, original[7])
+                elif change == "reply":
+                    rows.insert(-1, original[6])
+                elif change == "tool":
+                    rows.insert(-1, {"type": "response_item", "payload": {"type": "function_call"}})
+                else:
+                    rows[5]["payload"]["message"] = "other"
+                    rows[4]["payload"]["content"][0]["text"] = "other"
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
         for change in ("tool", "forged-user-marker", "wrong-turn", "wrong-workspace", "no-terminal"):
             with self.subTest(change=change):
                 rows = title_rollout_rows()
@@ -274,6 +492,15 @@ class BackendTests(unittest.TestCase):
                 else:
                     rows.pop()
                 self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
+
+        for response in (
+            '标题如下\n```json\n{"title":"Example"}\n```',
+            '```json\n{"title":"Example"}\n```\n额外文本',
+            '```json\n{"title":"Example","extra":1}\n```',
+            '```python\n{"title":"Example"}\n```',
+        ):
+            with self.subTest(response=response):
+                self.assertIsNone(astudio_title_rollout(rollout_bytes(title_rollout_rows(response)), GUEST_WORKSPACE))
 
     def test_cleanup_discovery_can_resume_when_no_mutation_proof_exists(self):
         for driver_type in (AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):
@@ -362,6 +589,57 @@ class BackendTests(unittest.TestCase):
         captured = prepare.call_args.args[2]
         self.assertEqual(captured["timeout_override"], 600)
         self.assertEqual([unit["timeout_override"] for unit in captured["units"]], [600, 600])
+
+    def test_native_profile_is_negotiated_before_dispatch_and_pinned_for_resume(self):
+        from src.e2e.backend import QwenWorkSandboxDriver, DoubaoWorkSandboxDriver
+        from src.e2e.desktop_scoring import ChatGPTScoringDriver
+
+        for cls in (AStudioSandboxDriver, WorkBuddySandboxDriver, QwenWorkSandboxDriver,
+                    DoubaoWorkSandboxDriver, ChatGPTDesktopSandboxDriver, ScoringDriver, ChatGPTScoringDriver):
+            with self.subTest(cls=cls.__name__):
+                driver = object.__new__(cls)
+                driver._health = Mock(return_value={"capabilities": ["prepare", "task-run-native-v1"]})
+                self.assertEqual(driver._run_profile("sid", {}), "native")
+                for capabilities in ([], ["native-evidence-v1"], ["prepare"], None, "task-run-native-v1"):
+                    driver._health.return_value = {"capabilities": capabilities}
+                    self.assertEqual(driver._run_profile("sid", {}), "harbor")
+                driver._health.reset_mock()
+                armed = {"dispatch_armed_at": "earlier"}
+                self.assertEqual(driver._run_profile("sid", armed), "harbor")
+                self.assertEqual(driver._run_profile("sid", {**armed, "wgui_profile": "native"}), "native")
+                with self.assertRaisesRegex(E2EError, "CONTROLLER_RUN_PROFILE_INVALID"):
+                    driver._run_profile("sid", {**armed, "wgui_profile": "invalid"})
+                driver._health.assert_not_called()
+
+    def test_controller_failure_never_falls_back_to_a_second_submission(self):
+        for native in (True, False):
+            with self.subTest(native=native), tempfile.TemporaryDirectory() as directory:
+                driver = object.__new__(AStudioSandboxDriver)
+                driver.staging = Path(directory)
+                driver.preflight = Mock()
+                driver.unit = {"timeout_override": 30}
+                driver.key = "case"
+                driver.store = Mock()
+                driver.store.get.return_value = {}
+                driver.config = AgentCubeConfig()
+                driver._ensure_session = Mock(return_value="sid")
+                driver._health = Mock(return_value={"capabilities": ["task-run-native-v1"] if native else []})
+                driver._upload = Mock()
+                driver._inventory_native = Mock(return_value={})
+                driver._prompt_input = Mock(return_value=(b"prompt", {"changed": False}))
+                driver._job = Mock(side_effect=E2EError("REMOTE_JOB_SUBMISSION_UNCONFIRMED"))
+                driver.preprocess_recipe = None
+                with patch("src.e2e.workspace_environment.prepare"), patch("src.e2e.windows_preprocess.apply_recipe"), \
+                        patch("src.e2e.windows_preprocess.verify_remote_plugins"), \
+                        patch("src.e2e.windows_preprocess.verify_prompt_plugins"), \
+                        patch("src.e2e.client_identity.observe_advisory", return_value=None):
+                    with self.assertRaisesRegex(E2EError, "SUBMISSION_UNCONFIRMED"):
+                        driver.execute()
+                profile = "native" if native else "harbor"
+                self.assertIn(unittest.mock.call("case", "PREPARING", native_before={}, wgui_profile=profile),
+                              driver.store.update.call_args_list)
+                command = driver._task_run_command() + (" --profile native" if native else "")
+                driver._job.assert_called_once_with("task-run", command, timeout=1830)
 
     def test_resume_observes_original_job_without_resetting_its_control_budget(self):
         driver = object.__new__(AStudioSandboxDriver)

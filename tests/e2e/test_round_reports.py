@@ -63,6 +63,8 @@ class RoundReportTests(unittest.TestCase):
                 unit = self.core.unit_summary(chunk, {'unit_id': chunk[0]['unit_id'], 'harness': chunk[0]['harness'], 'model': chunk[0]['model'], 'execution_mode': 'automatic'})
                 unit.update(source={'score_operation_id': judge, 'unit_id': 'original', 'batch_id': 8, 'run_index': round_index, 'agent_invocation_count': 2},
                     scorer={'harness': 'codex' if judge == 1 else 'deepseek-harness', 'model': 'judge', 'reasoning_effort': 'high'})
+                if judge == 2:
+                    unit['unit_display'] = {'harness': 'AStudio', 'model': 'Spark-X2.6', 'tags': ['新版系统提示词']}
                 units.append(unit)
         data = {'title': '多轮验收', 'dataset': {'id': 'fixture'}, 'scope': {}, 'semantics': {}, 'lineage': {'selected_sources': []}, 'units': units, 'tasks': rows}
         result = group_round_report(self.core, data)
@@ -75,7 +77,8 @@ class RoundReportTests(unittest.TestCase):
         self.assertAlmostEqual(result['units'][1]['score']['mean_score'], .5)
         self.assertEqual(result['overall']['resources']['total_tokens']['total'], 60)
         self.assertEqual([row[1] for row in result['presentation']['tables']['总览']['rows']], [75, 50])
-        self.assertEqual(set(result['presentation']['unit_labels'].values()), {'spark-x2.6@AstronStudio'})
+        self.assertEqual(set(result['presentation']['unit_labels'].values()),
+                         {'spark-x2.6@AstronStudio', 'Spark-X2.6@AStudio-新版系统提示词'})
         self.assertEqual({unit['source']['score_operation_id'] for unit in result['units']}, {1, 2})
         self.assertEqual(len(result['rounds']), 12)
         normalize_presentation(result)

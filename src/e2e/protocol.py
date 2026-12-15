@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import custom_models, doubao_serial, execution_templates, interruption, preprocessing
+from . import attention, custom_models, doubao_serial, execution_templates, interruption, preprocessing
 
 from collections import Counter
 from datetime import datetime
@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from .common import E2EError, digest, file_sha256, inside, read_json
 from .scenarios import workflow_warmup
+from .screenshots import screenshots
 from .preparation import (
     canonical_script,
     normalize_plan,
@@ -75,6 +76,7 @@ def profiles() -> list[dict]:
 
 def describe(repo: Path) -> dict:
     from .legal_policy import snapshot as legal_policy
+    from .backup_recovery import CAPABILITY as backup_capability
     return {
         "legal_acceptance_policy": legal_policy(),
         "supported_api_versions": [API_VERSION],
@@ -93,12 +95,13 @@ def describe(repo: Path) -> dict:
             "observed-windows-client-v1",
             "workbuddy-permission",
             "environment-status",
-            "windows-astudio-runtime-bootstrap",
+            "windows-astudio-scoring-environment-v1",
             preprocessing.CAPABILITY,
             preprocessing.PROMPT_CAPABILITY,
             preprocessing.INDEPENDENT_PROMPT_CAPABILITY,
             preprocessing.PROMPT_STEP_CAPABILITY,
             preprocessing.UPLOAD_STEP_CAPABILITY,
+            preprocessing.LOGIN_CAPABILITY,
             "windows-preprocess-validation",
             "managed-preprocess-validation-template-v1",
             "execution",
@@ -111,18 +114,21 @@ def describe(repo: Path) -> dict:
             custom_models.WORKBUDDY_REPAIR_CAPABILITY,
             execution_templates.RERUN_CAPABILITY,
             "execution-rerun-runtime-v1",
+            "execution-rerun-independent-concurrency-v1",
             "execution-round-intent-v1",
             "execution-rerun-registration-status-v1",
             "scoring-round-withdrawal-v1",
             "case-attention-isolation-v1",
             interruption.CAPABILITY,
-            "execution-attention-reconcile-v1",
-            "execution-attention-reconcile-batch-v1",
+            attention.CAPABILITY,
+            attention.BATCH_CAPABILITY,
+            attention.CREATION_CAPABILITY,
             "execution-recovery-upgrade-v1",
             "execution-recovery-completion-v1",
             "dispatch-controls-v1",
             "failed-sandbox-retention-v1",
             "execution-version-history-v1",
+            backup_capability,
             "versioned-result-export-v1",
             "events",
             "artifacts",
@@ -137,6 +143,7 @@ def describe(repo: Path) -> dict:
             "headless-general-scoring",
             "agentcube-desktop-scoring-v1",
             "desktop-general-scoring-skill-binding-v1",
+            "explicit-scoring-release-v1",
             "desktop-scoring-unlimited-concurrency-v1",
             "agentcube-desktop-scoring-effort-v1",
             "agentcube-desktop-scoring-models-v1",
@@ -423,7 +430,7 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
         from .agentcube import AgentCubeConfig
 
         try:
-            config = AgentCubeConfig.load(config_path)
+            config = AgentCubeConfig.load(config_path, for_execution=True)
             runtime_checks["credentials"] = "passed"
         except E2EError as exc:
             if not check_runtime:
@@ -557,6 +564,8 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
         binding_path = source / "metadata/native-binding.json"
         binding = read_json(binding_path) if binding_path.exists() else {}
         error = row.get("error")
+        prompt_check = error.get("prompt_verification") if isinstance(error, dict) else None
+        prompt_check = prompt_check or binding.get("prompt_transport")
         for collected in ("collect", "failure-quiesced-collect"):
             diagnostics = source / collected / "evidence/diagnostics.json"
             if diagnostics.is_file():
@@ -571,9 +580,11 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 trace_status = "missing" if source.exists() else "unavailable"
         references = []
         for kind, path in (
+            *screenshots(source).items(),
             ("original_backup", execution / "backups/execution-original.zip"),
             ("backup_receipt", backup),
             ("final_response", final),
+            ("diagnostic_response", source / "failure-quiesced-collect/evidence/final.txt"),
             ("trace", source / "trace"),
             ("trace", source / "native/failure-quiesced"),
             ("workspace", source / "collect/workspace"),
@@ -628,8 +639,17 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "resource_held": row["resource_held"],
                 **({"sandbox_retention": row["sandbox_retention"]} if row.get("sandbox_retention") else {}),
                 "session_id": row.get("session_id"),
+                **({"attention_reconciliation": {
+                    key: row["attention_reconciliation"][key]
+                    for key in ("status", "sandbox_disposition", "checked_at")
+                }} if (row.get("attention_reconciliation") or {}).get("status") == "not_dispatched" else {}),
                 "error": error,
                 **({"preprocessing": row["preprocess_receipt"]} if row.get("preprocess_receipt") else {}),
+                **({"prompt_verification": {key: prompt_check[key] for key in (
+                    "status", "reason", "transforms", "native_message_sha256",
+                    "effective_prompt_sha256", "decoded_text_sha256"
+                ) if key in prompt_check}} if isinstance(prompt_check, dict)
+                    and prompt_check.get("profile") == "astudio-effective-prompt/v1" else {}),
                 **({"prompt_plugins": row["prompt_plugin_witness"]} if row.get("prompt_plugin_witness") else {}),
                 **({'client_identity':{key:row['client_identity'].get(key) for key in
                     ('profile','product_version','executable_sha256','running_path_verified','observed_at','status','stage','reason')}}
@@ -650,6 +670,9 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "scene": tasks[row["task_id"]].get("scene", "general"),
                 "trace_completeness": trace_status,
                 "backup_status": "verified" if backup.exists() else "pending",
+                **({"recovered_from_backup_sha256": row["backup_recovery"]["archive_sha256"],
+                    "backup_sha256": ready.get("backup_sha256")}
+                   if row.get("backup_recovery") and row["phase"] == "COMPLETED" else {}),
                 "exportable": backup.exists(),
                 "artifact_root": str(source.relative_to(batch))
                 if source.exists()
@@ -667,10 +690,12 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
     lease = raw.get("controllers", {}).get("execution") or {}
     interrupted = lease.get("lease_status") != "fresh" and any(
         row["stage"] in {"PENDING", "NEEDS_ATTENTION"}
+        and not row.get("attention_reconciliation")
         and (row.get("error") or {}).get("code") == interruption.ERROR for row in executions
     )
+    unverified = any(row["stage"] == "NEEDS_ATTENTION" and not row.get("attention_reconciliation") for row in executions)
     state = "running"
-    if interrupted or (counts.get("NEEDS_ATTENTION") and (terminal or lease.get('lease_status') != 'fresh')) or (
+    if interrupted or (unverified and (terminal or lease.get('lease_status') != 'fresh')) or (
         execution_held and all(row["stage"] in TERMINAL_PHASES for row in executions)
     ):
         state = "needs_attention"

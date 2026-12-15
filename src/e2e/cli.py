@@ -158,11 +158,14 @@ def build_parser() -> argparse.ArgumentParser:
     recovery.add_argument("--capsule", type=Path, required=True)
     recovery.add_argument("--post-cleanup", type=Path, required=True)
     recovery.add_argument("--expected-capsule-sha256", required=True)
-    backup_recovery = commands.add_parser("recover-workbuddy-backup", help="从已校验的 WorkBuddy 备份恢复取证")
-    _batch(backup_recovery)
-    backup_recovery.add_argument("--execution-key", required=True)
-    backup_recovery.add_argument("--expected-attempt-id", required=True)
-    backup_recovery.add_argument("--expected-backup-sha256", required=True)
+    for command in ("recover-execution-backup", "recover-workbuddy-backup", "recover-qwenwork-backup"):
+        backup_recovery = commands.add_parser(command, help="按原执行版本和备份摘要恢复取证")
+        _batch(backup_recovery)
+        backup_recovery.add_argument("--execution-key", required=True)
+        backup_recovery.add_argument("--expected-attempt-id", required=True)
+        backup_recovery.add_argument("--expected-backup-sha256", required=True)
+    preview = commands.add_parser("preview-execution-backups", help="只读列出可尝试恢复的备份")
+    _batch(preview)
     cleanup = commands.add_parser("cleanup", help="回收本批次登记的沙箱")
     _batch(cleanup)
     _agentcube(cleanup)
@@ -220,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     desktop.add_argument("--scorer-config", type=Path, required=True)
     desktop.add_argument("--output-root", type=Path, required=True)
     desktop.add_argument("--execution-key", action="append", default=[])
-    reimport = commands.add_parser("reimport-desktop-score", help="离线重新验收因参考目录缺失而未入库的桌面评分")
+    reimport = commands.add_parser("reimport-desktop-score", help="离线重新验收因目录缺失或评分路径不匹配而未入库的桌面评分")
     reimport.add_argument("--job-root", type=Path, required=True)
     reimport.add_argument("--output-root", type=Path, required=True)
     report = commands.add_parser("general-report", help="从已验证的无头评分生成同源通用报告")
@@ -280,7 +283,7 @@ def _run(args):
         if not isinstance(raw.get("units"), list) or any(not isinstance(unit, dict) for unit in raw["units"]):
             raise E2EError("HARNESS_UNITS_MUST_BE_OBJECT_LIST")
         raw["units"] = [{**unit, "timeout_override": args.timeout_override} for unit in raw["units"]]
-    config = None if args.dry_run else AgentCubeConfig.load(args.agentcube_config)
+    config = None if args.dry_run else AgentCubeConfig.load(args.agentcube_config, for_execution=True)
     if args.jsonl and not args.api_version:
         print(json.dumps({"type": "BATCH_PREPARING", "batch_id": raw.get("batch_id")}, ensure_ascii=False), flush=True)
     batch = prepare_batch(args.repo_root, args.workspace_root, raw,
@@ -319,9 +322,27 @@ def _resume(args):
     from .agentcube import AgentCubeConfig
     from .engine import run_batch
     progress = (lambda event: _print_event(args, args.batch_id, event)) if args.jsonl else None
-    return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config), unit_ids=args.unit_id,
+    return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config, for_execution=True), unit_ids=args.unit_id,
                      task_ids=args.task_id, progress=progress,
                      recovery=read_json(args.recovery_receipt) if args.recovery_receipt else None)
+
+
+def _preview_execution_backups(args):
+    from .backup_recovery import preview_execution_backups
+    return preview_execution_backups(_batch_root(args))
+
+
+def _recover_execution_backup(args):
+    from .backup_recovery import recover_execution_backup
+    ready = recover_execution_backup(_batch_root(args), args.execution_key, args.expected_attempt_id,
+                                     args.expected_backup_sha256)
+    return {**ready, "execution_key": args.execution_key, "source_backup_sha256": args.expected_backup_sha256}
+
+
+def _recover_qwenwork_backup(args):
+    from .qwenwork_backup_recovery import recover_qwenwork_backup
+    return recover_qwenwork_backup(_batch_root(args), args.execution_key, args.expected_attempt_id,
+                                   args.expected_backup_sha256)
 
 
 def _recover_workbuddy_backup(args):
@@ -338,7 +359,7 @@ def _rerun_case(args):
                "request_id": args.request_id, "executor_revision": _revision(Path(__file__).resolve().parents[2]),
                "expected_attempts": read_json(args.expected_attempts) if args.expected_attempts else {}}
     progress = (lambda event: _print_event(args, args.batch_id, event)) if args.jsonl else None
-    return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config),
+    return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config, for_execution=True),
                      unit_ids=[args.unit_id], task_ids=[args.task_id], progress=progress, rerun_case=request,
                      cancel_before_dispatch=args.cancel_before_dispatch)
 
@@ -388,9 +409,10 @@ def _rerun_selected(args):
             request["confirmed_completed"] = _confirmed_execution_keys(args.confirmed_completed)
         store = BatchStore(root)
         with dispatch_control.gate(root):
-            rerun_intents.register(store, load_batch(root), request, dispatch_control.read(root), AgentCubeConfig.load(args.agentcube_config))
+            rerun_intents.register(store, load_batch(root), request, dispatch_control.read(root),
+                                  AgentCubeConfig.load(args.agentcube_config, for_execution=True))
         return {"rounds": rerun_intents.status(store, args.request_id)}
-    return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config), progress=progress,
+    return run_batch(_batch_root(args), AgentCubeConfig.load(args.agentcube_config, for_execution=True), progress=progress,
                      rerun_selection=request, cancel_before_dispatch=args.cancel_before_dispatch)
 
 
@@ -405,7 +427,7 @@ def _drain_rerun(args):
     from .rerun_intents import status
     from .store import BatchStore
     root = _batch_root(args)
-    run_batch(root, AgentCubeConfig.load(args.agentcube_config), drain_request=args.request_id)
+    run_batch(root, AgentCubeConfig.load(args.agentcube_config, for_execution=True), drain_request=args.request_id)
     return {"rounds": status(BatchStore(root), args.request_id)}
 
 
@@ -420,7 +442,7 @@ def _cleanup(args):
     root = _batch_root(args)
     from .store import BatchStore
     local_only = args.cancel and all(not row.get("creation_intent_at") and not row.get("session_id") for row in BatchStore(root).rows())
-    config = AgentCubeConfig() if local_only else AgentCubeConfig.load(args.agentcube_config)
+    config = AgentCubeConfig() if local_only else AgentCubeConfig.load(args.agentcube_config, for_execution=True)
     return cleanup_batch(root, config, cancel=args.cancel)
 
 
@@ -428,14 +450,14 @@ def _reconcile_absent_creation(args):
     from .agentcube import AgentCubeConfig
     from .creation_recovery import reconcile_absent_creation
     return reconcile_absent_creation(_batch_root(args), args.execution_key, args.platform_proof.resolve(),
-                                     args.expected_proof_sha256, AgentCubeConfig.load(args.agentcube_config))
+                                     args.expected_proof_sha256, AgentCubeConfig.load(args.agentcube_config, for_execution=True))
 
 
 def _reconcile_attention(args):
     from .agentcube import AgentCubeConfig
     from .attention import reconcile_attention
     return reconcile_attention(_batch_root(args), args.execution_key, args.expected_attempt_id,
-        args.expected_session_id, args.request_id, AgentCubeConfig.load(args.agentcube_config),
+        args.expected_session_id, args.request_id, AgentCubeConfig.load(args.agentcube_config, for_execution=True),
         cancel_original=args.cancel_original)
 
 
@@ -446,7 +468,7 @@ def _reconcile_attention_batch(args):
     if set(request) != {"rounds"}:
         raise E2EError("ATTENTION_BATCH_INVALID_TARGETS")
     return inspect_attention_batch(_batch_root(args), request["rounds"], args.request_id,
-                                   AgentCubeConfig.load(args.agentcube_config))
+                                   AgentCubeConfig.load(args.agentcube_config, for_execution=True))
 
 
 def _retention_reap(args):
@@ -457,7 +479,7 @@ def _retention_reap(args):
     if args.force and args.watch:
         raise E2EError("RETENTION_FORCE_AND_WATCH_CONFLICT")
     root = _batch_root(args)
-    config = AgentCubeConfig.load(args.agentcube_config)
+    config = AgentCubeConfig.load(args.agentcube_config, for_execution=True)
     while True:
         result = reap(root, config, attempt_id=args.attempt_id, force=args.force)
         if not args.watch or not any(value["status"] != "released" and
@@ -657,8 +679,11 @@ def main(argv=None) -> int:
             return 2
     handlers = {"run": _run, "resume": _resume, "rerun-case": _rerun_case, "rerun-selected": _rerun_selected, "drain-rerun": _drain_rerun, "rerun-registration-status": _rerun_registration_status, "execution-history": _execution_history,
                 "recover-native-terminal": _recover_native_terminal, "status": _status, "cleanup": _cleanup,
+                "preview-execution-backups": _preview_execution_backups,
+                "recover-execution-backup": _recover_execution_backup,
                 "close-interrupted-execution": _close_interrupted_execution, "retention-reap": _retention_reap,
                 "recover-workbuddy-backup": _recover_workbuddy_backup,
+                "recover-qwenwork-backup": _recover_qwenwork_backup,
                 "reconcile-absent-creation": _reconcile_absent_creation, "reconcile-attention": _reconcile_attention, "reconcile-attention-batch": _reconcile_attention_batch,
                 "validate-preprocess": _validate_preprocess,
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score,

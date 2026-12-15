@@ -138,7 +138,8 @@ def add_overview(data, sheet):
         main['headers'] = [*main['headers'], '未完成用例']
         ordered = sorted(data['units'], key=lambda u: (u['score']['mean_score'] is None, -(u['score']['mean_score'] or 0), u['unit_id']))
         main['rows'] = [[*r, u['retry_summary']['unfinished_cases']] for r, u in zip(main['rows'], ordered, strict=True)]
-        main['notes'] = effectiveness['notes']
+        main['notes'] = [*effectiveness['notes'],
+            f'资源按选定执行版本统计。星号或浅黄色表示已知小计，缺失不补零。推算请求和子会话统计范围见「{coverage_sheet}」。']
         blocks[0]['title'] = '任务效果对比'
         view.update(headers=main['headers'], rows=main['rows'])
     else:

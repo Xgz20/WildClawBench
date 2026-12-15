@@ -49,7 +49,8 @@ def discover_session_files(session_root: Path) -> list[Path]:
 
 def _read_session(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        # Unicode line separators can occur inside tool output in a JSON string.
+        lines = path.read_text(encoding="utf-8-sig").split("\n")
     except OSError as exc:
         raise DshSessionFormatError(f"cannot read session {path}: {exc}") from exc
     rows = []

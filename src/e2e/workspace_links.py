@@ -67,32 +67,42 @@ def file_hash(path):
 
 
 def entries(root):
+    return _inventory(root, exclude_node_modules=False)[0]
+
+
+def _inventory(root, *, exclude_node_modules):
     root = Path(root)
     plain_windows_ancestors(root)
     if root.is_symlink() or not root.is_dir() or getattr(root.lstat(), 'st_file_attributes', 0) & 0x400:
         raise ValueError('WORKSPACE_LINK_ROOT_INVALID')
     result = []
+    excluded = []
+
     def visit(directory):
         for child in sorted(directory.iterdir(), key=lambda p: p.name):
             name = child.relative_to(root).as_posix()
             relative(name)
-            mode = child.lstat().st_mode
+            info = child.lstat()
+            mode = info.st_mode
             if stat.S_ISLNK(mode):
                 target = os.readlink(child).replace('\\', '/')
                 result.append(link_entry(name, target))
-            elif getattr(child.lstat(), 'st_file_attributes', 0) & 0x400:
+            elif exclude_node_modules and stat.S_ISDIR(mode) and child.name.casefold() == 'node_modules':
+                # Prune before walking, hashing or counting package trees (including pnpm links).
+                excluded.append(name)
+            elif getattr(info, 'st_file_attributes', 0) & 0x400:
                 raise ValueError('WORKSPACE_REPARSE_POINT_UNSUPPORTED: ' + name)
             elif stat.S_ISDIR(mode):
                 result.append({'path': name, 'kind': 'directory'})
                 visit(child)
             elif stat.S_ISREG(mode):
-                result.append({'path': name, 'kind': 'file', 'size': child.stat().st_size, 'sha256': file_hash(child)})
+                result.append({'path': name, 'kind': 'file', 'size': info.st_size, 'sha256': file_hash(child)})
             else:
                 raise ValueError('WORKSPACE_SPECIAL_FILE_UNSUPPORTED: ' + name)
             if len(result) > 100000:
                 raise ValueError('WORKSPACE_FILE_LIMIT_EXCEEDED')
     visit(root)
-    return sorted(result, key=lambda row: row['path'])
+    return sorted(result, key=lambda row: row['path']), excluded
 
 
 def install(root, links):
@@ -137,16 +147,17 @@ def install(root, links):
     return observed
 
 
-def snapshot(root, destination, receipt, identity):
+def snapshot(root, destination, receipt, identity, *, exclude_node_modules=False):
     root, destination, receipt = Path(root), Path(destination), Path(receipt)
     plain_windows_ancestors(destination)
     plain_windows_ancestors(receipt)
     if destination.resolve().is_relative_to(root.resolve()) or root.resolve().is_relative_to(destination.resolve()):
         raise ValueError('WORKSPACE_SNAPSHOT_ROOT_OVERLAP')
-    before = entries(root)
+    before, excluded = _inventory(root, exclude_node_modules=exclude_node_modules)
     if receipt.exists():
         previous = json.loads(receipt.read_text(encoding='utf-8'))
         if (previous.get('identity') != identity or previous.get('entries') != before
+                or previous.get('excluded_directories', []) != excluded
                 or entries(destination) != [row for row in before if row['kind'] != 'symlink']):
             raise ValueError('WORKSPACE_SNAPSHOT_RESUME_DRIFT')
         return previous
@@ -161,7 +172,8 @@ def snapshot(root, destination, receipt, identity):
         elif row['kind'] == 'file':
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, output, follow_symlinks=False)
-    if before != entries(root) or entries(destination) != [row for row in before if row['kind'] != 'symlink']:
+    if ((before, excluded) != _inventory(root, exclude_node_modules=exclude_node_modules)
+            or entries(destination) != [row for row in before if row['kind'] != 'symlink']):
         raise ValueError('WORKSPACE_CHANGED_DURING_SNAPSHOT')
     native = []
     for row in before:
@@ -172,6 +184,8 @@ def snapshot(root, destination, receipt, identity):
                            'reparse_tag': getattr(info, 'st_reparse_tag', None)})
     result = {'schema': SCHEMA, 'identity': identity, 'source': str(root), 'snapshot': str(destination),
               'entries': before, 'native_links': native}
+    if exclude_node_modules:
+        result['excluded_directories'] = excluded
     receipt.parent.mkdir(parents=True, exist_ok=True)
     temporary = receipt.with_suffix('.tmp')
     temporary.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True), encoding='utf-8')
@@ -211,7 +225,8 @@ def main():
         result = {'schema': SCHEMA, 'identity': spec['identity'], 'links': install(args.root, spec['links'])}
         Path(args.receipt).write_text(json.dumps(result, ensure_ascii=False, sort_keys=True), encoding='utf-8')
     else:
-        snapshot(args.root, args.destination, args.receipt, spec['identity'])
+        snapshot(args.root, args.destination, args.receipt, spec['identity'],
+                 exclude_node_modules=spec.get('exclude_node_modules', False))
 
 
 if __name__ == '__main__':

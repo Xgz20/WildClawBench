@@ -322,7 +322,11 @@ class CodexAgent(BaseAgent):
 
         parsed = self._extract_usage_from_jsonl(chat_dest)
         if parsed["total_tokens"] == 0 and parsed["input_tokens"] == 0:
-            parsed = self._extract_usage_from_session_dir(sessions_dest)
+            fallback = self._extract_usage_from_session_dir(sessions_dest)
+            if fallback["total_tokens"] or not parsed["request_count"]:
+                parsed = fallback
+        usage["usage_complete"] = bool(parsed["total_tokens"] or parsed["request_count"])
+        usage["request_count_source"] = "inferred"
 
         if parsed["cost_usd"] == 0.0:
             parsed["cost_usd"] = round(self._estimate_cost(parsed), 6)
@@ -1466,12 +1470,8 @@ if __name__ == "__main__":
             totals["request_count"] = advancing or assistant_message_count or 1
 
         if totals["total_tokens"] == 0:
-            totals["total_tokens"] = (
-                totals["input_tokens"]
-                + totals["output_tokens"]
-                + totals["cache_read_tokens"]
-                + totals["cache_write_tokens"]
-            )
+            # Native input_tokens already includes cached tokens.
+            totals["total_tokens"] = totals["input_tokens"] + totals["output_tokens"]
 
         totals["cost_usd"] = round(cost_sum, 6)
         return totals

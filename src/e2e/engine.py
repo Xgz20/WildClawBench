@@ -2,34 +2,72 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+import logging
 from pathlib import Path
 import re
 import os
 import shutil
 import sqlite3
 import threading
+import tempfile
 import time
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from .artifacts import execution_source, seal_execution, verify_backup, verify_execution
-from .backend import DRIVERS, ObservationPaused, SessionStateWriteError
+from .backend import DRIVERS, ObservationPaused, SessionStateWriteError, validate_execution_runtime
 from . import doubao_serial
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
-from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat
+from .batch_sql import StateDatabaseError
+from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat, retry_state_read
 from .trace import resource_metrics, write_trace
+from .prompt_transport import PromptVerificationError
+from .screenshots import screenshots
 from .retention import execution_held, retained, preserve_failure, reap
+from .preprocessing import has_login_step
 
 
 READY_SCHEMA = "wildclawbench.task-execution-handoff/v1"
 HEARTBEAT_INTERVAL_SECONDS = 5
+SCHEDULER_STORE_RETRIES = 3
+
+
+def _transient_store_error(error):
+    return error.transient if isinstance(error, StateDatabaseError) else is_sqlite_busy(error)
+
+
+@contextmanager
+def _execution_heartbeat(root):
+    """Renew while the controller owns workers, including DB waits and pool drain."""
+    with controller_lock(root) as owner, ThreadPoolExecutor(max_workers=1) as pool:
+        finished = threading.Event()
+
+        def renew():
+            while not finished.wait(max(0.01, HEARTBEAT_INTERVAL_SECONDS)):
+                refresh_controller_heartbeat(root, owner)
+
+        worker = pool.submit(renew)
+
+        def check():
+            if worker.done():
+                worker.result()
+
+        try:
+            yield check
+        finally:
+            finished.set()
+            worker.result()
 
 
 def _error_record(error):
     value = {"code": type(error).__name__, "message": str(error)}
+    if isinstance(error, PromptVerificationError):
+        value.update(code=str(error), failure_stage="prompt_verification",
+                     prompt_verification=error.verification, scoring_allowed=False)
     if str(error) == 'EXECUTION_RUNTIME_CONFIGURATION_DRIFT':
         value['fault_scope'] = 'batch'
-    if is_sqlite_busy(error) or isinstance(error, SessionStateWriteError):
+    if is_sqlite_busy(error) or isinstance(error, (SessionStateWriteError, StateDatabaseError)):
         value["fault_domain"] = "execution_store"
     elif isinstance(error, PlatformError):
         value["fault_domain"] = "agentcube"
@@ -41,12 +79,13 @@ def _error_record(error):
     return value
 
 
+@retry_state_read
 def load_batch(root: Path) -> dict:
     manifest = read_json(root / "batch.json")
     if manifest.get("schema") != "wildclawbench.sandbox-batch/v1" or manifest["plan"]["batch_id"] != root.name:
         raise E2EError("BATCH_IDENTITY_INVALID")
     with BatchStore(root).read_transaction() as db:
-        row = db.execute("SELECT value FROM metadata WHERE key='plan_sha256'").fetchone()
+        row = db.one("metadata", "`key`='plan_sha256'", fields="value")
     if row is None or row[0] != digest(manifest):
         raise E2EError("BATCH_MANIFEST_DRIFT")
     return manifest
@@ -54,6 +93,15 @@ def load_batch(root: Path) -> dict:
 
 def _artifact(path: Path, root: Path) -> dict:
     return {"path": path.relative_to(root).as_posix(), "size": path.stat().st_size, "sha256": file_sha256(path)}
+
+
+class UnverifiedACode(E2EError):
+    """The client finished, but this sealed execution cannot enter scoring."""
+
+
+def _require_verified_acode(outcome):
+    if outcome.get("acode_identity_error"):
+        raise UnverifiedACode("ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED")
 
 
 def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dict, task: dict, outcome: dict,
@@ -130,6 +178,7 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
 
 
 def _ready_document(root, item, manifest, unit, task, outcome, binding, receipt):
+    _require_verified_acode(outcome)
     execution = inside(root, item["execution_root"])
     witness = _prompt_plugin_provenance(root, item, execution / "original")
     return {"schema": READY_SCHEMA, "identity": outcome["identity"], "parent_batch_id": root.name,
@@ -166,6 +215,7 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
     receipt = verify_execution(execution)
     original = execution / "original"
     outcome = read_json(original / "metadata/result.json")
+    _require_verified_acode(outcome)
     from .preprocessing import execution_prompt
     base_prompt = (inside(root, task["input_root"]) / "execution/PROMPT.md").read_bytes()
     prompt = execution_prompt(original, base_prompt, item.get("prompt")).decode("utf-8")
@@ -204,6 +254,7 @@ def verify_ready(root: Path, item: dict, manifest: dict, *, verified_source=None
     original, receipt = verified_source if verified_source is not None else execution_source(execution)
     binding = read_json(original / "metadata/native-binding.json")
     outcome = read_json(original / "metadata/result.json")
+    _require_verified_acode(outcome)
     index = read_json(original / "trace/trace-index.json")
     unit = next(unit for unit in manifest["units"] if unit["unit_id"] == item["unit_id"])
     witness = _prompt_plugin_provenance(root, item, original)
@@ -236,8 +287,7 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
         if item.get("rerun_request_id"):
             driver.preflight()
         current = store.get(item["key"])
-        if current.get("runtime") and current["runtime"] != driver.config.public():
-            raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+        validate_execution_runtime(current, driver.config.public())
         failure_file = execution / "original/metadata/failure.json"
         if ((execution / "backups/backup-receipt.json").exists() and failure_file.is_file()
                 and not (execution / "original/metadata/result.json").exists()):
@@ -258,16 +308,20 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
                 cleanup = {"confirmed": False, "error": str(error)}
             store.update(item["key"], current["phase"], resource_held=not cleanup["confirmed"], cleanup=cleanup)
             return
-        if (execution / "execution-ready.json").exists():
-            ready = verify_ready(root, item, manifest)
-            store.publish_ready(item["key"], ready)
-        else:
-            # A completed seal can be resumed into publication without calling run again.
-            if (execution / "backups/backup-receipt.json").exists():
-                _reconcile_sealed(root, store, item, manifest, unit, task)
+        identity_error = None
+        try:
+            if (execution / "execution-ready.json").exists():
+                ready = verify_ready(root, item, manifest)
+                store.publish_ready(item["key"], ready)
             else:
-                outcome = driver.execute()
-                _publish(root, store, store.get(item["key"]), manifest, unit, task, outcome)
+                # A completed seal can be resumed into publication without calling run again.
+                if (execution / "backups/backup-receipt.json").exists():
+                    _reconcile_sealed(root, store, item, manifest, unit, task)
+                else:
+                    outcome = driver.execute()
+                    _publish(root, store, store.get(item["key"]), manifest, unit, task, outcome)
+        except UnverifiedACode as exc:
+            identity_error = {"code": str(exc), "message": "执行结果已封存，未取得本轮 ACode 运行进程证明，禁止评分"}
         row = store.get(item["key"])
         cleanup = row.get("cleanup")
         if row.get("resource_held") and row.get("session_id"):
@@ -275,13 +329,18 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
                 cleanup = driver.client.delete_session(row["session_id"])
             except PlatformError as error:
                 cleanup = {"confirmed": False, "error": str(error)}
-        store.update(item["key"], "COMPLETED", resource_held=bool(row.get("resource_held") and not (cleanup or {}).get("confirmed")),
-                     cleanup=cleanup, error=None, observer_paused=False, finished_at=utc_now())
-    except (ObservationPaused, PlatformError, sqlite3.OperationalError) as error:
+        store.update(item["key"], "NEEDS_ATTENTION" if identity_error else "COMPLETED",
+                     resource_held=bool(row.get("resource_held") and not (cleanup or {}).get("confirmed")),
+                     cleanup=cleanup, error=identity_error, observer_paused=False, finished_at=utc_now())
+    except (ObservationPaused, PlatformError, sqlite3.OperationalError, StateDatabaseError) as error:
         row = store.get(item["key"])
+        if isinstance(error, StateDatabaseError) and (row["attempt_id"] != item["attempt_id"]
+                or row["phase"] in {"COMPLETED", "FAILED", "CANCELLED"}):
+            # A lost COMMIT reply can follow a successful terminal write.
+            return
         created = error.created if isinstance(error, SessionStateWriteError) else {}
         uncertain = (isinstance(error, ObservationPaused) or getattr(error, "uncertain", False)
-                     or (is_sqlite_busy(error) and bool(row.get("creation_intent_at")))
+                     or ((is_sqlite_busy(error) or isinstance(error, StateDatabaseError)) and bool(row.get("creation_intent_at")))
                      or bool(row.get("dispatch_armed_at")) or row.get("report", {}).get("status") == "completed")
         if uncertain:
             phase = "NEEDS_ATTENTION" if row.get("creation_intent_at") else "PENDING"
@@ -294,7 +353,9 @@ def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dic
         row = store.get(item["key"])
         binding_failure = (isinstance(error, E2EError)
                            and str(error).split(":", 1)[0] == "TASK_NATIVE_BINDING_AMBIGUOUS")
-        if row.get("report", {}).get("status") == "completed" and binding_failure:
+        if row.get("report", {}).get("status") == "completed" and (
+            binding_failure or isinstance(error, PromptVerificationError)
+        ):
             # A deterministic parser rejection is not an unknown remote job.
             # The failure path must stop the owned processes, collect and seal
             # diagnostic evidence before retention can free the execution slot.
@@ -341,8 +402,9 @@ def _failure(root, store, item, driver, error, *, final_phase="FAILED"):
     try:
         capture = getattr(type(driver), "capture_failure_scene", None)
         # Native products store the prepared credential in their own profile.
-        # Release custom model sandboxes instead of exposing a retained desktop.
-        retention = 0 if driver.unit.get("custom_model") else load_batch(root)["plan"].get("failure_retention_seconds", 0)
+        # Release desktops whose profiles contain credentials supplied for this run.
+        private_profile = driver.unit.get("custom_model") or has_login_step(getattr(driver, "preprocess_recipe", None))
+        retention = 0 if private_profile else load_batch(root)["plan"].get("failure_retention_seconds", 0)
         if final_phase == "FAILED" and capture and retention:
             driver.capture_failure_scene()
         preservation = driver.salvage()
@@ -353,11 +415,11 @@ def _failure(root, store, item, driver, error, *, final_phase="FAILED"):
             return
         seal_execution(driver.root, {"batch_id": root.name + f"-r{item['run_index']:04d}", "unit_id": item["unit_id"],
                                      "task_id": item["task_id"], "attempt_id": item["attempt_id"]})
-        screenshot = driver.root / "original/evidence/failure-screen.png"
+        screenshot = next(iter(screenshots(driver.root / "original").values()), None)
         # Before dispatch there may be diagnostic files but no run output to retain.
         if final_phase == "FAILED" and preservation.get("complete") and preserve_failure(store, item["key"], driver.config.public(),
                 retention, failure=failure, preservation=preservation,
-                screenshot=screenshot.relative_to(root).as_posix() if screenshot.is_file() else None):
+                screenshot=screenshot.relative_to(root).as_posix() if screenshot else None):
             return
         cleanup = None
         if row.get("session_id"):
@@ -377,6 +439,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
     if rerun_selection is not None and (rerun_case is not None or unit_ids or task_ids):
         raise E2EError("RERUN_SELECTION_SCOPE_CONFLICT")
     from src import dispatch_control
+    from . import rerun_intents
     original_intent=dispatch_control.read(root)
     manifest = load_batch(root)
     store = BatchStore(root)
@@ -395,10 +458,15 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
             return False
         if row.get("interruption_id"):
             return False
+        if (row["phase"] == "NEEDS_ATTENTION" and not row.get("resource_held")
+                and (row.get("error") or {}).get("code") == "ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED"):
+            return False
         return (row['unit_id'] in selected and (not selected_tasks or row['task_id'] in selected_tasks)
                 and (not selected_keys or row['key'] in selected_keys))
     stop = threading.Event()
-    with controller_lock(root) as owner:
+    from .windows_preprocess import PayloadCache
+    with _execution_heartbeat(root) as heartbeat, tempfile.TemporaryDirectory(prefix="wcb-packages-") as directory:
+        store.payload_cache = PayloadCache(directory)
         if recovery is not None:
             if rerun_case is not None or rerun_selection is not None or unit_ids or task_ids:
                 raise E2EError("RECOVERY_MUST_PRESERVE_BATCH_SCOPE")
@@ -412,8 +480,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                 if item["key"] not in (rerun_selection or {}).get("execution_keys", []):
                     continue
                 unit = units[item["unit_id"]]
-                if options.get("concurrency", 1) > unit["max_concurrency"]:
-                    raise E2EError("RERUN_UNIT_CONCURRENCY_LIMIT")
+                rerun_intents.validate_unit_concurrency(unit, options)
                 if "timeout_seconds" in options and config.required_expire_ttl(
                     options["timeout_seconds"], budget(unit), failure_retention_seconds=manifest["plan"].get("failure_retention_seconds", 0)
                 ) > config.expire_ttl:
@@ -433,21 +500,12 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     dispatch_control.request(root,'continue',new_work=True,expected_generation=original_intent['generation'])
                 except ValueError as error:
                     if str(error)!='DISPATCH_CONTROL_GENERATION_CHANGED':raise
-        from . import rerun_intents
         from .preparation import _revision
         revision = _revision(Path(__file__).resolve().parents[2])
-        heartbeat_at = 0
-
-        def heartbeat():
-            nonlocal heartbeat_at
-            now = time.monotonic()
-            if now - heartbeat_at >= HEARTBEAT_INTERVAL_SECONDS:
-                refresh_controller_heartbeat(root, owner)
-                heartbeat_at = now
-
         errors = []
         checked = set()
-        for item in store.rows():
+        initial_rows = store.rows()
+        for item in initial_rows:
             heartbeat()
             if not selected_row(item) or item["phase"] in {"COMPLETED", "FAILED", "CANCELLED"}:
                 continue
@@ -468,24 +526,27 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
         atomic_json(root / "control/preflight.json", {"valid": not errors, "errors": errors, "at": utc_now()})
         if errors:
             raise E2EError("BATCH_PREFLIGHT_FAILED: " + str(root / "control/preflight.json"))
-        capacity = manifest["plan"]["execution_concurrency"]
+        initial_capacity = manifest["plan"]["execution_concurrency"]
+        base_capacity = initial_capacity
         if drain_request:
-            capacity = rerun_intents.concurrency(store, drain_request, capacity)
+            base_capacity = rerun_intents.concurrency(store, drain_request, initial_capacity)
         elif rerun_selection:
-            capacity = rerun_selection.get("run_options", {}).get("concurrency", capacity)
+            base_capacity = rerun_selection.get("run_options", {}).get("concurrency", initial_capacity)
         seen = {}
         futures = {}
         cursor = 0
         interrupted = False
+        store_failures = 0
 
         def publish_progress():
             nonlocal cursor
             try:
                 events = store.export_events()
-            except sqlite3.OperationalError as error:
-                if not is_sqlite_busy(error):
+            except (StateDatabaseError, sqlite3.OperationalError) as error:
+                if not _transient_store_error(error):
                     raise
                 # The next poll can read from the last delivered cursor.
+                logging.getLogger(__name__).warning("Event export deferred for batch %s: %s", root.name, error)
                 return
             if progress:
                 for event in events:
@@ -493,7 +554,8 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         progress(event)
                         cursor = event["sequence"]
 
-        with ThreadPoolExecutor(max_workers=capacity) as pool:
+        # Workers are created lazily. The batch and rerun budgets below govern admission.
+        with ThreadPoolExecutor(max_workers=max(1, len(initial_rows))) as pool:
             while True:
                 try:
                     heartbeat()
@@ -510,9 +572,16 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                     requests = {row["key"]: row.get("rerun_request_id") for row in rows}
                     active_requests = Counter(requests[key] for key, _ in futures.values())
                     held_units = Counter(row["unit_id"] for row in rows if execution_held(row))
+                    held_requests = Counter(requests[row["key"]] for row in rows if execution_held(row))
                     waiting_for_serial = False
                     from src import dispatch_control
                     dispatch = dispatch_control.read(root)
+                    capacity = max(base_capacity, max((
+                        (row.get("run_options") or {}).get("concurrency", 0)
+                        for row in rows if selected_row(row)
+                        and (row["phase"] not in rerun_intents.TERMINAL or execution_held(row))
+                        and (dispatch["desired"] == "running" or rerun_intents.allowed_while_paused(row, dispatch))
+                    ), default=0))
                     for row in rows:
                         key, unit_id = row["key"], row["unit_id"]
                         if (not selected_row(row) or seen.get(key) == row["attempt_id"] or stop.is_set()
@@ -521,13 +590,18 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         resumable = row["phase"] in {"RESERVED", "CREATING", "PREPARING", "RUNNING", "COLLECTING", "SEALING", "NEEDS_ATTENTION"} or execution_held(row)
                         if row["phase"] != "PENDING" and not resumable:
                             continue
-                        limit = (row.get("run_options") or {}).get("concurrency")
-                        if limit and active_requests[row.get("rerun_request_id")] >= limit:
+                        request_id = requests[key]
+                        override = (row.get("run_options") or {}).get("concurrency")
+                        limit = override or initial_capacity
+                        unit_limit = units[unit_id]["max_concurrency"]
+                        if request_id and override and units[unit_id]["harness"] != "doubaowork":
+                            unit_limit = override
+                        if active_requests[request_id] >= limit:
                             continue
-                        if len(futures) >= capacity or active_units[unit_id] >= units[unit_id]["max_concurrency"]:
+                        if len(futures) >= capacity or active_units[unit_id] >= unit_limit:
                             continue
                         if row["phase"] == "PENDING" and (batch_blocked or held >= capacity
-                                or held_units[unit_id] >= units[unit_id]["max_concurrency"]):
+                                or held_units[unit_id] >= unit_limit or held_requests[request_id] >= limit):
                             continue
                         with dispatch_control.gate(root):
                             latest_dispatch = dispatch_control.read(root)
@@ -554,10 +628,11 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                             if was_pending:
                                 held += 1
                                 held_units[unit_id] += 1
+                                held_requests[request_id] += 1
                             future = pool.submit(_worker, root, store, row, manifest, units[unit_id], tasks[row["task_id"]], config, stop, driver_factory)
                             futures[future] = (key, unit_id)
                             active_units[unit_id] += 1
-                            active_requests[row.get("rerun_request_id")] += 1
+                            active_requests[request_id] += 1
                     if not futures:
                         if waiting_for_serial and dispatch_control.read(root)['desired'] == 'running' and not stop.is_set():
                             stop.wait(2)
@@ -565,9 +640,34 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
                         break
                     done, _ = wait(futures, timeout=1, return_when=FIRST_COMPLETED)
                     for future in done:
-                        future.result()
+                        try:
+                            future.result()
+                        except (StateDatabaseError, sqlite3.OperationalError) as error:
+                            if not _transient_store_error(error):
+                                raise
+                            key, _ = futures[future]
+                            current = store.get(key)
+                            if current["attempt_id"] == seen[key] and current["phase"] not in rerun_intents.TERMINAL:
+                                # A lost write may have committed. Fence this attempt
+                                # for original-job inspection, without reissuing it.
+                                store.update(key, "NEEDS_ATTENTION", error=_error_record(error))
                         futures.pop(future)
                     publish_progress()
+                    store_failures = 0
+                except (StateDatabaseError, sqlite3.OperationalError) as error:
+                    if not _transient_store_error(error) or store_failures >= SCHEDULER_STORE_RETRIES:
+                        raise
+                    store_failures += 1
+                    # Retry the poll outside the dispatch gate. Keep seen and
+                    # futures so an already submitted attempt cannot run twice.
+                    logging.getLogger(__name__).warning(
+                        "Execution store busy batch=%s request=%s active=%d retry=%d/%d error=%s",
+                        root.name, drain_request, len(futures), store_failures, SCHEDULER_STORE_RETRIES, error,
+                    )
+                    # A lost connection may outlast a short SQL lock. Keep
+                    # the controller heartbeat and recheck durable ownership.
+                    delay = min(30, 5 * (2 ** store_failures - 1)) if isinstance(error, StateDatabaseError) else store_failures
+                    stop.wait(delay)
                 except KeyboardInterrupt:
                     interrupted = True
                     stop.set()

@@ -9,7 +9,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
+import tempfile
 import time
 import uuid
 import threading
@@ -27,7 +29,8 @@ def describe():
             'capabilities':['common-rule-image-v1','wf50-windows-rules-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
                             'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
                             'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1',
-                            'cli-rule-review-checkpoint-chain-v1']}
+                            'cli-rule-review-checkpoint-chain-v1','cli-per-case-scoring-v1',
+                            'explicit-scoring-release-v1']}
 
 
 def workspace_inventory(root):
@@ -61,7 +64,8 @@ def docker(*args, timeout=300, cleanup=False):
 
 
 def freeze_input(container, output, task, transcript):
-    root = Path(output) / 'scoring-input'
+    output = Path(output)
+    root = output / 'scoring-input'
     root.mkdir()
     docker('cp', container + ':/tmp_workspace/.', root / 'workspace')
     if transcript:
@@ -73,6 +77,12 @@ def freeze_input(container, output, task, transcript):
     from .execution_evidence import freeze_prompt
     prompt_proof = freeze_prompt(output, root, task, rows)
     image = json.loads(docker('inspect', container))[0]['Image']
+    markdown = Path(task['file_path']) if task.get('file_path') else None
+    if not task.get('dataset_selection') and markdown and markdown.is_file() and not markdown.is_symlink():
+        shutil.copyfile(markdown, root / 'task.md')
+    status = output / 'execution_status.json'
+    if status.is_file() and not status.is_symlink():
+        shutil.copyfile(status, root / 'execution_status.json')
     atomic_json(root / 'task.json', task)
     files = input_inventory(root)
     atomic_json(root / 'manifest.json', {
@@ -82,18 +92,146 @@ def freeze_input(container, output, task, transcript):
     })
 
 
+def _codex_final(source, rows):
+    """Reproduce the entire frozen projection and verify its final public message."""
+    from .agents.codex.runner import CodexAgent
+
+    native = source.parent / 'chat.jsonl'
+    error = 'CLI_CODEX_FINAL_UNVERIFIED'
+    if native.is_symlink() or not native.is_file():
+        raise ValueError(error)
+    raw = native.read_bytes()
+    try:
+        events = [json.loads(line) for line in raw.decode('utf-8-sig').split('\n') if line.strip()]
+        if not all(isinstance(e, dict) and isinstance(e.get('payload'), dict) for e in events):
+            raise ValueError(error)
+        header, = [e['payload'] for e in events if e.get('type') == 'session_meta']
+        markers = [e['payload'] for e in events if e.get('type') == 'event_msg'
+                   and e['payload'].get('type') in {'task_started', 'task_complete', 'turn_aborted', 'error'}]
+        start, end = markers
+        turn = start.get('turn_id')
+        answer = end.get('last_agent_message')
+        # Only token accounting may intervene between the response and its receipt.
+        items = [e for e in events[:-1] if e.get('type') != 'token_usage_record'
+                 and not (e.get('type') == 'event_msg' and e['payload'].get('type') == 'token_count')]
+        item = items[-1]['payload']
+        block, = item.get('content', [])
+        if (not header.get('id') or header.get('session_id', header['id']) != header['id']
+                or not turn or start.get('type') != 'task_started'
+                or not any(e['payload'] is start for e in items[:-1])
+                or any(e['payload'].get('turn_id') != turn for e in events if e.get('type') == 'turn_context')
+                or end.get('type') != 'task_complete' or end.get('turn_id') != turn
+                or events[-1]['payload'] is not end or not isinstance(answer, str) or not answer.strip()
+                or items[-1].get('type') != 'response_item' or item.get('type') != 'message'
+                or item.get('role') != 'assistant' or item.get('status') != 'completed'
+                or item.get('phase') not in (None, 'final_answer') or item.get('channel') not in (None, 'final')
+                or block.get('type') != 'output_text' or block.get('text') != answer):
+            raise ValueError(error)
+        converter = object.__new__(CodexAgent)
+        projected = [row for event in events for row in converter._codex_entry_to_openclaw(event)]
+    except (ValueError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError(error) from exc
+    sha = hashlib.sha256(raw).hexdigest()
+    if (projected != rows or file_sha256(native) != sha or rows[-1].get('message') != {
+            'role': 'assistant', 'content': [{'type': 'text', 'text': answer}]}):
+        raise ValueError(error)
+    return {'schema': 'wildclawbench.cli-codex-final-replay/v1', 'native_sha256': sha,
+            'session_id': header['id'], 'turn_id': turn, 'answer_sha256': hashlib.sha256(answer.encode()).hexdigest()}
+
+
+def _opencode_final(source, rows):
+    from .agents.opencode.runner import OpenCodeAgent
+    from .agents.opencode.transcript import bind_final, last_step
+
+    run = source.parent
+    native = run / 'opencode_data/opencode.db'
+    wal = native.with_name('opencode.db-wal')
+    log = run / 'agent.log'
+    if native.parent.is_symlink() or wal.is_symlink():
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    paths = [native, log] + ([wal] if wal.exists() else [])
+    if any(path.is_symlink() or not path.is_file() for path in paths):
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    hashes = {path.name: file_sha256(path) for path in paths}
+    step = last_step(log)
+    if step and step['finish'] == 'length':
+        raise ValueError('CLI_OPENCODE_FINAL_TRUNCATED')
+    # SQLite can checkpoint the WAL on close. Replay only in a private copy.
+    with tempfile.TemporaryDirectory() as temporary:
+        copied = Path(temporary) / native.name
+        for path in paths:
+            if path != log:
+                shutil.copyfile(path, copied.with_name(path.name))
+        qualified = OpenCodeAgent._opencode_db_to_openclaw(copied)
+        try:
+            verified = bind_final(copied, qualified, step)
+        except (ValueError, sqlite3.Error) as exc:
+            raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED') from exc
+    if not verified or any(file_sha256(path) != hashes[path.name] for path in paths):
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    # Legacy exports omitted sessionId on every row. For comparison only,
+    # require the full native projection to match the verified root session.
+    # Never fill partial IDs or collapse a child session into the parent.
+    if not any('sessionId' in row for row in rows):
+        rows = [{**row, 'sessionId': step['session']} for row in rows]
+    if rows != qualified:
+        raise ValueError('CLI_OPENCODE_FINAL_UNVERIFIED')
+    return {
+        'schema': 'wildclawbench.cli-opencode-final-replay/v1',
+        'native_sha256': hashes, 'session_id': step['session'], 'message_id': step['message'],
+        'text_id': step['text']['id'], 'step_finish_id': step['finish_id'], 'finish': step['finish'],
+    }
+
+
 def scoring_transcript(source, output, rows):
     original = source / 'transcript.jsonl'
     status = source.parent / 'execution_status.json'
     native = source.parent / 'claude_code_log/chat.json'
-    if (status.is_symlink() or not status.is_file() or native.parent.is_symlink()
-            or native.is_symlink() or not native.is_file()):
+    if status.is_symlink() or not status.is_file():
         return original
     try:
         execution = read_json(status)
     except (OSError, ValueError):
         return original
-    if not isinstance(execution, dict) or execution.get('harness') != 'claudecode':
+    if not isinstance(execution, dict):
+        return original
+    harness = execution.get('harness')
+    completed = (execution.get('status') == 'finished' and execution.get('exit_code') == 0
+                 and not execution.get('timed_out') and not execution.get('error'))
+    if harness == 'deepseek-harness' and completed:
+        from .agents.base import requires_final_answer
+        from .agents.deepseek_harness.transcript import replay_frozen_transcript
+
+        require_final = requires_final_answer(read_json(source / 'task.json'))
+        last = rows[-1].get('message') or {}
+        needs_final = require_final and not (last.get('end_turn') is True or last.get('channel') == 'final')
+        has_empty_result = any(
+            isinstance(block, dict) and block.get('type') == 'tool_result' and not block.get('content')
+            for event in rows for block in ((event.get('message') or {}).get('content') or [])
+        )
+        if not needs_final and not has_empty_result:
+            return original
+        replay = replay_frozen_transcript(source.parent, rows, require_final=require_final)
+        if replay is None:
+            return original
+        qualified, receipt = replay
+        return _write_replay(original, output, qualified, receipt)
+    if harness in ('codex', 'opencode') and completed:
+        from .agents.base import requires_final_answer
+        if not requires_final_answer(read_json(source / 'task.json')):
+            return original
+        last = rows[-1].get('message') if rows else None
+        if not isinstance(last, dict):
+            raise ValueError(f'CLI_{harness.upper()}_FINAL_UNVERIFIED')
+        if last.get('role') == 'assistant' and last.get('channel') == 'final' and last.get('end_turn') is True:
+            return original
+        if 'channel' in last or 'end_turn' in last:
+            raise ValueError(f'CLI_{harness.upper()}_FINAL_UNVERIFIED')
+        qualified = [*rows[:-1], {**rows[-1], 'message': {**last, 'channel': 'final', 'end_turn': True}}]
+        receipt = _codex_final(source, rows) if harness == 'codex' else _opencode_final(source, qualified)
+        return _write_replay(original, output, qualified, receipt)
+    if (execution.get('harness') != 'claudecode' or native.parent.is_symlink()
+            or native.is_symlink() or not native.is_file()):
         return original
     if execution.get('status') == 'timed_out':
         from .cli_native_terminal import RECEIPT_NAME, prove_terminal
@@ -110,14 +248,29 @@ def scoring_transcript(source, output, rows):
     qualified = replay_frozen_final(native, rows)
     if qualified is None or file_sha256(native) != native_sha:
         return original
-    transcript = output / 'rule-transcript.jsonl'
-    transcript.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified), encoding='utf-8')
-    atomic_json(output / 'rule-transcript-replay.json', {
-        'schema': 'wildclawbench.cli-claudecode-final-replay/v1',
-        'frozen_transcript_sha256': file_sha256(original),
-        'native_sha256': native_sha,
-        'derived_transcript_sha256': file_sha256(transcript),
+    return _write_replay(original, output, qualified, {
+        'schema': 'wildclawbench.cli-claudecode-final-replay/v1', 'native_sha256': native_sha,
     })
+
+
+def _write_replay(original, output, qualified, receipt):
+    transcript = output / 'rule-transcript.jsonl'
+    proof = output / 'rule-transcript-replay.json'
+    data = ''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in qualified).encode('utf-8')
+    expected = {
+        **receipt,
+        'frozen_transcript_sha256': file_sha256(original),
+        'derived_transcript_sha256': hashlib.sha256(data).hexdigest(),
+    }
+    if transcript.is_symlink() or proof.is_symlink():
+        raise ValueError('CLI_SCORING_TRANSCRIPT_REPLAY_DRIFT')
+    if proof.exists():
+        if (read_json(proof) != expected or not transcript.is_file()
+                or file_sha256(transcript) != expected['derived_transcript_sha256']):
+            raise ValueError('CLI_SCORING_TRANSCRIPT_REPLAY_DRIFT')
+        return transcript
+    transcript.write_bytes(data)
+    atomic_json(proof, expected)
     return transcript
 
 
@@ -263,10 +416,11 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
     from .e2e.agentcube import AgentCubeConfig, PlatformError
     from .e2e.backend import AStudioSandboxDriver, GUEST_WORKSPACE, WGUI, powershell
     from .e2e.common import E2EError
-    from .e2e.desktop_scoring import ChatGPTScoringDriver, JobState, ScoringWorkspace, Stop
+    from .e2e.prompt_transport import PromptVerificationError
+    from .e2e.desktop_scoring import AStudioScoringRuntime, ChatGPTScoringDriver, JobState, ScoringWorkspace, Stop
     from .e2e import scoring_workspace
 
-    class CliAStudioDriver(ScoringWorkspace, AStudioSandboxDriver):
+    class CliAStudioDriver(AStudioScoringRuntime, ScoringWorkspace, AStudioSandboxDriver):
         capture_complete_workspace = True
 
         def _upload(self, sid):
@@ -322,6 +476,9 @@ def desktop_judge(work, config, agentcube_config, *, full_evidence=None):
                         and state.data['phase'] == 'CREATING' and not state.data.get('session_id')):
                     state.update(None, 'CREATING', resource_held=False)
                 report = state.data.get('report') or {}
+                if isinstance(exc, PromptVerificationError):
+                    driver.archive_prompt_failure(work)
+                    raise
                 incomplete = str(exc).startswith('CONTROLLER_EXECUTION_INCOMPLETE:')
                 if incomplete and state.data.get('session_id'):
                     diagnostics = {'status': report.get('status'),
@@ -422,6 +579,26 @@ def _rule_review_checkpoints(previous, config, manifest):
     return {} if audit.is_symlink() else read_checkpoints(audit)
 
 
+def _request_materials(source, output, config, task):
+    """Reuse the same verified single-task pack for legacy per-request graders."""
+    from .cli_case_session import _scoring_package
+    from .e2e.artifacts import extract_zip
+    from .utils.task_parser import parse_task_md
+
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        stage = Path(temporary)
+        identity = {'batch_id': 'cli', 'unit_id': 'candidate', 'task_id': task['task_id']}
+        package = _scoring_package(source, task, config, stage, identity)
+        extract_zip(stage / 'scoring.zip', stage / 'contents', strip_root=True)
+        private = stage / 'contents/score/tasks' / task['task_id'] / 'private-scoring'
+        (private / 'gt').mkdir(exist_ok=True)
+        revised = parse_task_md(private / 'task.md')
+        if revised['task_id'] != task['task_id'] or revised['prompt'] != task['prompt']:
+            raise ValueError('SCORING_RELEASE_TASK_MISMATCH')
+        private.rename(output / 'selected-scoring')
+    return revised, package['scoring_revision']
+
+
 def _score(input_root, output, config, agentcube_config=None, *, rule_review_checkpoint=None):
     from .utils.grading import run_grading
     from .utils.judge_shim import parse_json_candidate
@@ -436,8 +613,8 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
     if observed != manifest['files']:
         raise RuntimeError('CLI_SCORING_INPUT_DRIFT')
     task = read_json(source / 'task.json')
+    from .cli_scoring_inputs import read_scoring_transcript
     if (source / 'execution-prompt.json').exists() or (source / 'execution-prompt.md').exists():
-        from .cli_scoring_inputs import read_scoring_transcript
         from .execution_evidence import verify_frozen_prompt
         proof = verify_frozen_prompt(source, task, read_scoring_transcript(source / 'transcript.jsonl'))
         if proof != manifest.get('execution_prompt'):
@@ -447,15 +624,28 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
             raise ValueError('WF50_FROZEN_TASK_INVALID')
         from .workflow_cli_scoring import score as workflow_score
         return workflow_score(source, output, config, agentcube_config, manifest)
+    mode = config.get('judge_session_mode', 'per_request')
+    if mode not in {'per_case', 'per_request'}:
+        raise ValueError('CLI_JUDGE_SESSION_MODE_INVALID')
+    if mode == 'per_case':
+        from .cli_case_session import score_case
+        rows = read_scoring_transcript(source / 'transcript.jsonl')
+        return score_case(source, output, task, manifest, scoring_transcript(source, output, rows),
+                          config, agentcube_config)
     if task.get('managed_scoring') or config.get('judge_instructions'):
+        if config.get('scoring_target'):
+            raise ValueError('SCORING_RELEASE_UNSUPPORTED')
         from .managed_cases.scoring import score as managed_score
         return managed_score(source,output,config,agentcube_config)
+    revision = None
+    workspace = source / 'workspace'
+    if config.get('scoring_target'):
+        task, revision = _request_materials(source, output, config, task)
     previous_attempts = (rule_review_checkpoint,) if isinstance(rule_review_checkpoint, Path) else rule_review_checkpoint or ()
     checkpoints = {}
     for previous in previous_attempts:
         for request_digest, (response, audit_path) in _rule_review_checkpoints(previous, config, manifest).items():
             checkpoints.setdefault(request_digest, (response, audit_path, previous))
-    from .cli_scoring_inputs import read_scoring_transcript
     # A missing directory/file is an evaluator evidence fault, never a valid
     # zero for an apparently empty candidate response.
     rows = read_scoring_transcript(source / 'transcript.jsonl')
@@ -467,7 +657,7 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
     channel.mkdir()
     cli_evidence_pages = config['transport'] in {'docker-cli', 'agentcube-desktop'}
     supplement = supplement_receipt = None
-    if config['transport'] == 'docker-cli' and config.get('use_reviewed_reference_supplements') is True:
+    if not revision and config['transport'] == 'docker-cli' and config.get('use_reviewed_reference_supplements') is True:
         from . import cli_reference_supplements
         supplement = cli_reference_supplements.resolve(source, task)
     if cli_evidence_pages:
@@ -507,7 +697,13 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
             if rule_python not in {managed_python, 'python3'}:
                 raise RuntimeError('CLI_SCORING_RULE_RUNTIME_UNAVAILABLE')
         docker('exec', name, 'mkdir', '-p', '/tmp_workspace')
-        docker('cp', str(source / 'workspace') + '/.', name + ':/tmp_workspace')
+        if revision:
+            # Keep the original workspace read-only. Never overlay new GT on old files.
+            workspace = output / 'grading-workspace'
+            shutil.copytree(source / 'workspace', workspace, symlinks=True,
+                            ignore=lambda path, names: ['gt'] if Path(path) == source / 'workspace' else [])
+            copy_workspace(output / 'selected-scoring/gt', workspace / 'gt')
+        docker('cp', str(workspace) + '/.', name + ':/tmp_workspace')
         docker('cp', transcript, name + ':/tmp/cli-transcript.jsonl')
         docker('exec', name, 'python', '-c',
                "from pathlib import Path;import hashlib;p=Path('/tmp/cli-transcript.jsonl');"
@@ -561,7 +757,7 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
                             continue
                         work = output / 'judge-calls' / request_file.stem
                         work.mkdir(parents=True)
-                        copy_workspace(source / 'workspace', work / 'candidate')
+                        copy_workspace(workspace, work / 'candidate')
                         atomic_json(work / 'judge-request.json', request)
                         (work / 'PROMPT.md').write_text(judge_prompt(request, runtime_copy=config['transport'] == 'docker-cli'), encoding='utf-8')
                         archive = channel / 'full-evidence'
@@ -592,6 +788,8 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
             raise ValueError('RULE_EVALUATOR_UNSUPPORTED: '+str(result['error']))
         if config['transport'] != 'api':
             scoring['judge_call_count'] = len(handled) - reused_reviews
+        if config.get('judge_session_mode') == 'per_request':
+            scoring['judge_session_mode'] = 'per_request'
         if reused_reviews:
             scoring['rule_review_reused_count'] = reused_reviews
         if transcript.parent == output:
@@ -601,6 +799,8 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
             scoring['full_evidence_index'] = {
                 'path': str(evidence_index.relative_to(output)), 'sha256': file_sha256(evidence_index),
             }
+        if revision:
+            scoring['scoring_revision'] = revision
         if supplement_receipt is not None:
             scoring['reference_supplement'] = supplement_receipt
         correction = output/'rule-source-correction.json'
@@ -612,6 +812,8 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
                     'scores': result, 'scoring': scoring, 'config': config, 'source_manifest_sha256': digest(manifest)})
         return result
     finally:
+        if revision and workspace == output / 'grading-workspace':
+            shutil.rmtree(workspace, ignore_errors=True)
         try:
             docker('rm', '-f', name, timeout=30, cleanup=True)
             atomic_json(grade_owner, {**read_json(grade_owner), 'released':True})

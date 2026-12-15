@@ -60,10 +60,15 @@ class AgentCubeConfig:
     create_timeout_seconds: int = 900
 
     @classmethod
-    def load(cls, path: Path | None = None, *, template: str | None = None):
+    def load(cls, path: Path | None = None, *, template: str | None = None, for_execution: bool = False):
         values = {key.lower(): value for key, value in (read_json(path) if path else {}).items()}
         # Existing deployments may still carry the retired admission field.
         values.pop("preprocessing_profiles", None)
+        if for_execution:
+            values.pop("astudio_runtime", None)
+        elif "astudio_runtime" in values:
+            from .windows_runtime import scoring_runtime_options
+            values["astudio_runtime"] = scoring_runtime_options(values["astudio_runtime"])
         unknown = set(values) - set(cls.__dataclass_fields__)
         if unknown:
             raise E2EError("AGENTCUBE_CONFIG_UNKNOWN_KEYS: " + ",".join(sorted(unknown)))
@@ -179,10 +184,16 @@ class AgentCubeClient:
         try:
             response = self.http.request(method, url, headers=headers, timeout=(10, timeout), **kwargs)
         except requests.RequestException as error:
-            if method == "POST" and url == self.manager and isinstance(error, requests.Timeout):
-                raise PlatformError("AGENTCUBE_CREATE_REQUEST_TIMEOUT", uncertain=True) from error
-            raise PlatformError(str(redact(str(error), self.config.auth_token)),
-                                uncertain=method in {"POST", "DELETE"}) from error
+            if isinstance(error, requests.Timeout):
+                code = (
+                    "AGENTCUBE_CREATE_REQUEST_TIMEOUT"
+                    if method == "POST" and url == self.manager else "AGENTCUBE_REQUEST_TIMEOUT"
+                )
+            elif isinstance(error, requests.ConnectionError):
+                code = "AGENTCUBE_CONNECTION_FAILED"
+            else:
+                code = "AGENTCUBE_REQUEST_FAILED"
+            raise PlatformError(code, uncertain=method in {"POST", "DELETE"}) from error
         return response
 
     def _json(self, response, action: str) -> dict:
@@ -207,10 +218,13 @@ class AgentCubeClient:
             raise PlatformError(f"{action}_DATA_INVALID", uncertain=True)
         return data
 
-    def create_session(self) -> str:
-        response = self._request("POST", self.manager, timeout=self.config.create_timeout_seconds, json={
+    def create_session(self, *, session_id: str | None = None) -> str:
+        payload = {
             "name": self.config.template, "namespace": self.config.namespace,
-            "activeTTL": self.config.active_ttl, "expireTTL": self.config.expire_ttl})
+            "activeTTL": self.config.active_ttl, "expireTTL": self.config.expire_ttl}
+        if session_id is not None:
+            payload["sessionId"] = identifier(session_id, "session_id")
+        response = self._request("POST", self.manager, timeout=self.config.create_timeout_seconds, json=payload)
         data = self._json(response, "CREATE_SESSION")
         if not isinstance(data.get("sessionId"), str) or not data["sessionId"]:
             raise PlatformError("CREATE_SESSION_ID_MISSING", uncertain=True)
@@ -332,8 +346,8 @@ class AgentCubeClient:
             raise WindowsCommandError(result, self.config.auth_token)
         return result
 
-    def windows_download(self, sid: str, path: str) -> bytes:
-        response = self._request("POST", self.windows + "/file", sid=sid, data={"file_path": path}, timeout=120)
+    def windows_download(self, sid: str, path: str, *, timeout=120) -> bytes:
+        response = self._request("POST", self.windows + "/file", sid=sid, data={"file_path": path}, timeout=timeout)
         if response.status_code == 404:
             raise FileNotFoundError(path)
         if response.status_code != 200:

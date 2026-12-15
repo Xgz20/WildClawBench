@@ -23,6 +23,7 @@ except ImportError:
 REPO_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(REPO_ROOT))
 
+from src.utils import cli_report_resources as resources  # noqa: E402
 from src.utils.tool_metrics import parse_report_tool_metrics  # noqa: E402
 from src.utils.anomalies import classify_report_outcome, scan_run_dir  # noqa: E402
 from src.utils.run_selection import select_effective_run_dirs  # noqa: E402
@@ -47,6 +48,8 @@ OVERVIEW_FIELDS = {
     "总tokens": ("total_tokens", 0),
     "总请求数": ("request_count", 0),
     "总耗时(s)": ("elapsed_time", 0.11),
+    "总任务耗时(s)": ("task_duration_seconds", 0.001),
+    "流程耗时(s)": ("elapsed_time", 0.001),
     "总成本(USD)": ("cost_usd", 0.00011),
     "平均首 Token 响应时间": ("average_time_to_first_token_ms", 0.11),
     "首 Token 响应时间 P50": ("time_to_first_token_p50_ms", 0.11),
@@ -55,7 +58,7 @@ OVERVIEW_FIELDS = {
     "首 Token 响应有效样本数": ("time_to_first_token_valid_samples", 0),
     "工具调用数": ("tool_calls", 0),
 }
-REQUIRED_OVERVIEW_FIELDS = tuple(column for column in OVERVIEW_FIELDS if column != "工具调用数")
+REQUIRED_OVERVIEW_FIELDS = tuple(column for column in OVERVIEW_FIELDS if column not in {"工具调用数", "总任务耗时(s)", "流程耗时(s)"})
 CAP7_ORDER = ["code_generation", "tool_use", "data_processing", "retrieval_verification",
               "reasoning_planning", "content_generation", "verification_delivery"]
 CAP7_ZH = {
@@ -255,7 +258,11 @@ def scan_raw_units(
                 continue
             for task_dir in sorted(path for path in suite_dir.iterdir() if path.is_dir()):
                 all_run_dirs = sorted(path for path in task_dir.iterdir() if path.is_dir())
-                run_dirs = select_effective_run_dirs(all_run_dirs, scan_run_dir)
+                platform = all_run_dirs and all('retry_attempts' in (load_json(rd / "score.json").get("_platform_source") or {}) for rd in all_run_dirs)
+                run_dirs = all_run_dirs if platform else select_effective_run_dirs(all_run_dirs, scan_run_dir)
+                observed = [resources.read_round(rd, canonical_harness, load_json(rd / "score.json").get("_platform_source") or {},
+                            load_json(rd / "usage.json"), load_json(rd / "execution_status.json"), parse_report_tool_metrics)[0]
+                            for rd in run_dirs]
                 scores = []
                 time_to_first_token_values: list[float] = []
                 for run_dir in run_dirs:
@@ -308,6 +315,8 @@ def scan_raw_units(
                     "outcome": outcome,
                     "elapsed": status.get("elapsed_time"),
                     "usage": usage,
+                    "resource_rounds": observed,
+                    "resource_coverage": resources.summarize(observed),
                     "tool_calls": metrics.get("total", 0),
                     "assistant_turns": count_assistant_turns(transcript),
                     "time_to_first_token_values": time_to_first_token_values,
@@ -357,6 +366,7 @@ def scan_raw_units(
             "timeouts": timeouts,
             "evaluation_anomalies": evaluation_anomalies,
             "finish_rate": finished / task_count * 100 if task_count else 0.0,
+            "resource_coverage": resources.summarize([r for task in tasks.values() for r in task["resource_rounds"]]),
             "total_tokens": usage_total("total_tokens"),
             "request_count": usage_total("request_count"),
             "elapsed_time": usage_total("elapsed_time"),
@@ -391,6 +401,8 @@ def as_number(value) -> float | None:
 
 
 def mismatch(actual, expected, tolerance: float) -> bool:
+    if isinstance(expected, str):
+        return actual != expected
     number = as_number(actual)
     return number is None or abs(number - float(expected)) > tolerance
 
@@ -455,7 +467,9 @@ def audit_overview(wb, units: dict[str, dict], findings: list[dict], identities,
                    recomputed_costs: dict[str, dict] | None = None) -> None:
     ws = wb["总览"]
     headers = [cell.value for cell in ws[1]]
-    for required in ("模型", "Harness", *REQUIRED_OVERVIEW_FIELDS):
+    native_columns = "总任务耗时(s)" in headers
+    times = ("总任务耗时(s)", "流程耗时(s)") if native_columns else ("总耗时(s)",)
+    for required in ("模型", "Harness", *times, *(c for c in REQUIRED_OVERVIEW_FIELDS if c != "总耗时(s)")):
         if required not in headers:
             findings.append(finding("OVERVIEW_COLUMN_MISSING", "error", f"总览缺少列：{required}", sheet="总览"))
     reported = {}
@@ -477,7 +491,9 @@ def audit_overview(wb, units: dict[str, dict], findings: list[dict], identities,
                 continue
             if column == "总成本(USD)" and recomputed_costs is not None:
                 continue
-            expected = raw[key]
+            field = "call_count" if key == "tool_calls" else key
+            expected = (resources.display(raw["resource_coverage"], field)
+                        if native_columns and field in resources.FIELDS else raw[key])
             differs = (
                 row.get(column) not in (None, "-")
                 if expected is None
@@ -876,7 +892,8 @@ def audit_detail_sheets(wb, units: dict[str, dict], findings: list[dict], identi
             continue
         ws = wb[title]
         headers = [cell.value for cell in ws[1]]
-        for column in ("用例ID", "总得分", "状态", "总tokens", "请求数", "耗时(s)",
+        time_column = "任务耗时(s)" if "任务耗时(s)" in headers else "耗时(s)"
+        for column in ("用例ID", "总得分", "状态", "总tokens", "请求数", time_column,
                        "结果分析", "根因分析", "工具调用数"):
             if column not in headers:
                 findings.append(finding("DETAIL_COLUMN_MISSING", "error", f"详情缺少列：{column}",
@@ -906,6 +923,10 @@ def audit_detail_sheets(wb, units: dict[str, dict], findings: list[dict], identi
                 "请求数": raw["usage"].get("request_count", 0) or 0,
                 "工具调用数": raw["tool_calls"],
             }
+            if time_column == "任务耗时(s)":
+                expected_values = {name: resources.display(raw["resource_coverage"], key) for name, key in (
+                    ("总tokens", "total_tokens"), ("请求数", "request_count"),
+                    ("工具调用数", "call_count"), (time_column, "task_duration_seconds"))}
             for column, expected in expected_values.items():
                 if column in headers and mismatch(row.get(column), expected, 0):
                     findings.append(finding("DETAIL_USAGE_MISMATCH", "error", f"详情{column}与原始结果不一致",

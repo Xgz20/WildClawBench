@@ -19,9 +19,12 @@ PROMPT_STEP_CAPABILITY = "preprocess-prompt-plugin-step-v1"
 PROMPT_STEP = "prompt_plugin"
 UPLOAD_STEP_CAPABILITY = "preprocess-upload-files-v1"
 UPLOAD_STEP = "upload_files"
+LOGIN_STEP = "astudio_login"
+LOGIN_CAPABILITY = "preprocess-astudio-login-v1"
+LOGIN_LIMIT = 64 << 10
 UPLOAD_ASSET_KINDS = {"file", "upload_zip"}
 PLUGIN_VALIDATION = "installed-plugin-v1"
-KINDS = {"skill", "plugin", "acode", "powershell", PROMPT_STEP, UPLOAD_STEP}
+KINDS = {"skill", "plugin", "acode", "powershell", PROMPT_STEP, UPLOAD_STEP, LOGIN_STEP}
 PROMPT_DIRECTIVE_KEYS = {"default", "overrides"}
 EXE = "acode-windows-x64.exe"
 MANIFEST = "acode-runtime-manifest.json"
@@ -61,6 +64,11 @@ def upload_directory(base, value):
     return path.rstrip("\\")
 
 
+def mac_metadata(path):
+    parts = path.casefold().split("/")
+    return "__macosx" in parts or parts[-1] == ".ds_store" or parts[-1].startswith("._")
+
+
 def archive_files(archive, expanded_mib):
     members = archive.infolist()
     if len(members) > 2000 or sum(row.file_size for row in members) > expanded_mib * 1024 * 1024:
@@ -79,7 +87,7 @@ def archive_files(archive, expanded_mib):
         if key in entries or mode not in {0, stat.S_IFDIR if row.is_dir() else stat.S_IFREG} or row.flag_bits & 1:
             raise E2EError("PREPROCESS_ARCHIVE_UNSAFE_MEMBER")
         entries[key] = row.is_dir()
-        if not row.is_dir():
+        if not row.is_dir() and not mac_metadata(row.filename):
             files[row.filename] = row
     for key in entries:
         if any(entries.get(key[:index]) is False for index in range(1, len(key))):
@@ -240,7 +248,7 @@ def normalize_recipe(raw, harness):
             continue
         base = {"kind", "asset", "timeout"}
         fields = {"skill": {"target", "source"}, "plugin": {"target", "marketplace"},
-                  "acode": set(), "powershell": {"attachments"},
+                  "acode": set(), LOGIN_STEP: set(), "powershell": {"attachments"},
                   UPLOAD_STEP: {"destination_base", "target_directory"}}[kind]
         if set(item) != base | fields or type(item["timeout"]) is not int or not 10 <= item["timeout"] <= 600:
             raise E2EError("PREPROCESS_ACTION_FIELDS_INVALID")
@@ -252,6 +260,8 @@ def normalize_recipe(raw, harness):
             if not isinstance(ref_kind, str) or ref_kind not in UPLOAD_ASSET_KINDS:
                 raise E2EError("PREPROCESS_ASSET_REFERENCE_INVALID")
         step = {**item, "asset": asset_ref(item["asset"], ref_kind)}
+        if kind == LOGIN_STEP and (step["asset"]["size"] > LOGIN_LIMIT or step["asset"]["name"] != "session_file.json"):
+            raise E2EError("PREPROCESS_ASSET_REFERENCE_INVALID")
         if kind == UPLOAD_STEP:
             step["target_directory"] = upload_directory(step["destination_base"], step["target_directory"])
         if kind in {"skill", "plugin"}:
@@ -275,7 +285,7 @@ def normalize_recipe(raw, harness):
         steps.append(step)
     if sum(step["timeout"] + 30 for step in steps if step["kind"] != PROMPT_STEP) > 1200:
         raise E2EError("PREPROCESS_TOTAL_TIMEOUT_TOO_LARGE")
-    steps = [step for step in steps if step["kind"] != PROMPT_STEP] + [step for step in steps if step["kind"] == PROMPT_STEP]
+    steps.sort(key=lambda step: {LOGIN_STEP: 1, PROMPT_STEP: 2}.get(step["kind"], 0))
     return {**raw, "steps": steps}
 
 
@@ -314,6 +324,10 @@ def prompt_directives(unit, task_id):
 
 def has_prompt_step(recipe):
     return any(step["kind"] == PROMPT_STEP for step in (recipe or {}).get("steps", []))
+
+
+def has_login_step(recipe):
+    return isinstance(recipe, dict) and any(step["kind"] == LOGIN_STEP for step in recipe["steps"])
 
 
 def recipe_mentions(recipe):
@@ -491,7 +505,7 @@ def selection(units, tasks):
 
 def freeze_assets(units, source, destination):
     assets = {asset["sha256"]: asset for unit in units for recipe in recipes(unit)
-              for step in recipe["steps"] if step["kind"] != PROMPT_STEP
+              for step in recipe["steps"] if step["kind"] not in {LOGIN_STEP, PROMPT_STEP}
               for asset in (step["asset"], *step.get("attachments", []))}
     if assets and source is None:
         raise E2EError("PREPROCESS_ASSET_DIRECTORY_REQUIRED")

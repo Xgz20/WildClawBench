@@ -4,7 +4,10 @@ from __future__ import annotations
 import base64
 import json
 
+from requests import Timeout
+
 from src.wildclawbench_workspace import PROFILE, WINDOWS_ALIAS, WINDOWS_ROOT
+from .agentcube import PlatformError
 from .common import E2EError, atomic_json
 
 
@@ -37,7 +40,23 @@ $proof=@{profile='wildclawbench.workspace-paths/v1';platform='windows';workspace
 
 
 def prepare(driver, sid, powershell):
-    result = driver.client.windows_execute(sid, powershell(preparation_script()), timeout=60)
+    command = powershell(preparation_script())
+    try:
+        result = driver.client.windows_execute(sid, command, timeout=60)
+    except PlatformError as error:
+        # The VM can report healthy before its Windows command channel is ready.
+        # The alias check is idempotent and each write probe uses a fresh nonce.
+        timed_out = error.platform_code == "20008" or isinstance(error.__cause__, Timeout)
+        if not driver.uses_scoring_runtime or not timed_out:
+            raise
+        driver.stop.wait(2)
+        driver.checkpoint()
+        try:
+            result = driver.client.windows_execute(sid, command, timeout=min(60, driver.stop.remaining()))
+        except PlatformError as retry_error:
+            if isinstance(retry_error.__cause__, Timeout):
+                raise E2EError("WINDOWS_WORKSPACE_PROBE_TIMEOUT") from retry_error
+            raise
     try:
         proof = json.loads(base64.b64decode(result["output"].strip(), validate=True))
         valid = (proof["profile"] == PROFILE and proof["platform"] == "windows"

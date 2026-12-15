@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 from dataclasses import replace
@@ -13,6 +14,7 @@ from pathlib import Path
 import re
 import shlex
 import sqlite3
+from threading import Event
 import time
 import uuid
 import zipfile
@@ -21,9 +23,12 @@ from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .scenarios import workflow_warmup
+from .batch_sql import StateDatabaseError
 from .session_receipts import read_created_session, write_created_session
 from .trace import astudio_title_rollout, normalize_rollout, windows_equal
-from . import custom_models, execution_templates, preprocessing, windows_preprocess
+from .prompt_transport import PromptVerificationError
+from .windows_runtime import scoring_runtime_options
+from . import acode_witness, custom_models, execution_templates, preprocessing, windows_preprocess
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
 
@@ -55,6 +60,20 @@ def _check_native_binding(staging, stage, changed, bound, failures):
     # Keep the existing outer code, but preserve the parser cause in public
     # errors instead of making one rejected rollout look like multiple matches.
     raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: " + ", ".join(reasons))
+
+
+def _verify_astudio_turn(diagnostics: Path, session: dict) -> None:
+    """Check the guest's observed turn against the independently replayed raw log."""
+    if not diagnostics.is_file():
+        return
+    data = read_json(diagnostics)
+    if data.get("code") == 0 and isinstance(data.get("data"), dict):
+        data = data["data"]
+    native = data.get("native_trajectory")
+    if not isinstance(native, dict) or native.get("binding") != "native-turn-v1":
+        return  # Older controllers did not report a native turn binding.
+    if any(not native.get(key) or native[key] != session.get(key) for key in ("session_id", "turn_id")):
+        raise E2EError("TASK_NATIVE_BINDING_AMBIGUOUS: CONTROLLER_TURN_MISMATCH")
 
 
 def astudio_model_from_catalog(catalog, model):
@@ -248,8 +267,16 @@ def validate_collect(root: Path, *, allow_symlinks=False) -> dict:
     return manifest
 
 
+def validate_execution_runtime(row, runtime):
+    frozen = row.get("runtime")
+    if frozen and {key: value for key, value in frozen.items() if key != "astudio_runtime"} != runtime:
+        raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+
+
 class AStudioSandboxDriver:
     product = "astudio"
+    uses_scoring_runtime = False
+    accept_background_title_rollouts = True
     native_root = NATIVE_ROOT
     native_pattern = "rollout-*.jsonl"
     def __init__(self, *, batch_root: Path, store, item: dict, task: dict, unit: dict,
@@ -261,8 +288,9 @@ class AStudioSandboxDriver:
             config,
             template=unit["template"],
             namespace=unit.get("template_binding", {}).get("namespace", config.namespace),
-            astudio_runtime=config.astudio_runtime if self.product == "astudio" else None,
+            astudio_runtime=scoring_runtime_options(config.astudio_runtime) if self.uses_scoring_runtime else None,
         )
+        self.client_factory = client_factory
         self.client = client_factory(self.config)
         self.stop = stop_event
         self.root = inside(batch_root, item["execution_root"])
@@ -277,10 +305,8 @@ class AStudioSandboxDriver:
             raise ObservationPaused("EXECUTION_OBSERVER_STOPPED")
 
     def preflight(self):
-        if self.unit.get("custom_model"):
-            if self.config.astudio_runtime and self.config.astudio_runtime.get("version") != "3.7.1":
-                raise E2EError("CUSTOM_MODEL_ASTUDIO_RUNTIME_UNSUPPORTED")
-        elif self.unit["model"].casefold().startswith(("custom/","third-party/")) or "://" in self.unit["model"]:
+        if not self.unit.get("custom_model") and (
+                self.unit["model"].casefold().startswith(("custom/", "third-party/")) or "://" in self.unit["model"]):
             raise E2EError("CUSTOM_TESTED_MODELS_NOT_SUPPORTED")
         self.failure_retention_seconds = read_json(self.batch / "batch.json")["plan"].get("failure_retention_seconds", 0) if getattr(self, "batch", None) and (self.batch / "batch.json").is_file() else 0
         if self.config.required_expire_ttl(self.unit["timeout_override"], failure_retention_seconds=self.failure_retention_seconds) > self.config.expire_ttl:
@@ -332,7 +358,10 @@ class AStudioSandboxDriver:
             jobs[name] = job
             self._phase(row["phase"], jobs=jobs)
             if name == "task-run":
-                self._phase("RUNNING", dispatch_armed_at=utc_now())
+                armed = self._phase("RUNNING", dispatch_armed_at=utc_now())
+                if acode_witness.arm(self, armed, powershell, timeout):
+                    job["acode_observer_started"] = True
+                self.checkpoint()
             self.client.submit_job(row["session_id"], job_id, command)
             job["submission"] = "confirmed"
             self._phase("RUNNING" if name == "task-run" else row["phase"], jobs=jobs)
@@ -342,13 +371,44 @@ class AStudioSandboxDriver:
             elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(began)).total_seconds()
             remaining = max(0, timeout - max(0, elapsed))
         heartbeat = self.checkpoint
+        if (name == "task-run" and getattr(self, "failure_retention_seconds", 0)
+                and self.unit["harness"] == "astronstudio" and not self.uses_scoring_runtime
+                and not self.unit.get("custom_model") and not preprocessing.has_login_step(self.preprocess_recipe)
+                and not row.get("dispatch_armed_at")):
+            # WGUI may close the UI before it reports a startup failure. Leave
+            # one early frame inside the VM, retrieved only for retained failures.
+            capture_after = time.monotonic() + 12
+
+            def heartbeat():
+                nonlocal capture_after
+                self.checkpoint()
+                if capture_after and time.monotonic() >= capture_after:
+                    capture_after = None
+                    try:
+                        self._startup_frame = self._capture_frame(row, "startup", timeout=10)
+                    except (PlatformError, ValueError, KeyError, OSError):
+                        pass
+
         if name == "task-run" and any(
                 step["kind"] == "acode" and step["status"] == "passed"
                 for step in row.get("preprocess_receipt", {}).get("steps", [])):
-            def heartbeat():
-                self.checkpoint()
-                windows_preprocess.bind_running_acode(self, row["session_id"], powershell, required=False)
-        result = self.client.await_job(row["session_id"], job, control_timeout=remaining, heartbeat=heartbeat)
+            # Process observation must not wait for the remote job polling
+            # backoff, or block reading the terminal job receipt.
+            done = Event()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                observer = pool.submit(self._observe_acode, row["session_id"], done)
+                try:
+                    result = self.client.await_job(row["session_id"], job, control_timeout=remaining, heartbeat=heartbeat)
+                finally:
+                    done.set()
+                try:
+                    observer.result()
+                except StateDatabaseError:
+                    # The required collection check reads the attempt-bound witness
+                    # again. A probe write failure must not discard a terminal job.
+                    pass
+        else:
+            result = self.client.await_job(row["session_id"], job, control_timeout=remaining, heartbeat=heartbeat)
         if name == custom_models.PREPARE_JOB:
             result = custom_models.public_job_result(result)
         job["result"] = result
@@ -357,10 +417,31 @@ class AStudioSandboxDriver:
             atomic_json(self.staging / "metadata" / (name + "-failure.json"), result)
         return result
 
+    def _observe_acode(self, sid, done):
+        client = self.client_factory(self.config)
+        try:
+            began = time.monotonic()
+            next_live_probe = began + 20
+            while not done.is_set():
+                self.checkpoint()
+                now = time.monotonic()
+                receipt_only = now < next_live_probe
+                if windows_preprocess.bind_running_acode(self, sid, powershell, required=False, client=client,
+                                                         receipt_only=receipt_only):
+                    return
+                if not receipt_only:
+                    next_live_probe = time.monotonic() + 30
+                done.wait(2 if time.monotonic() - began < 120 else 15)
+        finally:
+            client.close()
+            acode_witness.flush_diagnostics(self)
+
     def _checked_job(self, name, command, timeout=300):
         result = self._job(name, command, timeout=timeout)
         if result["exit_code"] != 0:
-            raise E2EError(f"CONTROLLER_{name.upper().replace('-', '_')}_FAILED: {result['stderr'][-1500:]}")
+            error = E2EError(f"CONTROLLER_{name.upper().replace('-', '_')}_FAILED: {result['stderr'][-1500:]}")
+            error.exit_code = result["exit_code"]
+            raise error
         return result
 
     def _health(self, sid):
@@ -373,7 +454,7 @@ class AStudioSandboxDriver:
                 health = json.loads(output)
                 if health.get("status") == "healthy" and health.get("protocol_version") == "wgui.v2":
                     atomic_json(self.staging / "metadata/health.json", health)
-                    return
+                    return health
                 last = health
             except (PlatformError, ValueError) as error:
                 last = str(error)
@@ -612,10 +693,20 @@ try {
         native_dir.mkdir(parents=True, exist_ok=True)
         bound = []
         failures = []
+        default_accept_titles = "1" if self.accept_background_title_rollouts else "0"
         accept_background_titles = (
-            self.product == "astudio" and os.environ.get("WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS") == "1"
+            self.product == "astudio"
+            and os.environ.get("WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS", default_accept_titles) == "1"
         )
+        title_skill = None
+        if accept_background_titles and self.uses_scoring_runtime:
+            lock = getattr(self, "task", {}).get("skill_lock") or {}
+            if (lock.get("harness") == "astudio" and lock.get("task_id") and lock.get("attempt")
+                    and lock["task_id"] == identity.get("task_id")
+                    and lock.get("attempt") == identity.get("attempt_id")):
+                title_skill = lock.get("name")
         background_titles = []
+        rejected_prompts = []
         filenames = set()
         for path in changed:
             if not path.casefold().startswith(self.native_root.casefold() + "\\"):
@@ -638,15 +729,29 @@ try {
                                             desktop=self.product == "chatgpt-desktop")
                 bound.append((local, binding))
             except E2EError as error:
-                if accept_background_titles and str(error) == "NATIVE_PROMPT_MISMATCH":
-                    background = astudio_title_rollout(data, GUEST_WORKSPACE)
+                if accept_background_titles and str(error) in {
+                    "NATIVE_PROMPT_MISMATCH", "NATIVE_PROMPT_UNVERIFIED", "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
+                }:
+                    background = astudio_title_rollout(
+                        data, GUEST_WORKSPACE, interrupted_only=str(error) == "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
+                        scoring_prompt=prompt, scoring_skill=title_skill,
+                    )
                     if background:
                         background_titles.append({
                             **background, "file": name, "size": len(data), "sha256": after[path]["Sha256"],
                         })
                         continue
-                atomic_json(self.staging / "metadata" / (stage + "-" + name + ".binding-error.json"), {"error": str(error)})
+                diagnostic = {"error": str(error)}
+                if isinstance(error, PromptVerificationError):
+                    diagnostic["prompt_verification"] = error.verification
+                    rejected_prompts.append((name, error))
+                atomic_json(self.staging / "metadata" / (stage + "-" + name + ".binding-error.json"), diagnostic)
                 failures.append({"file": name, "error": str(error)})
+        if rejected_prompts and not bound and len(failures) == 1:
+            name, rejection = rejected_prompts[0]
+            atomic_json(self.staging / "metadata/prompt-verification.json",
+                        {**rejection.verification, "file": name, "stage": stage})
+            raise rejection
         _check_native_binding(self.staging, stage, changed, bound, failures)
         local, binding = bound[0]
         if (self.product == "astudio" and str(identity.get("task_id", "")).startswith("wf50_")
@@ -669,14 +774,30 @@ try {
                            for row in background_titles)):
                 raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")
             binding["background_title_rollouts"] = background_titles
+        if self.product == "astudio" and binding.get("prompt_transport"):
+            atomic_json(self.staging / "metadata/prompt-verification.json",
+                        {**binding["prompt_transport"], "file": local.name, "stage": stage})
         return local, binding
 
     def _prepare_runtime(self, sid):
-        from .windows_runtime import prepare_runtime
-        prepare_runtime(self,sid,WGUI,powershell)
+        pass
 
     def _task_run_command(self) -> str:
         return WGUI + " task run --request /run/wgui/run-request.json --output /logs/artifacts/run"
+
+    def _run_profile(self, sid, row):
+        # A resumed observation must reproduce the exact original command hash.
+        # Older receipts predate profiles and always used the unflagged command.
+        if row.get("dispatch_armed_at"):
+            profile = row.get("wgui_profile", "harbor")
+            if profile not in ("native", "harbor"):
+                raise E2EError("CONTROLLER_RUN_PROFILE_INVALID")
+            return profile
+        health = self._health(sid)
+        capabilities = health.get("capabilities") if isinstance(health, dict) else None
+        if isinstance(capabilities, list) and "task-run-native-v1" in capabilities:
+            return "native"
+        return "harbor"
 
     def _ensure_session(self, row, runtime):
         if row.get("session_id"):
@@ -688,8 +809,10 @@ try {
         if created is None:
             if row["phase"] not in {"PENDING", "RESERVED"}:
                 raise PlatformError("SESSION_CREATION_UNRESOLVED", uncertain=True)
-            row = self._phase("CREATING", resource_held=True, runtime=runtime, creation_intent_at=utc_now())
-            created = {"session_id": self.client.create_session(), "created_at": utc_now()}
+            requested = str(uuid.uuid4())
+            row = self._phase("CREATING", resource_held=True, runtime=runtime, creation_intent_at=utc_now(),
+                              creation_session_id=requested)
+            created = {"session_id": self.client.create_session(session_id=requested), "created_at": utc_now()}
             try:
                 write_created_session(self.root, row, created)
             except FileExistsError as error:
@@ -699,7 +822,7 @@ try {
                 pass
         try:
             self._phase("PREPARING", **created)
-        except (sqlite3.Error, OSError) as error:
+        except (sqlite3.Error, OSError, StateDatabaseError) as error:
             raise SessionStateWriteError(created) from error
         return created["session_id"]
 
@@ -710,11 +833,21 @@ try {
         if self.unit.get("custom_model") and not row.get("dispatch_armed_at"):
             custom_models.credential(self.unit["custom_model"])
         runtime = self.config.public()
-        if row.get("runtime") and row["runtime"] != runtime:
-            raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+        if self.uses_scoring_runtime:
+            frozen = dict(row.get("runtime") or {})
+            if "astudio_runtime" in frozen:
+                frozen["astudio_runtime"] = scoring_runtime_options(frozen["astudio_runtime"])
+            if frozen and frozen != runtime:
+                raise E2EError("EXECUTION_RUNTIME_CONFIGURATION_DRIFT")
+        else:
+            validate_execution_runtime(row, runtime)
+        if "version" in (row.get("runtime_prepare") or {}) and not row.get("dispatch_armed_at"):
+            # The previous bootstrap may already have changed the installed client.
+            raise E2EError("ASTUDIO_TEMPLATE_RUNTIME_REQUIRES_RERUN")
         sid = self._ensure_session(row, runtime)
-        if not self.store.get(self.key).get("dispatch_armed_at"):
-            self._health(sid)
+        current = self.store.get(self.key)
+        profile = self._run_profile(sid, current)
+        if not current.get("dispatch_armed_at"):
             from . import workspace_environment
             workspace_environment.prepare(self, sid, powershell)
             self._prepare_runtime(sid)
@@ -732,12 +865,15 @@ try {
             before = self._inventory_native(sid)
             atomic_json(self.staging / "metadata/native-before.json", before)
             _, prompt_metadata = self._prompt_input()
-            self._phase("PREPARING", native_before=before,
+            self._phase("PREPARING", native_before=before, wgui_profile=profile,
                         **({"prompt": prompt_metadata} if prompt_metadata["changed"] else {}))
         prompt_bytes, _ = self._prompt_input()
         self._phase("RUNNING")
-        result = self._job("task-run", self._task_run_command(),
-                           timeout=self.unit["timeout_override"] + 1800)
+        # Never retry without the flag after a failed or uncertain submission.
+        command = self._task_run_command()
+        if profile == "native":
+            command += " --profile native"
+        result = self._job("task-run", command, timeout=self.unit["timeout_override"] + 1800)
         atomic_json(self.staging / "metadata/task-run-process.json", result)
         report_bytes = self.client.download(sid, "/logs/artifacts/run/report.json")
         (self.staging / "metadata/report.json").write_bytes(report_bytes)
@@ -759,8 +895,16 @@ try {
         prompt = prompt_bytes.decode("utf-8")
         before = self.store.get(self.key).get("native_before", {})
         before_close, before_binding = self._bound_native(sid, before, report, identity, prompt, "before-cleanup")
-        if self.preprocess_recipe:
-            windows_preprocess.bind_running_acode(self, sid, powershell)
+        identity_error = None
+        try:
+            witness = windows_preprocess.bind_running_acode(self, sid, powershell)
+            if not witness and any(step["kind"] == "acode" for step in (self.preprocess_recipe or {}).get("steps", [])):
+                raise E2EError("ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED")
+        except E2EError as exc:
+            if str(exc) != "ASTUDIO_LIVE_ACODE_IDENTITY_UNVERIFIED":
+                raise
+            # Still collect and seal the original result. It cannot be scored.
+            identity_error = str(exc)
         cleanup = self._cleanup_processes(sid)
         windows_workspace.prepare_collection(self, sid, powershell)
         self._checked_job("task-collect", WGUI + " task collect --request /run/wgui/collect-request.json --output /logs/artifacts/collect", timeout=600)
@@ -768,6 +912,8 @@ try {
         validate_collect(collected, allow_symlinks=True)
         windows_workspace.restore_collection(self, collected)
         native_path, binding = self._bound_native(sid, before, report, identity, prompt, "after-cleanup")
+        if self.product == "astudio":
+            _verify_astudio_turn(collected / "evidence/diagnostics.json", binding["session"])
         if (before_binding["session"] != binding["session"]
                 or not native_path.read_bytes().startswith(before_close.read_bytes())):
             raise E2EError("NATIVE_CHANGED_DURING_CLEANUP")
@@ -782,19 +928,17 @@ try {
                     or not (native_path.parent / name).read_bytes().startswith((before_close.parent / name).read_bytes())):
                 raise E2EError("WORKBUDDY_CHILD_CHANGED_DURING_CLEANUP")
         atomic_json(self.staging / "metadata/native-binding.json", {key: value for key, value in binding.items() if key != "events"})
-        atomic_json(self.staging / "metadata/controller-runtime.json", {"config": runtime, "guest_workspace": GUEST_WORKSPACE,
+        atomic_json(self.staging / "metadata/controller-runtime.json", {"config": runtime, "wgui_profile": profile,
+                                                                      "guest_workspace": GUEST_WORKSPACE,
                                                                       "session_id": sid, "process_cleanup": cleanup})
         if binding["missing"]:
             raise E2EError("NATIVE_TRACE_INCOMPLETE: " + ",".join(binding["missing"]))
         return {"identity": identity, "report": report, "binding": binding, "native_path": str(native_path.relative_to(self.staging)),
+                **({"acode_identity_error": identity_error} if identity_error else {}),
                 "workspace": "collect/workspace", "cleanup": cleanup}
 
-    def capture_failure_scene(self):
-        """Best-effort desktop snapshot before quiescing the owned client tree."""
-        row = self.store.get(self.key)
-        if not row.get("session_id"):
-            return
-        remote = r"C:\Windows\Temp\wcb-failure-" + identifier(row["attempt_id"], "attempt_id") + ".png"
+    def _capture_frame(self, row, stage, timeout):
+        remote = rf"C:\Windows\Temp\wcb-{stage}-" + identifier(row["attempt_id"], "attempt_id") + ".png"
         script = r"""$ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -805,17 +949,33 @@ try{$g.CopyFromScreen($r.Location,[Drawing.Point]::Empty,$r.Size);$b.Save('__PAT
 finally{$g.Dispose();$b.Dispose()}
 @{sha256=(Get-FileHash -LiteralPath '__PATH__' -Algorithm SHA256).Hash.ToLower();width=$r.Width;height=$r.Height}|ConvertTo-Json -Compress
 """.replace("__PATH__", remote)
-        try:
-            proof = json.loads(self.client.windows_execute(row["session_id"], powershell(script), timeout=30)["output"].strip().lstrip("\ufeff"))
-            data = self.client.windows_download(row["session_id"], remote)
-            if not data.startswith(b"\x89PNG\r\n\x1a\n") or hashlib.sha256(data).hexdigest() != proof["sha256"]:
-                raise E2EError("FAILURE_SCREENSHOT_TRANSFER_MISMATCH")
-            target = self.staging / "evidence/failure-screen.png"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            atomic_json(self.staging / "metadata/failure-screen.json", {**proof, "captured_at": utc_now(), "purpose": "debug-scene"})
-        except Exception as error:
-            atomic_json(self.staging / "metadata/failure-screen.json", {"status": "unavailable", "error": str(redact(str(error), self.config.auth_token))[:1000]})
+        proof = json.loads(self.client.windows_execute(row["session_id"], powershell(script), timeout=timeout)["output"].strip().lstrip("\ufeff"))
+        return remote, {**proof, "captured_at": utc_now(), "purpose": "debug-scene"}
+
+    def capture_failure_scene(self):
+        """Best-effort desktop snapshots of the original owned session."""
+        row = self.store.get(self.key)
+        if not row.get("session_id"):
+            return
+        for stage in ("failure", "startup"):
+            metadata = self.staging / f"metadata/{stage}-screen.json"
+            try:
+                if stage == "startup":
+                    frame = getattr(self, "_startup_frame", None)
+                    if frame is None:
+                        continue
+                else:
+                    frame = self._capture_frame(row, stage, timeout=30)
+                remote, proof = frame
+                data = self.client.windows_download(row["session_id"], remote)
+                if not data.startswith(b"\x89PNG\r\n\x1a\n") or hashlib.sha256(data).hexdigest() != proof["sha256"]:
+                    raise E2EError("FAILURE_SCREENSHOT_TRANSFER_MISMATCH")
+                target = self.staging / f"evidence/{stage}-screen.png"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                atomic_json(metadata, proof)
+            except Exception as error:
+                atomic_json(metadata, {"status": "unavailable", "error": str(redact(str(error), self.config.auth_token))[:1000]})
 
     def salvage(self, *, include_workspace=True):
         row = self.store.get(self.key)
@@ -865,7 +1025,7 @@ finally{$g.Dispose();$b.Dispose()}
             collect_name = "failure-quiesced-collect" if quiesced else "collect"
             job_name = "failure-quiesced-task-collect" if quiesced else "failure-task-collect"
             from . import windows_workspace
-            windows_workspace.prepare_collection(self, sid, powershell)
+            windows_workspace.prepare_collection(self, sid, powershell, job_name=job_name)
             self._checked_job(job_name, WGUI + " task collect --request /run/wgui/collect-request.json --output /logs/artifacts/" + collect_name, timeout=600)
             results["collect_command"] = True
         except Exception as error:

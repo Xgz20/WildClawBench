@@ -7,11 +7,12 @@ import shutil
 import stat
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 import zipfile
 
 from src.e2e import workspace_links as links
+from src.e2e import windows_workspace
 from src.e2e.artifacts import inventory, seal_execution, restore_execution, remove_temporary_tree, _members, extract_zip
 from src.e2e.common import E2EError, read_json
 from src.e2e.preparation import general_workspace_links
@@ -146,7 +147,6 @@ class WorkspaceLinkTests(unittest.TestCase):
             restore_collection(SimpleNamespace(staging=root / 'staging'), collect)
 
     def test_scoring_observes_empty_guest_directories_even_without_input_links(self):
-        from src.e2e import windows_workspace
         with temporary() as root:
             guest = root / 'guest'
             (guest / 'temporary/search').mkdir(parents=True)
@@ -160,12 +160,85 @@ class WorkspaceLinkTests(unittest.TestCase):
             receipt = links.snapshot(guest, root / 'portable', snapshot, {'attempt_id': 'test'})
             with patch.object(windows_workspace, 'specs', return_value=[]), \
                     patch.object(windows_workspace, '_run', return_value=(receipt, 'guest-snapshot')) as capture:
-                from unittest.mock import Mock
                 driver.client = Mock()
                 windows_workspace.prepare_collection(driver, 'owned-session', lambda script: script)
             self.assertEqual(capture.call_args.args[2], 'snapshot')
             windows_workspace.restore_collection(driver, collected)
             self.assertEqual(links.entries(collected / 'workspace'), receipt['entries'])
+
+    def test_text_snapshot_prunes_dependency_directories_before_hashing(self):
+        with temporary() as root:
+            source = root / 'guest'
+            for name in ('node_modules', 'web/node_modules', 'other/NODE_MODULES'):
+                dependency = source / name / 'pkg'
+                dependency.mkdir(parents=True)
+                (dependency / 'index.js').write_text('dependency')
+                # An excluded dependency tree must not even be visited for link validation.
+                (dependency / 'link').symlink_to(root / 'outside')
+            for name in ('package.json', 'web/package-lock.json', 'web/dist/index.html',
+                         'results/node_modules', 'node_modules-old/keep.txt', '.cache/data'):
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+            (source / 'link').symlink_to('web/dist/index.html')
+            args = source, root / 'snapshot', root / 'receipt.bin', {'attempt_id': 'test'}
+            receipt = links.snapshot(*args, exclude_node_modules=True)
+            self.assertEqual(receipt['excluded_directories'], ['node_modules', 'other/NODE_MODULES', 'web/node_modules'])
+            self.assertFalse(any('node_modules/' in row['path'].casefold() for row in receipt['entries']))
+            self.assertEqual(receipt['native_links'][0]['path'], 'link')
+            files = {path.relative_to(args[1]).as_posix() for path in args[1].rglob('*') if path.is_file()}
+            self.assertEqual(files, {'package.json', 'web/package-lock.json', 'web/dist/index.html',
+                                     'results/node_modules', 'node_modules-old/keep.txt', '.cache/data'})
+            dep = source / 'web/node_modules/pkg/index.js'
+            self.assertEqual(dep.read_text(), 'dependency')
+            dep.write_text('reinstalled')
+            self.assertEqual(links.snapshot(*args, exclude_node_modules=True), receipt)
+            (source / 'web/dist/index.html').write_text('changed')
+            with self.assertRaisesRegex(ValueError, 'WORKSPACE_SNAPSHOT_RESUME_DRIFT'):
+                links.snapshot(*args, exclude_node_modules=True)
+
+    def test_text_collection_selects_the_filtered_guest_root_for_normal_and_failure_jobs(self):
+        with temporary() as root:
+            driver = SimpleNamespace(staging=root / 'staging', client=Mock(), key='test', store=Mock(),
+                                     task={'modality': 'pure-text', 'scene': 'general'})
+            driver.store.get.return_value = {'jobs': {}}
+            driver.client.windows_execute.return_value = {'output': 'yes'}
+            with patch.object(windows_workspace, 'specs', return_value=[]), \
+                    patch.object(windows_workspace, '_run', return_value=({}, 'guest-snapshot')) as capture:
+                for job in ('task-collect', 'failure-quiesced-task-collect', 'failure-task-collect'):
+                    with self.subTest(job=job):
+                        windows_workspace.prepare_collection(driver, 'sid', str, job_name=job)
+                        capture.assert_called_once_with(driver, 'sid', 'snapshot', str, exclude_node_modules=True)
+                        request = read_json(driver.staging / 'metadata/collect-request.json')
+                        self.assertEqual(request, {'schema_version': 2, 'workspace': {'guest': 'guest-snapshot'}})
+                        self.assertEqual(json.loads(driver.client.upload.call_args.args[2]), request)
+                        capture.reset_mock()
+                        driver.store.get.return_value['jobs'][job] = {'submission': 'intent'}
+                        windows_workspace.prepare_collection(driver, 'sid', str, job_name=job)
+                        capture.assert_not_called()
+
+    def test_unfiltered_snapshot_and_direct_collection_are_preserved(self):
+        with temporary() as root:
+            source = root / 'guest'
+            (source / 'node_modules').mkdir(parents=True)
+            (source / 'node_modules/data').write_text('original')
+            receipt = links.snapshot(source, root / 'snapshot', root / 'receipt.bin', {'attempt_id': 'test'})
+            self.assertEqual(receipt['entries'], links.entries(source))
+            driver = SimpleNamespace(staging=root / 'staging', client=Mock(), key='test', store=Mock(),
+                                     task={'modality': 'multimodal'})
+            driver.store.get.return_value = {'jobs': {}}
+            with patch.object(windows_workspace, 'specs', return_value=[]), patch.object(windows_workspace, '_run') as capture:
+                windows_workspace.prepare_collection(driver, 'sid', str)
+                driver.client.windows_execute.assert_not_called()
+                driver.task['modality'] = 'pure-text'
+                driver.client.windows_execute.return_value = {'output': 'no'}
+                windows_workspace.prepare_collection(driver, 'sid', str)
+                driver.client.windows_execute.assert_called_once()
+                driver.client.windows_execute.return_value = {'output': ''}
+                with self.assertRaisesRegex(E2EError, 'WORKSPACE_DEPENDENCY_PROBE_FAILED'):
+                    windows_workspace.prepare_collection(driver, 'sid', str)
+                capture.assert_not_called()
+                driver.client.upload.assert_not_called()
 
     def test_changed_deleted_and_replaced_links_are_not_recreated_from_input(self):
         for action in ['changed', 'deleted', 'regular-file', 'sentinel-changed']:

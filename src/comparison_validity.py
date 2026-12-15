@@ -7,11 +7,15 @@ import json
 SCHEMA = 'wildclawbench.comparison-conditions/v1'
 RUNTIME_FIELDS = ('harness','model','reasoning_effort','transport','cli_version','image_id',
                   'score_skill_version','score_skill_inventory_sha256','reader_revision',
-                  'concurrency','timeout_seconds','rule_image_id','endpoint_sha256')
+                  'concurrency','timeout_seconds','rule_image_id','endpoint_sha256','judge_session_mode')
 
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+
+
+def session_label(profile):
+    return {'per_case': '按用例组织会话', 'per_request': '按裁判请求组织会话'}.get(profile.get('judge_session_mode'), '未记录')
 
 
 def runtime_identity(profile):

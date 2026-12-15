@@ -33,6 +33,37 @@ def sources(tid):
     return a,b,_strip_codeblock(a['Automated Checks']),_strip_codeblock(b['Automated Checks'])
 
 class Round7SourceRepairTests(unittest.TestCase):
+    def test_warranty_context_is_read_only_for_explicit_prose_in_explanation_sheet(self):
+        from tests.general_e2e.test_local_scoring_runtime import RUNTIME
+
+        task = '02_Office_task_010_warranty_recovery_allocation'
+        original = sources(task)[2]
+        contract = {'task_id': task, 'automated_checks': original}
+        runtime = {'shared_rule_source_repair': RUNTIME.shared_source_repairs.marker(contract)}
+        manifest = {'identity': {'task_id': task}, 'digests': {'contract_sha256': 'a' * 64},
+                    'runtime': runtime}
+        legacy, previous = RUNTIME._effective_rule_source(manifest, original)
+        runtime.update(RUNTIME.shared_source_repairs.table_binding(contract))
+        fixed, receipt = RUNTIME._effective_rule_source(manifest, original)
+        self.assertEqual(receipt['prior_correction'], previous)
+        self.assertNotIn('def context_value(', legacy)
+        scope = {}
+        exec(compile(fixed, '<warranty-reading>', 'exec'), scope)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'test.xlsx'
+            book = openpyxl.Workbook()
+            book.active.title = '核算说明'
+            prose = '= 分摊成本 × 比例；政策以故障日为准。'
+            book.active['B7'] = prose
+            book.create_sheet('明细')['B7'] = prose
+            book.save(p)
+            cells = scope['Cells'](p)
+            self.assertEqual(cells.context_value('核算说明', 'B7'), prose[1:].strip())
+            with self.assertRaises(scope['EvaluationError']):
+                cells.context_value('明细', 'B7')
+            with self.assertRaises(scope['EvaluationError']):
+                cells.cell('核算说明', 'B7')
+
     def historical_profiles(self):
         # This suite compares the eight materialized v4 repairs. Later runtime-
         # only profiles use their own frozen sources and behavior regressions.

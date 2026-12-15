@@ -16,13 +16,13 @@ import uuid
 from .e2e.common import E2EError, digest, file_sha256, read_json, atomic_json
 from .e2e import general_reports as general
 from .e2e.round_reports import aggregate_case
+from .e2e import execution_resources
 from .e2e.store import controller_lock
 from .utils.task_parser import parse_task_md
 from .utils.eval_provenance import _path_tree_sha256
 from .e2e.artifacts import inventory
 from . import report_layouts, report_observations, report_web, report_retries
-from . import comparison_validity
-from . import workflow_report
+from . import comparison_validity, report_versions, scoring_revision, workflow_report
 
 SPEC = 'wildclawbench.unified-report-spec/v1'
 SNAPSHOT = 'wildclawbench.unified-report-snapshot/v1'
@@ -38,7 +38,10 @@ def describe():
             'retry_policy': report_retries.POLICY, 'retry_policy_sha256': file_sha256(Path(report_retries.__file__)),
             'preflight_schema':PREFLIGHT,
             'adapter_sha256': file_sha256(Path(__file__)), 'report_skill_sha256': file_sha256(script),
+            'report_versions_sha256': file_sha256(Path(report_versions.__file__)),
+            'scoring_revision_sha256': file_sha256(Path(scoring_revision.__file__)),
             'renderer_sha256': file_sha256(Path(general.__file__)),
+            'execution_resources_sha256':file_sha256(Path(execution_resources.__file__)),
             'round_aggregation_sha256': file_sha256(Path(__file__).parent / 'e2e/round_reports.py'),
             'task_parser_sha256': file_sha256(Path(__file__).parent / 'utils/task_parser.py'),
             'presentation_schema':report_layouts.SCHEMA,
@@ -258,10 +261,97 @@ def _conditions(source,item,receipt,files):
     return result
 
 
+def _apply_scoring_revision(row, source, score_ref, standard):
+    """Use the actual verified judge input, never the job's requested version."""
+    roots = source['roots']
+    folder = checked(score_ref, roots).parent
+    attempt_path = folder / 'attempt-manifest.json'
+    if attempt_path.is_symlink():
+        raise ValueError('REPORT_SOURCE_SYMLINK')
+    if not attempt_path.is_file():
+        return
+    manifest_ref = {'path': str(attempt_path), 'sha256': file_sha256(attempt_path)}
+    manifest = document(manifest_ref, roots)
+    revision = manifest.get('source', {}).get('scoring_revision')
+    if revision is None:
+        return
+    ident = standard['identity']
+    execution = standard['execution']
+    audit_path = folder / 'score-audit.json'
+    if audit_path.is_symlink() or not audit_path.is_file():
+        raise ValueError('REPORT_SCORING_REVISION_INVALID')
+    audit_ref = {'path': str(audit_path), 'sha256': file_sha256(audit_path)}
+    audit = document(audit_ref, roots)
+    expected = {'task_id': row['task_id'], 'unit_id': ident['unit_id'], 'batch_id': ident['batch_id'],
+                'scoring_attempt_id': ident['attempt_id'], 'execution_attempt_id': execution['attempt_id']}
+    if source['kind'] == 'cli':
+        bound_attempt = ident['batch_id'] + '-' + execution['attempt_id']
+    else:
+        bound_attempt = execution['attempt_id']
+    hashes = revision['scoring_digests']
+    sealed = manifest.get('digests', {})
+    if (standard.get('dataset') != revision['execution_dataset']
+            or manifest.get('dataset') != standard['dataset'] or manifest.get('identity') != expected
+            or row['execution_attempt_id'] != bound_attempt
+            or ident['unit_id'] != row['lineage'].get('unit_id', ident['unit_id'])
+            or not execution.get('record_sha256') or execution['record_sha256'] != sealed.get('execution_record_sha256')
+            or audit.get('identity') != expected or audit.get('status') != 'completed'
+            or audit.get('score_sha256') != score_ref['sha256']
+            or audit.get('source', {}).get('attempt_manifest_sha256') != manifest_ref['sha256']
+            or sealed.get('task_sha256') != hashes['task_sha256']
+            or sealed.get('contract_sha256') != hashes['scoring_contract_sha256']
+            or sealed.get('private_scoring_tree_sha256') != hashes['private_scoring_sha256']):
+        raise ValueError('REPORT_SCORING_REVISION_INVALID')
+    row['lineage']['files'].extend([manifest_ref, audit_ref])
+    _record_revision(row, source, folder / 'private', revision, manifest['private_scoring'])
+
+
+def _record_revision(row, source, private, revision, private_meta):
+    roots = source['roots']
+    refs = []
+    hashes = revision['scoring_digests']
+    original = revision['execution_digests']
+    old = row['task_definition']
+    if (revision.get('task_id') != row['task_id']
+            or revision['execution_dataset']['id'] != source['dataset'].get('release')
+            or not revision['scoring_dataset'].get('id') or not revision['scoring_dataset'].get('digest')
+            or original['task_sha256'] != old['source_task_sha256']
+            or any(original[k] != hashes[k] for k in ('prompt_sha256', 'workspace_exec_sha256', 'execution_contract_sha256'))):
+        raise ValueError('REPORT_SCORING_REVISION_INVALID')
+    for name, key in [('task.md', 'task_sha256'), ('contract.json', 'scoring_contract_sha256')]:
+        refs.append({'path': str(private / name), 'sha256': hashes[key]})
+        checked(refs[-1], roots)
+    entries = private_meta['entries']
+    if digest({'algorithm': 'wildclawbench.dataset-tree-sha256/v1', 'entries': entries}) != hashes['private_scoring_sha256']:
+        raise ValueError('REPORT_SCORING_REVISION_INVALID')
+    for entry in private_meta.get('workspace_entries', entries):
+        if entry.get('type', entry.get('kind')) == 'file':
+            file = private / 'gt' / entry['path']
+            if not file.resolve().is_relative_to((private / 'gt').resolve()):
+                raise ValueError('REPORT_SOURCE_PATH_INVALID')
+            refs.append({'path': str(file), 'sha256': entry['sha256']})
+            checked(refs[-1], roots)
+    target_materials = {**old['materials'], 'ground_truth_sha256': scoring_revision.path_digest(entries)}
+    if not private_meta.get('storage') and _path_tree_sha256(private / 'gt') != target_materials['ground_truth_sha256']:
+        raise ValueError('REPORT_SCORING_REVISION_INVALID')
+    definition = contract(parse_task_md(private / 'task.md', raw=content(refs[0], roots)))
+    if definition['task_id'] != row['task_id'] or definition['prompt'] != old['prompt']:
+        raise ValueError('REPORT_SCORING_REVISION_INVALID')
+    row['lineage'].update(scoring_revision=revision, execution_contract_materials=old['materials'],
+                          execution_contract_sha256=old['contract_sha256'], execution_task_sha256=old['source_task_sha256'])
+    row['lineage']['files'].extend(refs)
+    old.update(field_digests=report_versions.field_digests(definition),
+               source_task_sha256=hashes['task_sha256'], contract_sha256=digest(definition),
+               materials=target_materials, rubric=definition['llm_judge_rubric'], automated_checks=definition['automated_checks'])
+    row['lineage'].update(contract_sha256=old['contract_sha256'], materials=target_materials)
+
+
 def _row(source, item, core):
     from . import confirmed_candidate_failure
 
     roots = source['roots']
+    if 'scoring_revision' in (item.get('lineage') or {}):
+        raise ValueError('REPORT_SCORING_REVISION_INVALID')
     state = item['score_status']
     receipt = document(item['score_file'], roots) if state == 'valid' else {}
     confirmed = receipt.get('schema') == confirmed_candidate_failure.SCHEMA
@@ -287,6 +377,7 @@ def _row(source, item, core):
     for ref in files:
         checked(ref, roots)
     score, judge, native_web = None, None, False
+    standard_ref, standard = None, None
     checkpoint_values = {'values':{},'sources':[]}
     web_metrics={}
     frozen_web_profile = task.get('metric_profile')
@@ -363,8 +454,25 @@ def _row(source, item, core):
                     checkpoint_values['values'].setdefault('llm_judge.'+key,checkpoint_values['values'][key])
             judge = {'protocol':grading.get('protocol'),'template_revision_id':(verified or {}).get('template_revision_id'),'template_sha256':grading.get('template_sha256'),'context_sha256':grading.get('context_sha256'), 'receipt_schema': receipt.get('schema', 'legacy-cli-score'),
                      **{key: receipt.get('config', {}).get(key) for key in ('harness', 'model', 'reasoning_effort')}}
+            if grading.get('protocol') == 'general-e2e-per-case/v1':
+                folder = checked(item['score_file'], roots).parent
+                runtime = receipt['scoring']
+                path = core.resolve_file(folder, runtime['verified_score'], 'case session score')
+                standard_ref = {'path': str(path), 'sha256': runtime['verified_score_sha256']}
+                standard = document(standard_ref, roots)
+                if (standard['identity']['task_id'] != item['task_id'] or standard['result'].get('valid') is not True
+                        or standard['result'].get('total_score') != score):
+                    raise ValueError('REPORT_CLI_CASE_SESSION_SCORE_DRIFT')
+                files.append(standard_ref)
+                checkpoint_values = core.report_views.checkpoints(standard, path, core.resolve_file, core.sha256_file)
+                for ref in checkpoint_values['sources']:
+                    extra = core.resolve_file(path.parent, ref['path'], 'checkpoint source')
+                    reference = {'path': str(extra), 'sha256': ref['sha256']}
+                    checked(reference, roots)
+                    files.append(reference)
             if scene=='web':web_metrics=report_web.measurement(receipt,source['kind'])
         else:
+            standard_ref, standard = item['score_file'], receipt
             if (receipt.get('identity', {}).get('task_id') != item['task_id']
                     or receipt.get('execution', {}).get('attempt_id') != item['execution_attempt_id']
                     or receipt.get('result', {}).get('valid') is not True
@@ -402,7 +510,10 @@ def _row(source, item, core):
             resource[field] = observation(value, item.get('resource_basis',{}).get(field,source['kind'] + ' frozen execution receipt'))
             if resource[field]['complete'] and item.get('resource_status',{}).get(field) in {'observed','inferred'}:
                 resource[field]['status']=item['resource_status'][field]
-    if scene=='web' and state=='valid' and native_web:
+            if resource[field]['complete'] and item.get('resource_status', {}).get(field) == 'partial':
+                resource[field].update(value=None, complete=False, status='partial',
+                                       coverage={'known': 0, 'total': 1, 'unit': 'task_run'})
+    if source['kind']=='e2e' and scene=='web' and state=='valid' and native_web:
         collection=receipt.get('usage',{}).get('collection',{})
         for field,group,_ in core.RESOURCE_FIELDS:
             value=receipt.get({'requests':'usage','timing':'execution'}.get(group,group),{}).get(field)
@@ -418,8 +529,9 @@ def _row(source, item, core):
     else:tools=report_observations.enrich(source,item,core,resource,files,checked,observation)
     if frozen_web_profile == report_web.WEB_3D:
         # Native timing is independent of judge completion and of flow timing.
-        resource['agent_duration_seconds'] = core.metric_observation(None, 'agent_duration_seconds')
-        if native_ref := item.get('native_web_resource_metrics'):
+        if source['kind'] == 'e2e':
+            resource['agent_duration_seconds'] = core.metric_observation(None, 'agent_duration_seconds')
+        if not item.get('native_execution') and (native_ref := item.get('native_web_resource_metrics')):
             native = document(native_ref, roots)
             origin = native.get('identity') or {}
             if origin.get('attempt_id') != item['execution_attempt_id'] or origin.get('task_id') != item['task_id']:
@@ -428,6 +540,16 @@ def _row(source, item, core):
                 resource[field] = core.metric_observation(native, field)
         criteria = task.get('criteria') or definition.get('rubric_criteria') or web_metrics.get('criteria', [])
         web_metrics['applicable_secondary'] = sorted({c['secondary'] for c in criteria if c.get('secondary')})
+    if source['kind'] == 'e2e' and (native := item.get('native_execution')):
+        identity = native['identity']
+        if (identity['task_id'] != item['task_id'] or identity['attempt_id'] != item['execution_attempt_id']
+                or identity['unit_id'] != source['selection']['unit_id']):
+            raise ValueError('REPORT_EXECUTION_RESOURCE_IDENTITY')
+        root = checked(native['seal'], roots).parent
+        for ref in native['files'].values():
+            if not checked(ref, roots).is_relative_to(root):
+                raise ValueError('REPORT_SOURCE_PATH_INVALID')
+        tools = execution_resources.project(core, root, identity, resource, tools)
     row = {'run_id': source['id'] + '::r' + str(item['run_index']) + '::' + item['task_id'],
         'unit_id': source['id'], 'task_id': item['task_id'], 'task_name': meta.get('name') or item['task_id'],
         'scene':scene,'web_metrics':web_metrics,
@@ -446,10 +568,11 @@ def _row(source, item, core):
         'components': receipt.get('components') if state=='valid' else None,
         'evaluation': {'status': 'completed', 'candidate_failure': receipt} if confirmed else receipt.get('evaluation') if state=='valid' else None,
         'total_score': score, 'invalid_reason': item.get('error'),
-        'resource_collection_status': 'partial' if any(value['complete'] for value in resource.values()) else 'unavailable',
+        'resource_collection_status': execution_resources.status(resource),
         'resource': resource, 'checkpoints': checkpoint_values,
         'tool_calls': tools,
         'task_definition': {'task_id': item['task_id'], 'status': 'complete' if definition_available else 'unavailable',
+            'field_digests': report_versions.field_digests(definition),
             'prompt': definition.get('prompt'), 'task_sha256': (task_ref or {}).get('sha256'), 'source_task_sha256': original_task,
             'contract_sha256': digest(definition), 'materials': material_hashes,
             'rubric': definition.get('llm_judge_rubric'), 'automated_checks': definition.get('automated_checks')},
@@ -490,6 +613,17 @@ def _row(source, item, core):
             row['candidate_retry_limit'] = item['candidate_retry_limit']
         row['retry_attempts'] = item['retry_attempts']
         report_retries.validate(row)
+    if standard_ref and scene == 'general':
+        _apply_scoring_revision(row, source, standard_ref, standard)
+    elif scene == 'general' and source['kind'] == 'cli' and state == 'valid' and not confirmed:
+        revision = (receipt.get('scoring') or {}).get('scoring_revision')
+        if revision:
+            from eval_general_e2e.datasets import bundle
+            private = checked(item['score_file'], roots).parent / 'selected-scoring'
+            if private.is_symlink() or (private / 'gt').is_symlink():
+                raise ValueError('REPORT_SOURCE_SYMLINK')
+            tree, _ = bundle._tree_materials(private / 'gt', 'gt')
+            _record_revision(row, source, private, revision, tree)
     return row
 
 
@@ -497,7 +631,7 @@ def prepare(spec):
     if spec.get('schema') != SPEC or not spec.get('units'):
         raise ValueError('REPORT_REQUEST_INVALID')
     core, _ = general.report_module()
-    units, seen, definitions, dataset, expected_tasks = [], set(), {}, None, None
+    units, seen = [], set()
     scenes=set()
     for source in spec['units']:
         if source['id'] in seen or source['kind'] not in {'cli', 'e2e'}:
@@ -506,9 +640,6 @@ def prepare(spec):
         identity = {'id': source['dataset'].get('id'), 'release': source['dataset'].get('release')}
         if not identity['id']:
             raise ValueError('REPORT_DATASET_IDENTITY_MISSING')
-        if dataset is not None and dataset != identity:
-            raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
-        dataset = identity
         rows, keys = [], set()
         for item in source['rows']:
             key = (item['task_id'], item['run_index'])
@@ -518,23 +649,14 @@ def prepare(spec):
             row = _row(source, item, core)
             scenes.add(row['scene'])
             if len(scenes)>1:raise ValueError('REPORT_SCENARIO_MISMATCH')
-            fingerprint = digest({'definition': row['task_definition']['source_task_sha256'],
-                'contract': row['task_definition']['contract_sha256'], 'materials': row['task_definition']['materials']})
-            if row['task_definition']['status'] == 'complete':
-                if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
-                    raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH: ' + row['task_id'])
-                definitions[row['task_id']] = fingerprint
             rows.append(row)
-        tasks = sorted({row['task_id'] for row in rows})
-        if not tasks or (expected_tasks is not None and expected_tasks != tasks):
-            raise ValueError('REPORT_TASK_SCOPE_MISMATCH')
-        expected_tasks = tasks
         units.append({'id': source['id'], 'kind': source['kind'], 'label': source['label'],
+            'unit_display': source.get('unit_display', {}),
             'dataset': source['dataset'], 'harness': source['harness'], 'model': source['model'],
             'scorer': source['scorer'], 'selection': source['selection'], 'rows': rows})
-    dataset = {**dataset, 'digest': digest(definitions), 'identity_mode': 'selected-frozen-contracts-and-materials/v1'}
+    dataset, versions, expected_tasks = report_versions.summarize(units)
     result = {'schema': SNAPSHOT, 'name': spec['name'], 'dataset': dataset, 'units': units,'scene':next(iter(scenes)),
-              'task_ids': expected_tasks, 'reader': describe(), 'aggregation': 'case-valid-rounds/v1'}
+              'task_ids': expected_tasks, 'version_comparison': versions, 'reader': describe(), 'aggregation': 'case-valid-rounds/v1'}
     if not any(row['score_status'] == 'valid' for unit in units for row in unit['rows']):
         raise ValueError('REPORT_NO_VALID_SCORES')
     if scenes=={'web'}:
@@ -554,9 +676,17 @@ def validate_snapshot(snapshot):
         raise ValueError('REPORT_AGGREGATION_INVALID')
     if not value.get('units') or len({unit['id'] for unit in value['units']}) != len(value['units']):
         raise ValueError('REPORT_SOURCE_DUPLICATE')
+    current = value['dataset'].get('identity_mode') == report_versions.MODE
+    if current:
+        dataset, versions, tasks = report_versions.summarize(value['units'])
+        if (dataset != value['dataset'] or versions != value.get('version_comparison')
+                or tasks != value['task_ids']):
+            raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
+    elif value['dataset'].get('identity_mode') != 'selected-frozen-contracts-and-materials/v1':
+        raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
     definitions = {}
     for unit in value['units']:
-        if set(value['task_ids']) != {row['task_id'] for row in unit['rows']}:
+        if not current and set(value['task_ids']) != {row['task_id'] for row in unit['rows']}:
             raise ValueError('REPORT_TASK_SCOPE_MISMATCH')
         seen = set()
         for row in unit['rows']:
@@ -570,7 +700,7 @@ def validate_snapshot(snapshot):
             fingerprint = digest({'definition': definition['source_task_sha256'],
                 'contract': definition['contract_sha256'], 'materials': definition['materials']})
             if definition['status'] == 'complete':
-                if row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
+                if not current and row['task_id'] in definitions and definitions[row['task_id']] != fingerprint:
                     raise ValueError('REPORT_TASK_RUBRIC_OR_MATERIAL_MISMATCH')
                 definitions[row['task_id']] = fingerprint
             else:
@@ -585,7 +715,7 @@ def validate_snapshot(snapshot):
                     raise ValueError('REPORT_SCORE_VALUE_MISMATCH')
             elif row['score_status'] not in {'unscored', 'evaluation_error'} or row['total_score'] is not None:
                 raise ValueError('REPORT_SCORE_STATE_INVALID')
-    if value['dataset']['digest'] != digest(definitions):
+    if not current and value['dataset']['digest'] != digest(definitions):
         raise ValueError('REPORT_DATASET_VERSION_MISMATCH')
     if value.get('comparison') is not None and value['comparison']!=comparison_validity.assess(value['units']):
         raise ValueError('REPORT_COMPARISON_CONDITIONS_DRIFT')
@@ -619,8 +749,9 @@ def build(snapshot):
         configurations.append([label, source['kind'], '大模型 API' if source['scorer'].get('transport') == 'api' else source['scorer'].get('harness'), source['scorer'].get('model'),
             source['scorer'].get('reasoning_effort'),source['scorer'].get('transport'),' / '.join(protocols),
             (source['scorer'].get('judge_template') or {}).get('template_revision_id') or ' / '.join(actual_templates) or '用例/场景冻结模板',
-            ' / '.join(actual_template_hashes) or (source['scorer'].get('judge_template') or {}).get('template_sha256'),source['dataset'].get('release'),source['id']])
+            ' / '.join(actual_template_hashes) or (source['scorer'].get('judge_template') or {}).get('template_sha256'),source['dataset'].get('release'), comparison_validity.session_label(source['scorer']), source['id']])
         units.append({'unit_id': source['id'], 'label': label, 'kind': source['kind'], 'harness': source['harness'],
+            'unit_display': source.get('unit_display', {}),
             'model': model, 'scorer': source['scorer'], 'source': source['selection'], 'score': stats,
             'execution_mode':'automatic','resources':core.resource_summary(cases),'judge_groups':core.judge_groups(cases)})
         tasks.extend(cases);rounds.extend(source['rows'])
@@ -639,7 +770,7 @@ def build(snapshot):
                 lineage.append([source['id'], row['task_id'], row['run_index'], ref['path'], ref['sha256']])
         for field, entry in core.resource_summary(source['rows']).items():
             resources.append([label, entry['label'], entry['total'], entry['known_subtotal'], entry['status'],
-                              entry['coverage']['known'], entry['coverage']['total']])
+                              entry['coverage']['known'], entry['coverage']['total'],entry['status_counts'].get('inferred',0),core.report_views.request_scope(source)])
     views = {
         '总览': _table(['比较对象', '总平均分 / 100', '用例数', '有效用例', '评分异常用例', '未评分用例', '原执行轮次', '模型', '被测推理强度', 'Harness', '执行方式'], overview, {'1': '0.00'},
             ['每题先对有效轮次求均分，再对有效用例等权平均。有效零分保留；异常、未评分不补零。',
@@ -648,16 +779,19 @@ def build(snapshot):
         '分类对比': _table(['比较对象', '均分 / 100', '分类', '涉及用例', '有效用例'], categories, {'1': '0.00'}),
         '难度对比': _table(['比较对象', '均分 / 100', '难度', '涉及用例', '有效用例'], difficulties, {'1': '0.00'}),
         '分轮明细': _table(['比较对象', '用例ID', '轮次', '执行状态', '评分状态', '本轮总分 / 100', '执行版本', '评分版本', '执行尝试', '评分尝试', '异常说明'], details, {'5': '0.00'}),
-        '资源覆盖': _table(['比较对象', '指标', '完整总量', '已知小计', '状态', '完整轮次', '涉及轮次'], resources,
+        '资源覆盖': _table(['比较对象', '指标', '完整总量', '已知小计', '状态', '完整轮次', '涉及轮次', '推算轮次', '资源统计范围'], resources,
             notes=['只使用原执行回执中的显式字段，缺失资源与细分能力不推测、不补零。']),
         '来源索引': _table(['来源ID', '用例ID', '轮次', '原产物路径', 'SHA-256'], lineage),
-        '评分配置': _table(['比较对象', '执行方式', '评分Harness', '配置评分模型', '推理强度', '评分通道', '实际裁判协议','评分模板版本','模板摘要','数据集发行','来源ID'], configurations,
+        '评分配置': _table(['比较对象', '执行方式', '评分Harness', '配置评分模型', '推理强度', '评分通道', '实际裁判协议','评分模板版本','模板摘要','数据集发行','裁判会话组织方式','来源ID'], configurations,
             notes=['此表保留评分配置，不表示纯规则任务也调用了模型；逐轮实际裁判身份保留于 JSON。']),
     }
+    modes = {unit['scorer'].get('judge_session_mode') for unit in units}
+    if {'per_case', 'per_request'} <= modes:
+        views['评分配置']['notes'].append('本次比较包含不同的裁判会话组织方式，分数差异可能受评分流程影响。')
     matrix = []
     by_case = {(row['unit_id'], row['task_id']): row for row in tasks}
     for task_id in frozen['task_ids']:
-        values = [by_case[(unit['unit_id'], task_id)]['total_score'] for unit in units]
+        values = [by_case.get((unit['unit_id'], task_id), {}).get('total_score') for unit in units]
         known = [score for score in values if score is not None]
         matrix.append([task_id, *[score * 100 if score is not None else None for score in values],
                        (max(known) - min(known)) * 100 if len(known) > 1 else None])
@@ -675,6 +809,7 @@ def build(snapshot):
         'lineage': {'snapshot_sha256': snapshot['snapshot_sha256'], 'reader': frozen['reader']},
         'semantics': {'aggregation': 'case-valid-rounds/v1', 'cross_units': '比较对象分别计算成绩，不跨模型/Harness/裁判协议混算全局平均分。',
             'dataset_identity': '所选冻结题面、Rubric 及执行/私有评分素材的内容指纹；原数据集发行身份分别保留在来源快照。'}}
+    data['version_comparison'] = frozen.get('version_comparison')
     data['comparison']=comparison_validity.assess(frozen['units'])
     data['comparison']['rank_sensitivity']=comparison_validity.rank_sensitivity(frozen['units'])
     labels={unit['unit_id']:unit['label'] for unit in units}
@@ -694,6 +829,7 @@ def build(snapshot):
         condition_view['additional_views'] = [dict(
             _table(['来源ID', '模型@Harness', '配置模型', 'Harness 身份', '裁判分组', '模型回读覆盖'],
                    data['presentation']['unit_metadata']), title='单元身份与裁判协议')]
+        condition_view['additional_views'].extend(report_versions.tables(data['version_comparison'], data['presentation']['unit_labels']))
         condition_view['render_blocks']=report_layouts.blocks(condition_view)
         data['presentation']['tables']['比较条件']=condition_view
         data['presentation']['sheet_order'].append('比较条件')
@@ -713,6 +849,7 @@ def build(snapshot):
     condition_view['additional_views'] = [dict(
         _table(['来源ID', '模型@Harness', '配置模型', 'Harness 身份', '裁判分组', '模型回读覆盖'],
                presentation['unit_metadata']), title='单元身份与裁判协议')]
+    condition_view['additional_views'].extend(report_versions.tables(data['version_comparison'], display))
     for name in ('用例对比','分轮明细','评分配置','资源覆盖','来源索引','比较条件'):
         presentation['tables'][name]=views[name]
         presentation['tables'][name]['render_blocks']=report_layouts.blocks(views[name])
@@ -733,6 +870,7 @@ def preflight(snapshot):
     with tempfile.TemporaryDirectory(prefix='wcb-report-preflight-') as temporary:
         general.xlsx(data,Path(temporary)/'report.xlsx')
     return {'schema':PREFLIGHT,'snapshot_sha256':snapshot['snapshot_sha256'],
+            'unit_labels': data['presentation']['unit_labels'],
             'presentation_schema':data['presentation'].get('schema_version'),
             'sheet_order':data['presentation']['sheet_order']}
 

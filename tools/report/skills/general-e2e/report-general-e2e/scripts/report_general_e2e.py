@@ -515,6 +515,15 @@ def metric_observation(metrics: Mapping[str, Any] | None, field: str) -> dict[st
     }
     if metrics is None:
         return unavailable
+    # Only the older AgentCube WorkBuddy binding stored native task time in the flow slot.
+    if field in {"agent_duration_seconds", "duration_seconds"} and metrics.get("collection", {}).get("collector") == "agentcube-workbuddy-native":
+        timing = metrics.get("metrics", {}).get("timing", {})
+        legacy = timing.get("duration_seconds", {})
+        if (legacy.get("basis") == "native bound user record to native terminal; excludes scoring"
+                and legacy.get("status") == "observed" and timing.get("agent_duration_seconds", {}).get("value") is None):
+            if field == "duration_seconds":
+                return unavailable
+            field = "duration_seconds"
     group = RESOURCE_GROUPS[field]
     metric = ((metrics.get("metrics") or {}).get(group) or {}).get(field)
     coverage = ((metrics.get("collection") or {}).get("coverage") or {}).get(field)
@@ -970,6 +979,7 @@ def resource_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "unknown_denominator_cases": unknown_source_denominators,
             },
             "partial_case_count": sum(item["status"] == "partial" for item in observations),
+            "inferred_rounds": sum(item.get("inferred_rounds", int(item["status"] == "inferred")) for item in observations),
             "status_counts": dict(sorted(Counter(item["status"] for item in observations).items())),
         }
     return output
@@ -986,7 +996,7 @@ def timing_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         "batch_wall_clock_seconds": wall_clock,
         "batch_wall_clock_coverage": {"known": len(observed_pairs), "total": len(rows), "unit": "task_run"},
-        "task_duration_sum": resource_summary(rows)["duration_seconds"],
+        "task_duration_sum": resource_summary(rows)["agent_duration_seconds"],
         "note": "批次壁钟按最早任务开始至最晚任务结束计算；任务耗时之和独立展示，二者不可互换。",
     }
 

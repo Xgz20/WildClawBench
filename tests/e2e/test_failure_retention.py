@@ -8,6 +8,7 @@ import pytest
 from src.e2e.common import E2EError, atomic_json, digest
 from src.e2e.engine import _failure, run_batch
 from src.e2e.protocol import snapshot
+from src.e2e.prompt_transport import verify_astudio_prompt
 from src.e2e.retention import preserve_failure, reap
 from src.e2e.store import BatchStore
 from tests.e2e import test_scheduler as fixtures
@@ -20,7 +21,7 @@ def fixture():
     value.manifest["plan"]["failure_retention_seconds"] = 1800
     atomic_json(value.root / "batch.json", value.manifest)
     with BatchStore(value.root).transaction() as db:
-        db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(value.manifest),))
+        db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(value.manifest),))
     yield value
     value.tearDown()
 
@@ -81,7 +82,7 @@ def test_retained_failure_does_not_block_other_execution_slots(fixture):
     fixture.manifest["units"][0]["max_concurrency"] = 2
     atomic_json(fixture.root / "batch.json", fixture.manifest)
     with BatchStore(fixture.root).transaction() as db:
-        db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(fixture.manifest),))
+        db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(fixture.manifest),))
     provider = fixture.provider
     provider.executing = provider.peak = 0
     class Driver(fixtures.FakeDriver):
@@ -116,17 +117,25 @@ def test_completed_native_binding_rejection_seals_before_releasing_its_slot(fixt
     atomic_json(fixture.root / 'batch.json', fixture.manifest)
     store = BatchStore(fixture.root)
     with store.transaction() as db:
-        db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(fixture.manifest),))
+        db.update("metadata", "value=?", "`key`='plan_sha256'", (digest(fixture.manifest),))
     provider = fixture.provider
     provider.executing = provider.peak_after_retention = 0
+    overlap = threading.Event()
 
     class Driver(fixtures.FakeDriver):
         def execute(self):
             with provider.lock:
                 provider.executing += 1
-                if self.store.retentions():
+                retained = bool(self.store.retentions())
+                if retained:
                     provider.peak_after_retention = max(provider.peak_after_retention, provider.executing)
+                    if provider.executing == 2:
+                        overlap.set()
             try:
+                if retained:
+                    # Explicit rendezvous: connecting to MySQL can take longer
+                    # than the fixture's entire simulated 25 ms client run.
+                    assert overlap.wait(timeout=10)
                 if self.item['task_id'] == 't0':
                     self.store.update(self.item['key'], 'COLLECTING', session_id='completed-session',
                         report={'status': 'completed'}, runtime=self.config.public(),
@@ -167,6 +176,44 @@ def test_completed_native_binding_rejection_seals_before_releasing_its_slot(fixt
         with pytest.raises(E2EError, match='RERUN_REQUIRES_RECONCILED'):
             store.rerun_case('unit', 't0', 'unsafe-rerun')
         store.rerun_case('unit', 't1', 'rerun-other-case')
+
+
+def test_changed_prompt_seals_evidence_without_publishing_a_scorable_execution(fixture):
+    sent = []
+
+    class Driver(fixtures.FakeDriver):
+        def execute(self):
+            if self.item['task_id'] != 't0':
+                return super().execute()
+            sent.append(self.item['key'])
+            self.store.update(self.item['key'], 'COLLECTING', session_id='changed-session',
+                              report={'status': 'completed'}, runtime=self.config.public(),
+                              dispatch_armed_at='2026-11-25T00:00:00+00:00')
+            verify_astudio_prompt('chmod Tmp', 'chmod /tmp')
+
+        def salvage(self):
+            evidence = self.staging / 'failure-quiesced-collect/evidence'
+            evidence.mkdir(parents=True)
+            (evidence / 'final.txt').write_text('done')
+            return {'complete': True}
+
+    run_batch(fixture.root, fixture.config, driver_factory=lambda **kw: Driver(**kw, provider=fixture.provider))
+    row = BatchStore(fixture.root).rows()[0]
+    assert sent == [row['key']]
+    assert row['phase'] == 'FAILED' and row['sandbox_retention']['evidence_sealed']
+    assert row['error']['failure_stage'] == 'prompt_verification'
+    assert row['error']['code'] == 'NATIVE_PROMPT_MISMATCH'
+    assert row['error']['scoring_allowed'] is False
+    execution = fixture.root / row['execution_root']
+    assert (execution / 'original/failure-quiesced-collect/evidence/final.txt').read_text() == 'done'
+    assert (execution / 'backups/backup-receipt.json').is_file()
+    assert not (execution / 'execution-ready.json').exists()
+    public = {item['execution_key']: item for item in snapshot(fixture.root)['executions']}
+    assert public[row['key']]['prompt_verification']['status'] == 'mismatch'
+    assert public[row['key']]['final_response'] is None
+    assert any(item['kind'] == 'diagnostic_response' for item in public[row['key']]['artifacts'])
+    assert 'chmod' not in json.dumps(public[row['key']]['error'])
+    assert any(item.get('prompt_verification', {}).get('status') == 'exact' for item in public.values())
 
 
 def test_restart_reaper_waits_until_deadline_and_does_not_inflate_duration(fixture):
@@ -270,3 +317,21 @@ def test_corrupted_backup_prevents_retained_vm_deletion(fixture):
     client.delete_session.assert_not_called()
     assert store.get(row["key"])["sandbox_retention"]["status"] == "release_failed"
     assert store.get(row["key"])["resource_held"]
+
+
+def test_retention_prefers_attempt_window_and_snapshot_keeps_desktop_separate(fixture):
+    first = BatchStore(fixture.root).rows()[0]
+    staging = fixture.root / first["execution_root"] / "staging"
+    for name in ("failure-quiesced-collect/evidence/screenshots/failure.png",
+                 "collect/evidence/screenshots/final.png", "evidence/failure-screen.png",
+                 "collect/workspace/screenshots/startup.png"):
+        path = staging / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+    store, row, _ = failed(fixture)
+    public = next(value for value in snapshot(fixture.root)["executions"]
+                  if value["execution_key"] == row["key"])
+    images = {ref["kind"]: ref["path"] for ref in public["artifacts"] if ref["path"].endswith(".png")}
+    assert list(images) == ["screenshot_failure", "screenshot_final", "desktop_failure"]
+    assert store.get(row["key"])["sandbox_retention"]["screenshot"] == images["screenshot_failure"]
+    assert all(value.startswith(first["execution_root"] + "/original/") for value in images.values())

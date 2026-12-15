@@ -9,6 +9,12 @@ def cancel_resources(root,config,agentcube_config=None,*,case=False,desktop=True
     root=Path(root);remaining=[]
     grades=list(root.glob('control/grade-container.json')) if case else list(root.glob('*/control/grade-container.json'))
     owners=list(root.glob('judge-calls/control/containers/*.json')) if case else list(root.glob('*/judge-calls/control/containers/*.json'))
+    case_roots = [root] if case else [p.parent for p in root.glob('*/jobs') if p.parent.name.isdecimal()]
+    for case_root in case_roots:
+        if (case_root / 'jobs').is_dir():
+            receipt = cancel_e2e_resources(case_root, config, agentcube_config)
+            remaining.extend({**entry, 'path': str(case_root.relative_to(root) / entry['path'])}
+                             for entry in receipt['remaining'])
     for path in grades+owners:
         record=json.loads(path.read_text())
         if record.get('released'):continue

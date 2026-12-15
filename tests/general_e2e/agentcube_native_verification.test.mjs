@@ -311,3 +311,55 @@ test('pasted prompt rejects extra content, entries, fields and changed text', as
     await assert.rejects(value.verify(), /PROMPT_MISMATCH/);
   }
 });
+
+test('replay recomputes the native representation from the frozen effective prompt', async t => {
+  const v = await fixture(t);
+  const expected = '@sites-skills\n参考：github.com/example/project，保留 chmod /tmp';
+  const folder = join(v.unitRoot, 'execution/tasks/t');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'PROMPT.md'), expected);
+  v.state.prompt_sha256 = v.record.prompt.sha256 = sha(expected);
+  const transport = v.state.native_binding.prompt_transport = {
+    profile: 'astudio-effective-prompt/v1', status: 'equivalent', kind: 'astudio-single-pasted-text-json',
+    effective_prompt_sha256: sha(expected), transforms: ['pasted_text', 'line_endings', 'github_https'],
+  };
+  async function replace(text, duplicate = false) {
+    const body = '[{' + (duplicate ? '"text":"extra",' : '') + '"text":' + JSON.stringify(text) + '}]';
+    const message = '<pasted_text>' + body + '</pasted_text>';
+    v.rows[2].payload.message = message;
+    transport.native_message_sha256 = sha(message);
+    transport.decoded_text_sha256 = sha(text);
+    await v.rewriteRaw();
+  }
+  const linked = expected.replace('\n', '\r\n').replace('github.com', 'https://github.com');
+  await replace(linked);
+  await v.verify();
+  for (const changed of [linked.replace('/tmp', 'Tmp'), linked.slice(1), linked + '\ufffc']) {
+    await replace(changed);
+    await assert.rejects(v.verify(), /NATIVE_PROMPT_MISMATCH/);
+  }
+  await replace(linked, true);
+  await assert.rejects(v.verify(), /NATIVE_PROMPT_MISMATCH/);
+  await replace(linked);
+  transport.transforms.pop();
+  await assert.rejects(v.verify(), /NATIVE_PROMPT_MISMATCH/);
+  transport.transforms.push('github_https');
+  await writeFile(join(folder, 'PROMPT.md'), expected + ' drift');
+  await assert.rejects(v.verify(), /NATIVE_PROMPT_MISMATCH/);
+});
+
+test('an exact prompt cannot override a foreign turn or a tampered verification receipt', async t => {
+  const v = await fixture(t);
+  const hash = v.state.prompt_sha256;
+  const transport = v.state.native_binding.prompt_transport = {
+    profile: 'astudio-effective-prompt/v1', kind: 'plain-text', status: 'exact', transforms: [],
+    effective_prompt_sha256: hash, native_message_sha256: hash, decoded_text_sha256: hash,
+  };
+  await v.verify();
+  transport.native_message_sha256 = sha('other');
+  await assert.rejects(v.verify(), /NATIVE_PROMPT_MISMATCH/);
+  transport.native_message_sha256 = hash;
+  v.rows[2].payload.turn_id = 'other';
+  await v.rewriteRaw();
+  await assert.rejects(v.verify(), /NATIVE_BINDING_INVALID/);
+});

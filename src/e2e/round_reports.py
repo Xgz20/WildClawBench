@@ -13,9 +13,11 @@ def _sum_metric(observations):
     known = [row.get('known_subtotal') for row in observations if row.get('known_subtotal') is not None]
     complete = bool(observations) and all(row.get('complete') for row in observations)
     totals = [row.get('coverage', {}).get('total') for row in observations]
+    inferred = sum(row.get('status') == 'inferred' for row in observations)
     return {'value': sum(row['value'] for row in observations) if complete else None,
         'known_subtotal': sum(known) if known else None, 'complete': complete,
-        'status': 'complete' if complete else 'partial' if known else 'unavailable',
+        'status': ('inferred' if inferred else 'complete') if complete else 'partial' if known else 'unavailable',
+        'inferred_rounds': inferred,
         'coverage': {'known': sum(row.get('coverage', {}).get('known', 0) for row in observations),
                      'total': sum(totals) if all(value is not None for value in totals) else None,
                      'unit': observations[0].get('coverage', {}).get('unit', 'unknown') if observations else 'unknown'}}
@@ -81,6 +83,7 @@ def group_round_report(core, data):
             by_case[row['task_id']].append(row)
         unit_cases = [aggregate_case(sorted(values, key=lambda row: row['run_index']), target_id) for values in by_case.values()]
         summary = core.unit_summary(unit_cases, {**units[0], 'unit_id': target_id})
+        summary['unit_display'] = units[0].get('unit_display', {})
         if units[0].get("custom_model"):
             summary["custom_model"] = units[0]["custom_model"]
         summary.update(scorer=units[0]['scorer'], source={**units[0]['source'], 'run_indices': sorted(unit['source']['run_index'] for unit in units),

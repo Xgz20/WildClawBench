@@ -24,9 +24,9 @@ def read(root):
 
 
 @contextmanager
-def gate(root):
+def gate(root, *, lock_name='dispatch.lock'):
     directory = Path(root) / 'control'; directory.mkdir(parents=True, exist_ok=True)
-    path = directory / 'dispatch.lock'
+    path = directory / lock_name
     if path.is_symlink(): raise ValueError('DISPATCH_CONTROL_PATH_INVALID')
     with path.open('a+b') as stream:
         if not stream.tell(): stream.write(b'0'); stream.flush()

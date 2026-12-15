@@ -6,16 +6,52 @@ import json
 from pathlib import Path
 import hashlib
 import subprocess
-from . import DEFAULT_AGENTCUBE_NAMESPACE, DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_CHATGPT_DESKTOP_TEMPLATE
+from . import (
+    DEFAULT_AGENTCUBE_NAMESPACE,
+    DEFAULT_AGENTCUBE_TEMPLATE,
+    DEFAULT_ASTUDIO_EXECUTION_TEMPLATE,
+    DEFAULT_CHATGPT_DESKTOP_TEMPLATE,
+    LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
+    default_execution_template,
+)
 from .common import E2EError
 
 CATALOG = Path(__file__).with_name("builtin_models.json")
 CHATGPT_PROFILE = Path(__file__).with_name("builtin_chatgpt_desktop.json")
 OFFICE_PROFILES = Path(__file__).with_name("builtin_windows_office.json")
+DEFAULT_EXECUTION_PROFILES = Path(__file__).with_name("builtin_execution_default.json")
 
 
 def builtin_catalog():
     return json.loads(CATALOG.read_text(encoding="utf-8"))
+
+
+def builtin_execution_profiles() -> list[dict]:
+    return json.loads(DEFAULT_EXECUTION_PROFILES.read_text(encoding="utf-8"))["profiles"]
+
+
+def builtin_execution_binding(harness: str, template: str | None = None) -> dict:
+    if template is None:
+        template = default_execution_template(harness)
+    profile = next((row for row in builtin_execution_profiles()
+                    if row["harness"] == harness and row["template"] == template), None)
+    if profile is None:
+        raise E2EError("EXECUTOR_PROFILE_UNAVAILABLE")
+    return execution_profile_binding(profile)
+
+
+def execution_profile_binding(profile: dict) -> dict:
+    if not all(profile.get(k) for k in ("template_namespace", "controller_revision", "image_digest", "id")):
+        raise E2EError("AGENTCUBE_TEMPLATE_BINDING_INVALID")
+    binding = {
+        "namespace": profile["template_namespace"],
+        "waa_revision": profile["controller_revision"],
+        "image_digest": profile["image_digest"],
+        "profile_id": profile["id"],
+    }
+    if "desktop_runtime" in profile:
+        binding["desktop_runtime"] = profile["desktop_runtime"]
+    return binding
 
 
 def controller_catalog(source: Path):
@@ -95,7 +131,14 @@ def controller_catalog(source: Path):
     }
 
 
-def profiles_from_catalog(catalog, template=DEFAULT_AGENTCUBE_TEMPLATE):
+def profiles_from_catalog(catalog, template=None):
+    if template is None or template == DEFAULT_ASTUDIO_EXECUTION_TEMPLATE:
+        # Per-harness defaults carry different image and controller identities.
+        return [
+            p for p in builtin_execution_profiles()
+            if p["harness"] in catalog["products"]
+            and p["template"] == (template or default_execution_template(p["harness"]))
+        ]
     return [
         {
             "id": ("astudio" if name == "astronstudio" else name) + "-" + template,
@@ -173,11 +216,12 @@ def chatgpt_desktop_profile(controller_root: Path, template: str, revision: str)
     }
 
 
-def default_profiles(template=DEFAULT_AGENTCUBE_TEMPLATE):
+def default_profiles(template=None):
     from . import custom_models
     catalog = builtin_catalog()
-    profiles = profiles_from_catalog(catalog, template)
-    if template == DEFAULT_AGENTCUBE_TEMPLATE:
+    base_template = LEGACY_DEFAULT_AGENTCUBE_TEMPLATE if template in (None, DEFAULT_AGENTCUBE_TEMPLATE) else template
+    profiles = profiles_from_catalog(catalog, base_template)
+    if base_template == LEGACY_DEFAULT_AGENTCUBE_TEMPLATE:
         for profile in profiles:
             profile["template_namespace"] = DEFAULT_AGENTCUBE_NAMESPACE
             profile["client_version"] = catalog["default_template_client_versions"][profile["harness"]]
@@ -191,6 +235,9 @@ def default_profiles(template=DEFAULT_AGENTCUBE_TEMPLATE):
                 custom_models_supported=True,
             )
             profiles.append(profile)
+    if template is None or template == DEFAULT_AGENTCUBE_TEMPLATE:
+        profiles = [p for p in builtin_execution_profiles()
+                    if template is None or p["template"] == template] + profiles
     desktop = json.loads(CHATGPT_PROFILE.read_text(encoding="utf-8"))
     if desktop["template"] != DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
         raise E2EError("CHATGPT_DEFAULT_TEMPLATE_MISMATCH")

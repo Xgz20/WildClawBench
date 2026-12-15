@@ -16,6 +16,7 @@ DRIVER_20261203_SHA = "ee026dc05a6da7dbd6eb9b687f4f4c0af6e55b5045f08667f757dc108
 UI_20261203_SHA = "fb006aee28d3e5f6d8cfec8b06e211b38017d76432ad1b52041deba5bcbf1ca1"
 # The shared 20261205 image uses the same driver with window maximization in the UI source.
 UI_20261205_SHA = "b87903f95c770b8cbb6eb4e0bc912c65cfaad06488428a185acb45d39b87d1ef"
+UI_20261210_SHA = "d0911992d6e8f239c8ca2accd16ee1572456b37320a62ceab7c30214f24169f4"
 
 # Read the current native submenu label again after selecting; a click or a
 # visible option does not establish the selected strength.
@@ -77,7 +78,14 @@ def _wcb_set_prompt(self, prompt):
         cursor += 1
     self._clipboard_write = hold_until_readback
     try:
-        _wcb_original_set_prompt(self, prompt)
+        try:
+            _wcb_original_set_prompt(self, prompt)
+        except DoubaoWorkAutomationError as error:
+            # The pinned controller only looks for the first 24 characters
+            # in UIA labels. That check can time out after all paste calls.
+            # Accept this case only if the full composer copy-back below agrees.
+            if str(error) != 'DoubaoWork prompt paste was not verified' or cursor != len(chunks):
+                raise
         if cursor != len(chunks):
             raise DoubaoWorkAutomationError('DOUBAOWORK_PROMPT_PASTE_SEQUENCE_INCOMPLETE')
         marker = 'wcb-copy-pending-' + uuid.uuid4().hex
@@ -193,7 +201,7 @@ def adapt_sources(driver: bytes, ui: bytes, effort: str | None):
         raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
     fingerprints = hashlib.sha256(driver).hexdigest(), hashlib.sha256(ui).hexdigest()
     if fingerprints not in {(DRIVER_SHA, UI_SHA), (DRIVER_20261203_SHA, UI_20261203_SHA),
-                            (DRIVER_20261203_SHA, UI_20261205_SHA)}:
+                            (DRIVER_20261203_SHA, UI_20261205_SHA), (DRIVER_20261203_SHA, UI_20261210_SHA)}:
         raise E2EError("DOUBAOWORK_RUNTIME_SOURCE_UNSUPPORTED")
     source = driver.decode("utf-8")
     needle = "                automation.select_model(self._model)"

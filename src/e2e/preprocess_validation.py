@@ -62,7 +62,7 @@ def _request(raw):
         raise E2EError("PREPROCESS_VALIDATION_MODEL_UNAVAILABLE")
     unit = {"harness": profile["harness"], "template": profile["template"], "model": raw["model"]}
     if "template_binding" in raw:
-        binding = normalize_template_binding(raw["template_binding"])
+        binding = normalize_template_binding(raw["template_binding"], unit["harness"])
         if binding["profile_id"] != profile["id"]:
             raise E2EError("PREPROCESS_VALIDATION_PROFILE_UNAVAILABLE")
         unit["template"] = identifier(raw["template"], "template")
@@ -107,7 +107,7 @@ def run_validation(root: Path, raw: dict, config_path: Path | None, *, stop=None
         unit, recipe = _request(raw)
         result["planned_steps"] = [step["kind"] for step in recipe["steps"]]
         result["target"] = unit
-        config = AgentCubeConfig.load(config_path)
+        config = AgentCubeConfig.load(config_path, for_execution=True)
         bound = {**unit, "preprocessing": {"default": recipe, "overrides": {}}}
         if config.required_expire_ttl(0, budget(bound)) > config.expire_ttl:
             raise E2EError("PLATFORM_TTL_TOO_SHORT_FOR_TIMEOUT")

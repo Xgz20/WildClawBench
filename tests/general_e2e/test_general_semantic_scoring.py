@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -134,6 +135,13 @@ class GeneralSemanticScoringTests(unittest.TestCase):
         before = snapshot()
         with self.assertRaisesRegex(RUNTIME.ScoringRuntimeError, 'SEMANTIC_CITATION_NOT_QUERIED'):
             RUNTIME.record_semantics_attempt(attempt_root=attempt, response_path=draft, check_only=True)
+        self.assertEqual(snapshot(), before)
+        command = [sys.executable, str(RUNTIME.__file__), 'record-semantics',
+                   '--attempt-root', str(attempt), '--response', str(draft)]
+        rejected = subprocess.run(command, capture_output=True, text=True,
+                                  env={**os.environ, 'PYTHONPATH': str(REPO_ROOT / 'src')})
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('SEMANTIC_CITATION_NOT_QUERIED', rejected.stderr + rejected.stdout)
         self.assertEqual(snapshot(), before)
         response['criteria'][0]['review']['query_ids'] = ['query-0001']
         draft.write_text(json.dumps(response), encoding='utf-8')

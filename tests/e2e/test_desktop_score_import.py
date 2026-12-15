@@ -97,6 +97,66 @@ class DesktopScoreImportTests(unittest.TestCase):
                 restore_general_permissions(target)
             self.assertFalse((target / "private/gt/nested").exists())
 
+    def test_candidate_restore_uses_frozen_inventory_and_only_adds_empty_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original, target = self.fixture(Path(directory))
+            canonical = target / "candidate-original"
+            workspace = canonical / "workspace"
+            result = workspace / "results/result.json"
+            artifact = canonical / "candidate-artifact.json"
+            frozen = original / "candidate-original/candidate-artifact.json"
+            entries = [
+                {"path": "results", "type": "directory"},
+                {"path": "results/result.json", "type": "file", "sha256": file_sha256(result)},
+                {"path": ".tmp/search", "type": "directory"},
+                {"path": ".tmp", "type": "directory"},
+            ]
+            atomic_json(artifact, {"entries": entries})
+            atomic_json(frozen, {"entries": entries[:-1]})
+            manifest = json.loads((target / "attempt-manifest.json").read_text())
+            manifest["paths"].update(candidate_original="candidate-original/workspace",
+                                     candidate_artifact="candidate-original/candidate-artifact.json")
+            manifest["digests"] = {"candidate_artifact_sha256": file_sha256(artifact)}
+            atomic_json(target / "attempt-manifest.json", manifest)
+            with self.assertRaisesRegex(E2EError, "CANDIDATE_ARTIFACT_DRIFT"):
+                restore_general_permissions(target, frozen_artifact=frozen)
+            shutil.copyfile(artifact, frozen)
+            data = result.read_bytes()
+            result.unlink()
+            with self.assertRaisesRegex(E2EError, "CANDIDATE_INVENTORY_INVALID"):
+                restore_general_permissions(target, frozen_artifact=frozen)
+            self.assertFalse((workspace / ".tmp").exists())
+            result.write_bytes(data)
+            workspace.chmod(0o555)
+            receipt = restore_general_permissions(target, frozen_artifact=frozen)
+            self.assertEqual(receipt["restored_empty_candidate_directories"], [
+                "candidate-original/workspace/.tmp", "candidate-original/workspace/.tmp/search",
+            ])
+            self.assertEqual(result.read_bytes(), data)
+            self.assertEqual(list((workspace / ".tmp/search").iterdir()), [])
+            self.assertFalse((workspace / ".tmp/search").stat().st_mode & 0o222)
+            self.assertFalse((original / "candidate-original/workspace/.tmp").exists())
+            again = restore_general_permissions(target, frozen_artifact=frozen)
+            self.assertEqual(again["restored_empty_candidate_directories"], [])
+
+    def test_nested_skill_output_must_match_the_only_score_and_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            returned = Path(directory)
+            execution = {"batch_id": "batch", "unit_id": "unit", "task_id": "task", "attempt_id": "source"}
+            manifest = {"identity": {"batch_id": "batch", "unit_id": "unit", "task_id": "task",
+                                     "execution_attempt_id": "other", "scoring_attempt_id": "fixed"}}
+            nested = returned / "attempts/batch__unit/task/fixed"
+            atomic_json(nested / "attempt-manifest.json", manifest)
+            atomic_json(nested / "score.json", {})
+            with self.assertRaisesRegex(E2EError, "GENERAL_IDENTITY_MISMATCH"):
+                scoring._general_score_path(returned, "fixed", execution)
+            manifest["identity"]["execution_attempt_id"] = "source"
+            atomic_json(nested / "attempt-manifest.json", manifest)
+            self.assertEqual(scoring._general_score_path(returned, "fixed", execution), nested / "score.json")
+            atomic_json(returned / "attempts/fixed/score.json", {})
+            with self.assertRaisesRegex(E2EError, "GENERAL_IDENTITY_MISMATCH"):
+                scoring._general_score_path(returned, "fixed", execution)
+
     def test_reimport_reuses_the_original_verified_receipt_and_never_changes_the_job(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

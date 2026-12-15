@@ -6,16 +6,16 @@
 
 | 客户端 | Harness / wgui product | 当前模板 | 已开放模型选项 | 推理选项 |
 | --- | --- | --- | --- | --- |
-| QwenWork | `qwenwork` | `winarena-pc-20261203-a` | 标准、高级、Qwen3.8-Max | 使用产品档位，独立推理选项不适用 |
-| DoubaoWork | `doubaowork` | `winarena-pc-20261203-a`（仅串行） | 自动、豆包 2.1 Lite、豆包 2.1 Pro | 保持默认、low、medium、high |
+| QwenWork | `qwenwork` | `winarena-pc-20261211-d` | 标准、高级、Qwen3.8-Max | 使用产品档位，独立推理选项不适用 |
+| DoubaoWork | `doubaowork` | `winarena-pc-20261211-d`（仅串行） | 自动、豆包 2.1 Lite、豆包 2.1 Pro | 保持默认、low、medium、high |
 
 模型选项来自模板控制器的原生菜单契约。账号订阅、积分及实际菜单可用性在运行中核验；不会把不可用选项回退为其它模型。
 
-AStudio、WorkBuddy、QwenWork 和 DoubaoWork 的执行默认均为 `agentcube-windows/winarena-pc-20261203-a`。平台的 AStudio 评分默认也是同一模板，通过独立的「评分默认」选项发布。已有批次和评分组继续使用冻结时的模板。该模板登记在 `http://cyxh-agent-prod.maas.private`。评测平台原有独立裁判配置继续使用各自的模板。
+WorkBuddy、QwenWork 和 DoubaoWork 的框架执行默认均为 `agentcube-windows/winarena-pc-20261211-d`。AStudio 使用[独立的执行默认模板](agentcube-builtin-harnesses.md#客户端适配)。这些模板登记在 `http://cyxh-agent-prod.maas.private`。AStudio 评分模板通过平台的「评分默认」独立发布。已有批次和评分组继续使用各自冻结的模板。
 
 该模板的 WorkBuddy 5.12.2 使用「日常办公」编辑器和客户端默认会话设置。AStudio 3.7.1 使用模板登录态。应用新 AStudio 模板时，确认执行和评分连接配置没有保留旧版本的安装覆盖。
 
-默认能力清单位于 `src/e2e/builtin_windows_office.json`，可用于模板能力导入。部署使用外部 `WCB_E2E_CAPABILITIES_FILE` 时，需要将两个 profile 合并到现有清单。模板可以继续通过平台的「镜像与模板 → AgentCube 模板」管理。
+默认能力清单位于 `src/e2e/builtin_execution_default.json`，可用于模板能力导入。历史 QwenWork 和 DoubaoWork 能力记录位于 `src/e2e/builtin_windows_office.json`。部署使用外部 `WCB_E2E_CAPABILITIES_FILE` 时，按实际发布范围合并相应的 profile。
 
 登录态来自母盘。执行器不会读取或注入 Mac 上的 QwenWork / DoubaoWork 登录文件，也不会运行 AStudio 专用的账号或安装替换。新沙箱必须已经登录并具备执行权限；仅安装客户端不代表登录可用。
 
@@ -27,7 +27,7 @@ QwenWork 的 `20261130-a` 能力绑定 `WindowsAgentArena@3154a9119c022c7e0a050e
 
 ## DoubaoWork 串行执行（2026-12-03）
 
-默认模板 `agentcube-windows/winarena-pc-20261203-a` 登记的 WAA 修订为 `8c95967827643dbf332c63f0164d2de309a04cf9`，消费镜像摘要为 `sha256:933e4dadf8672d4df02374d9c970ad9660d1d25a22a3983821353117763c1ac9`。两轮单沙箱合成任务验证了原生工作区绑定、工具调用归属与文件交付。新模板仍继承 DoubaoWork 2.36.15 的旧设备标识。
+当时的执行模板 `agentcube-windows/winarena-pc-20261203-a` 登记的 WAA 修订为 `8c95967827643dbf332c63f0164d2de309a04cf9`，消费镜像摘要为 `sha256:933e4dadf8672d4df02374d9c970ad9660d1d25a22a3983821353117763c1ac9`。两轮单沙箱合成任务验证了原生工作区绑定、工具调用归属与文件交付。该模板继承了 DoubaoWork 2.36.15 的旧设备标识。
 
 接入实测串行运行了报销审核与番茄钟网站各一题。两题均读回「自动／高」、通过完整题面回读，并生成可校验的产物和评分材料。报销用例原生耗时 66 秒，番茄钟用例 638 秒。两批次的沙箱创建和释放回执确认无重叠。评分材料已导出，本次未运行裁判评分。
 
@@ -78,3 +78,20 @@ DoubaoWork 在同一调度范围内每次只创建一个沙箱。跨批次、配
 核心用例位于 `tests/e2e/test_windows_office_products.py`，覆盖会话隔离、题面完整回读、推理档读回、Token 对账、缺失值、原生时间口径，以及 General/Web 冻结评分材料交接。平台对应回归位于 `tests/test_e2e_capabilities.py`，确认两个客户端只开放执行能力，未增加桌面评分后端。
 
 实机验收记录与批次结果另行保存；模拟回放通过不能替代登录后的真实发题、采集、评分和报告验收。
+
+## 千问办公的执行证据和历史备份恢复
+
+执行时先检查配置单元要求的模型、工作区和完全访问权限。控制器优先使用当前会话的原生 JSONL。如果客户端仅在本地引擎中留下终稿，支持新版回执的控制器会导出本轮的消息和工具记录，并附带发送时间、会话更新时间和文件摘要。框架复核题面、会话、消息父子关系、工具结果和结束标记。此路径不导出整个数据库，不推算缺失的用量，也不把窗口文本当作终稿。
+
+控制器将持续出现的澄清卡片记为 `clarification_required`，将明确的积分耗尽提示记为 `credits_exhausted`。两者均需人工处理。若界面已经出现回复，宽限期内仍无可核验的原生终态，则记录 `native_terminal_missing`。核验时先看这轮的 `metadata/report.json`、`failure-quiesced-collect/evidence/diagnostics.json` 和客户窗口截图。
+
+当旧版本执行已正常提交并完成，只有轨迹归属校验失败，且原沙箱已释放时，可以用下列命令重新校验该执行版本。参数来自同一轮次的当前记录与 `backups/backup-receipt.json`。
+
+```bash
+python eval/run_e2e.py --api-version 1 recover-execution-backup \
+  --workspace-root "$WORKSPACE_ROOT" --batch-id "$BATCH_KEY" \
+  --execution-key "$EXECUTION_KEY" --expected-attempt-id "$ATTEMPT_ID" \
+  --expected-backup-sha256 "$ARCHIVE_SHA256"
+```
+
+该命令会更新所指定批次的执行状态并生成可评分材料。离线验证时应使用独立副本和独立状态库。工具会拒绝其他执行版本、仍占用资源的轮次、已有评分记录、未完成报告、缺失或发生变化的原生记录，以及与终稿不一致的采集结果。校验通过后保留原失败备份，在同一执行版本下另存恢复结果。对同一份备份再次执行时仅核验已有结果。平台托管批次还需同步执行快照。

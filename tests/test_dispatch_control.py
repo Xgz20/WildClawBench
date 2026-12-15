@@ -112,7 +112,10 @@ def test_scoring_pause_preserves_valid_results_and_continue_skips_them(tmp_path,
     try:
         for task in fixture.manifest['tasks']:task['scene']='general'
         atomic_json(fixture.root/'batch.json',fixture.manifest)
-        with BatchStore(fixture.root).transaction() as db:db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'",(digest(fixture.manifest),))
+        with BatchStore(fixture.root).transaction() as db:
+            db.execute("UPDATE metadata SET value=? WHERE key='plan_sha256'", (digest(fixture.manifest),))
+            # This test pauses scoring after one valid score. All source executions are already scorable.
+            db.execute("UPDATE executions SET phase='COMPLETED'")
         calls=[];output=tmp_path/'score'
         def result(item):
             calls.append(item['key'])

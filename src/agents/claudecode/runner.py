@@ -497,6 +497,10 @@ class ClaudeCodeAgent(BaseAgent):
                     6,
                 ),
                 "request_count": request_count,
+                "request_count_source": "native" if (
+                    any(str(r.get("event", "")).lower() in {"model_request", "query_start"} for r in payloads if isinstance(r, dict))
+                    or self._request_count_from_model_usage(payload.get("modelUsage")) > 0
+                ) else "inferred",
                 "usage_source": "official_result",
                 "usage_complete": True,
             }

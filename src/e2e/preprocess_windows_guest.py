@@ -106,7 +106,7 @@ def contained_process(argv, cwd, *, env=None, rpc=False, capture=False):
         process = subprocess.Popen([sys.executable, "-I", "-c", WAIT_GATE, str(gate), *map(str, argv)],
                                    cwd=cwd, env=env, stdin=subprocess.PIPE if rpc else subprocess.DEVNULL,
                                    stdout=subprocess.PIPE if rpc or capture else subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE if rpc else subprocess.DEVNULL,
                                    creationflags=subprocess.CREATE_NO_WINDOW)
         assigned = bool(kernel.AssignProcessToJobObject(job, wintypes.HANDLE(int(process._handle))))
         if not assigned:
@@ -125,6 +125,8 @@ def contained_process(argv, cwd, *, env=None, rpc=False, capture=False):
                 process.stdin.close()
             if process.stdout:
                 process.stdout.close()
+            if process.stderr:
+                process.stderr.close()
         gate.unlink(missing_ok=True)
         if not stopped:
             raise StepError("WINDOWS_JOB_TERMINATION_UNCONFIRMED")
@@ -193,7 +195,7 @@ def astudio_paths():
     return install / "resources" / "bin" / EXE, data, source, user_path(data / "acode-home-overlay")
 
 
-def _processes(cwd, query, timeout=15):
+def _processes(cwd, query, timeout):
     command = ("$ErrorActionPreference='Stop';" + query)
     status, output = run_command(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
                                  cwd, timeout, capture=True)
@@ -202,9 +204,9 @@ def _processes(cwd, query, timeout=15):
     return json.loads(output.decode("utf-8-sig").strip())
 
 
-def quiescent(cwd):
+def quiescent(cwd, timeout):
     active = _processes(cwd, "@(Get-CimInstance Win32_Process -Filter "
-                        "\"Name='AStudio.exe' OR Name='acode-windows-x64.exe'\").Count | ConvertTo-Json")
+                        "\"Name='AStudio.exe' OR Name='acode-windows-x64.exe'\").Count | ConvertTo-Json", timeout)
     if active:
         raise StepError("ASTUDIO_REPLACEMENT_REQUIRES_STOPPED_CLIENT")
 
@@ -215,7 +217,34 @@ class Runtime:
         self.queue = Queue()
         self.counter = 0
         self.deadline = time.monotonic() + timeout
+        self.stderr = bytearray()
+        self.drain = Thread(target=self._drain_stderr, daemon=True)
+        self.drain.start()
         Thread(target=self._receive, daemon=True).start()
+
+    def _drain_stderr(self):
+        # Drain even after the diagnostic sample is full, otherwise the RPC
+        # process can block writing its logs. Never persist the raw text.
+        try:
+            while chunk := self.process.stderr.read(4096):
+                self.stderr.extend(chunk[:4096 - len(self.stderr)])
+        except (ValueError, OSError):
+            pass
+
+    def closed(self):
+        try:
+            code = self.process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            code = None
+        self.drain.join(timeout=0.5)
+        sample = bytes(self.stderr).lower()
+        category = "other" if sample else "empty"
+        for marker, label in ((b"access is denied", "permission"), (b"permission denied", "permission"),
+                              (b"cannot find", "missing_file"), (b"no such file", "missing_file"), (b"panic", "panic")):
+            if marker in sample:
+                category = label
+                break
+        return StepError("ACODE_HANDSHAKE_CLOSED", process_exit_code=code, stderr_class=category)
 
     def _receive(self):
         try:
@@ -232,8 +261,11 @@ class Runtime:
             self.queue.put(None)
 
     def send(self, message):
-        self.process.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
-        self.process.stdin.flush()
+        try:
+            self.process.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
+            self.process.stdin.flush()
+        except BrokenPipeError as error:
+            raise self.closed() from error
 
     def call(self, method, params):
         self.counter += 1
@@ -242,7 +274,7 @@ class Runtime:
             while True:
                 reply = self.queue.get(timeout=max(0, self.deadline - time.monotonic()))
                 if reply is None:
-                    raise StepError("ACODE_HANDSHAKE_CLOSED")
+                    raise self.closed()
                 if reply.get("id") == self.counter:
                     if "error" in reply or not isinstance(reply.get("result"), dict):
                         error = reply.get("error")
@@ -333,7 +365,7 @@ def apply_skill(work, step, binary, data, source, home):
     expected = tree_digest(work / "payload")
 
     def verify(backup):
-        with runtime(binary, home, work, step["timeout"] - 5) as rpc:
+        with runtime(binary, home, work, _remaining(step)) as rpc:
             if origin != "runtime":
                 rpc.call("skills/extraRoots/set", {"extraRoots": [str(target.parent)]})
             result = rpc.call("skills/list", {"cwds": [str(work)], "forceReload": True})
@@ -371,7 +403,7 @@ def local_plugin_paths(market, plugin):
 
 def apply_plugin(work, step, binary, home):
     expected = tree(work / "payload")
-    with runtime(binary, home, work, step["timeout"] - 5) as rpc:
+    with runtime(binary, home, work, _remaining(step)) as rpc:
         match = find_plugin(rpc, step)
         if match and (match[1].get("source") or {}).get("type") == "local" and not match[1].get("remotePluginId"):
             return apply_local_plugin(rpc, work, step, home, expected, match)
@@ -494,7 +526,7 @@ def apply_remote_plugin(work, step, binary, home, cache, slot, identity):
     identity_sha = hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
     def verify(backup):
-        with runtime(binary, home, work, step["timeout"] - 5) as rpc:
+        with runtime(binary, home, work, _remaining(step)) as rpc:
             runtime_observed = remote_plugin_witness(rpc, step, payload, slot, work)
         _, current, current_identity = remote_cache(cache)
         if current != slot or current_identity != identity or tree_digest(slot) != expected:
@@ -537,7 +569,7 @@ def apply_acode(work, step, binary, home):
             shutil.copyfile(work / "payload" / filename, current)
             if sha(current) != sha(work / "payload" / filename):
                 raise StepError("ASTUDIO_ACODE_INSTALL_DIGEST_MISMATCH")
-        status, output = run_command([binary, "--version"], work, min(25, step["timeout"] - 5), capture=True)
+        status, output = run_command([binary, "--version"], work, min(25, _remaining(step)), capture=True)
         expected = step["version"]
         version_output = output.decode("utf-8", errors="replace").strip()
         reported = re.fullmatch(r"(?:astron-code|acode) ([A-Za-z0-9][A-Za-z0-9.-]{0,119})", version_output)
@@ -545,7 +577,7 @@ def apply_acode(work, step, binary, home):
         matches = actual == expected if actual is not None else expected in re.findall(r"[A-Za-z0-9.-]+", version_output)
         if status != 0 or not matches:
             raise StepError("ASTUDIO_ACODE_VERSION_MISMATCH", expected_version=expected, actual_version=actual)
-        with runtime(binary, home, work, step["timeout"] - 5):
+        with runtime(binary, home, work, _remaining(step)):
             pass
         return {"before_sha256": before, "after_sha256": sha(binary), "version": step["version"]}
     except Exception:
@@ -619,6 +651,15 @@ def apply_uploaded_files(payload, directory):
             "file_count": len(expected)}
 
 
+def _remaining(step):
+    remaining = step["timeout"] - 5
+    if "_deadline" in step:
+        remaining = min(remaining, step["_deadline"] - time.monotonic())
+    if remaining <= 0:
+        raise StepError("PREPROCESS_STEP_TIMEOUT")
+    return remaining
+
+
 def apply(work, step):
     if step["kind"] == "powershell":
         env = os.environ.copy()
@@ -654,7 +695,7 @@ try {
 """, encoding="utf-8-sig")
         status, _ = run_command(["powershell.exe", "-NoProfile", "-NonInteractive", "-File",
                                  launcher, work / "payload" / "step.ps1", diagnostic], work,
-                                step["timeout"] - 5, env=env)
+                                _remaining(step), env=env)
         if status != 0:
             result = {"status": "failed", "error": "POWERSHELL_NONZERO_EXIT", "exit_code": status}
             if diagnostic.is_file() and diagnostic.stat().st_size <= 4096:
@@ -667,7 +708,10 @@ try {
                     pass
             return result
         return {"exit_code": 0}
-    quiescent(work)
+    try:
+        quiescent(work, min(60, _remaining(step)))
+    except subprocess.TimeoutExpired as error:
+        raise StepError("WINDOWS_PROCESS_DISCOVERY_TIMEOUT") from error
     if step["kind"] == "upload_files":
         directory = Path(step["target_directory"])
         if step["destination_base"] == "acode_bin":
@@ -712,7 +756,8 @@ def main():
             (payload / "attachments").mkdir(exist_ok=True)
         if tree(payload) != expected:
             raise StepError("WINDOWS_PREPROCESS_PAYLOAD_DRIFT")
-        result = {"status": "passed", **apply(work, contract["step"])}
+        step = contract["step"]
+        result = {"status": "passed", **apply(work, {**step, "_deadline": started + step["timeout"] - 5})}
     except subprocess.TimeoutExpired:
         result = {"status": "failed", "error": "PREPROCESS_STEP_TIMEOUT"}
     except StepError as exc:

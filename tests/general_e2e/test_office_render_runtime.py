@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -95,6 +94,53 @@ target.write_bytes(b'%PDF-1.4\\nfixture-envelope-only\\n%%EOF\\n')
             validate_office_render_lock(bad, require_files=False)
         with self.assertRaisesRegex(OfficeRuntimeError, 'OFFICE_RENDER_LOCK_INVALID'):
             create_office_render_lock(self.office, [])
+
+    def test_archive_reader_accepts_only_absolute_windows_asset_paths(self):
+        lock = json.loads(json.dumps(self.render))
+        lock["office_runtime"]["executable"] = r"C:\Program Files\LibreOffice\program\soffice.com"
+        lock["font_directories"] = [r"C:\Windows\Fonts"]
+        lock["fonts"][0]["path"] = r"C:\Windows\Fonts\fixture.ttf"
+        validate_office_render_lock(lock, require_files=False)
+        with self.assertRaisesRegex(OfficeRuntimeError, "OFFICE_RENDER_LOCK_INVALID"):
+            validate_office_render_lock(lock)
+        lock["fonts"][0]["path"] = r"C:fixture.ttf"
+        with self.assertRaisesRegex(OfficeRuntimeError, "OFFICE_RENDER_LOCK_INVALID"):
+            validate_office_render_lock(lock, require_files=False)
+
+    def test_submission_render_checks_the_frozen_deck_and_rejects_changed_page(self):
+        evidence = RUNTIME.presentation_evidence
+        workspace = self.root / 'grader-evidence/files'
+        deck = workspace / 'results/annual.pptx'
+        deck.parent.mkdir(parents=True)
+        deck.write_bytes(self.source.read_bytes())
+        extraction = workspace / evidence.SUBMISSION
+        extraction.parent.mkdir()
+        artifact = {'path': 'results/annual.pptx', 'sha256': RUNTIME._sha256_file(deck)}
+        extraction.write_text(json.dumps({'artifact': artifact, 'render_required': True}))
+        worker = self.root / 'worker'
+        output = worker / 'derived/presentation'
+        deck.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'PRESENTATION_SOURCE_DRIFT'):
+            evidence.render(workspace, output, self.render)
+        self.assertFalse(output.exists())
+        deck.write_bytes(self.source.read_bytes())
+        output.mkdir(parents=True)
+        (worker / 'request.json').write_text(json.dumps({'render_submission': True}))
+        (worker / 'office-render-runtime.json').write_text(json.dumps(self.render))
+        manifest = {'runtime': {'submission_render': {'profile': evidence.PROFILE, 'render_lock': self.render},
+                                'workspace_argument': 'runtime/workspace'},
+                    'paths': {'candidate_original': 'grader-evidence/files', 'runtime_workspace': 'runtime/workspace'}}
+        page = output / 'slide-001.png'
+        page.write_bytes(b'original image')
+        (output / 'render-audit.json').write_text(json.dumps({
+            'source_sha256': artifact['sha256'], 'source_slide_count': 1, 'derived_sha256': 'b' * 64}))
+        (output / 'pages.json').write_text(json.dumps({
+            'profile': evidence.PROFILE, 'source': artifact, 'pdf_sha256': 'b' * 64,
+            'pages': [{'file': page.name, 'sha256': RUNTIME._sha256_file(page)}]}))
+        evidence.verify(RUNTIME, self.root, manifest)
+        page.write_bytes(b'changed image')
+        with self.assertRaisesRegex(RUNTIME.ScoringRuntimeError, 'PRESENTATION_PAGE_DRIFT'):
+            evidence.verify(RUNTIME, self.root, manifest)
 
     def test_unsupported_active_external_and_escaping_relationships_are_explicit(self):
         variants = [({'ppt/vbaProject.bin': b'fake'}, 'ACTIVE_CONTENT'),
@@ -186,7 +232,10 @@ target.write_bytes(b'%PDF-1.4\\nfixture-envelope-only\\n%%EOF\\n')
         self.assertTrue({'worker/office-render-runtime.json', 'worker/derived/presentation/rendered.pdf', 'worker/derived/presentation/render-audit.json'} <= derived)
         RUNTIME.prepare_semantics_attempt(attempt_root=attempt)
         RUNTIME.finalize_score_attempt(attempt_root=attempt)
-        self.font.unlink();self.binary.unlink();shutil.rmtree(attempt / 'runtime')
+        self.font.unlink()
+        self.binary.unlink()
+        RUNTIME._remove_tree(attempt / 'runtime')
+        self.assertFalse((attempt / 'runtime').exists())
         self.assertTrue(RUNTIME.verify_score_attempt(attempt, archived=True)['score_valid'])
         pdf = attempt / 'worker/derived/presentation/rendered.pdf'
         pdf.write_bytes(b'tampered')

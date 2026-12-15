@@ -16,6 +16,7 @@ from .engine import load_batch, verify_ready
 from .store import BatchStore
 from .trace import ADAPTER, DOUBAO_ADAPTER, _is_desktop_user, account_doubao_trace, ensure_resource_coverage
 from .preprocessing import execution_prompt
+from ..scoring_revision import upgrade_private_package
 
 
 _REPLAYABLE_ASTUDIO_COLLECTOR_ERRORS = frozenset({
@@ -509,7 +510,8 @@ def prepare_scoring_context(batch: Path, key: str, claim_id: str, *, verificatio
 
 
 def export_scoring_context(batch: Path, key: str, destination: Path, *, verification_skill: Path | None = None,
-                           attempt_id: str | None = None, verified_source=None, installed_verified=False) -> dict:
+                           attempt_id: str | None = None, verified_source=None, installed_verified=False,
+                           scoring_target=None) -> dict:
     manifest = load_batch(batch)
     item = BatchStore(batch).get_version(key, attempt_id) if attempt_id else BatchStore(batch).get(key)
     ready = verify_ready(batch, item, manifest, verified_source=verified_source)
@@ -530,11 +532,11 @@ def export_scoring_context(batch: Path, key: str, destination: Path, *, verifica
                 raise E2EError("SUPPLEMENTAL_COLLECTOR_DRIFT")
     return _materialize_context(batch, manifest, item, task, unit, ready, destination, None,
                                 verification_skill=supplemental, verified_source=verified_source,
-                                installed_verified=installed_verified)
+                                installed_verified=installed_verified, scoring_target=scoring_target)
 
 
 def _materialize_context(batch, manifest, item, task, unit, ready, destination, claim_id, *, verification_skill=None,
-                         verified_source=None, installed_verified=False):
+                         verified_source=None, installed_verified=False, scoring_target=None):
     execution = inside(batch, item["execution_root"])
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name("." + destination.name + ".preparing-" + uuid.uuid4().hex)
@@ -546,6 +548,14 @@ def _materialize_context(batch, manifest, item, task, unit, ready, destination, 
         method = _general_context if task["scene"] == "general" else _web_context
         result = method(batch, temporary, manifest, item, task, unit, ready, restored, verification_skill,
                         **({"installed_verified": installed_verified} if task["scene"] == "web" else {}))
+        # Evidence exports and frozen-reader replays must keep the old ZIP intact.
+        if scoring_target is not None:
+            if task["scene"] != "general":
+                raise ValueError("SCORING_RELEASE_UNSUPPORTED")
+            revision = upgrade_private_package(inside(temporary, result["scoring_package"]),
+                                               task["dataset"], task["task_id"], scoring_target)
+            if revision:
+                result["scoring_revision"] = revision
         source = {"schema": "wildclawbench.task-execution-handoff/v1", "identity": ready["identity"],
                   "parent_batch_id": batch.name, "parent_batch_sha256": digest(manifest),
                   "parent_task_ids": unit["task_ids"], "run_index": item["run_index"],

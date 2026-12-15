@@ -118,6 +118,7 @@ except Exception:  # 独立分发/路径异常时降级：不统计工具调用�
     _tm_format_accuracy = _tm_exec_success = _tm_overall_success = \
     _tm_unclear_ratio = _tm_tool_search_hit_rate = lambda m: None
 
+from src.utils import cli_report_resources as resources
 from src.utils.anomalies import classify_execution_error, classify_report_outcome, scan_run_dir
 from src.utils.run_selection import select_effective_run_dirs
 
@@ -283,9 +284,12 @@ class TaskRecord:
         all_run_dirs = sorted(p for p in task_dir.iterdir() if p.is_dir())
         # Platform inputs already contain one selected attempt per original round.
         scores_by_dir = {p: _load_json(p / "score.json") for p in all_run_dirs}
+        self.judge_session_modes = set()
         self.retry_rounds = []
         for score in scores_by_dir.values():
             source = score.get('_platform_source') or {}
+            if mode := source.get('judge_session_mode'):
+                self.judge_session_modes.add(mode)
             if 'retry_attempts' in source:
                 from src import report_retries
                 version = source['execution_version']
@@ -422,10 +426,14 @@ class TaskRecord:
                     self.transcript = cand
                     break
 
-        # 工具调用指标（基于最新一轮的归一化轨迹）。未注册 harness / 无轨迹 → 空指标。
-        self.tool_metrics = _parse_report_tool_metrics(
-            self.transcript, self.canonical_harness, self.run_dir
-        )
+        # Keep the last transcript for the detail link, but count every selected round once.
+        observations = [resources.read_round(
+            rd, self.canonical_harness, scores_by_dir[rd].get('_platform_source') or {},
+            _load_json(rd / 'usage.json'), _load_json(rd / 'execution_status.json'), _parse_report_tool_metrics
+        ) for rd in run_dirs]
+        self.resource_rounds = [usage for usage, _ in observations]
+        self.resources = resources.summarize(self.resource_rounds)
+        self.tool_metrics = _merge_tool_metrics([metrics for _, metrics in observations])
 
     def _estimate_cost(self, model: str, harness: str, registry, pricing_date):
         return _estimate_run_cost(
@@ -528,8 +536,9 @@ class UnitResult:
         scores = [score for task in self.tasks if task.task_id in task_ids and (score := task.effective_score) is not None]
         return sum(scores) / len(scores) * 100 if scores else None
 
-    def usage_total(self, key: str) -> float:
-        return sum((t.usage or {}).get(key, 0) or 0 for t in self.tasks)
+    @property
+    def resources(self):
+        return resources.summarize([row for task in self.tasks for row in task.resource_rounds])
 
     def estimated_cost_total(self) -> Decimal | None:
         estimates = [task.cost_estimate for task in self.tasks]
@@ -1211,7 +1220,7 @@ def write_overview_sheet(wb, units: list[UnitResult], suites: list[str],
     multirun_cols = ["平均轮数"] if has_multirun else []
     # 工具调用指标列（放最末，避免打乱既有百分比/色阶列索引）。
     # 仅当存在任一已注册 harness 的有效指标时才追加，避免全 N/A 空列。
-    has_tool_metrics = any(u.tool_metrics_total().get("total", 0) for u in units)
+    has_tool_metrics = any(u.resources["call_count"]["known"] for u in units)
     tool_cols = ["工具调用数", "格式准确率", "执行成功率", "不确定占比"] if has_tool_metrics else []
     first_token_cols = [
         "平均首 Token 响应时间",
@@ -1223,9 +1232,9 @@ def write_overview_sheet(wb, units: list[UnitResult], suites: list[str],
     header = (["模型", "Harness", "总平均分", "用例数", "正常完成数", "执行错误数", "超时数",
                "评测异常数", "完成率"]
               + multirun_cols
-              + ["总tokens", "总请求数", "总耗时(s)", "总成本(USD)"]
+              + ["总tokens", "总请求数", "总任务耗时(s)", "总成本(USD)"]
               + first_token_cols
-              + tool_cols)
+              + tool_cols + ["流程耗时(s)", "推算请求记录数", "资源统计范围"])
     ws.append(header)
     for u in units:
         suite_ids = {s: {t.task_id for t in u.tasks if t.suite == s} for s in suites}
@@ -1249,9 +1258,9 @@ def write_overview_sheet(wb, units: list[UnitResult], suites: list[str],
         estimated_cost = u.estimated_cost_total()
         first_token = _first_token_metrics(u.tasks)
         row += [
-            int(u.usage_total("total_tokens")),
-            int(u.usage_total("request_count")),
-            round(u.usage_total("elapsed_time"), 1),
+            resources.display(u.resources, "total_tokens"),
+            resources.display(u.resources, "request_count"),
+            resources.display(u.resources, "task_duration_seconds"),
             round(float(estimated_cost), 4) if estimated_cost is not None else "-",
             first_token.average_ms if first_token.average_ms is not None else "-",
             first_token.p50_ms if first_token.p50_ms is not None else "-",
@@ -1266,11 +1275,13 @@ def write_overview_sheet(wb, units: list[UnitResult], suites: list[str],
         if tool_cols:
             tm = u.tool_metrics_total()
             row += [
-                tm.get("total", 0),
+                resources.display(u.resources, "call_count"),
                 _pct_or_dash(_tm_format_accuracy(tm)),
                 _pct_or_dash(_tm_exec_success(tm)),
                 _pct_or_dash(_tm_unclear_ratio(tm)),
             ]
+        row.extend([resources.display(u.resources, "elapsed_time"), u.resources["request_count"]["inferred"],
+                    resources.scope(u.harness)])
         ws.append(row)
         if u.model == target_model and u.harness == target_harness:
             for cell in ws[ws.max_row]:
@@ -1295,7 +1306,7 @@ def write_overview_sheet(wb, units: list[UnitResult], suites: list[str],
         ws,
         {
             1: 22,
-            2: 34,
+            2: 34, header.index("资源统计范围") + 1: 55,
             **{
                 header.index(name) + 1: 24
                 for name in first_token_cols
@@ -1779,12 +1790,12 @@ def _website_unit_metrics(unit, task_meta: dict[str, dict]) -> dict[str, Website
     cost_estimates = []
     cost_expected = 0
     for task in tasks:
-        for run_dir in getattr(task, "effective_run_dirs", []):
-            status = _load_json(run_dir / "execution_status.json")
-            elapsed = status.get("elapsed_time")
+        for index, run_dir in enumerate(getattr(task, "effective_run_dirs", [])):
+            native = getattr(task, "resource_rounds", [])
+            usage = native[index] if native else resources.observed_usage(_load_json(run_dir / "usage.json"))
+            elapsed = usage.get("task_duration_seconds")
             if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and elapsed >= 0:
                 elapsed_values.append(float(elapsed))
-            usage = _load_json(run_dir / "usage.json")
             has_usage = any(
                 _numeric_usage_value(usage, key) is not None for key in token_values
             )
@@ -1808,14 +1819,14 @@ def _website_unit_metrics(unit, task_meta: dict[str, dict]) -> dict[str, Website
     )
     add(
         "效率指标", "运行耗时平均值", elapsed_average, len(elapsed_values),
-        "未被替代 run 的 elapsed_time 算术平均", "seconds",
+        "仅使用原生任务计时完整的执行轮次", "seconds",
     )
     for name, percentile in (("运行耗时 P50", 0.5), ("运行耗时 P90", 0.9)):
         value = _linear_percentile(elapsed_values, percentile)
         add(
             "效率指标", name, round(value, 1) if value is not None else None,
             len(elapsed_values),
-            f"未被替代 run 耗时的第 {int(percentile * 100)} 百分位",
+            f"原生任务计时完整的执行轮次的第 {int(percentile * 100)} 百分位",
             "seconds",
         )
 
@@ -2486,6 +2497,9 @@ def write_report_metadata_sheet(
     for unit in sorted(units, key=lambda item: item.unit):
         ws.append(["单元", unit.unit, unit.unit_display, "model_id", unit.model])
         ws.append(["单元", unit.unit, unit.unit_display, "harness_id", unit.harness])
+        modes = sorted({mode for task in unit.tasks for mode in task.judge_session_modes})
+        if modes:
+            ws.append(["评分", unit.unit, unit.unit_display, "裁判会话组织方式", ", ".join(modes)])
         ws.append([
             "单元", unit.unit, unit.unit_display, "detail_sheet",
             detail_sheet_title(unit.unit),
@@ -2682,7 +2696,7 @@ def write_detail_sheet(wb, u: UnitResult, order: list[tuple[str, str]],
                "状态", "总得分"]
               + mr_cols
               + ["检查点得分明细", "失分点", "裁判判词", "执行错误",
-                 "总tokens", "请求数", "耗时(s)", "执行记录(jsonl)", "结果分析", "根因分析"]
+                 "总tokens", "请求数", "任务耗时(s)", "执行记录(jsonl)", "结果分析", "根因分析"]
               + ["工具调用数", "格式准确率", "执行成功率", "不确定占比"])
     ws.append(header)
     # 自动换行列：按是否有多轮列动态偏移（多轮列占 3 列，之后的列右移 3）
@@ -2729,13 +2743,13 @@ def write_detail_sheet(wb, u: UnitResult, order: list[tuple[str, str]],
             *mr_cells,  # 多轮列（单轮时为空，结构不变）
             format_breakdown(t), format_lost_points(t),
             truncate(t.judge_notes) or "-", truncate(err),
-            int((t.usage or {}).get("total_tokens", 0)),
-            int((t.usage or {}).get("request_count", 0)),
-            round(t.elapsed, 1) if isinstance(t.elapsed, (int, float)) else "-",
+            resources.display(t.resources, "total_tokens"),
+            resources.display(t.resources, "request_count"),
+            resources.display(t.resources, "task_duration_seconds"),
             truncate(read_transcript_raw(t.transcript)),
             truncate(item.get("result_analysis", "") or ""),
             truncate(item.get("root_cause_analysis", "") or item.get("root_cause", "") or ""),
-            t.tool_metrics.get("total", 0),
+            resources.display(t.resources, "call_count"),
             _pct_or_dash(_tm_format_accuracy(t.tool_metrics)),
             _pct_or_dash(_tm_exec_success(t.tool_metrics)),
             _pct_or_dash(_tm_unclear_ratio(t.tool_metrics)),
@@ -2847,6 +2861,7 @@ def build_summary(
         first_token = _first_token_metrics(u.tasks)
         run_summaries.append({
             "run_label": u.unit_display,
+            "judge_session_modes": sorted({mode for task in u.tasks for mode in task.judge_session_modes}),
             "unit_id": u.unit,
             "model": u.model,
             "harness": u.harness,
@@ -2859,13 +2874,14 @@ def build_summary(
                 for unit, score in scores.items()
                 if unit == u.unit
             },
-            "total_tokens": int(u.usage_total("total_tokens")),
+            "resource_coverage": u.resources,
+            "resource_scope": resources.scope(u.harness),
+            **{key: value['total'] for key, value in u.resources.items()},
             "cost_usd": (
                 round(float(u.estimated_cost_total()), 4)
                 if u.estimated_cost_total() is not None else None
             ),
-            "elapsed_time": round(u.usage_total("elapsed_time"), 1),
-            "request_count": int(u.usage_total("request_count")),
+
             "average_time_to_first_token_ms": first_token.average_ms,
             "time_to_first_token_p50_ms": first_token.p50_ms,
             "time_to_first_token_p90_ms": first_token.p90_ms,
@@ -3137,16 +3153,27 @@ def render_markdown(summary: dict) -> str:
                       *view['notes'], ''])
     lines.append("## 单元汇总")
     lines.append("")
-    lines.append("| 单元 | 平均分 | Tokens | 成本($) | 执行错误 | 超时 | 评测异常 |")
-    lines.append("|------|--------|--------|---------|----------|------|----------|")
+    lines.append("| 单元 | 平均分 | Tokens | 成本($) | 任务耗时(s) | 请求数 | 工具调用 | 推算请求记录数 | 资源统计范围 | 执行错误 | 超时 | 评测异常 |")
+    lines.append("|------|--------|--------|---------|---------|---------|---------|---------|---------|----------|------|----------|")
     for item in summary["run_summaries"]:
         lines.append(
             f"| {item['run_label']} | {display_score(item['average_score'])} | "
-            f"{item['total_tokens']:,} | {_format_cost_usd(item['cost_usd'])} | "
-            f"{item['error_count']} | {item['timeout_count']} | "
+            f"{resources.formatted(item, 'total_tokens')} | {_format_cost_usd(item['cost_usd'])} | "
+            f"{resources.formatted(item, 'task_duration_seconds')} | {resources.formatted(item, 'request_count')} | "
+            f"{resources.formatted(item, 'call_count')} | {item.get('resource_coverage', {}).get('request_count', {}).get('inferred', '-')} | "
+            f"{item.get('resource_scope', '-')} | {item['error_count']} | {item['timeout_count']} | "
             f"{item['evaluation_anomaly_count']} |"
         )
     lines.append("")
+
+    session_rows = [(r['run_label'], r['judge_session_modes']) for r in summary['run_summaries'] if r.get('judge_session_modes')]
+    if session_rows:
+        from src.comparison_validity import session_label
+        lines.append(_md_table(['评测单元', '裁判会话组织方式'], [
+            [name, '、'.join(session_label({'judge_session_mode': mode}) for mode in modes)] for name, modes in session_rows]))
+        if len({mode for _, modes in session_rows for mode in modes}) > 1:
+            lines.append('本次比较包含不同的裁判会话组织方式，分数差异可能受评分流程影响。')
+        lines.append("")
 
     provenance = summary.get("provenance_consistency", {})
     if provenance:
@@ -3285,8 +3312,10 @@ def render_html(summary: dict) -> str:
     # 单元汇总表
     unit_rows = "".join(
         f"<tr><td>{item['run_label']}</td><td>{pct01(item['average_score'])}</td>"
-        f"<td>{item['total_tokens']:,}</td><td>{_format_cost_usd(item['cost_usd'])}</td>"
-        f"<td>{item['error_count']}</td><td>{item['timeout_count']}</td>"
+        f"<td>{resources.formatted(item, 'total_tokens')}</td><td>{_format_cost_usd(item['cost_usd'])}</td>"
+        f"<td>{resources.formatted(item, 'task_duration_seconds')}</td><td>{resources.formatted(item, 'request_count')}</td>"
+        f"<td>{resources.formatted(item, 'call_count')}</td><td>{item.get('resource_coverage', {}).get('request_count', {}).get('inferred', '-')}</td>"
+        f"<td>{item.get('resource_scope', '-')}</td><td>{item['error_count']}</td><td>{item['timeout_count']}</td>"
         f"<td>{item['evaluation_anomaly_count']}</td></tr>"
         for item in summary["run_summaries"]
     )
@@ -3413,7 +3442,7 @@ th{{background:#f3f4f6;font-weight:600}}
 <strong>平均分</strong>: {display_score(summary['overview']['average_score'])}</p>
 {''.join(retry_tables)}
 <h2>单元汇总</h2>
-<table><thead><tr><th>单元</th><th>平均分</th><th>Tokens</th><th>成本($)</th><th>执行错误</th><th>超时</th><th>评测异常</th></tr></thead>
+<table><thead><tr><th>单元</th><th>平均分</th><th>Tokens</th><th>成本($)</th><th>任务耗时(s)</th><th>请求数</th><th>工具调用</th><th>推算请求记录数</th><th>资源统计范围</th><th>执行错误</th><th>超时</th><th>评测异常</th></tr></thead>
 <tbody>{unit_rows}</tbody></table>
 {provenance_section}
 <h2>用例对比明细</h2>

@@ -247,19 +247,21 @@ def trace_tools(root, execution, resolve_file, sha256_file, *, resource_metrics=
                 "rollout_sha256": verified["source"]["sha256"], "trace_index_sha256": sha256_file(path),
                 "transcript_sha256": ref["sha256"]}
     calls = {}
-    for line in transcript.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        event = json.loads(line)
-        if event.get("identity") != execution["identity"]:
-            raise ValueError("REPORT_TRANSCRIPT_IDENTITY_MISMATCH")
-        if event.get("type") != "tool_call":
-            continue
-        tool = event.get("tool") or {}
-        call_id, name = tool.get("call_id"), tool.get("name") or "未命名工具"
-        if not call_id or (call_id in calls and calls[call_id] != name):
-            raise ValueError("REPORT_TOOL_CALL_ID_CONFLICT")
-        calls[call_id] = name
+    # JSON strings can contain U+0085, U+2028 and U+2029. Only LF delimits JSONL records.
+    with transcript.open(encoding="utf-8", newline="\n") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if event.get("identity") != execution["identity"]:
+                raise ValueError("REPORT_TRANSCRIPT_IDENTITY_MISMATCH")
+            if event.get("type") != "tool_call":
+                continue
+            tool = event.get("tool") or {}
+            call_id, name = tool.get("call_id"), tool.get("name") or "未命名工具"
+            if not call_id or (call_id in calls and calls[call_id] != name):
+                raise ValueError("REPORT_TOOL_CALL_ID_CONFLICT")
+            calls[call_id] = name
     status = "complete" if index.get("completeness", {}).get("status") == "complete" else "partial"
     count_refs = [r for r in index.get("raw_trace", []) if r.get("path") == "raw/tool-count-summary.json"]
     if count_refs:
@@ -458,6 +460,23 @@ def distribution_cell(values, task_count, ratio, field):
             "percentile": ratio, "percentile_method": "linear-interpolation-(n-1)*p"}
 
 
+def complete_mean(values, count, field):
+    """Partial subtotals never enter the sample or its denominator."""
+    n = len(values)
+    mean = float(sum((Decimal(str(v)) for v in values), Decimal(0)) / n) if n else None
+    return {"value": mean, "status": "complete" if n and n == count else "partial" if n else "unavailable",
+            "basis": "complete-per-task-observations-only", "metric": field,
+            "complete_cases": n, "partial_cases": 0, "total_cases": count,
+            "sample_count": n, "denominator": n}
+
+
+def resource_order(cell, label):
+    # Only rank complete units. Keep partial and missing observations in separate groups.
+    status = cell["status"]
+    return ({"complete": 0, "partial": 1, "unavailable": 2}[status],
+            cell["value"] if status == "complete" else 0, label)
+
+
 def task_timing_comparison(data, labels):
     import maas_model_timing as model_timing
     metric = "agent_duration_seconds"
@@ -471,8 +490,7 @@ def task_timing_comparison(data, labels):
             raise ValueError("REPORT_TASK_TIMING_TOTAL_MISMATCH")
         if complete:
             total["value"] = float(sum((Decimal(str(v)) for v in values), Decimal(0)))
-        average = {**total, "value": float(Decimal(str(total["value"])) / len(rows)) if total["value"] is not None and rows else None,
-                   "denominator": len(rows), "basis": "known-task-duration-sum-divided-by-frozen-task-count"}
+        average = complete_mean(values, len(rows), metric)
         median = distribution_cell(values, len(rows), .5, metric)
         p90 = distribution_cell(values, len(rows), .9, metric)
         model = model_timing.summarize(rows)
@@ -486,19 +504,19 @@ def task_timing_comparison(data, labels):
                  {**model_cell, "value": timing_percentile(model["values"], .5) if model["complete"] else None},
                  {**model_cell, "value": timing_percentile(model["values"], .9) if model["complete"] else None}]
         prepared.append((unit, cells, len(values), model))
-    prepared.sort(key=lambda item: (item[1][0]["value"] is None, item[1][0]["value"] or 0, item[0]["unit_id"]))
+    prepared.sort(key=lambda item: resource_order(item[1][0], item[0]["unit_id"]))
     view = table(model_timing.HEADERS,
                  [[labels[u["unit_id"]], *[c["value"] for c in cells]] for u, cells, _, _ in prepared],
                  {str(i): "0.00%" if i == 3 else "#,##0.000" for i in range(1, len(model_timing.HEADERS))},
                  ["任务耗时来自原生主任务 agent_duration_seconds，包含已确认失败任务；不使用流程耗时 duration_seconds 替代，也不等同于批次壁钟。",
-                  "平均任务耗时=完整总量或已知小计/当前比较用例数；部分统计标为下限。任务耗时中位数与P50相同，均与P90按有完整原生计时的逐题样本计算，使用排序后(n-1)×p的线性插值；包含已有计时的失败任务。",
+                  "平均任务耗时只使用计时完整的样本，分母见任务分位数样本列。部分总量仅列已知小计，不参与排名。任务耗时中位数与P50相同，均与P90按有完整原生计时的逐题样本计算，使用排序后(n-1)×p的线性插值；包含已有计时的失败任务。",
                   "中位数/P50/P90的样本覆盖见下表；覆盖不足时标为部分样本统计，不表示70题完整分布或消耗下限。缺失、部分小计、非有限值和负值不进入分位数，未知不补零，实测零保留。",
                   "模型耗时采用关联SID去重后的 maas_cube.perf 累计值(ms÷1000)，包含重试、失败/取消及压缩请求；占比=总模型耗时÷总任务耗时，累计口径在并行请求或服务端尾部处理时可能超过100%。",
                   "模型均值及P50/P90先按每题累计模型耗时计算；仅当前比较范围内请求与ES日志全覆盖时展示完整统计，部分已知小计保留在覆盖审计。其他Harness无法确定时显示“-”。"])
     view["metric_field"] = metric
     view["unit_ids"] = [unit["unit_id"] for unit, _, _, _ in prepared]
     view["percentile_method"] = "linear-interpolation-(n-1)*p"
-    view["title"] = "任务耗时对比（总任务耗时升序，缺失值置末）"
+    view["title"] = "任务耗时对比（完整总量升序，部分和缺失另列）"
     view["model_metric_profile"] = model_timing.PROFILE
     view["cell_annotations"] = {f"{i}:{j}": c for i, (_, cells, _, _) in enumerate(prepared) for j, c in enumerate(cells, 1)}
     view["coverage_table"] = table(["模型@Harness", "任务耗时覆盖", "任务分位数样本", "比较用例数", "模型耗时完整用例", "模型请求ES覆盖"],
@@ -512,7 +530,11 @@ def task_timing_comparison(data, labels):
 def attach_token_comparison(efficiency):
     """Sort displayed totals together with their coverage and partial markers."""
     rows = efficiency["rows"]
-    order = sorted(range(len(rows)), key=lambda i: (rows[i][1] is None, rows[i][1] or 0, rows[i][0]))
+    def order_key(i):
+        cell = efficiency["cell_annotations"].get(f"{i}:1")
+        status = (cell or {}).get("status", "complete") if rows[i][1] is not None else "unavailable"
+        return resource_order({"status": status, "value": rows[i][1]}, rows[i][0])
+    order = sorted(range(len(rows)), key=order_key)
     positions = {old: new for new, old in enumerate(order)}
     efficiency["rows"] = [rows[i] for i in order]
     efficiency["cell_annotations"] = {
@@ -524,7 +546,7 @@ def attach_token_comparison(efficiency):
         if [row[0] for row in coverage["rows"]] != [row[0] for row in rows]:
             raise ValueError("REPORT_TOKEN_COVERAGE_ORDER_MISMATCH")
         coverage["rows"] = [coverage["rows"][i] for i in order]
-    efficiency.update(title="Token 对比（总 Token 升序，缺失值置末）", header_row=2)
+    efficiency.update(title="Token 对比（完整总量升序，部分和缺失另列）", header_row=2)
     return efficiency
 
 
@@ -616,6 +638,20 @@ def verified_model_scope(rows):
     return models, known, len(considered), len(undispatched)
 
 
+def request_scope(unit):
+    harness = unit.get("harness", {}).get("id")
+    return {
+        "astronstudio": "主任务，按原生用量增量推算",
+        "workbuddy": "主会话及已绑定子会话，按消息 ID 去重",
+        "qwenwork": "绑定的主会话，按已完成响应的请求 ID 去重",
+        "doubaowork": "主会话，未提供 Token 和请求数",
+        "opencode": "含任务下的子会话，按 step-finish 计请求",
+        "deepseek-harness": "含归档子会话，按带用量的模型响应计数",
+        "claudecode": "原生汇总及可关联子调用，缺少请求事件时按消息推算",
+        "codex": "绑定会话，按用量增量推算",
+    }.get(harness, "仅计原执行可观察记录")
+
+
 def build_views(data, references):
     import report_case_views
     import report_display
@@ -648,8 +684,9 @@ def build_views(data, references):
         readback = f"{len(verified)}/{len(model_rows)} 轮"
         if verified:
             readback += " · " + " / ".join(sorted(set(verified)))
+        display = unit.get("unit_display", {}) if platform_report else {}
         if platform_report:
-            model = configured_model_name(unit["model"], references)
+            model = display.get("model") or configured_model_name(unit["model"], references)
             if connection := unit.get("custom_model"):
                 model = f"三方 · {connection['display_name']} · {connection['provider_name']}"
         else:
@@ -665,7 +702,7 @@ def build_views(data, references):
         if not platform_report and unit.get("execution_options",{}).get("max_mode") is not None:
             model += " · Max开启" if unit["execution_options"]["max_mode"] else " · Max关闭"
         harness_id = unit["harness"]["id"]
-        harness = references["harnesses"].get(harness_id, HARNESSES.get(harness_id, harness_id))
+        harness = display.get("harness") or references["harnesses"].get(harness_id, HARNESSES.get(harness_id, harness_id))
         version = unit["harness"].get("version")
         if platform_report:
             conditions = client_conditions.get(unit["unit_id"], {})
@@ -679,7 +716,7 @@ def build_views(data, references):
                 version = next(iter(known_versions))
         if version:
             harness += " " + str(version)
-        label = f"{model}@{harness}"
+        label = "-".join([f"{model}@{harness}", *display.get("tags", [])])
         labels[label] += 1
         prepared.append((unit, rows, label, readback))
     overview, efficiency, tools, dimension_coverage, metadata = [], [], [], [], []
@@ -706,14 +743,18 @@ def build_views(data, references):
         overview_fields = ["total_tokens", "request_count", "call_count", "agent_duration_seconds", "duration_seconds"]
         for col, field in enumerate(overview_fields, 9):
             overview_cells[f"{row_index}:{col}"] = {**display_metrics[field], "metric": field}
-        overview_coverage.append([label, *[coverage_label(display_metrics[field]) for field in overview_fields]])
+            if field == "request_count":
+                overview_cells[f"{row_index}:{col}"]["inferred_rounds"] = unit["resources"][field].get("inferred_rounds", 0)
+        overview_coverage.append([label, *[coverage_label(display_metrics[field]) for field in overview_fields],
+                                  unit["resources"]["request_count"].get("inferred_rounds", 0),
+                                  request_scope(unit)])
         cached, inputs, writes = total("cache_read_input_tokens"), total("input_tokens"), total("cache_creation_input_tokens")
         ordinary = paired_token_measure(rows, ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"])
         hit_rate = paired_token_measure(rows, ["input_tokens", "cache_read_input_tokens"], ratio=True)
-        average = {**display_metrics["total_tokens"], "value": total("total_tokens") / n if total("total_tokens") is not None and n else None,
-                   "basis": "known-token-sum-divided-by-frozen-task-count", "denominator": n}
-        token_median = distribution_cell(distribution_samples(rows, "total_tokens"), n, .5, "total_tokens")
-        efficiency.append([label, total("total_tokens"), total("total_tokens")/n if total("total_tokens") is not None and n else None,
+        samples = distribution_samples(rows, "total_tokens")
+        average = complete_mean(samples, n, "total_tokens")
+        token_median = distribution_cell(samples, n, .5, "total_tokens")
+        efficiency.append([label, total("total_tokens"), average["value"],
                            token_median["value"], inputs, ordinary["value"], cached, writes, total("output_tokens"), hit_rate["value"]])
         efficiency_items = [display_metrics["total_tokens"], average, token_median, display_metrics["input_tokens"], ordinary,
                             display_metrics["cache_read_input_tokens"], display_metrics["cache_creation_input_tokens"],
@@ -752,7 +793,7 @@ def build_views(data, references):
                        "星号或浅黄色背景表示部分统计的已知小计，完整总量仍未知；覆盖用例数见下表。缺失部分不按 0 填充，无任何可用数据时显示 -。"]),
         "效率对比": table(["模型@Harness", "总 Token", "平均 Token", "中位数Token", "输入 Token（含缓存）", "普通输入 Token", "缓存命中输入 Token", "缓存写入输入 Token", "输出 Token", "缓存命中率"],
                           efficiency, {"2": "#,##0.00", "3": "#,##0.00", "9": "0.00%"},
-                          ["星号或浅黄色背景表示部分统计。平均 Token=已知 Token/冻结用例数；覆盖不全时是每题消耗下限，不是全量精确均值。",
+                          ["星号或浅黄色背景表示部分统计。平均 Token 仅按完整样本计算，分母见覆盖表。部分总量仅列已知小计，不参与排名。",
                            "中位数Token只使用总Token记录完整的逐题样本，包含有完整用量的失败任务；部分小计及缺失不进入排序，实测零保留。部分样本中位数不是全量精确值或下限，覆盖见下表。",
                            "输入 Token（含缓存）直接展示可核验的输入统计。普通输入=输入−缓存命中−缓存写入，仅使用三个字段来源覆盖一致的用例。",
                            "缓存命中输入为 Cache Read，缓存写入输入为 Cache Write；缺失显示-，不默认零。写入或命中缺失且无独立普通输入字段时，普通输入也显示-。",
@@ -761,7 +802,8 @@ def build_views(data, references):
     views["总览"]["cell_annotations"] = overview_cells
     score_coverage = scoring_coverage(data["tasks"], labels_by_id)
     views["总览"]["notes"].insert(0, score_coverage["note"])
-    views["总览"]["coverage_table"] = table(["模型@Harness", "Token覆盖", "请求覆盖", "工具覆盖", "任务耗时覆盖", "流程耗时覆盖"], overview_coverage)
+    views["总览"]["coverage_table"] = table(["模型@Harness", "Token覆盖", "请求覆盖", "工具覆盖", "任务耗时覆盖", "流程耗时覆盖", "推算请求轮次", "资源统计范围"], overview_coverage,
+        notes=["模型请求统计可观测响应，未关联子会话及不可观测 HTTP 重试不计入。任务耗时仅计主任务，子会话并行时间不重复相加。"])
     views["效率对比"]["cell_annotations"] = efficiency_cells
     views["效率对比"]["coverage_table"] = table(["模型@Harness", "总Token覆盖", "平均Token覆盖", "中位数Token样本", "输入覆盖", "普通输入覆盖", "缓存命中覆盖", "缓存写入覆盖", "输出覆盖", "命中率样本"], efficiency_coverage)
     for name, key, names in [("分类对比", "category", category_labels), ("难度对比", "difficulty", {}), ("模态对比", "modality", MODALITIES)]:
@@ -817,7 +859,7 @@ def build_views(data, references):
     for name, annotations in [("总览", overview_cells), ("效率对比", efficiency_cells)]:
         if not any(v["status"] == "partial" for v in annotations.values()):
             views[name]["notes"] = [s for s in views[name]["notes"] if not s.startswith("星号或浅黄色")]
-            views[name]["notes"].append("各指标的完整统计用例数见下表；客户端未暴露的字段显示 -。" + ("平均 Token=总 Token/冻结用例数。" if name == "效率对比" else ""))
+            views[name]["notes"].append("各指标的完整统计用例数见下表；客户端未暴露的字段显示 -。" + ("平均 Token 仅按完整样本计算。" if name == "效率对比" else ""))
     import report_run_audit
     report_run_audit.attach_notes(data, views, labels_by_id)
     attach_token_comparison(views["效率对比"])

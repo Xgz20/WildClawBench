@@ -98,3 +98,87 @@ def test_parallel_tool_result_ambiguity_is_rejected(tmp_path):
     write(path, rows, ctx)
     with pytest.raises(E2EError, match='TOOL_RESULT_INVALID'):
         normalize_product(path, **ctx)
+
+
+def prefixed_turn(tmp_path, skill="media-read"):
+    path, ctx, rows = skill_context(tmp_path)
+    text = (
+        f'This request must be fulfilled using the "{skill}" skill. '
+        'Invoke the Skill tool with that exact name first, then follow the returned instructions. '
+        "The returned content is the skill's SKILL.md; do not reread it merely to load the skill. "
+        'Resolve any required referenced files relative to the exact base directory returned by the tool; '
+        'never guess, shorten, or reconstruct its cache path. If loading fails, report the tool error '
+        'rather than searching unrelated directories. Do NOT claim this capability is unavailable without trying to load it.\n\n'
+        'prompt'
+    )
+    rows[0].update(origin={"kind": "human"}, humanInput={"text": text, "mode": "prompt"},
+                   message={"content": [{"type": "text", "text": text}]})
+    return path, ctx, rows
+
+
+def test_verified_skill_prefix_preserves_frozen_prompt_and_terminal(tmp_path):
+    path, ctx, rows = prefixed_turn(tmp_path)
+    write(path, rows, ctx)
+    binding = normalize_product(path, **ctx)
+    assert binding["prompt_transport"]["kind"] == "qwenwork-verified-skill-prefix"
+    assert binding["prompt_sha256"] == hashlib.sha256(b"prompt").hexdigest()
+    assert binding["terminal_line"] == 5 and not binding["missing"]
+
+
+@pytest.mark.parametrize("mutation", ["extra_text", "different_message", "other_skill", "failed", "no_context",
+                                      "wrong_origin", "other_tool_first", "arbitrary_prefix"])
+def test_skill_prefix_requires_exact_input_and_matching_first_launch(tmp_path, mutation):
+    path, ctx, rows = prefixed_turn(tmp_path, "another" if mutation == "other_skill" else "media-read")
+    user, call, result, meta, answer, leaf = rows
+    if mutation == "extra_text":
+        user["humanInput"]["text"] += " extra instructions"
+        user["message"]["content"][0]["text"] = user["humanInput"]["text"]
+    elif mutation == "arbitrary_prefix":
+        user["humanInput"]["text"] = user["message"]["content"][0]["text"] = "other\n\nprompt"
+    elif mutation == "different_message":
+        user["message"]["content"][0]["text"] = "another prompt"
+    elif mutation == "failed":
+        result["message"]["content"][0]["is_error"] = True
+    elif mutation == "no_context":
+        answer["parentUuid"] = result["uuid"]
+        rows.remove(meta)
+    elif mutation == "wrong_origin":
+        user["origin"]["kind"] = "system"
+    elif mutation == "other_tool_first":
+        call["message"]["content"].insert(0, {"type": "tool_use", "id": "x", "name": "Other", "input": {}})
+    write(path, rows, ctx)
+    with pytest.raises(E2EError, match="PROMPT_AMBIGUOUS|SKILL_PREFIX_UNVERIFIED|ADDITIONAL_USER_TURN"):
+        normalize_product(path, **ctx)
+
+
+@pytest.mark.parametrize("mutation", [None, "human", "reuse", "foreign_result", "failed_launch", "sidechain"])
+def test_parallel_skill_metadata_requires_its_own_launch(tmp_path, mutation):
+    path, ctx, rows = parallel(tmp_path)
+    user, a, b, ra, rb, answer, leaf = rows
+    metas = []
+    for call, result, skill in [(a, ra, "skill-a"), (b, rb, "skill-b")]:
+        call["message"]["content"][0].update(name="Skill", input={"skill": skill})
+        result["message"]["content"][0]["content"] = "Launching skill: " + skill
+        metas.append({"type": "user", "isMeta": True, "uuid": skill, "sessionId": "sid",
+                      "parentUuid": metas[-1]["uuid"] if metas else rb["uuid"],
+                      "message": {"content": f"Base directory for this skill: C:\\skills\\{skill}\n\nSkill data"}})
+    answer["parentUuid"] = metas[-1]["uuid"]
+    if mutation == "human":
+        metas[1]["humanInput"] = {"text": "another request"}
+    elif mutation == "reuse":
+        metas[1]["message"] = metas[0]["message"]
+    elif mutation == "foreign_result":
+        ra["parentUuid"] = "other"
+    elif mutation == "failed_launch":
+        ra["message"]["content"][0]["is_error"] = True
+    elif mutation == "sidechain":
+        ra["isSidechain"] = True
+    write(path, [user, a, b, ra, rb, *metas, answer, leaf], ctx)
+    if mutation:
+        with pytest.raises(E2EError, match="ADDITIONAL_USER_TURN"):
+            normalize_product(path, **ctx)
+    else:
+        binding = normalize_product(path, **ctx)
+        assert not binding["missing"]
+        assert sum(e["type"] == "user_message" for e in binding["events"]) == 1
+        assert sum(e.get("native_status") == "skill_context" for e in binding["events"]) == 2
