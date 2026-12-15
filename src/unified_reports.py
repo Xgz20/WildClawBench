@@ -49,6 +49,7 @@ def describe():
             'observation_adapter_sha256':file_sha256(Path(report_observations.__file__)),
             'web_adapter_sha256':file_sha256(Path(report_web.__file__)),
             'workflow_adapter_sha256': file_sha256(Path(workflow_report.__file__)),
+            'workflow_stream_sha256': file_sha256(Path(__file__).parent / 'agents/claudecode/workflow.py'),
             'comparison_schema':comparison_validity.SCHEMA,
             'comparison_adapter_sha256':file_sha256(Path(comparison_validity.__file__)),
             'web_reference_sha256':file_sha256(Path(report_web.reader().__file__)),
@@ -257,6 +258,8 @@ def _conditions(source,item,receipt,files):
             if proof!=manifest['execution_prompt']:raise ValueError('REPORT_EXECUTION_PROMPT_UNBOUND')
             result['actual_prompt_bound']=True;result['prompt_adaptation']=proof.get('adaptation')
             result['tested_reasoning_effort_requested']=proof.get('tested_reasoning_effort_requested')
+            if proof.get('workflow_prompt_profile'):
+                result['workflow_prompt_profile'] = proof['workflow_prompt_profile']
     result['scoring_runtime']=comparison_validity.runtime_identity(profile)
     return result
 
@@ -344,6 +347,55 @@ def _record_revision(row, source, private, revision, private_meta):
                source_task_sha256=hashes['task_sha256'], contract_sha256=digest(definition),
                materials=target_materials, rubric=definition['llm_judge_rubric'], automated_checks=definition['automated_checks'])
     row['lineage'].update(contract_sha256=old['contract_sha256'], materials=target_materials)
+
+
+def _workflow_observations(row, item, roots, core):
+    """Resolve only the selected attempt, before aggregating generic and Workflow tables."""
+    evidence = item.get('workflow_evidence') or {}
+    resource = row['resource']
+    workflow = {}
+    if evidence.get('claude_receipt') or evidence.get('claude_stream'):
+        native = document(evidence['claude_receipt'], roots) if evidence.get('claude_receipt') else {}
+        if stream := evidence.get('claude_stream'):
+            from .agents.claudecode.workflow import native_receipt
+            try:
+                with checked(stream, roots).open(encoding='utf-8-sig', newline='\n') as lines:
+                    replayed = native_receipt(lines)
+            except UnicodeError:
+                replayed = None
+            if replayed:
+                if native.get('session_id') and native['session_id'] != replayed['session_id']:
+                    raise ValueError('REPORT_WORKFLOW_SESSION_MISMATCH')
+                # Older collectors retained agent counts but dropped run outcomes.
+                native = {**native, **replayed}
+        workflow = workflow_report.claude_observation(native)
+        duration = native.get('workflow_process_duration_seconds')
+        if not resource['agent_duration_seconds']['complete'] and type(duration) in (int, float) and math.isfinite(duration) and duration >= 0:
+            resource['agent_duration_seconds'] = observation(duration, '原执行 ClaudeCode 进程启动至退出')
+    elif evidence.get('astudio_trajectories'):
+        try:
+            trajectories = []
+            for trace_ref in evidence['astudio_trajectories']:
+                with checked(trace_ref, roots).open(encoding='utf-8-sig', newline='\n') as lines:
+                    trajectories.append([json.loads(line) for line in lines if line.strip()])
+            if all(isinstance(event, dict) for log in trajectories for event in log):
+                workflow = workflow_report.astudio_observation(
+                    evidence.get('main_thread_id'), trajectories, complete=evidence.get('complete') is True)
+        except (UnicodeError, json.JSONDecodeError):
+            workflow = {}
+    row['workflow'] = workflow or {'trigger_status': 'unverified'}
+    # A main-only token counter is not an all-session total, even when it
+    # comes from a successful terminal event. Keep the subtotal separate.
+    tokens = workflow.get('tokens')
+    for field in ('input_tokens', 'output_tokens', 'total_tokens'):
+        if tokens:
+            resource[field] = observation(tokens[field], 'Workflow 主会话及全部子会话去重汇总')
+        else:
+            partial = resource[field].get('known_subtotal')
+            resource[field] = core.metric_observation(None, field)
+            if partial is not None:
+                resource[field].update(status='partial', known_subtotal=partial, basis='仅核实部分执行用量')
+    row['resource_collection_status'] = execution_resources.status(resource)
 
 
 def _row(source, item, core):
@@ -589,25 +641,7 @@ def _row(source, item, core):
             if identity.get('task_id') != item['task_id'] or identity.get('attempt_id') != item['execution_attempt_id']:
                 raise ValueError('REPORT_EXECUTION_RESOURCE_IDENTITY')
             resource['agent_duration_seconds'] = core.metric_observation(native, 'agent_duration_seconds')
-        evidence = item.get('workflow_evidence') or {}
-        if receipt_ref := evidence.get('claude_receipt'):
-            native = document(receipt_ref, roots)
-            row['workflow'] = workflow_report.claude_observation(native)
-            if not resource['agent_duration_seconds']['complete']:
-                duration = native.get('workflow_process_duration_seconds')
-                if type(duration) in (int, float) and math.isfinite(duration) and duration >= 0:
-                    resource['agent_duration_seconds'] = observation(duration, '原执行 ClaudeCode 进程启动至退出')
-        elif evidence.get('astudio_trajectories'):
-            trajectories = []
-            try:
-                for trace_ref in evidence['astudio_trajectories']:
-                    raw = content(trace_ref, roots)
-                    trajectories.append([json.loads(line) for line in raw.decode('utf-8-sig').splitlines() if line.strip()])
-                if all(isinstance(event, dict) for log in trajectories for event in log):
-                    row['workflow'] = workflow_report.astudio_observation(
-                        evidence.get('main_thread_id'), trajectories, complete=evidence.get('complete') is True)
-            except (UnicodeError, json.JSONDecodeError):
-                pass
+        _workflow_observations(row, item, roots, core)
     if 'retry_attempts' in item:
         if 'candidate_retry_limit' in item:
             row['candidate_retry_limit'] = item['candidate_retry_limit']

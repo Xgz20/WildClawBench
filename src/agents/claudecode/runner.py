@@ -1021,7 +1021,8 @@ PY"""
                         receipt = native_receipt(stream)
             if isinstance(receipt, dict) and isinstance(receipt.get("native_workflow_runs"), list):
                 frozen = {
-                    key: receipt[key] for key in ("native_workflow_runs", "workflow_token_usage", "session_id")
+                    key: receipt[key] for key in ("native_workflow_runs", "workflow_token_usage", "session_id",
+                                                  "workflow_call_count", "workflow_rejected_count", "workflow_trace_complete")
                     if key in receipt
                 }
                 if "workflow_process_duration_seconds" in execution:

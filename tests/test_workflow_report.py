@@ -49,6 +49,40 @@ def test_astudio_counts_nested_children_only_and_sums_each_session_once(tmp_path
     assert report.astudio_observation("main", events, complete=False) == {}
 
 
+def test_astudio_trigger_is_proved_by_native_run_instead_of_prompt_or_child(tmp_path):
+    events = _trace("main", None, 4)
+    events.append({"type": "event_msg", "payload": {"type": "user_message", "message": "/Workflow Authoring 试题"}})
+    main = tmp_path / "rollout-main.jsonl"
+    main.write_text("\n".join(map(json.dumps, events)))
+    assert capture(main, [main], set())["complete"]
+    baseline = report.astudio_observation("main", [events], complete=True)
+    assert (baseline["trigger_status"], baseline["subagents"]) == ("not_triggered", 0)
+    events.extend([
+        {"type": "response_item", "payload": {"type": "function_call", "name": "run_workflow", "call_id": "c1"}},
+        {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1",
+                                             "output": '{"error":"invalid arguments"}'}},
+    ])
+    attempted = report.astudio_observation("main", [events], complete=True)
+    assert (attempted["trigger_status"], attempted["workflow_calls"]) == ("attempted_not_started", 1)
+    events.extend([
+        {"type": "response_item", "payload": {"type": "function_call", "name": "run_workflow", "call_id": "c2"}},
+        {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c2",
+                                             "output": '{"run_id":"run-01"}'}},
+        {"type": "event_msg", "payload": {"type": "workflow_run_started", "run_id": "run-01"}},
+        {"type": "event_msg", "payload": {"type": "workflow_run_failed", "run_id": "run-01"}},
+    ])
+    started = report.astudio_observation("main", [events, _trace("child", "main", 2)], complete=True)
+    assert started["trigger_status"] == "triggered"
+    assert started["runs"] == {"run-01": "failed"}
+    assert (started["workflow_calls"], started["subagents"]) == (2, 1)
+    assert report.astudio_observation("main", [events], complete=False)["tokens"] is None
+    summary = report.trigger_summary([{"task_id": "t", "workflow": wf} for wf in (baseline, attempted, started, {})])
+    assert summary["rate"] == 1 / 3
+    assert summary["verified"] == 3 and summary["unverified"] == 1
+    assert summary["run_outcomes"]["failed"] == 1
+    assert report.trigger_summary([{}])["rate"] is None
+
+
 def test_workflow_tables_use_valid_score_denominator_and_native_duration():
     samples = [
         {"task_id": "a", "score_status": "valid", "total_score": 1, "execution_status": "completed"},
@@ -63,6 +97,25 @@ def test_workflow_tables_use_valid_score_denominator_and_native_duration():
              "rounds": rows, "tasks": rows, "presentation": {"sheet_order": [], "tables": {}}}
     report.add_tables(value)
     views = value["presentation"]["tables"]
-    assert views["Workflow 指标"]["rows"][0][1:9] == ["2/3", "2/50", 50, .5, 2, 25, 25, 35]
+    assert views["Workflow 指标"]["rows"][0][1:11] == ["2/3", "2/50", 50, .5, None, "0/3", 2, 25, 25, 35]
     assert views["Workflow 分类"]["rows"][0][1] == "仓库构建"
     assert views["Workflow 逐题"]["rows"][2][8:12] == ["未核实"] * 4
+
+
+def test_astudio_joins_late_run_id_without_counting_member_tasks_or_tool_echoes():
+    events = _trace("main", None, 4) + [
+        {"type": "response_item", "payload": {"type": "function_call", "name": "Workflow", "call_id": "c"}},
+        {"kind": "task.started", "payload": {"taskType": "local_workflow", "taskId": "wf", "toolUseId": "c"}},
+        {"kind": "task.started", "payload": {"taskId": "sub", "workflowTaskId": "wf", "taskType": "agent"}},
+        {"kind": "task.updated", "payload": {"taskId": "wf", "workflowRunId": "wf_x"}},
+        {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c",
+                                              "output": {"runId": "wf_x"}}},
+        {"kind": "task.completed", "payload": {"taskId": "sub", "status": "completed"}},
+        {"kind": "task.completed", "payload": {"taskId": "wf", "status": "stopped"}},
+    ]
+    partial = report.astudio_observation("main", [events[:4]], complete=False)
+    assert partial["runs"] == {"task:wf": "unknown"}
+    assert partial["tokens"] is None
+    observed = report.astudio_observation("main", [events], complete=True)
+    assert observed["runs"] == {"wf_x": "stopped"}
+    assert observed["workflow_calls"] == 1

@@ -109,7 +109,59 @@ echo true
         self.addCleanup(workbook.close)
         self.assertIn('Workflow 逐题', workbook.sheetnames)
         self.assertEqual(report['presentation']['tables']['Workflow 指标']['rows'][0][-4:], [1, 7, 3, 10])
-        self.assertEqual(report['presentation']['tables']['Workflow 指标']['rows'][0][5:9], [1, 25.5, 25.5, 25.5])
+        self.assertEqual(report['presentation']['tables']['Workflow 指标']['rows'][0][5:11], [1, "1/2", 1, 25.5, 25.5, 25.5])
+
+    def test_workflow_report_replays_paired_desktop_traces_and_cli_failures(self):
+        for source in self.sources:
+            source.update(scene='workflow', dataset={'id': 'wf50', 'release': 'wf50-platform-v1'})
+        cli, base = self.sources
+        base.update(harness={'id': 'astronstudio'}, unit_display={'tags': ['普通模式']})
+        variant = copy.deepcopy(base)
+        variant.update(id='e2e-workflow', unit_display={'tags': ['Workflow模式']})
+        self.sources.append(variant)
+
+        def stream(name, rows):
+            path = self.root / name
+            path.write_text(''.join(json.dumps(event) + '\n' for event in rows), encoding='utf-8-sig')
+            return {'path': str(path), 'sha256': file_sha256(path)}
+
+        head = {'type': 'session_meta', 'payload': {'id': 'main'}}
+        tokens = {'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {
+            'total_token_usage': {'input_tokens': 10, 'output_tokens': 2, 'total_tokens': 12}}}}
+        plain = stream('plain.jsonl', [head, tokens])
+        started = stream('start.jsonl', [head, {'type': 'event_msg', 'payload': {
+            'type': 'workflow_started', 'run_id': 'native-01'}}, tokens])
+        child = stream('child.jsonl', [{'type': 'session_meta', 'payload': {
+            'id': 'child', 'parent_thread_id': 'main'}}, tokens])
+        for source, logs in ((base, [plain]), (variant, [started, child])):
+            source['rows'][0]['workflow_evidence'] = {
+                'main_thread_id': 'main', 'astudio_trajectories': logs, 'complete': True}
+        cli['rows'][0]['workflow_evidence'] = {'claude_stream': stream('chat.json', [
+            {'type': 'system', 'session_id': 'cc', 'subtype': 'init', 'tools': ['Workflow']},
+            {'type': 'assistant', 'session_id': 'cc', 'message': {'content': [
+                {'type': 'tool_use', 'name': 'Workflow', 'id': 'call-1'}]}},
+            {'type': 'user', 'session_id': 'cc', 'message': {'content': [
+                {'type': 'tool_result', 'tool_use_id': 'call-1', 'is_error': True}]}},
+            {'type': 'result', 'session_id': 'cc', 'is_error': False},
+        ])}
+        cli['rows'][0]['resources'] = {'total_tokens': 9}
+        snapshot = reports.prepare(self.spec)
+        data = reports.build(snapshot)
+        self.assertEqual(data['presentation']['sheet_order'][:2], ['Workflow 指标', '触发分析'])
+        self.assertEqual(data['presentation']['scenario'], 'workflow')
+        units = {unit['unit_id']: unit for unit in data['units']}
+        self.assertNotEqual(units['e2e']['label'], units['e2e-workflow']['label'])
+        self.assertEqual(units['e2e-workflow']['workflow_summary']['rate'], 1)
+        self.assertEqual(units['e2e']['workflow_summary']['rate'], 0)
+        self.assertEqual(units['cli']['workflow_summary']['attempted_not_started'], 1)
+        self.assertEqual(units['cli']['workflow_summary']['unverified'], 1)
+        resources = {row['unit_id']: row['resource']['total_tokens'] for row in data['rounds'] if row['run_index'] == 1}
+        self.assertEqual(resources['e2e-workflow']['value'], 24)
+        self.assertIsNone(resources['cli']['value'])
+        self.assertEqual(resources['cli']['known_subtotal'], 9)
+        self.assertIn('尝试触发但未启动', reports.report_layouts.markdown(data))
+        self.assertIn('native-01', reports.report_layouts.html(data))
+        self.assertIn('触发分析', reports.preflight(snapshot)['sheet_order'])
 
     def test_confirmed_failure_counts_as_zero_for_cli_and_e2e(self):
         from src import confirmed_candidate_failure

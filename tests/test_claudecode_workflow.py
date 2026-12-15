@@ -41,4 +41,20 @@ def test_native_stream_deduplicates_progress_and_checks_total_usage():
     assert value["tokens"] == {"input_tokens": 18, "output_tokens": 3, "total_tokens": 21}
     incomplete = claude_observation(receipt([*start, *progress, end]))
     assert incomplete["tokens"] is None
-    assert receipt([*start, end]) is None
+    without_progress = claude_observation(receipt([*start, end]))
+    assert without_progress["trigger_status"] == "triggered"
+    assert without_progress["subagents"] is None
+    failure = system("task_notification", run_id="run", status="failed")
+    interrupted = claude_observation(receipt([*start, *progress, failure]))
+    assert interrupted["trigger_status"] == "triggered"
+    assert interrupted["runs"] == {"run": "failed"}
+    assert interrupted["tokens"] is None
+    error = {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "call", "is_error": True}
+    ]}}
+    rejected = claude_observation(receipt([*start[:2], error, end]))
+    assert rejected["trigger_status"] == "attempted_not_started"
+    assert rejected["started_runs"] == 0
+    assert rejected["workflow_calls"] == 1
+    assert receipt([*start[:2], end]) is None
+    assert claude_observation(receipt([start[0], end]))["trigger_status"] == "not_triggered"

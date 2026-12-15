@@ -260,6 +260,14 @@
             }
             }, {
               "type": "object",
+              "required": ["kind", "prefix"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {"const": "prompt_prefix"},
+                "prefix": {"type": "string", "minLength": 1, "maxLength": 2048, "pattern": "\\S"}
+              }
+            }, {
+              "type": "object",
               "required": ["kind", "plugin_mentions"],
               "additionalProperties": false,
               "properties": {

@@ -17,6 +17,9 @@ PROMPT_CAPABILITY = "execution-prompt-plugin-mentions-v1"
 INDEPENDENT_PROMPT_CAPABILITY = "execution-independent-plugin-mentions-v1"
 PROMPT_STEP_CAPABILITY = "preprocess-prompt-plugin-step-v1"
 PROMPT_STEP = "prompt_plugin"
+PREFIX_CAPABILITY = "preprocess-prompt-prefix-v1"
+PREFIX_STEP = "prompt_prefix"
+PROMPT_STEPS = {PREFIX_STEP, PROMPT_STEP}
 UPLOAD_STEP_CAPABILITY = "preprocess-upload-files-v1"
 UPLOAD_STEP = "upload_files"
 LOGIN_STEP = "astudio_login"
@@ -24,7 +27,7 @@ LOGIN_CAPABILITY = "preprocess-astudio-login-v1"
 LOGIN_LIMIT = 64 << 10
 UPLOAD_ASSET_KINDS = {"file", "upload_zip"}
 PLUGIN_VALIDATION = "installed-plugin-v1"
-KINDS = {"skill", "plugin", "acode", "powershell", PROMPT_STEP, UPLOAD_STEP, LOGIN_STEP}
+KINDS = {"skill", "plugin", "acode", "powershell", *PROMPT_STEPS, UPLOAD_STEP, LOGIN_STEP}
 PROMPT_DIRECTIVE_KEYS = {"default", "overrides"}
 EXE = "acode-windows-x64.exe"
 MANIFEST = "acode-runtime-manifest.json"
@@ -136,7 +139,7 @@ def inspect_asset(path: Path, kind: str, name: str):
     import hashlib
 
     safe_name(name)
-    if (not isinstance(kind, str) or kind not in (KINDS - {PROMPT_STEP, UPLOAD_STEP}) | UPLOAD_ASSET_KINDS
+    if (not isinstance(kind, str) or kind not in (KINDS - PROMPT_STEPS - {UPLOAD_STEP}) | UPLOAD_ASSET_KINDS
             or not path.is_file() or path.is_symlink()):
         raise E2EError("PREPROCESS_ASSET_INVALID")
     size = path.stat().st_size
@@ -237,6 +240,17 @@ def normalize_recipe(raw, harness):
         if not isinstance(item, dict) or not isinstance(item.get("kind"), str) or item["kind"] not in KINDS:
             raise E2EError("PREPROCESS_ACTION_INVALID")
         kind = item["kind"]
+        if kind == PREFIX_STEP:
+            if harness != "astronstudio":
+                raise E2EError("PREPROCESS_ACTION_REQUIRES_ASTUDIO")
+            prefix = item.get("prefix")
+            if (set(item) != {"kind", "prefix"} or not isinstance(prefix, str) or not prefix.strip()
+                    or len(prefix) > 2048 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff]", prefix)):
+                raise E2EError("PREPROCESS_PROMPT_PREFIX_INVALID")
+            if any(step["kind"] == PREFIX_STEP for step in steps):
+                raise E2EError("PREPROCESS_PROMPT_PREFIX_DUPLICATE")
+            steps.append({"kind": kind, "prefix": prefix.replace("\r\n", "\n").replace("\r", "\n").strip()})
+            continue
         if kind == PROMPT_STEP:
             if harness != "astronstudio":
                 raise E2EError("PREPROCESS_ACTION_REQUIRES_ASTUDIO")
@@ -283,9 +297,9 @@ def normalize_recipe(raw, harness):
                 raise E2EError("PREPROCESS_DUPLICATE_TARGET")
             targets.add((kind, target))
         steps.append(step)
-    if sum(step["timeout"] + 30 for step in steps if step["kind"] != PROMPT_STEP) > 1200:
+    if sum(step["timeout"] + 30 for step in steps if step["kind"] not in PROMPT_STEPS) > 1200:
         raise E2EError("PREPROCESS_TOTAL_TIMEOUT_TOO_LARGE")
-    steps.sort(key=lambda step: {LOGIN_STEP: 1, PROMPT_STEP: 2}.get(step["kind"], 0))
+    steps.sort(key=lambda step: {LOGIN_STEP: 1, PREFIX_STEP: 2, PROMPT_STEP: 3}.get(step["kind"], 0))
     return {**raw, "steps": steps}
 
 
@@ -335,6 +349,10 @@ def recipe_mentions(recipe):
             for name in step["plugin_mentions"]]
 
 
+def recipe_prefix(recipe):
+    return next((step["prefix"] for step in (recipe or {}).get("steps", []) if step["kind"] == PREFIX_STEP), "")
+
+
 def augment_prompt(prompt, directives, recipe, *, scene="web"):
     """Create a deterministic per-unit Prompt without mutating the source task."""
     if not isinstance(prompt, str) or not isinstance(directives, dict):
@@ -342,16 +360,15 @@ def augment_prompt(prompt, directives, recipe, *, scene="web"):
     if set(directives) != {"plugin_mentions"}:
         raise E2EError("PREPROCESS_PROMPT_DIRECTIVES_INVALID")
     mentions = _normalize_plugin_mentions(directives["plugin_mentions"])
-    if not mentions:
-        return prompt, {"plugin_mentions": [], "changed": False,
-                         "base_prompt_sha256": file_sha256_bytes(prompt.encode("utf-8")),
-                         "effective_prompt_sha256": file_sha256_bytes(prompt.encode("utf-8"))}
+    prefix = recipe_prefix(recipe)
+    effective = prefix + "\n\n" + prompt if prefix else prompt
     # Availability is checked in the actual sandbox after environment preparation.
     # A Prompt may name a preinstalled plugin without replacing any files.
-    label = "可用 Web 插件：@" if scene == "web" else "可用插件：@"
-    block = "\n\n[评测环境插件]\n" + "\n".join(label + name for name in mentions) + "\n"
-    effective = prompt + block
-    return effective, {"plugin_mentions": list(mentions), "changed": True,
+    if mentions:
+        label = "可用 Web 插件：@" if scene == "web" else "可用插件：@"
+        effective += "\n\n[评测环境插件]\n" + "\n".join(label + name for name in mentions) + "\n"
+    return effective, {"plugin_mentions": list(mentions), "changed": effective != prompt,
+                       **({"prefix": prefix} if prefix else {}),
                        "base_prompt_sha256": file_sha256_bytes(prompt.encode("utf-8")),
                        "effective_prompt_sha256": file_sha256_bytes(effective.encode("utf-8"))}
 
@@ -434,7 +451,12 @@ def recipes(unit):
 
 
 def summary(recipe):
-    return {key: recipe[key] for key in ("version_id", "version", "name")} if recipe else None
+    if not recipe:
+        return None
+    value = {key: recipe[key] for key in ("version_id", "version", "name")}
+    if prefix := recipe_prefix(recipe):
+        value["prompt_prefix"] = prefix
+    return value
 
 
 def public_unit(unit):
@@ -505,7 +527,7 @@ def selection(units, tasks):
 
 def freeze_assets(units, source, destination):
     assets = {asset["sha256"]: asset for unit in units for recipe in recipes(unit)
-              for step in recipe["steps"] if step["kind"] not in {LOGIN_STEP, PROMPT_STEP}
+              for step in recipe["steps"] if step["kind"] not in PROMPT_STEPS and step["kind"] != LOGIN_STEP
               for asset in (step["asset"], *step.get("attachments", []))}
     if assets and source is None:
         raise E2EError("PREPROCESS_ASSET_DIRECTORY_REQUIRED")
@@ -528,5 +550,5 @@ def budget(unit):
     binding = unit.get("preprocessing") or {}
     witness = (2 * 105 + TRANSFER_TIMEOUT + 40
                if binding.get("prompt_plugin_validation") == PLUGIN_VALIDATION or any(has_prompt_step(recipe) for recipe in recipes(unit)) else 0)
-    return witness + max((sum(step["timeout"] + 40 + TRANSFER_TIMEOUT for step in recipe["steps"] if step["kind"] != PROMPT_STEP)
+    return witness + max((sum(step["timeout"] + 40 + TRANSFER_TIMEOUT for step in recipe["steps"] if step["kind"] not in PROMPT_STEPS)
                           for recipe in recipes(unit)), default=0)

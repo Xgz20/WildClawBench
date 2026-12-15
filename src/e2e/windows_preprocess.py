@@ -18,7 +18,7 @@ from . import acode_witness
 from .agentcube import PlatformError
 from .batch_sql import StateDatabaseError
 from .common import E2EError, atomic_json, digest, file_sha256, read_json, utc_now
-from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, LOGIN_STEP, UPLOAD_STEP, checked_asset, inspect_asset, mac_metadata
+from .preprocessing import EXE, MANIFEST, SHA, TRANSFER_TIMEOUT, LOGIN_STEP, UPLOAD_STEP, PREFIX_STEP, checked_asset, inspect_asset, mac_metadata
 
 
 CHUNK_BYTES = 8 * 1024 * 1024
@@ -330,7 +330,7 @@ def apply_recipe(driver, sid, recipe, wgui, encode):
     row = driver.store.get(driver.key)
     attempt = row["attempt_id"]
     identity = digest({"recipe": recipe, "session": sid, "attempt": attempt})
-    state = row.get("preprocess_receipt") or {"recipe": {key: recipe[key] for key in ("version_id", "version")},
+    state = row.get("preprocess_receipt") or {"recipe": {key: recipe[key] for key in ("version_id", "version", "name") if key in recipe},
                                                "recipe_sha256": digest(recipe), "status": "running", "steps": []}
     jobs = row.get("preprocess_jobs", {})
     if not row.get("preprocess_receipt"):
@@ -352,6 +352,10 @@ def apply_recipe(driver, sid, recipe, wgui, encode):
         if index < len(state["steps"]):
             if state["steps"][index]["status"] != "passed":
                 raise E2EError("PREPROCESS_STEP_PREVIOUSLY_FAILED")
+            continue
+        if step["kind"] == PREFIX_STEP:
+            state["steps"].append({"index": index, "kind": PREFIX_STEP, "stage": "verify", "status": "passed",
+                                   "after_sha256": digest(step), "duration_seconds": 0})
             continue
         base = {"index": index, "kind": step["kind"], "asset_sha256": step["asset"]["sha256"]}
         guest = WINDOWS_ROOT / attempt / key

@@ -100,6 +100,7 @@ def describe(repo: Path) -> dict:
             preprocessing.PROMPT_CAPABILITY,
             preprocessing.INDEPENDENT_PROMPT_CAPABILITY,
             preprocessing.PROMPT_STEP_CAPABILITY,
+            preprocessing.PREFIX_CAPABILITY,
             preprocessing.UPLOAD_STEP_CAPABILITY,
             preprocessing.LOGIN_CAPABILITY,
             "windows-preprocess-validation",
@@ -655,7 +656,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                     ('profile','product_version','executable_sha256','running_path_verified','observed_at','status','stage','reason')}}
                    if row.get('client_identity') else {}),
                 **({"prompt": {key: value for key, value in row["prompt"].items()
-                               if key in {"changed", "plugin_mentions", "base_prompt_sha256", "effective_prompt_sha256"}}}
+                               if key in {"changed", "plugin_mentions", "prefix", "base_prompt_sha256", "effective_prompt_sha256"}}}
                    if row.get("prompt") else {}),
                 "harness": units[row["unit_id"]]["harness"],
                 "requested_model": units[row["unit_id"]]["model"],

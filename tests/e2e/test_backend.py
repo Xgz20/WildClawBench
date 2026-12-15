@@ -256,6 +256,52 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(local.read_bytes(), raw)
             self.assertTrue(binding["verified"])
 
+    def test_wf50_binds_children_and_retains_only_verified_starts_on_timeout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            driver = object.__new__(AStudioSandboxDriver)
+            driver.staging = Path(directory)
+            driver.unit = {"model": "spark-x2.6", "reasoning_effort": "high"}
+            driver.task = {"task_id": "wf50_026", "dataset": {"id": "wf50-platform-v1"}}
+            driver.key = "key"
+            driver.store = Mock()
+            driver.store.get.return_value = {"session_id": "sid", "attempt_id": "a1", "dispatch_armed_at": "earlier"}
+            driver._cleanup_processes = Mock()
+            driver._prompt_input = Mock(return_value=(b"prompt", {}))
+            driver.client = Mock()
+            files = {}
+            for name, parent in (("child", "main"), ("main", None)):
+                rows = [
+                    {"type": "session_meta", "payload": {"id": name, "cwd": GUEST_WORKSPACE, "parent_thread_id": parent}},
+                    {"type": "turn_context", "payload": {"cwd": GUEST_WORKSPACE, "turn_id": "turn"}},
+                    {"type": "event_msg", "payload": {"type": "user_message", "message": "prompt"}},
+                    {"type": "event_msg", "payload": {"type": "workflow_started", "run_id": "run-1"}},
+                ]
+                files[NATIVE_ROOT + rf"\rollout-{name}.jsonl"] = "\n".join(map(json.dumps, rows)).encode()
+            driver.client.windows_download.side_effect = lambda sid, path: files[path]
+            driver._inventory_native = Mock(return_value={
+                path: {"Length": len(data), "Sha256": hashlib.sha256(data).hexdigest()} for path, data in files.items()})
+            with patch.dict(os.environ, {"WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS": "0"}), \
+                    patch("src.e2e.backend.normalize_rollout", return_value={"verified": True}) as normalized:
+                main, binding = driver._bound_native("sid", {}, {}, driver.task, "prompt", "after-cleanup")
+            self.assertEqual(normalized.call_count, 1)
+            self.assertEqual(main.name, "rollout-main.jsonl")
+            self.assertTrue(binding["workflow_capture"]["complete"])
+            self.assertEqual(len(binding["workflow_capture"]["trajectories"]), 2)
+
+            driver._prompt_input.return_value = (b"a different prompt", {})
+            driver.salvage(include_workspace=False)
+            metadata = driver.staging / "metadata/workflow-evidence.json"
+            self.assertFalse(metadata.exists())
+            driver._prompt_input.return_value = (b"prompt", {})
+            self.assertTrue(driver.salvage(include_workspace=False)["complete"])
+            receipt = json.loads(metadata.read_text())
+            self.assertFalse(receipt["complete"])
+            self.assertEqual(receipt["attempt_id"], "a1")
+            self.assertEqual(receipt["main_thread_id"], "main")
+            self.assertEqual(len(receipt["trajectories"]), 2)
+            for log in receipt["trajectories"]:
+                self.assertEqual(hashlib.sha256((driver.staging / log["path"]).read_bytes()).hexdigest(), log["sha256"])
+
     def test_native_binding_failure_keeps_parser_cause_in_public_error_and_diagnostics(self):
         for count, outcomes, reason in (
             (0, [], "NO_CHANGED_NATIVE_ROLLOUTS"),
