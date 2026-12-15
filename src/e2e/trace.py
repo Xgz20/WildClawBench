@@ -164,13 +164,17 @@ def _unique_title_fields(pairs):
     return fields
 
 
-def _rejected_title_skill_read(calls, message, prompt, skill, user_line, reply_line):
-    """Only a failed metadata lookup for the exact scoring instruction is harmless."""
+def _quotes_scoring_prompt(message, prompt, skill):
     if (not prompt or skill not in ("score-general-e2e", "score-web-e2e")
             or f"desktop-scoring-tooling/{skill}/SKILL.md" not in prompt):
-        return None
+        return False
     _, separator, quoted = message.replace("\r\n", "\n").partition("\n\nUser message:\n")
-    if not separator or quoted.strip() != prompt.replace("\r\n", "\n").strip():
+    return bool(separator) and quoted.strip() == prompt.replace("\r\n", "\n").strip()
+
+
+def _rejected_title_skill_read(calls, message, prompt, skill, user_line, reply_line):
+    """Only a failed metadata lookup for the exact scoring instruction is harmless."""
+    if not _quotes_scoring_prompt(message, prompt, skill):
         return None
     (start, call), (end, result) = calls
     call_id = call.get("call_id")
@@ -262,18 +266,19 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
             if not denied:
                 return None
             binding["rejected_skill_read"] = denied
+        reply_limit = terminal_line
         if aborted:
             # This is a metadata-only interruption, never evidence of a completed main turn.
-            if ("task_complete" in records or "agent_message" in records or messages["assistant"]
+            if ("task_complete" in records
                     or terminal.get("reason") != "interrupted" or terminal.get("last_agent_message") is not None
                     or number != terminal_line):
                 return None
-            followups = [parts for line, parts in messages["user"] if line > user_line]
-            if (len(followups) != 1 or len(followups[0]) != 1
-                    or not followups[0][0].startswith("<turn_aborted>\n")
-                    or not followups[0][0].endswith("\n</turn_aborted>")):
+            (reply_limit, followup), = [(line, parts) for line, parts in messages["user"] if line > user_line]
+            if (len(followup) != 1 or not followup[0].startswith("<turn_aborted>\n")
+                    or not followup[0].endswith("\n</turn_aborted>")):
                 return None
-            return binding
+            if "agent_message" not in records and not messages["assistant"]:
+                return binding
         # AStudio can finish the metadata turn without producing a title.
         # Both representations must be absent and the terminal explicitly null.
         if "agent_message" not in records and not messages["assistant"] and terminal["last_agent_message"] is None:
@@ -281,11 +286,22 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
         reply_line, reply = records["agent_message"]
         (assistant_line, assistant), = messages["assistant"]
         response = reply.get("message")
-        if (not user_line < reply_line < terminal_line or not developer_line < assistant_line < terminal_line
-                or not isinstance(response, str) or assistant != [response] or terminal.get("last_agent_message") != response):
+        if (not user_line < reply_line < reply_limit or not developer_line < assistant_line < reply_limit
+                or not isinstance(response, str) or assistant != [response]
+                or (not aborted and terminal.get("last_agent_message") != response)):
             return None
-        fence = _ASTUDIO_TITLE_JSON_FENCE.fullmatch(response.strip())
-        value = json.loads(fence.group(1) if fence else response, object_pairs_hook=_unique_title_fields)
+        body = response.strip()
+        wrapped = re.fullmatch(r"<completion>\s*(.*?)\s*</completion>", body, re.DOTALL)
+        # A scoring title may have been emitted just before the metadata turn was interrupted.
+        if aborted or wrapped:
+            if (calls or not _quotes_scoring_prompt(message, scoring_prompt, scoring_skill)
+                    or not user_line < assistant_line < reply_limit
+                    or [parts for line, parts in messages["user"] if context_line < line < reply_limit] != [[message]]):
+                return None
+            if wrapped:
+                body = wrapped.group(1)
+        fence = _ASTUDIO_TITLE_JSON_FENCE.fullmatch(body)
+        value = json.loads(fence.group(1) if fence else body, object_pairs_hook=_unique_title_fields)
         if isinstance(value, dict) and set(value) == {"title"} and isinstance(value["title"], str) and value["title"].strip():
             return binding
     except (E2EError, KeyError, TypeError, ValueError):

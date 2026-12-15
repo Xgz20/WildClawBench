@@ -425,6 +425,38 @@ class BackendTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
 
+    def test_scoring_title_wrapped_or_interrupted_after_reply_is_strictly_bound(self):
+        prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
+        for interrupted in (False, True):
+            reply = '{"title":"A short title"}'
+            if not interrupted:
+                reply = "<completion>\n" + reply + "\n</completion>"
+            rows = title_rollout_rows(reply)
+            question = "You generate concise chat thread titles.\nRules:\nReturn JSON.\n\nUser message:\n" + prompt
+            rows[4]["payload"]["content"][0]["text"] = question
+            rows[5]["payload"]["message"] = question
+            if interrupted:
+                rows[-1:] = interrupted_title_rows()[-2:]
+
+            def bind(events, original=prompt):
+                return astudio_title_rollout(rollout_bytes(events), GUEST_WORKSPACE, interrupted_only=interrupted,
+                                             scoring_prompt=original, scoring_skill="score-general-e2e")
+
+            self.assertEqual(bind(rows), {"session_id": "title-session", "turn_id": "title-turn"})
+            self.assertIsNone(bind(rows, prompt + " other"))
+            self.assertIsNone(bind(rows, None))
+            self.assertIsNone(bind(rows[:6] + denied_title_rows(prompt)[6:8] + rows[6:]))
+            for bad in ('{"title": "A", "score": 1}', '{"title":"A","title":"B"}', reply + " trailing"):
+                corrupt = json.loads(json.dumps(rows))
+                corrupt[6]["payload"]["message"] = bad
+                corrupt[7]["payload"]["content"][0]["text"] = bad
+                if not interrupted:
+                    corrupt[-1]["payload"]["last_agent_message"] = bad
+                self.assertIsNone(bind(corrupt))
+            self.assertIsNone(bind(rows[:6] + rows[7:]))
+            if interrupted:
+                self.assertIsNone(bind(rows[:6] + rows[-2:-1] + rows[6:8] + rows[-1:]))
+
     def test_background_title_signature_rejects_tool_use_and_ambiguous_turns(self):
         original = title_rollout_rows()
         self.assertEqual(astudio_title_rollout(rollout_bytes(original), GUEST_WORKSPACE),
