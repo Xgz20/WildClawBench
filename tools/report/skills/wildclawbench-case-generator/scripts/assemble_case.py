@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import yaml
@@ -26,6 +26,8 @@ if str(REPO_ROOT) not in sys.path:
 from eval_general_e2e.datasets.catalog import load_mapping, load_registered_dataset, repository_path
 from eval_general_e2e.datasets.layout import task_id_conflicts
 from eval_general_e2e.datasets.source_history import archived_source_revision
+from src.wildclawbench_workspace import relative_prompt_paths
+from tools.report.lib.eval_dataset.task_files import prompt_needs_path_review
 
 CATEGORIES = (
     "01_Productivity_Flow",
@@ -117,7 +119,7 @@ def _require_text(value: Any, name: str) -> str:
 def _safe_relative_path(value: Any, name: str) -> Path:
     text = _require_text(value, name)
     path = PurePosixPath(text)
-    if ("\\" in text or "\0" in text or path.is_absolute()
+    if ("\\" in text or "\0" in text or path.is_absolute() or PureWindowsPath(text).drive
             or any(part in {"", ".", ".."} for part in text.split("/"))):
         raise SpecError(f"{name} 必须是安全的相对路径: {text!r}")
     return Path(*path.parts)
@@ -832,17 +834,20 @@ def _copy_workspace(items: list[dict[str, Any]], destination: Path) -> None:
 
 
 def _validate_prompt_inputs(prompt: str, staged_exec: Path) -> None:
-    refs = {
-        match.group(1).rstrip("`'\".,:;)")
-        for match in re.finditer(r"/tmp_workspace/([A-Za-z0-9_.@/+\-]+)", prompt)
+    # Older specifications can also name inputs directly under the logical root.
+    refs = set(relative_prompt_paths(prompt)) | {
+        match.group(0).rstrip("`'\".,:;)")
+        for match in re.finditer(r"(?<![A-Za-z0-9_./:\\-])/tmp_workspace/[A-Za-z0-9_.@/+\-]+", prompt)
     }
     missing: list[str] = []
     for ref in refs:
-        path = PurePosixPath(ref)
+        path = PurePosixPath(ref.removeprefix("/tmp_workspace/"))
         if not path.parts or path.parts[0] in {"results", "gt", "tmp"}:
             continue
+        if path.is_absolute() or ".." in path.parts:
+            raise SpecError(f"Prompt 输入路径越出工作区: {ref}")
         if not (staged_exec / Path(*path.parts)).exists():
-            missing.append(f"/tmp_workspace/{ref}")
+            missing.append(ref)
     if missing:
         raise SpecError(f"Prompt 引用的输入未出现在 workspace.exec: {sorted(missing)}")
 
@@ -1101,12 +1106,16 @@ def assemble_case(
         _copy_workspace(spec["workspace_exec"], staged_workspace / "exec")
         _copy_workspace(spec["workspace_gt"], staged_workspace / "gt")
         _validate_prompt_inputs(spec["prompt"], staged_workspace / "exec")
+        path_review = {}
+        if prompt_needs_path_review(spec["prompt"]):
+            path_review["path_review"] = "请核对 Prompt 中的文件位置，使用当前工作区相对路径并以 / 分隔。保留题意要求的字面量。"
         if registered and not any(item.is_file() and item.name != ".gitkeep" and item.stat().st_size > 0
                                   for item in (staged_workspace / "gt").rglob("*")):
             raise SpecError("注册数据集GT不能仅包含空目录或占位文件")
         if dry_run:
             return {
                 "status": "DRY_RUN",
+                **path_review,
                 "task_id": task_id,
                 "task_path": str(task_path),
                 "workspace_path": str(workspace_path),
@@ -1189,6 +1198,7 @@ def assemble_case(
 
     return {
         "status": "CREATED",
+        **path_review,
         "task_id": task_id,
         "task_path": str(task_path),
         "workspace_path": str(workspace_path),

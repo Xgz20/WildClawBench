@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from src import wildclawbench_web3d as web3d
+from src.wildclawbench_workspace import declares_workspace_root
 from .contracts import FAIL, Issue
 from .task_files import TaskDocument
 
@@ -37,7 +38,6 @@ WEBSITE_SUB_CATEGORIES = {
 }
 WEBSITE_WORKSPACE_ROOT = Path("workspace/extension/07_Website_Generation")
 STARTUP_CONTRACT_FRAGMENTS = (
-    "/tmp_workspace",
     "端口冲突",
     "其他可用端口",
 )
@@ -342,6 +342,8 @@ def validate_website_contract(
     missing_startup = [
         fragment for fragment in STARTUP_CONTRACT_FRAGMENTS if fragment not in prompt
     ]
+    if not declares_workspace_root(prompt):
+        missing_startup.insert(0, "当前工作区根目录")
     if missing_startup:
         issues.append(
             _issue(

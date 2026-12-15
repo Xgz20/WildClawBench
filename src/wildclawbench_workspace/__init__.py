@@ -10,6 +10,35 @@ WINDOWS_ROOT = r"C:\ProgramData\WGUI\workspace\project"
 WINDOWS_ALIAS = r"C:\tmp_workspace"
 
 
+def declares_workspace_root(prompt: str) -> bool:
+    """Accept the current workspace in new tasks and the historical logical root."""
+    return bool(re.search(r"/tmp_workspace\b|当前工作区|(?i:\bcurrent workspace\b)", prompt))
+
+
+def relative_prompt_paths(prompt: str, *, outputs: bool = False) -> list[str]:
+    """Find conventional workspace paths in prose. Never rewrite the prompt.
+
+    Use inline code for names with spaces. Ignore fenced examples, URL suffixes
+    and components of absolute paths. Callers still validate paths before I/O.
+    """
+    roots = r"(?:results|outputs?)" if outputs else r"(?:inputs?|fixtures?|attachments?)"
+    prefix = rf"(?:\./)?{roots}/"
+    pattern = (
+        rf'`({prefix}[^`\n]*)`|"({prefix}[^"\n]*)"'
+        rf'|(?<![A-Za-z0-9_./:\\-])({prefix}[^\s`"<>，。；：、！？）]+)'
+    )
+    paths = []
+    for match in re.finditer(pattern, re.sub(r"```.*?```", "", prompt, flags=re.S)):
+        inline, quoted, bare = match.groups()
+        path = inline or quoted or bare.rstrip(".,;:!?)]}")
+        if bare:
+            # Avoid swallowing prose in e.g. "读取 input/a.csv并汇总".
+            path = re.sub(r"(\.[A-Za-z][A-Za-z0-9]*)[\u4e00-\u9fff][^./]*$", r"\1", path)
+        path = path.removeprefix("./")
+        paths.append(path)
+    return paths
+
+
 def rewrite_root(text: str, target: str, *, source: str = LOGICAL_ROOT):
     """Match a complete logical root, including adjacent Chinese prose.
 

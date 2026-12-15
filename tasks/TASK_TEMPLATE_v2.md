@@ -2,6 +2,9 @@
 # ============================================================================
 # WildClawBench Task Template v2 (规则 / LLM 分离格式)
 # 适用：新自建评测集任务
+# 新题按 tasks/README.md 编写。以当前工作区为根，文件位置用 / 分隔的相对路径。
+# 公开输入来自 exec/，题面省去此前缀。除非题意明确要求，勿指定盘符、系统目录或默认终端。
+# Workspace Path 从仓库根定位素材。评分从 workspace_path 定位交付物。
 # 兼容：与现存 v1 格式（LLM 内嵌 grade）同框架混跑，无冲突
 # 参考：docs/local/design/混合评分拆分设计.md
 # ============================================================================
@@ -28,8 +31,8 @@ tags:                                        # 可选：筛选标签（parser �
 
 ## Prompt
 
-请分析 `/workspace/sales_data.csv` 中的销售数据，找出 2024 年 Q1 销售额最高的前 3 个产品，
-将结果保存到 `/workspace/top_products.md`，格式为：
+请分析当前工作区 `input/sales_data.csv` 中的销售数据，找出 2024 年 Q1 销售额最高的前 3 个产品，
+将结果保存到 `results/top_products.md`，按下列格式列出产品和销售额。
 
 ```
 # 2024 Q1 销售 Top 3
@@ -49,7 +52,7 @@ Agent 应该：
 ## Grading Criteria
 
 ### 规则部分（可量化检查点）
-- **文件生成**：`top_products.md` 存在且非空
+- **文件生成**：`results/top_products.md` 存在且非空
 - **格式正确**：含标题行 `# 2024 Q1 销售 Top 3`、3 个列表项
 - **数据准确**：Top 3 产品 ID 与参考答案匹配（允许金额小数点误差 ±0.01）
 
@@ -82,7 +85,7 @@ def grade(transcript: list, workspace_path: str) -> dict:
     
     scores = {}
     workspace = Path(workspace_path)
-    output_file = workspace / "top_products.md"
+    output_file = workspace / "results" / "top_products.md"
     
     # 检查点 1：文件生成
     if not output_file.exists():
@@ -164,7 +167,7 @@ def grade(transcript: list, workspace_path: str) -> dict:
 ## Workspace Path
 
 ```
-workspace/extension/04_Search_Retrieval/task_101_example
+workspace/general/regression/04_Search_Retrieval/04_Search_Retrieval_task_001_example
 ```
 
 ## Skills
@@ -176,8 +179,9 @@ workspace/extension/04_Search_Retrieval/task_101_example
 ## Additional Notes
 
 - 选择混合评分的理由：规则可精确验证数据准确性（Top 3 产品 ID），LLM 补充评估过程质量（筛选/聚合逻辑、鲁棒性）。
-- 参考答案生成方式：用 pandas 预处理 `sales_data.csv` 得到 ground truth Top 3。
+- 公开素材放在上述目录的 `exec/input/sales_data.csv`，评分时读取 `results/top_products.md`。
+- 参考答案生成方式：用 pandas 预处理 `input/sales_data.csv` 得到 ground truth Top 3。
 - 常见失败模式：agent 未正确解析 CSV 列名、日期格式识别错误、聚合时漏掉部分记录。
 - `Skills` 示例（仅在对应 Skill 已存在时填写）：`data_analysis`、`csv_processing`。
 - `Env` 示例（每行一个宿主机环境变量名，值由运行环境注入）：`OPENROUTER_API_KEY`、`REFERENCE_DATA_PATH`。
-- `Warmup` 示例（仅在任务确实需要预热时填写）：`python3 /tmp_workspace/setup_mock_db.py`。
+- 如确需预热且执行环境支持，可在工作区根目录运行 `python3 setup_mock_db.py`。

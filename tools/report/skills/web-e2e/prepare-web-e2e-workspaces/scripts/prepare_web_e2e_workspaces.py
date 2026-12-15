@@ -98,8 +98,12 @@ def _workspace_paths():
 
 
 def rewrite_execution_text(value: str) -> tuple[str, dict[str, str]]:
-    """Resolve the container workspace inside a single-task execution root."""
-    return _workspace_paths().rewrite_root(value, "./workspace")
+    """Standalone desktop packages open the parent of the actual workspace."""
+    paths = _workspace_paths()
+    rewritten, mapping = paths.rewrite_root(value, "./workspace")
+    if not mapping and paths.declares_workspace_root(value):
+        return "[执行环境]\n本题工作区为 `./workspace`，题中相对路径均以此为基准。\n\n" + value, {}
+    return rewritten, mapping
 
 
 def rewrite_scoring_text(value: str) -> str:
@@ -378,8 +382,8 @@ def parse_task(repo_root: Path, task_id: str, requested_profile: str = "auto") -
     missing = [name for name in required if not sections.get(name, "").strip()]
     if missing:
         raise ValueError(f"用例缺少章节 {missing}: {task_id}")
-    if not re.search(r"/tmp_workspace\b", sections["Prompt"]):
-        raise ValueError(f"Prompt 缺少 /tmp_workspace 工作目录约束: {task_id}")
+    if not _workspace_paths().declares_workspace_root(sections["Prompt"]):
+        raise ValueError(f"Prompt 缺少当前工作区根目录约束: {task_id}")
     workspace_raw = Path(strip_fence(sections["Workspace Path"]))
     workspace = workspace_raw if workspace_raw.is_absolute() else repo_root / workspace_raw
     workspace = workspace.resolve()
@@ -559,7 +563,7 @@ def task_contract(
             "difficulty": task["difficulty"],
             "harness": {"id": harness, "display_name": harness_display},
         },
-        "prompt": rewrite_scoring_text(task["prompt"]),
+        "prompt": rewrite_execution_text(task["prompt"])[0],
         "expected_behavior": rewrite_scoring_text(task["expected_behavior"]),
         "llm_judge_rubric": rewrite_scoring_text(task["llm_judge_rubric"]),
         "criteria": criteria,

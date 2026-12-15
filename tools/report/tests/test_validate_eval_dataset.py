@@ -253,6 +253,19 @@ def test_valid_website_contract_passes_static_profile(tmp_path):
     assert not any(issue.code.startswith("WEBSITE_") for issue in issues)
 
 
+def test_relative_website_root_keeps_port_requirement(tmp_path):
+    repo = tmp_path / "repo"
+    prompt = "请在当前工作区根目录创建项目。"
+    _website_checker(repo)
+    _website_workspace(repo)
+    for ports in ("", "启动时如遇端口冲突，请选择其他可用端口。"):
+        task = _website_task(repo, prompt=prompt + ports)
+        issues = validate_document(parse_task_document(task), repo, check_relative_paths=True)
+        codes = {issue.code for issue in issues}
+        assert ("WEBSITE_STARTUP_CONTRACT_MISSING" in codes) == (not ports)
+        assert "PROMPT_PATH_REVIEW" not in codes
+
+
 def test_website_contract_requires_checker_module(tmp_path):
     repo = tmp_path / "repo"
     task = _website_task(repo)

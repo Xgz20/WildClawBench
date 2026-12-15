@@ -14,7 +14,7 @@ tags:
 
 The task instruction sent to the agent. Write it as if speaking directly to the agent.
 
-All input files are located under `/tmp_workspace/`. The agent should save outputs to `/tmp_workspace/results/`.
+Use paths relative to the current task workspace. For example, read `input/sales.csv` and save the report to `results/summary.md`. Use forward slashes and leave the shell choice to the agent unless the task explicitly tests a specific shell.
 
 **Important:** Do NOT use `##` (level-2 headings) inside the Prompt section. The parser splits sections by `##` headings, so a `##` here will truncate the prompt. Use `###` or lower for any sub-headings within the prompt.
 
@@ -35,7 +35,7 @@ def grade(**kwargs) -> dict:
     """
     Return a dict of metric_name -> float (0.0 to 1.0).
     Must include an "overall_score" key.
-    Runs inside the container with cwd=/tmp_workspace.
+    Resolve outputs relative to the supplied workspace_path.
     """
     scores = {}
     # ... grading logic ...
@@ -46,7 +46,7 @@ def grade(**kwargs) -> dict:
 ## Workspace Path
 
 ```
-workspace/<category>/task_<N>_<short_name>
+workspace/<scene>/<dataset>/<category>/<task_id>
 ```
 
 ## Skills

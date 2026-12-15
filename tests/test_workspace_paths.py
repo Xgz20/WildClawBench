@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from src.wildclawbench_workspace import (rewrite_root, relative_workspace_path, environment_note,
+from src.wildclawbench_workspace import (rewrite_root, relative_workspace_path, relative_prompt_paths, environment_note,
                                          PROFILE, WINDOWS_ROOT, WINDOWS_ALIAS)
 from src.wildclawbench_workspace.rules import canonical_field, rule_path_aliases, PARSERS
 from src.e2e.workspace_environment import prepare
@@ -30,6 +30,12 @@ def load(path):
 
 
 class WorkspacePathsTests(unittest.TestCase):
+    def test_relative_paths_keep_quoted_names_and_stop_at_prose(self):
+        prompt = ('读取 input/数据.xlsx并统计，保留 `input/名称.md原文` 和 "./input/销售 明细.csv"。'
+                  '输出至 `results/`。链接 https://example.org/input/x.txt 和 /tmp_workspace/input/a.txt 是引文。')
+        self.assertEqual(relative_prompt_paths(prompt), ['input/数据.xlsx', 'input/名称.md原文', 'input/销售 明细.csv'])
+        self.assertEqual(relative_prompt_paths(prompt, outputs=True), ['results/'])
+
     def test_chinese_boundaries_and_literal_windows_replacement(self):
         for suffix in ('的材料', '绝对路径', '为根', '/input/a.csv', ' 下'):
             value, mapping = rewrite_root('/tmp_workspace' + suffix, r'C:\tmp\1')

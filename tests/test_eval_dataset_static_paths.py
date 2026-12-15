@@ -15,6 +15,26 @@ class StaticResourcePathsTests(unittest.TestCase):
     def refs(self,root,text):
         return STATIC._workspace_refs(TaskDocument(root/'task.md',raw=text),root)
 
+    def test_new_task_review_checks_inputs_only_and_keeps_legacy_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "exec/input").mkdir(parents=True)
+            prompt = ('读取 `input/数据 明细.xlsx` 和 ./fixtures/a.json，输出 `results/汇总.xlsx`。'
+                      '参考 https://example.org/input/link.txt\n```text\ninput/example.csv\n```')
+            doc = TaskDocument(root / "task.md", raw=prompt, sections={"Prompt": prompt})
+            refs = STATIC._workspace_refs(doc, root, check_relative_paths=True)
+            self.assertEqual(set(refs), {root.resolve() / 'exec/input/数据 明细.xlsx',
+                                         root.resolve() / 'exec/fixtures/a.json'})
+            self.assertFalse(STATIC.prompt_needs_path_review(prompt))
+            for value in ('/tmp_workspace/input/a', '/workspace/file', r'C:\data\a', 'C:/data/a',
+                          r'\\host\share', r'input\file.csv', '../file.csv'):
+                with self.subTest(value=value):
+                    doc = TaskDocument(root / "task.md", sections={"Prompt": value, "Workspace Path": "exec"})
+                    for enabled in (False, True):
+                        issues = STATIC.validate_document(doc, root, check_relative_paths=enabled)
+                        reviews = [i.severity for i in issues if i.code == 'PROMPT_PATH_REVIEW']
+                        self.assertEqual(reviews, [STATIC.REVIEW] if enabled else [])
+
     def test_execution_overlay_unicode_and_space_paths_are_complete(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'exec/input').mkdir(parents=True)

@@ -159,6 +159,25 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
         self.assertGreater(len(task["criteria"]), 0)
         self.assertAlmostEqual(sum(item["weight"] for item in task["criteria"]), 1.0, places=3)
 
+    def test_relative_web_prompt_keeps_body_and_locates_desktop_workspace(self) -> None:
+        source = prepare_module.resolve_task_file(REPO_ROOT, self.TASK_ID)
+        text = source.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            path = repo / source.relative_to(REPO_ROOT)
+            path.parent.mkdir(parents=True)
+            rel = prepare_module.parse_task(REPO_ROOT, self.TASK_ID)["workspace"].relative_to(REPO_ROOT)
+            (repo / rel / "exec").mkdir(parents=True)
+            path.write_text(text.replace("`/tmp_workspace` 下", "当前工作区根目录"), encoding="utf-8")
+            task = prepare_module.parse_task(repo, self.TASK_ID)
+            self.assertNotIn("/tmp_workspace", task["prompt"])
+            sent, mapping = prepare_module.rewrite_execution_text(task["prompt"])
+            self.assertEqual(mapping, {})
+            self.assertIn("./workspace", sent)
+            self.assertTrue(sent.endswith("\n\n" + task["prompt"]))
+            contract = prepare_module.task_contract("batch", "revision", "codex", "Codex", task)
+            self.assertEqual(contract["prompt"], sent)
+
     def test_freezes_source_core_keys_and_weights_for_desktop_3d(self) -> None:
         task = prepare_module.parse_task(REPO_ROOT, "07_Website_Generation_task_051_rainy_corner_store")
         contract = prepare_module.task_contract("batch", "revision", "codex", "Codex", task)

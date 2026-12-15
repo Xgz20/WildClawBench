@@ -5,10 +5,10 @@
 以下路径为旧扩展集默认值。注册数据集以`datasets/catalog.yaml`和系列`dataset.yaml`为准，例如挑战集使用`<编号分类>_task_<NNN>_<slug>`，题面在`tasks/general/challenge/<编号分类>/<task_id>.md`，素材在`workspace/general/challenge/<编号分类>/<task_id>/{exec,gt}`。题面的`category`使用系列定义的逻辑分类键。
 
 - task ID：`<Category>_task_<NNN>_<slug>`；`NNN` 为分类内三位编号，已存在、已登记或 invalid 保留编号都不可复用。
-- 任务文件：`tasks/extension/<Category>/<task_id>.md`。
-- Workspace：`workspace/extension/<Category>/task_<NNN>_<slug>/{exec,gt}`。
-- `exec/` 是 Agent 可见输入，运行时复制到 `/tmp_workspace/`；`gt/` 仅在评分阶段复制到 `/tmp_workspace/gt/`。
-- 旧入口无素材时保留目录并提交`.gitkeep`；注册数据集必须有非空真实GT，不能用占位文件宣称可评分。Prompt 中的交付物统一写到 `/tmp_workspace/results/`。
+- 本仓库的基础回归任务写入 `tasks/general/regression/<Category>/<task_id>.md`，素材写入 `workspace/general/regression/<Category>/<task_id>/{exec,gt}`。
+- `exec/` 的内容直接放入被测工作区，`gt/` 仅提供给评分器。无输入时保留目录并提交 `.gitkeep`。注册数据集必须有非空真实 GT。
+- 新题在各系统共用同一份 Prompt。以当前工作区为根，简单文件可用自然语言说明位置，多层路径用 `/` 分隔并以反引号包住完整路径。例如读取 `input/销售 明细.csv`，写入 `results/汇总.xlsx`。交付物和证据路径须与评分代码一致。
+- 不把素材来源、`exec/`、容器或宿主机绝对目录写成被测端文件位置，不指定默认终端。题目明确考察的系统、命令、解释器和必须原样保留的路径字符串按原要求处理。
 
 ## Frontmatter 与章节
 
@@ -39,7 +39,7 @@
 
 Automated Checks 约束：
 
-- `def grade(**kwargs) -> dict`，通过 `Path(kwargs.get("workspace_path") or "/tmp_workspace")` 定位工作区。
+- `def grade(**kwargs) -> dict`，从 `Path(kwargs["workspace_path"])` 拼接题目约定的相对路径，例如 `root / "results" / "汇总.xlsx"`。
 - 不调用 LLM 或外部服务；每个 checkpoint 独立返回 `0~1`，并显式返回 `overall_score`。
 - 只读取 Agent 交付、输入和 `gt/`；不得修改结果。候选漏交或业务错误按契约返回分数；缺GT、缺依赖、规则自身崩溃须保留评测异常，不能用通用异常捕获补成能力零分。
 - 对合理的等价表示做必要归一化，避免把实现风格当成业务正确性。
@@ -62,7 +62,7 @@ Automated Checks 约束：
 - `Skills` 只声明仓库中真实存在且可读的 `skills/<name>/SKILL.md`。
 - `Env` 只写合法变量名，不写值；生成时当前环境必须已注入。
 - `Warmup` 只写必要、可静态检查、可直接成功的命令。没有 Warmup 就让章节为空。
-- Prompt 引用的 `/tmp_workspace/<input>` 必须来自 spec 的 `workspace.exec`；评分真值来自 `workspace.gt`，不得在 Prompt 暴露。
+- Prompt 的输入路径对应 `workspace.exec` 中的 `target`。例如 `input/销售 明细.csv` 对应 `exec/input/销售 明细.csv`。评分真值来自 `workspace.gt`，不得在 Prompt 暴露。
 - 每个附件默认不超过 5 MiB，确有必要可提高到 20 MiB，不能超过仓库约定上限。
 
 ## 专项协议边界

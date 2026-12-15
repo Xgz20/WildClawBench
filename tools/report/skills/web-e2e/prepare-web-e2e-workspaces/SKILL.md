@@ -67,7 +67,7 @@ python3 .agents/skills/prepare-web-e2e-workspaces/scripts/prepare_web_e2e_worksp
 <harness-package-root>/execution/tasks/<task_id>/
 ```
 
-该目录只保留一个有效 `PROMPT.md`；`/tmp_workspace` 已改写为 `./workspace`。原始题目由仓库与哈希审计，不把两个 Prompt 同时放进 Agent 可见工作空间。
+该目录只保留一个有效 `PROMPT.md`。新题用“当前工作区根目录”描述项目位置。独立桌面包在正文前说明工作区为 `./workspace`，原样保留题中相对路径。历史题的 `/tmp_workspace` 仍映射为 `./workspace`。原始题目由仓库与哈希审计。
 
 评分前人工主流程：
 
