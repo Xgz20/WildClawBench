@@ -1,5 +1,16 @@
 # AIO 发布、模板绑定和验收
 
+## 单产品执行模板
+
+遇到单产品盘时，按 WAA 冻结提交中的 `src/win-arena-container/vm/scripts/product-aio.md` 操作。使用 `scripts/waa-image` 构建、验证候选，核对产品盘、基础盘、硬件配置、Guest、完整控制器提交和双仓镜像。以验证后的 `release.json` 作为登记输入。
+
+1. 在 `waa-agentcube` 的 `master` 阅读 `templates/README.md`。从 `templates/execution/<product>/template.json` 读取规格来源。用 `python createWindowsCR_private_auth_a.py --print-spec --product "$PRODUCT" --release "$RELEASE_JSON" --waa-root "$WAA_ROOT" --name auto --namespace "$NAMESPACE"` 预览。产品 ID 使用台账规范值。按北京时间生成 `windows-YYYYMMDD-<product>`，同名不同制品不得覆盖。
+2. 获准后使用预览返回的具体名称和相同输入进行 `--register-only`。在同级目录检查 `<模板名>.yaml` 及 `<模板名>-capabilities.json` 并成对提交。已有 YAML 缺少能力文件时，用 `--generate-capabilities --product "$PRODUCT" --name "$TEMPLATE" --namespace "$NAMESPACE" --waa-root "$WAA_ROOT"` 离线补齐，无需重新登记。中断后按原名称和确认回执恢复。
+3. 校验能力文件的 `binding` 与 YAML 一致，`astudio` 对应 `astronstudio`。控制器预设只代表候选。有本次实际模型目录时按台账说明用 `--observed-models` 取交集。未适配或缺证据时保留空 `profiles` 和待适配或待核验状态，禁止复制其他模板的模型、版本或驱动摘要。
+4. 以独立本地、云端会话做 v2 任务和原生采集，查询同一 sessionId 为 running 并确认回收。按 `answer_output=none` 从原生证据核对终答。仅凭 `registered` 或存在能力清单不能判为业务验收通过。使用 WAA 的 `aio accept` 和台账的 `--record-acceptance` 登记真实验收结果。平台同步时核对客户端和用途，未获授权不切换默认。
+
+普通单客户端评分登记时显式传 `--purpose scoring --supported-harnesses <product>`，使用评分镜像和独立评分能力清单。保留 `templates/platform/`、原 `templates/score/` 及已有绑定，不迁移现存评分记录。
+
 ## AStudio 评测模板命名
 
 平台自制模板统一登记到 `waa-agentcube` 的 `master`。先用 `git worktree list` 定位实际 checkout，核对本地和远程提交，避免覆盖未发布的本地改动。新发布的执行与评分模板使用 WindowsAgentArena 的 `origin/main`。先获取远程分支，再用 `git rev-parse origin/main` 锁定完整 WAA_COMMIT，核对所需修复均已合入。Linux 端和 Windows 端按同一提交构建。历史模板沿用原有来源记录。
@@ -9,7 +20,7 @@
 | 用例执行 | `winarena-pc-YYYYMMDD-<客户端>-exec-<递增字母>` | `winarena-pc-20261213-astudio-exec-a` | `templates/platform/execution/` |
 | 沙箱评分 | `winarena-pc-YYYYMMDD-<客户端>-score-<递增字母>` | `winarena-pc-20261213-astudio-score-a` | `templates/platform/score/` |
 
-日期使用北京时间。客户端短名采用 `astudio`、`workbuddy`、`qwenwork`、`doubaowork` 等标识。按日期、客户端和用途从 `a` 起递增。在目标 Namespace 和四个台账目录核对名称唯一。复用共享模板或更新旧记录时沿用原名称和目录，旧执行目录为 `templates/`，旧评分目录为 `templates/score/`。不要为同一模板复制第二条记录。
+日期使用北京时间。客户端短名采用 `astudio`、`workbuddy`、`qwenwork`、`doubaowork` 等标识。按日期、客户端和用途从 `a` 起递增。在目标 Namespace、所有台账目录及在途预约中核对名称唯一。复用共享模板或更新旧记录时沿用原名称和目录，旧执行目录为 `templates/`，旧评分目录为 `templates/score/`。不要为同一模板复制第二条记录。
 
 注册前核对 AgentCube 派生出的完整实例名符合 63 字符限制。当前控制器追加一个连字符和 8 个随机字符，模板名最多 54 字符。通过 `--name` 指定模板名。
 

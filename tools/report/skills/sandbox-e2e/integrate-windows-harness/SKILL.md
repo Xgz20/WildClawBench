@@ -1,6 +1,6 @@
 ---
 name: integrate-windows-harness
-description: 为 AgentCube 或 WindowsAgentArena 制作执行或评分沙箱的 Windows 母盘与模板，或接入新的 Windows 桌面 Harness。按请求派生母盘、验证 wgui、打包 AIO、注册模板或接入评测平台。已有 Harness 的单题或批量运行使用 execute-sandbox-e2e。
+description: 为 AgentCube 或 WindowsAgentArena 制作执行或评分沙箱的 Windows 母盘与模板，或接入新的 Windows 桌面 Harness。支持单产品 AIO 登记、成对生成模板 YAML 与能力 JSON、补齐已有台账及冷启动验收。已有 Harness 的单题或批量运行使用 execute-sandbox-e2e。
 ---
 
 # Windows Harness 母盘与 wgui 接入
@@ -9,6 +9,7 @@ description: 为 AgentCube 或 WindowsAgentArena 制作执行或评分沙箱的 
 
 ## 确定输入和实际基线
 
+- 先区分发布类型。遇到 `waa.release.v1`、产品差分盘或 `windows-YYYYMMDD-<product>`，按[单产品执行流程](references/agentcube-validation.md#单产品执行模板)在 `templates/execution/<product>/` 同时产出 YAML 和同名能力 JSON。新增普通单产品评分记录放 `templates/score/<product>/`。已有平台专用和历史模板保留原路径，不能根据客户端名把两类模板混用。
 - 确认产品名、运行形态和模式，以及评测用的模型或档位。安装包、版本、支持的 Windows 架构和认证方式优先从已批准制品及产品资料中核实。目标客户端名称是开展调查的起点。
 - 对接 AgentCube 或 wgui 时，先读本机 `~/Tool/AStudioEval/context/source-map.md`，再读评测框架的 `docs/guides/agentcube-source-navigation.md`。从用户指定的基线模板或当前维护方配置查到实际命名空间、镜像 digest、WAA 修订和构建主机。源码地图用于定位代码。
 - 公司 AgentCube 默认内网入口为 `http://cyxh-agent-prod.maas.private`，用于核对基线、注册模板和拉起验证会话。用户指定其他环境时，以该环境的实际入口为准。
