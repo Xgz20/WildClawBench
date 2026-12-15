@@ -55,12 +55,15 @@ def relative_workspace_path(value, *, roots=()):
 def environment_note(platform: str, *, workspace: str | None = None):
     """Execution-only context; task semantics and public assets stay unchanged."""
     if platform == "windows":
-        system, shell, root = 'Windows', 'PowerShell', workspace or WINDOWS_ROOT
+        # The harness selects its shell independently of the Windows host.
+        environment = '操作系统：Windows。'
+        root = workspace or WINDOWS_ROOT
     elif platform == "linux":
-        system, shell, root = 'Linux', '容器配置的默认终端', workspace or LOGICAL_ROOT
+        environment = '操作系统：Linux；默认终端：容器配置的默认终端。'
+        root = workspace or LOGICAL_ROOT
     else:
         raise ValueError("UNSUPPORTED_WORKSPACE_PLATFORM: " + platform)
-    return (f"[执行环境]\n操作系统：{system}；默认终端：{shell}。本题工作区：{root}。\n"
+    return (f"[执行环境]\n{environment}本题工作区：{root}。\n"
             "题目中的工作区根目录 /tmp_workspace 映射至上述目录。此映射仅用于文件定位，不改动要求原样保留的路径字符串。\n"
             "业务要求、交付物名称、输出结构、明确指定的命令/解释器及操作限制均按原题执行。\n\n")
 

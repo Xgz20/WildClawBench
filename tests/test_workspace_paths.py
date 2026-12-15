@@ -65,12 +65,21 @@ class WorkspacePathsTests(unittest.TestCase):
         self.assertEqual(web.rewrite_scoring_text('/tmp_workspace_eval的材料 /tmp_workspace_eval/input /tmp_workspace/input'),
                          './private-scoring/fixtures的材料 ./private-scoring/fixtures/input ./workspace/input')
 
-    def test_environment_note_preserves_task_command_examples(self):
-        self.assertIn('Linux', environment_note('linux'))
-        self.assertIn('PowerShell', environment_note('windows'))
-        self.assertIn('明确指定的命令/解释器', environment_note('windows'))
-        self.assertNotIn('命令是示例', environment_note('windows'))
-        self.assertNotIn('优先采用工作区相对路径', environment_note('windows'))
+    def test_windows_note_maps_workspace_without_assuming_a_shell(self):
+        for workspace in (None, r'D:\评测 空间\project'):
+            with self.subTest(workspace=workspace):
+                note = environment_note('windows', workspace=workspace)
+                self.assertIn('操作系统：Windows。', note)
+                self.assertIn(f'本题工作区：{workspace or WINDOWS_ROOT}。', note)
+                self.assertIn('/tmp_workspace 映射至上述目录', note)
+                self.assertNotRegex(note, r'(?i)默认终端|powershell|bash')
+                self.assertIn('明确指定的命令/解释器', note)
+                self.assertNotIn('命令是示例', note)
+                self.assertNotIn('优先采用工作区相对路径', note)
+
+    def test_linux_note_keeps_container_context(self):
+        self.assertIn('操作系统：Linux；默认终端：容器配置的默认终端。本题工作区：/tmp_workspace。',
+                      environment_note('linux'))
 
     def test_frozen_h040_parser_normalizes_native_paths_and_restores_hook(self):
         source = REPO / 'workspace/general/challenge/04_File_Operations/04_File_Operations_task_006_visual_file_mapping/gt/check_visual_mapping.py'

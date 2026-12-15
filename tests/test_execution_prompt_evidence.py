@@ -24,8 +24,13 @@ class ExecutionPromptEvidenceTests(unittest.TestCase):
 
     def test_windows_linux_context_keeps_literal_commands_and_payload_bytes(self):
         task, _, _, _ = self.fixture()
+        task['prompt'] += '\r\n保留 PowerShell 示例及路径 input/销售 数据.csv。'
         for platform in ['linux','windows']:
             rendered, metadata = render_execution_prompt(task['prompt'], platform)
+            context = rendered[:metadata['body_char_offset']]
+            self.assertNotIn('PowerShell', context)
+            self.assertEqual(metadata['context_sha256'], hashlib.sha256(context.encode()).hexdigest())
+            self.assertEqual(metadata['effective_prompt_sha256'], hashlib.sha256(rendered.encode()).hexdigest())
             self.assertEqual(rendered[metadata['body_char_offset']:].encode(), task['prompt'].encode())
             self.assertEqual(metadata['profile'], PROMPT_PROFILE)
             self.assertFalse(metadata['body_rewritten'])
