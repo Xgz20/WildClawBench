@@ -14,6 +14,25 @@ import zipfile
 from pathlib import Path
 
 PICTURES = {".png", ".jpg", ".jpeg"}
+KERNELS = {"stock": "原装内核", "replaced": "替换内核", "unknown": "内核待核"}
+FUNCTIONAL_ISSUES = {
+    "执行中断",
+    "界面报错",
+    "启动或登录失败",
+    "功能阻塞",
+    "状态不一致",
+    "交付链路故障",
+    "其他功能故障",
+}
+GRADING_FIELDS = {
+    "score",
+    "total_score",
+    "grading",
+    "rubric",
+    "score_analysis",
+    "judgments",
+    "rule_scores",
+}
 TEXT = {".txt", ".md", ".json", ".jsonl", ".csv", ".log", ".tsv"}
 SECRET = re.compile(
     r"""(?i)-----BEGIN [\w ]*PRIVATE KEY-----|bearer\s+[a-z0-9._~+/-]{8,}|"""
@@ -89,13 +108,19 @@ def build(manifest, output):
     title, scope = need(m, "title"), need(m, "round_id")
     require(m.get("records") and m.get("units"), "empty report")
     for uid, unit in m["units"].items():
+        if "unit_id" in unit:
+            need(unit, "unit_id")
+        require(unit.get("round_id") == scope, f"{uid}: wrong round")
+        require(unit.get("kernel") in KERNELS, f"{uid}: unknown kernel origin")
+        changes = unit.get("changes")
         require(
-            unit.get("round_id") == scope and unit.get("kernel") == "stock",
-            f"{uid}: wrong round or non-stock kernel",
+            isinstance(changes, list)
+            and all(isinstance(step, str) and step.strip() for step in changes),
+            f"{uid}: expected a list of observed setup steps",
         )
         require(
-            unit.get("changes") in ([], ["astudio_login"]),
-            f"{uid}: modified or unknown setup",
+            not (unit["kernel"] == "stock" and "acode" in changes),
+            f"{uid}: ACode replacement contradicts stock kernel",
         )
         require(
             unit.get("environment") in ("desktop", "sandbox"),
@@ -103,7 +128,7 @@ def build(manifest, output):
         )
         need(unit, "name")
         need(unit, "proof")
-        if unit["changes"]:
+        if "astudio_login" in changes:
             need(unit, "account_control")
     steps, files, index, attempts = [], {}, [], set()
 
@@ -128,7 +153,19 @@ def build(manifest, output):
             and key.casefold() not in {k.casefold() for k in index},
             f"invalid or repeated key: {key}",
         )
-        unit = m["units"][need(row, "unit_id")]
+        unit_id = need(row, "unit_id")
+        ref_key = need(row, "unit_ref") if "unit_ref" in row else unit_id
+        unit = m["units"].get(ref_key)
+        require(unit is not None, f"{key}: unit outside this round")
+        require(
+            unit.get("unit_id", ref_key) == unit_id, f"{key}: unit reference mismatch"
+        )
+        kind = need(row, "issue_type")
+        require(kind in FUNCTIONAL_ISSUES, f"{key}: a functional symptom is required")
+        require(
+            GRADING_FIELDS.isdisjoint(row),
+            f"{key}: keep scoring evidence in low-score-analysis",
+        )
         binding = {
             k: need(row, k) for k in ("unit_id", "task_id", "attempt_id", "version")
         }
@@ -141,19 +178,21 @@ def build(manifest, output):
             f"{key}: source binding mismatch",
         )
         require(
-            metadata.get("changes", unit["changes"]) == unit["changes"]
-            and metadata.get("kernel_origin", "stock") == "stock",
+            metadata.get("changes") == unit["changes"]
+            and metadata.get("kernel_origin") == unit["kernel"],
             f"{key}: execution setup mismatch",
         )
-        ref = tuple(binding.values())
+        require(
+            GRADING_FIELDS.isdisjoint(metadata),
+            f"{key}: project source metadata without grading details",
+        )
+        ref = (unit_id, binding["attempt_id"])
         require(ref not in attempts, f"{key}: group signals for the same attempt")
         attempts.add(ref)
         require(
             row.get("classification") in ("已确认", "部分确认", "待核验"),
             f"{key}: missing classification",
         )
-        if unit["environment"] == "sandbox" or unit["changes"]:
-            need(row, "boundary")
         index.append(key)
         if group != need(row, "group"):
             group = row["group"]
@@ -162,30 +201,30 @@ def build(manifest, output):
                 + group
                 + ("\n\n" + row["group_note"] if row.get("group_note") else "")
             )
+        context = f"{unit['name']} · {row['version']} · {KERNELS[unit['kernel']]}"
         lines = [
             f"### {need(row, 'title')}",
-            f"**{unit['name']}** · {row['version']} · {row['classification']}",
+            f"**{context}** · {kind} · {row['classification']}",
         ]
         for label, k in [
             ("题目", "question"),
             ("现场", "observed"),
+            ("结果", "outcome"),
             ("影响", "impact"),
             ("依据", "evidence"),
             ("边界", "boundary"),
             ("复验", "next"),
         ]:
-            if k == "boundary" and k not in row:
-                continue
             lines.append(f"- **{label}**　{need(row, k)}")
         tick = chr(96)
         lines.append(
             f"- **定位**　{tick}{row['task_id']}{tick} · {tick}{row['attempt_id']}{tick} · {need(row, 'locator')}"
         )
-        for label, kind in [("题面", "prompt"), ("产物", "outputs"), ("轨迹", "logs")]:
-            paths = row.get(kind, [])
-            require(isinstance(paths, list), f"{key}: invalid {kind}")
+        for label, field in [("题面", "prompt"), ("产物", "outputs"), ("轨迹", "logs")]:
+            paths = row.get(field, [])
+            require(isinstance(paths, list), f"{key}: invalid {field}")
             if not paths:
-                lines.append(f"- **{label}缺口**　{need(row, kind + '_gap')}")
+                lines.append(f"- **{label}缺口**　{need(row, field + '_gap')}")
             for path in paths:
                 require(
                     path.casefold() not in {"case.md", "source.json"},
@@ -218,8 +257,9 @@ def build(manifest, output):
                 f"{key}: use a full record when evidence is missing",
             )
             section(
-                f"### {row['title']}\n\n{row['observed']} {row['impact']}\n\n"
-                f"{row['evidence']} {row['locator']} · 附件 {tick}{key}/{tick}"
+                f"### {row['title']}\n\n{context} · {kind} · {row['classification']}\n\n"
+                f"{row['observed']} {row['outcome']} {row['impact']}\n\n"
+                f"{row['evidence']} {row['boundary']} {row['locator']} · 附件 {tick}{key}/{tick}"
             )
         else:
             section(detail)

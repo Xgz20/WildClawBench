@@ -43,7 +43,7 @@ def sample(tmp_path):
             "version": "v1",
         }
         (folder / "source.json").write_text(
-            json.dumps(dict(binding, round_id="r", changes=[]))
+            json.dumps(dict(binding, round_id="r", changes=[], kernel_origin="stock"))
         )
         (folder / "question.md").write_text("task " + i)
         (folder / "response.md").write_text("answer " + i)
@@ -58,6 +58,8 @@ def sample(tmp_path):
                 binding,
                 key=key,
                 classification="待核验",
+                issue_type="执行中断",
+                outcome="首跑未完成，重跑后完成。",
                 group="观察",
                 title=key,
                 question="核对记录",
@@ -120,6 +122,16 @@ def run(sample):
         "output",
         "log",
         "no-boundary",
+        "no-outcome",
+        "no-symptom",
+        "quality",
+        "slow",
+        "score",
+        "grading-source",
+        "no-kernel-origin",
+        "kernel-mismatch",
+        "stock-acode",
+        "unit-alias",
     ],
 )
 def test_bad_evidence_is_not_packaged(sample, problem):
@@ -158,9 +170,69 @@ def test_bad_evidence_is_not_packaged(sample, problem):
         rec["logs"] = ["../task-2/events.jsonl"]
     if problem == "no-boundary":
         rec.pop("boundary")
+    if problem == "no-outcome":
+        rec.pop("outcome")
+    if problem == "no-symptom":
+        rec.pop("issue_type")
+    if problem == "quality":
+        rec["issue_type"] = "回答不完整"
+    if problem == "slow":
+        rec["issue_type"] = "目录加载慢"
+    if problem == "score":
+        rec["score"] = 0.5
+    if problem in {"grading-source", "no-kernel-origin", "kernel-mismatch"}:
+        path = raw / "task-1/source.json"
+        data = json.loads(path.read_text())
+        if problem == "grading-source":
+            data["judgments"] = [{}]
+        elif problem == "no-kernel-origin":
+            data.pop("kernel_origin")
+        else:
+            data["kernel_origin"] = "replaced"
+        path.write_text(json.dumps(data))
+    if problem == "stock-acode":
+        unit["changes"] = ["acode"]
+    if problem == "unit-alias":
+        rec["unit_ref"] = "B"
+        m["units"]["B"] = dict(unit, unit_id="another")
     with pytest.raises(ValueError):
         run(sample)
     assert not out.exists()
+
+
+@pytest.mark.parametrize("same_unit", [False, True])
+@pytest.mark.parametrize("login", [False, True])
+def test_keep_replaced_kernel_and_bind_each_attempt(sample, same_unit, login):
+    m, raw, out = sample
+    setup = ["upload_files", "acode"]
+    if login:
+        setup.append("astudio_login")
+    uid = "A" if same_unit else "B"
+    unit = dict(
+        m["units"]["A"],
+        name="组合环境",
+        kernel="replaced",
+        changes=setup,
+        unit_id=uid,
+    )
+    if login:
+        unit["account_control"] = "对照同路径成功样本"
+    m["units"]["B"] = unit
+    row = m["records"][1]
+    row.update(unit_id=uid, unit_ref="B", issue_type="界面报错", related=True)
+    source = raw / "task-2/source.json"
+    data = json.loads(source.read_text())
+    data.update(unit_id=uid, changes=setup, kernel_origin="replaced")
+    if same_unit:
+        row.update(task_id="task-1", version="v2")
+        data.update(task_id="task-1", version="v2")
+    source.write_text(json.dumps(data))
+    assert run(sample) == (2, 2)
+    preview = (out / "preview.md").read_text()
+    assert "原装内核" in preview and "替换内核 · 界面报错" in preview
+    with zipfile.ZipFile(out / "AStudio-evidence.zip") as archive:
+        assert json.loads(archive.read("task-2/source.json")) == data
+        assert row["outcome"] in archive.read("task-2/CASE.md").decode()
 
 
 def test_honest_gaps_and_hashes(sample):

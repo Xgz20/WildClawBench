@@ -1,4 +1,4 @@
 interface:
-  display_name: "AStudio 异常记录"
-  short_description: "按轮次核验 AStudio 原生问题，生成带截图与证据包的飞书研发记录"
-  default_prompt: "使用 $record-astudio-issues 核对本轮 AStudio 异常，分清原装、调试与沙箱因素，按题整理截图和研发证据包。"
+  display_name: "AStudio 功能异常记录"
+  short_description: "跨原装和替换内核核查中断及界面故障，整理飞书逐题截图和研发证据包"
+  default_prompt: "使用 $record-astudio-issues 核查指定轮次全部 AStudio 单元的功能异常，按题贴图，保留产物和轨迹，分开记录环境疑点。"
