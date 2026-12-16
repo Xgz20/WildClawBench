@@ -2,6 +2,8 @@ import base64
 from hashlib import sha256
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -19,6 +21,102 @@ def specification():
 
 
 class WindowsRuntimeTests(unittest.TestCase):
+    def test_no_scoring_runtime_skips_warmup(self):
+        driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=None))
+        prepare_runtime(driver, "sid", "wgui", lambda script: script)
+
+    def test_warmup_wait_precedes_login_retry_and_handoff(self):
+        for login in (True, False):
+            script = preparation_script(specification(), execution_login=login)
+            self.assertLess(script.index("Stop-WarmupClient 'quiescing'"), script.index('Copy-Item "$dir\\session.json"'))
+            self.assertLess(script.index("Stop-WarmupClient\n", script.index("$priorState=$probe.catalogState")),
+                            script.index("$current=Get-Content"))
+            self.assertIn("Stop-WarmupClient\n State 'ready'", script)
+            self.assertNotIn("Stop-Process", script)
+
+    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell.exe"), "PowerShell unavailable")
+    def test_guest_waits_for_stable_idle_without_modifying_lifecycle_lock(self):
+        # Load only the generated helper definitions. No product or sandbox is launched.
+        test = r'''
+$ErrorActionPreference='Stop'
+$source=Get-Content -LiteralPath ./prepare.ps1 -Raw -Encoding UTF8
+$ast=[scriptblock]::Create($source).Ast
+foreach($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)){
+ . ([scriptblock]::Create($fn.Extent.Text))
+}
+$data=$dir=$PWD.Path
+$lock=Join-Path $data 'userdata\state.sqlite.lifecycle-lock'
+$file=Join-Path $lock 'owner.json'
+$secret=[guid]::NewGuid().ToString()
+$catalogBudget=10
+function Test-WarmupClient {return $false}
+function Start-Process {throw 'unexpected launch'}
+function Start-Sleep($Milliseconds){
+ $runtimeClock.Elapsed.TotalSeconds+=$Milliseconds/1000.0
+ if($scenario -eq 'released'){Remove-Item -LiteralPath $lock -Recurse -Force -ErrorAction SilentlyContinue}
+}
+foreach($scenario in 'absent','held','stale','invalid','released'){
+ $runtimeClock=@{Elapsed=@{TotalSeconds=0.0}}
+ $probe=@{}
+ if($scenario -ne 'absent'){
+  New-Item -ItemType Directory -Force -Path $lock|Out-Null
+  $owner=@{pid=$PID;token=$secret;createdAt='2026-01-01T00:00:00Z'}
+  if($scenario -eq 'stale'){$owner.pid=2147483647}
+  if($scenario -eq 'invalid'){$owner.pid='unverified'}
+  $owner|ConvertTo-Json|Set-Content -LiteralPath $file -Encoding UTF8
+ }
+ try {Stop-WarmupClient; $result='ok'} catch {$result=$_.Exception.Message}
+ if($scenario -in 'held','stale','invalid'){
+  if((Get-Content -Raw -LiteralPath $file|ConvertFrom-Json).token -ne $secret){throw 'owner changed'}
+ }
+ if(($probe|ConvertTo-Json).Contains($secret)){throw 'owner token leaked'}
+ @{scenario=$scenario;result=$result;state=$probe.databaseLockState;wait=$probe.idleWaitMs}|ConvertTo-Json -Compress
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "prepare.ps1").write_text(preparation_script(specification()), encoding="utf-8-sig")
+            (root / "check.ps1").write_text(test, encoding="utf-8-sig")
+            result = subprocess.run([shutil.which("pwsh") or shutil.which("powershell.exe"),
+                                     "-NoProfile", "-NonInteractive", "-File", "check.ps1"],
+                                    cwd=root, capture_output=True, text=True, timeout=25)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual({row["scenario"]: (row["result"], row["state"], row["wait"]) for row in rows}, {
+            "absent": ("ok", "absent", 500),
+            "held": ("ASTUDIO_WARMUP_DATABASE_LOCKED", "held", 4500),
+            "stale": ("ok", "stale", 500),
+            "invalid": ("ASTUDIO_WARMUP_IDLE_UNCONFIRMED", "unknown", 4500),
+            "released": ("ok", "absent", 1000),
+        })
+
+    def test_lock_failure_is_redacted_and_does_not_mark_preparation_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            spec = specification()
+            identity = digest({**spec, "model": "auto", "session_sha256": None})
+            driver = SimpleNamespace(config=SimpleNamespace(astudio_runtime=spec), store=Mock(), key="key",
+                                     staging=Path(directory), client=Mock(), checkpoint=Mock(), _phase=Mock())
+            driver.store.get.return_value = {"runtime_prepare": {
+                "identity": identity, "launch_intent": "earlier", "status_attempt": "current",
+            }}
+            observation = {"phase": "stopping-warmup", "databaseLockState": "held",
+                           "lockOwnerPid": 2744, "idleWaitMs": 29900, "clientRunning": False}
+            driver.client.windows_execute.return_value = {"output": json.dumps({
+                "stage": "failed", "identity": identity, "attempt": "current",
+                "details": {**observation, "error": "ASTUDIO_WARMUP_DATABASE_LOCKED",
+                            "token": "private", "processCommand": "private"},
+            })}
+            with self.assertRaisesRegex(E2EError, "ASTUDIO_WARMUP_DATABASE_LOCKED"):
+                prepare_runtime(driver, "sid", "wgui", lambda s: s)
+            driver._phase.assert_not_called()
+            driver.client.upload.assert_not_called()
+            for name in (FAILURE_LOG, "astudio-runtime.json"):
+                raw = (driver.staging / "metadata" / name).read_text()
+                self.assertNotIn("private", raw)
+                data = json.loads(raw)
+                details = data.get("details", data)
+                self.assertEqual({k: details[k] for k in observation}, observation)
+
     def test_invalid_scoring_options_are_rejected_before_remote_action(self):
         for change in [{"sync_clock": "false"}, {"session_file": 42}]:
             with self.subTest(change=change), self.assertRaises(E2EError):

@@ -147,6 +147,10 @@ AStudio 桌面评分直接运行所选评分模板预装的客户端。支持 `w
 
 配置评分准备后，执行器记录模板客户端的实际版本，按配置校准时钟，并用当前评分账号预热模型目录，然后将客户端交给控制器。启动回执不明时继续观察已有准备任务。Windows 执行工作区单独准备 `C:\tmp_workspace` Junction，以保留原题 `/tmp_workspace` 语义。
 
+AStudio 执行和预处理验证只在生效方案含 `astudio_login` 时预热模型目录。沿用模板账号、仅替换 ACode 或 libexec 的执行不触发预热。AStudio 桌面评分配置了 `astudio_runtime` 时也会预热，即使未提供登录快照。
+
+预热前、预热重试前及交给控制器前，执行器连续两次检查客户端进程和 `state.sqlite.lifecycle-lock`。每次等待最多 30 秒，计入原准备超时。持锁进程已退出时，保留锁目录供 AStudio 自行回收。仍被占用或无法确认时停止派题，可在 `metadata/astudio-runtime-failure.json` 查看阶段、锁状态、持有进程号和等待时长。
+
 新版 AStudio 的长粘贴可能在原生 user_message 中保存为单个 `<pasted_text>` JSON 块。绑定仅允许一个仅含 `text` 字段的条目，解码正文必须完整匹配冻结 PROMPT；额外正文、多附件或未知字段均拒绝。原始消息不改写，绑定证据同时记录传输类型及原文、解码正文 SHA-256。恢复继续复用原 session 和 task-run job，不重复发送题目。
 
 历史批次的冻结采集器不识别新原生格式时，`export --purpose scoring --verification-skill-dir <新版collect-general-e2e目录>` 可显式补充独立采集校验器。包内保存其完整副本和 inventory 摘要，原批次、数据集、评分 Skill 与题目绑定不变；已有评分交接绑定拒绝冲突覆盖。该选项只准备可供离线评分的材料，不启动评分。

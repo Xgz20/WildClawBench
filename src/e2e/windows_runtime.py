@@ -17,7 +17,7 @@ from .common import E2EError, atomic_json, digest, identifier, utc_now
 GUEST = r"C:\ProgramData\WGUI\runtime-bootstrap"
 DATA = r"C:\Users\Docker\AppData\Local\Programs\AStudio Data"
 FAILURE_LOG = "astudio-runtime-failure.json"
-RUNTIME_STAGES = {"starting", "quiescing", "warming-model-catalog", "ready"}
+RUNTIME_STAGES = {"starting", "quiescing", "warming-model-catalog", "stopping-warmup", "ready"}
 LEGACY_INSTALLER_FIELDS = {"version", "download_url", "size", "sha512"}
 
 
@@ -117,29 +117,83 @@ function State($stage,$details,$name='status.json'){
  }
 }
 function Test-WarmupClient {
- return [bool](Get-Process -Name AStudio -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe })
-}
-function Stop-WarmupClient {
- if(!(Test-WarmupClient)){return}
- $stopper=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru
- $wait=[Math]::Max(1.0,[Math]::Min(30.0,$catalogBudget-$runtimeClock.Elapsed.TotalSeconds))
- if(!$stopper.WaitForExit([int]($wait*1000))){throw 'ASTUDIO_WARMUP_STILL_RUNNING'}
- for($i=0;$i -lt 30;$i++){
-  if(!(Test-WarmupClient)){return}
-  if($runtimeClock.Elapsed.TotalSeconds -ge $catalogBudget){break}
-  Start-Sleep -Seconds 1
+ # Desktop and its Electron backend both run the template's AStudio.exe.
+ try {$apps=Get-Process -Name AStudio -ErrorAction Stop}
+ catch {
+  if($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenName*'){return $false}
+  throw 'ASTUDIO_WARMUP_PROCESS_UNVERIFIED'
  }
- if(Test-WarmupClient){throw 'ASTUDIO_WARMUP_STILL_RUNNING'}
+ foreach($app in $apps){
+  if($app.Path -ieq $exe){return $true}
+  if(!$app.Path -and !$app.HasExited){throw 'ASTUDIO_WARMUP_PROCESS_UNVERIFIED'}
+ }
+ return $false
+}
+function Get-DatabaseLockState {
+ # Never remove or rename a lifecycle lock. AStudio reclaims a dead owner's
+ # directory on startup. A failed process query is not evidence of exit.
+ $lock=Join-Path $data 'userdata\state.sqlite.lifecycle-lock'
+ $probe.Remove('lockOwnerPid')
+ try {
+  if(!(Test-Path -LiteralPath $lock -ErrorAction Stop)){return 'absent'}
+  $file=Join-Path $lock 'owner.json'
+  foreach($path in @($lock,$file)){
+   if([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint){return 'unknown'}
+  }
+  $share=[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+  $stream=[IO.File]::Open($file,[IO.FileMode]::Open,[IO.FileAccess]::Read,$share)
+  try {
+   $reader=[IO.StreamReader]::new($stream,[Text.Encoding]::UTF8)
+   try {$owner=$reader.ReadToEnd()|ConvertFrom-Json} finally {$reader.Dispose()}
+  } finally {$stream.Dispose()}
+  if(($owner.pid -isnot [int] -and $owner.pid -isnot [long]) -or $owner.pid -le 0 -or
+     $owner.pid -gt [int]::MaxValue -or !$owner.createdAt -or
+     $owner.token -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'){return 'unknown'}
+  $probe.lockOwnerPid=[int]$owner.pid
+  try {
+   $null=Get-Process -Id $probe.lockOwnerPid -ErrorAction Stop
+   return 'held'
+  } catch {
+   if($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'){return 'stale'}
+   return 'unknown'
+  }
+ } catch {return 'unknown'}
+}
+function Stop-WarmupClient($stage='stopping-warmup'){
+ $startedAt=$runtimeClock.Elapsed.TotalSeconds
+ $deadline=[Math]::Min($startedAt+30.0,$catalogBudget-5.0)
+ $activeError=if($stage -eq 'quiescing'){'ASTUDIO_RUNTIME_STILL_ACTIVE'}else{'ASTUDIO_WARMUP_STILL_RUNNING'}
+ $probe.clientRunning=Test-WarmupClient
+ $probe.databaseLockState=Get-DatabaseLockState
+ State $stage $probe
+ if($probe.clientRunning){
+  $stopper=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru
+  $wait=$deadline-$runtimeClock.Elapsed.TotalSeconds
+  if($wait -le 0 -or !$stopper.WaitForExit([int]($wait*1000))){throw $activeError}
+ }
+ # Require two stable samples even if the desktop had already disappeared.
+ $previous=$null
+ do {
+  $probe.clientRunning=Test-WarmupClient
+  $probe.databaseLockState=Get-DatabaseLockState
+  $probe.idleWaitMs=[int](($runtimeClock.Elapsed.TotalSeconds-$startedAt)*1000)
+  $sample="$($probe.databaseLockState)/$($probe.lockOwnerPid)"
+  $idle=!$probe.clientRunning -and $probe.databaseLockState -in @('absent','stale')
+  if($runtimeClock.Elapsed.TotalSeconds -ge $deadline){break}
+  if($idle -and $sample -eq $previous){return}
+  $previous=if($idle){$sample}else{$null}
+  if($runtimeClock.Elapsed.TotalSeconds+0.5 -ge $deadline){break}
+  Start-Sleep -Milliseconds 500
+ } while($true)
+ if($probe.clientRunning){throw $activeError}
+ if($probe.databaseLockState -eq 'held'){throw 'ASTUDIO_WARMUP_DATABASE_LOCKED'}
+ throw 'ASTUDIO_WARMUP_IDLE_UNCONFIRMED'
 }
 try{
  if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'ASTUDIO_TEMPLATE_CLIENT_MISSING'}
  $clientVersion=(Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
- if((Test-Path "$dir\session.json") -or (Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe})){
-  $apps=@(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe})
-  State 'quiescing' @{pids=@($apps.ProcessId)}
-  if($apps.Count){$p=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru -Wait;for($i=0;$i -lt 30;$i++){if(!(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe})){break};Start-Sleep -Seconds 1}}
-  if(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe}){throw 'ASTUDIO_RUNTIME_STILL_ACTIVE'}
- }
+ $probe=@{}
+ Stop-WarmupClient 'quiescing'
  if($restoreSession){
   if(!(Test-Path "$dir\session.json")){throw 'ASTRON_REQUESTED_SESSION_FILE_MISSING'}
   if(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe}){throw 'ASTUDIO_AUTH_RESTORE_REQUIRES_IDLE_APP'}
@@ -296,7 +350,11 @@ def _failure_receipt(driver, status, *, unresolved=False, execution_login=False)
     for field in ("catalogFresh", "catalogAccountMatched", "catalogModelMatched", "clientRunning"):
         if type(details.get(field)) is bool:
             receipt[field] = details[field]
-    for field in ("catalogAttempt", "catalogCount"):
+    if details.get("databaseLockState") in ("absent", "stale", "held", "unknown"):
+        receipt["databaseLockState"] = details["databaseLockState"]
+    if type(details.get("lockOwnerPid")) is int and 0 < details["lockOwnerPid"] <= 0x7FFFFFFF:
+        receipt["lockOwnerPid"] = details["lockOwnerPid"]
+    for field in ("catalogAttempt", "catalogCount", "idleWaitMs"):
         if type(details.get(field)) is int and 0 <= details[field] <= 100000:
             receipt[field] = details[field]
     fetched = details.get("catalogFetchedAt")
