@@ -95,6 +95,13 @@ def dimension_labels_for(profile):
     return PRIMARY_LABELS, SECONDARY_LABELS, SECONDARY_PRIMARY
 
 
+AESTHETIC_V2 = "web-aesthetic-v2"
+GRADE_VALUES = {"差": 30, "平庸": 67, "好": 82, "出色": 95}
+GRADE_LABELS = {
+    "A-1": "层级与焦点", "A-2": "细节做工", "A-3": "字体排印",
+    "A-4": "版式与密度", "A-5": "配色", "A-6": "气质贴合",
+}
+GRADE_WEIGHTS = dict(zip(GRADE_LABELS, (25, 20, 20, 15, 10, 10)))
 AESTHETIC_PRIMARY_LABELS = {
     "render_integrity": "渲染与完整性(15%)",
     "layout_hierarchy": "页面布局与信息层级(25%)",
@@ -371,9 +378,75 @@ def dimension_average(tasks: list[dict], key: str, level: str) -> float | None:
     return average(values)
 
 
+def uses_grade_rubric(metrics) -> bool:
+    """Keep historical checklist results readable without blending unlike scales."""
+    versions = set()
+    for item in metrics:
+        if not item or item.get("status") in ("pending_definition", "not_applicable"):
+            continue
+        rubric = item.get("rubric_id", "web-aesthetic-v1")
+        if rubric == AESTHETIC_V2:
+            validate_grade_metric(item)
+        elif rubric != "web-aesthetic-v1" or item.get("status") in ("scored", "not_scored"):
+            raise ValueError("REPORT_WEB_AESTHETIC_RUBRIC_UNSUPPORTED")
+        versions.add(rubric)
+    if len(versions) > 1:
+        raise ValueError("REPORT_WEB_AESTHETIC_RUBRIC_MIXED 请按美观度标准版本分别出报告")
+    return AESTHETIC_V2 in versions
+
+
+def validate_grade_metric(item: dict) -> None:
+    """Check the frozen roll-up before displaying it, never infer grades from a total."""
+    invalid = "REPORT_WEB_SCORE_INVALID"
+    if item.get("rubric_version") != "2.0.0" or item.get("included_in_total") is not False:
+        raise ValueError(invalid)
+    status = item.get("status")
+    if status in ("not_scored", "evaluation_error"):
+        if (item.get("score") is not None or item.get("grades") or item.get("primary_dimensions")
+                or item.get("hard_issues") or not isinstance(item.get("reason"), str) or not item["reason"].strip()):
+            raise ValueError(invalid)
+        return
+    grades = item.get("grades")
+    if status != "scored" or not isinstance(grades, dict) or grades.keys() != GRADE_LABELS.keys():
+        raise ValueError(invalid)
+    total = weight = 0
+    values = {}
+    for key, grade in grades.items():
+        if key == "A-3" and grade == "NA":
+            values[key] = None
+            continue
+        if not isinstance(grade, str) or grade not in GRADE_VALUES:
+            raise ValueError(invalid)
+        values[key] = GRADE_VALUES[grade]
+        total += values[key] * GRADE_WEIGHTS[key]
+        weight += GRADE_WEIGHTS[key]
+    # Integer half-up, including the .05 boundary with 80 effective points of weight.
+    expected = ((10 * total + weight // 2) // weight) / 10
+    issues = item.get("hard_issues")
+    if (item.get("score") != expected or item.get("primary_dimensions") != values
+            or item.get("secondary_dimensions") or not isinstance(issues, list)
+            or any(not isinstance(issue, dict) or any(not isinstance(issue.get(k), str)
+                    or not issue[k].strip() for k in ("dim", "where", "description")) for issue in issues)
+            or {i["dim"] for i in issues} != {key for key, grade in grades.items() if grade == "差"}):
+        raise ValueError(invalid)
+
+
+def grade_detail(item: dict) -> dict:
+    issues = item.get("hard_issues", [])
+    return {
+        "aesthetic_status": item.get("status"),
+        "aesthetic_reason": item.get("reason") if item.get("status") != "scored" else None,
+        "aesthetic_grades": item.get("grades", {}),
+        "aesthetic_hard_issues": issues,
+        "aesthetic_hard_issue_text": "；".join(
+            f"{issue['dim']} {GRADE_LABELS[issue['dim']]}（{issue['where']}）{issue['description']}" for issue in issues
+        ),
+    }
+
+
 def completed_aesthetic(task: dict) -> dict:
     aesthetic = task.get("metrics", {}).get("aesthetic", {}) or {}
-    return aesthetic if aesthetic.get("status") == "completed" else {}
+    return aesthetic if aesthetic.get("status") in ("completed", "scored") else {}
 
 
 def aesthetic_primary_average(tasks: list[dict], key: str) -> float | None:
@@ -438,6 +511,7 @@ def unit_summary(
     primary_keys: list[str],
     secondary_keys: list[str],
     metric_profile: str = DETAILED_PROFILE,
+    graded: bool = False,
 ) -> dict:
     tasks = submission.get("tasks") or []
     unit = submission["unit"]
@@ -502,6 +576,9 @@ def unit_summary(
         "strict_full_score_rate": round(sum(score == 100 for score in scores) / len(tasks) * 100, 2) if tasks else 0.0,
         "aesthetic_score": average(aesthetic_scored),
         "aesthetic_sample_count": len(aesthetic_scored),
+        **({"aesthetic_hard_issue_count": sum(bool(completed_aesthetic(task).get("hard_issues")) for task in tasks),
+            "aesthetic_not_scored_count": sum((task["metrics"].get("aesthetic") or {}).get("status") == "not_scored"
+                                               for task in tasks)} if graded else {}),
         "average_duration_seconds": average(durations),
         "duration_p50_seconds": percentile(durations, 0.5),
         "duration_p90_seconds": percentile(durations, 0.9),
@@ -527,12 +604,12 @@ def unit_summary(
         "primary_dimensions": {key: dimension_average(scored_tasks, key, "primary_dimensions") for key in primary_keys},
         "secondary_dimensions": {key: dimension_average(scored_tasks, key, "secondary_dimensions") for key in secondary_keys},
         "aesthetic_primary_dimensions": (
-            {key: aesthetic_primary_average(tasks, key) for key in AESTHETIC_PRIMARY_LABELS}
+            {key: aesthetic_primary_average(tasks, key) for key in (GRADE_LABELS if graded else AESTHETIC_PRIMARY_LABELS)}
             if metric_profile == DETAILED_PROFILE else {}
         ),
         "aesthetic_secondary_dimensions": (
             {key: aesthetic_checklist_summary(tasks, key) for key in AESTHETIC_SECONDARY_LABELS}
-            if metric_profile == DETAILED_PROFILE else {}
+            if metric_profile == DETAILED_PROFILE and not graded else {}
         ),
     }
 
@@ -591,8 +668,11 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
         str(task.get("identity", {}).get("difficulty") or "unknown")
         for item in submissions for task in item.get("tasks", [])
     }, key=lambda value: (not value.startswith("L"), value))
+    graded = metric_profile == DETAILED_PROFILE and uses_grade_rubric(
+        task.get("metrics", {}).get("aesthetic") for item in submissions for task in item.get("tasks", [])
+    )
     summaries = [
-        unit_summary(item, primary_keys, secondary_keys, metric_profile)
+        unit_summary(item, primary_keys, secondary_keys, metric_profile, graded)
         for item in submissions
     ]
     if config is None:
@@ -652,6 +732,7 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
                 "secondary_dimensions": task.get("metrics", {}).get("secondary_dimensions") or {},
                 "resource_collection": (task.get("usage") or {}).get("collection") or {},
                 "resource_metrics": {key: resource_value(task, group, key) for key, group, _ in RESOURCE_FIELDS},
+                **(grade_detail(task.get("metrics", {}).get("aesthetic") or {}) if graded else {}),
                 "aesthetic_primary_dimensions": completed_aesthetic(task).get("primary_dimensions") or {},
                 "aesthetic_secondary_dimensions": completed_aesthetic(task).get("secondary_dimensions") or {},
                 "aesthetic_secondary_dimension_scores": completed_aesthetic(task).get("secondary_dimension_scores") or {},
@@ -662,13 +743,14 @@ def build_report_data(submissions: list[dict], config: dict | None = None) -> di
         "source_revision": next(iter(revisions)),
         "metric_profile": metric_profile,
         "task_ids": list(next(iter(task_sets))),
+        **({"aesthetic_rubric_id": AESTHETIC_V2, "aesthetic_rubric_version": "2.0.0"} if graded else {}),
         "labels": {
             "primary": {key: primary_labels.get(key, key) for key in primary_keys},
             "secondary": {key: secondary_labels.get(key, key) for key in secondary_keys},
             "secondary_primary": {key: secondary_primary.get(key, "other") for key in secondary_keys},
-            "aesthetic_primary": AESTHETIC_PRIMARY_LABELS if metric_profile == DETAILED_PROFILE else {},
-            "aesthetic_secondary": AESTHETIC_SECONDARY_LABELS if metric_profile == DETAILED_PROFILE else {},
-            "aesthetic_secondary_primary": AESTHETIC_SECONDARY_PRIMARY if metric_profile == DETAILED_PROFILE else {},
+            "aesthetic_primary": GRADE_LABELS if graded else AESTHETIC_PRIMARY_LABELS if metric_profile == DETAILED_PROFILE else {},
+            "aesthetic_secondary": AESTHETIC_SECONDARY_LABELS if metric_profile == DETAILED_PROFILE and not graded else {},
+            "aesthetic_secondary_primary": AESTHETIC_SECONDARY_PRIMARY if metric_profile == DETAILED_PROFILE and not graded else {},
         },
         "difficulty_values": difficulty_values,
         **({"overview_columns": web_3d_contract()["OVERVIEW_COLUMNS"],
@@ -690,7 +772,7 @@ def display(value, decimals: int = 2) -> str:
 
 def markdown_table(headers: list[str], rows: list[list]) -> list[str]:
     lines = ["| " + " | ".join(headers) + " |", "|" + "|".join("---" for _ in headers) + "|"]
-    lines.extend("| " + " | ".join(display(value) for value in row) + " |" for row in rows)
+    lines.extend("| " + " | ".join(display(value).replace("|", "\\|").replace("\n", " ") for value in row) + " |" for row in rows)
     return lines
 
 
@@ -911,6 +993,24 @@ def render_markdown(data: dict) -> str:
         ["模型@Harness", "总平均分"] + list(secondary_labels.values()),
         [[item["unit"], item["total_average_score"], *[item["secondary_dimensions"].get(key) for key in secondary_labels]] for item in units],
     ))
+
+    if data.get("aesthetic_rubric_id") == AESTHETIC_V2:
+        lines.extend(["", "## 美观度六维档位与硬伤", "",
+                      "web-aesthetic-v2 · 2.0.0，差 30、平庸 67、好 82、出色 95。仅字体排印可为 NA。未评分样本不计入美观度均值，硬伤单列且不额外扣分。", ""])
+        lines.extend(markdown_table(
+            ["模型@Harness", "已评", "未评分", "有硬伤的用例"],
+            [[u["unit"], u["aesthetic_sample_count"], u["aesthetic_not_scored_count"],
+              u["aesthetic_hard_issue_count"]] for u in units],
+        ))
+        lines.append("")
+        lines.extend(markdown_table(
+            ["模型@Harness", "用例", "美观度", *GRADE_LABELS.values(), "硬伤明细", "未评分原因"],
+            [[row["unit"], row["task_name"], display(row["aesthetic_score"], 1),
+              *[row["aesthetic_grades"].get(key) for key in GRADE_LABELS],
+              row["aesthetic_hard_issue_text"] or None, row["aesthetic_reason"]] for row in data["detail_rows"]],
+        ))
+        lines.append("")
+        return "\n".join(lines)
 
     aesthetic_secondary_labels = data["labels"]["aesthetic_secondary"]
     lines.extend([

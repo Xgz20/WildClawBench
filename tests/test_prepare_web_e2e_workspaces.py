@@ -296,7 +296,9 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
             self.assertIn("score-web-e2e/skill-metadata.json", score_skill_names)
             self.assertIn("score-web-e2e/bundled-components.json", score_skill_names)
             self.assertTrue(any(name.startswith("score-web-e2e/scripts/") for name in score_skill_names))
-            self.assertIn("score-web-e2e/references/aesthetic-rubric.json", score_skill_names)
+            for name in ("references/aesthetic-rubric.json", "references/aesthetic-rubric-v1.json",
+                         "references/aesthetic-review-prompt.txt", "scripts/aesthetic_review.mjs"):
+                self.assertIn("score-web-e2e/" + name, score_skill_names)
             self.assertIn("score-web-e2e/references/browser-interaction-scoring.md", score_skill_names)
             self.assertIn("score-web-e2e/scripts/workspace-integrity.mjs", score_skill_names)
             self.assertIn(
@@ -467,8 +469,10 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
             self.assertEqual(contract["identity"]["harness"]["id"], "codex")
             self.assertNotIn("model", contract["identity"])
             self.assertEqual(contract["aesthetic_metric"]["status"], "defined")
-            self.assertEqual(contract["aesthetic_metric"]["rubric_id"], "web-aesthetic-v1")
-            self.assertEqual(contract["aesthetic_metric"]["rubric_version"], "1.1.0")
+            self.assertEqual(contract["aesthetic_metric"]["rubric_id"], "web-aesthetic-v2")
+            self.assertEqual(contract["aesthetic_metric"]["rubric_version"], "2.0.0")
+            self.assertEqual(contract["aesthetic_metric"]["source_url"],
+                             "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrzC3gqyPbpHYLaCrDncrP3Me")
             self.assertEqual(contract["aesthetic_metric"]["scoring_mode"], "joint_screenshot_set")
             self.assertEqual(contract["metric_profile"], prepare_module.DETAILED_PROFILE)
             self.assertEqual(contract["schema_version"], "wildclawbench.web-e2e-task-contract/v3")

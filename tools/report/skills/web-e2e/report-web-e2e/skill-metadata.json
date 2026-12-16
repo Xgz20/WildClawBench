@@ -1,7 +1,7 @@
 {
   "schema_version": "wildclawbench.web-e2e-skill/v1",
   "name": "report-web-e2e",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "stages": [
     "report"
   ],

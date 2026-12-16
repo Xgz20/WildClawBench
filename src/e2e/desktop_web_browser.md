@@ -15,7 +15,8 @@
    提供 `astron_browser_save_screenshot` 的测试客户端可使用该工具，并把回执中的 `filename` 和 `sha256` 一并传给脚本，仍需设置 `--viewport`。回传后，使用脚本返回的绝对 `path` 在 AStudio 中调用独立读图工具。优先调用 `acode_apps` 的 `understand_image`，将该路径放入仅含这一项的 `images`，并在 `prompt` 中说明需观察的内容。读取 `finish_reason=stop` 返回的 `content`。只提供旧版 `image_understanding` 时，将同一路径传给 `image`，用 `question` 提问并读取返回的 `text`。
 
    每张图取得自己的读图回执后再处理下一张。评分的 `criteria[].evidence` 或 `aesthetic.screenshots` 只能引用完成这条证据链的视口 PNG。纯交互观察按契约可引用记录动作和页面变化的文本或 JSON。使用 `evidence` 字段写截图引用，使用回传脚本的 `viewport` 记录已核对的实际像素尺寸。保留原生截图和接收回执。
-4. 按冻结任务的指标 Profile 写好 `private-scoring/score_input.json` 后，保持站点和浏览器标签页打开，在当前评分工作区根目录执行 PowerShell 命令。
+4. 仅常规 Web 新版美观度评审在逐图核验后追加一次整组评审。先写好 `aesthetic.screenshots`，运行 `node desktop-scoring-tooling/score-web-e2e/scripts/aesthetic_review.mjs`。将完整输出原样作为 `understand_image` 的 `prompt`，将同序全部接收器回执中的截图绝对路径放入一个 `images` 数组。保留整组调用返回 JSON 的五个字段及原截图清单。预检会核对完整评审文本、截图及顺序、成功回执和返回内容。`DESKTOP_SCORING_AESTHETIC_JOINT_REVIEW_MISSING` 时检查调用，必要时重新整组评审。只有单图工具或整组调用失败时按美观度工具错误记录，禁止自行拼凑档位。若脚本输出取证不足的 `not_scored` JSON，优先补齐视口，仍缺少则按该原因留空。
+5. 按冻结任务的指标 Profile 写好 `private-scoring/score_input.json` 后，保持站点和浏览器标签页打开，在当前评分工作区根目录执行 PowerShell 命令。
 
    ```powershell
    $python = (Get-Content -Raw desktop-scoring-tooling/installation.json | ConvertFrom-Json).python

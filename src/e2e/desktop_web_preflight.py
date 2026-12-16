@@ -7,7 +7,7 @@ from stat import FILE_ATTRIBUTE_REPARSE_POINT
 import sys
 
 from src.e2e.common import E2EError, inside, read_json
-from src.e2e.desktop_web_evidence import _referenced_screenshots, verify_native_browser
+from src.e2e.desktop_web_evidence import _referenced_screenshots, verify_native_browser, verify_joint_review
 from src.e2e.trace import _prompt_binding, mcp_callable_matches, windows_equal
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
@@ -127,6 +127,11 @@ def check_screenshots(binding, private, score):
             verify_native_browser(binding, private, selection, raw_captures=raw_captures)
         except E2EError as error:
             failures.append({"path": name, "code": str(error).split(":", 1)[0]})
+    if not failures:
+        try:
+            verify_joint_review(binding, private, score, private.parent / "desktop-scoring-tooling/score-web-e2e")
+        except E2EError as error:
+            failures.append({"path": "aesthetic", "code": str(error).split(":", 1)[0]})
     return {"status": "repair_required" if failures else "passed", "references": len(references), "errors": failures}
 
 
@@ -135,7 +140,8 @@ def main():
     try:
         private = inside(work, "private-scoring")
         score = read_json(inside(private, "score_input.json"))
-        if score.get("evaluation_status") == "evaluation_error":
+        if (score.get("evaluation_status") == "evaluation_error"
+                and (score.get("aesthetic") or {}).get("status") != "scored"):
             result = {"status": "evaluation_error", "errors": []}
         else:
             tooling = inside(work, "desktop-scoring-tooling")

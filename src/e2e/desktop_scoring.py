@@ -29,7 +29,7 @@ from .backend import (
 )
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .desktop_score_import import restore_general_permissions
-from .desktop_web_evidence import verify_chatgpt_browser, verify_native_browser
+from .desktop_web_evidence import verify_chatgpt_browser, verify_native_browser, verify_joint_review
 from .engine import load_batch
 from .handoff import export_scoring_context
 from .preparation import normalize_template_binding
@@ -171,6 +171,14 @@ def _prompt(scene, task_id, record, archive, attempt, config, *, metric_profile=
                 "本题使用 3D 网页评分契约。按冻结 Rubric 指定的桌面视口，实际操作环绕、缩放及所需交互，"
                 "为视觉表现和空间结构保留真实截图。核对静态入口及资源的离线自包含要求。独立美观度不适用。\n"
             )
+        if metric_profile == "web-e2e-detailed-v1":
+            header += (
+                "仅当冻结 Skill 使用 web-aesthetic-v2 时，先准备匿名截图清单，再按 Skill 运行 aesthetic_review.mjs。"
+                "脚本已填入完整题面。将输出的评审 Prompt 原样与同序整组视口图一次送审，按 A-1 至 A-6 填写依据和档位。"
+                "忽略浏览器鼠标指针。缺少合格宽窄屏图、全空白或主内容完全缺失时填 not_scored，不能记零。\n"
+            )
+            if config["harness"] == "astudio":
+                header += "新版逐图核验后另用 understand_image 一次传入整组图片和完整 Prompt，保留返回的原始档位与依据。\n"
         if config["harness"] == "chatgpt-desktop":
             return header + (
                 "遵循 Skill 的 Codex Desktop 内置 Browser 指引，通过 127.0.0.1 访问受管站点，"
@@ -183,7 +191,7 @@ def _prompt(scene, task_id, record, archive, attempt, config, *, metric_profile=
             "先读 desktop-scoring-tooling/desktop_web_browser.md，浏览器取证按这份 AStudio 指引执行。工作目录已包含 Web Skill 所需的 workspace 和 private-scoring。按上述分类和实际项目说明启动站点，"
             "只通过 127.0.0.1 服务。使用 AStudio 原生浏览器操作页面、观察实际状态。"
             + ("按各 3D 检查点规定的视口取证。" if metric_profile == WEB_3D_PROFILE else "保存宽屏和窄屏证据。")
-            + "使用 AStudio 原生浏览器保存视口 PNG（fullPage=false），每张截图先回传到 evidence，再用 understand_image 独立读图，images 只传接收器回执里的这一张截图绝对路径。"
+            + "使用 AStudio 原生浏览器保存视口 PNG（fullPage=false），每张截图先回传到 evidence，再用 understand_image 独立读图，逐图核验时 images 只传接收器回执里的这一张截图绝对路径。"
             "旧版客户端提供 image_understanding 时，按指引传单个 image。取得观察后再写入评分引用。"
             "截图前先按实际可用接口选择：优先使用 astron_browser_tab + astron_browser_inspect(action=screenshot,path=...)；"
             "如客户端提供 astron_browser_save_screenshot，则使用该接口及其返回的 filename、sha256。"
@@ -803,18 +811,22 @@ def _read_web(work, returned, context, binding, driver, *, harness, model):
                 target.chmod(target.stat().st_mode | stat.S_IWUSR)
         elif keep_file and child.is_file() and not child.is_symlink():
             shutil.copyfile(child, private / child.name)
+    skill = Path(context["installed_skills"]) / SKILLS["web"] / "scripts"
     score_input = read_json(private / "score_input.json")
-    if score_input.get("evaluation_status", "completed") == "completed":
+    if (score_input.get("evaluation_status", "completed") == "completed"
+            or (score_input.get("aesthetic") or {}).get("status") == "scored"):
         if harness == "chatgpt-desktop":
             visual = verify_chatgpt_browser(binding, private, score_input)
         else:
             visual = verify_native_browser(binding, private, score_input, raw_captures=guest / "browser-captures")
+            joint = verify_joint_review(binding, private, score_input, skill.parent)
+            if joint:
+                visual["aesthetic_review"] = joint
         if visual["screenshots"]:
             atomic_json(private / "evidence/native-visual-verification.json", visual)
     score_input["scorer"] = {"harness": harness, "model": model, "native_model": binding["actual_model"],
                              "transport": "agentcube-desktop"}
     atomic_json(private / "score_input.json", score_input)
-    skill = Path(context["installed_skills"]) / SKILLS["web"] / "scripts"
     score_path = private / "task_score.json"
     _run(["node", skill / "finalize_score.mjs", "--task-contract", private / "task_contract.json",
           "--score-input", private / "score_input.json", "--output", score_path], source, log=work / "scoring-verification.json")

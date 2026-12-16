@@ -33,7 +33,7 @@ REPORT_CONFIG_SCHEMA = "wildclawbench.web-e2e-report-config/v1"
 SKILLS_MANIFEST_SCHEMA = "wildclawbench.web-e2e-skills-manifest/v1"
 SKILL_METADATA_SCHEMA = "wildclawbench.web-e2e-skill/v1"
 SCORE_SKILL_METADATA_SCHEMA = "wildclawbench.web-e2e-score-skill/v1"
-SKILL_VERSION = "4.5.1"
+SKILL_VERSION = "4.6.0"
 SKILL_SET_HASH_ALGORITHM = "wildclawbench.e2e-skill-set-sha256/v1"
 SKILL_INSTALL_CONTENT_HASH_ALGORITHM = "wildclawbench.skill-install-content-sha256/v1"
 SKILL_IDENTITY_FIELDS = ("name", "version", "content_sha256")
@@ -48,9 +48,9 @@ DETAILED_PROFILE = "web-e2e-detailed-v1"
 ARTIFACTSBENCH_PROFILE = "artifactsbench-web-v1"
 WEB_3D_PROFILE = "web-3d-modeling-v1"
 SUPPORTED_METRIC_PROFILES = {DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE, WEB_3D_PROFILE}
-AESTHETIC_RUBRIC_ID = "web-aesthetic-v1"
-AESTHETIC_RUBRIC_VERSION = "1.1.0"
-AESTHETIC_RUBRIC_SOURCE = "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrz05uveZshD5b81aHYY2HIb3"
+AESTHETIC_RUBRIC_ID = "web-aesthetic-v2"
+AESTHETIC_RUBRIC_VERSION = "2.0.0"
+AESTHETIC_RUBRIC_SOURCE = "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrzC3gqyPbpHYLaCrDncrP3Me"
 KNOWN_HARNESSES = {
     "astronstudio": "AstronStudio",
     "codex": "Codex",

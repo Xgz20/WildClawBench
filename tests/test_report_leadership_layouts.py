@@ -64,7 +64,7 @@ echo true
 
     def ref(self,path):return {'path':str(path),'sha256':file_sha256(path)}
 
-    def make_spec(self,profile=report_web.DETAILED):
+    def make_spec(self,profile=report_web.DETAILED,graded=False):
         sources=[];reference=report_web.reader()
         for identifier,totals,durations,tokens in [('alpha',[80,60],[40,60],[110,220]),('beta',[20,40],[30,50],[100,100])]:
             rows=[];bound=[];work=self.root/'scores'/identifier;work.mkdir(parents=True,exist_ok=True)
@@ -77,6 +77,14 @@ echo true
                     'secondary_dimensions':statuses,
                     'secondary_dimension_scores':{key:{'MET':100,'PARTIAL':50,'NA':None}[value] for key,value in statuses.items()}}
                 if identifier=='beta':aesthetic={'status':'evaluation_error','score':None,'primary_dimensions':{},'secondary_dimensions':{}}
+                if graded:
+                    aesthetic = {'rubric_id':'web-aesthetic-v2','rubric_version':'2.0.0','included_in_total':False,
+                                 'status':'not_scored','score':None,'reason':'缺少窄屏截图'}
+                    if index==0:
+                        aesthetic.update(status='scored',score=71.6,reason=None,
+                            grades={key:('差' if key=='A-2' else '好') for key in reference.GRADE_LABELS},
+                            primary_dimensions={key:(30 if key=='A-2' else 82) for key in reference.GRADE_LABELS},
+                            hard_issues=[{'dim':'A-2','description':'主图破图','where':'home'}])
                 metric={'total_score':totals[index],'primary_dimensions':{'content_structure':totals[index]+5,
                     'interaction_function':totals[index]+10,'visual_layout':totals[index]},
                     'secondary_dimensions':{'detail_display':totals[index],'operation_feedback':totals[index]+10},'aesthetic':aesthetic}
@@ -103,6 +111,19 @@ echo true
                 'model':{'actual_id':identifier,'requested_id':identifier,'verification_status':'verified'},
                 'scorer':{'harness':'codex','model':'judge'},'selection':{'kind':'e2e'},'rows':rows})
         return {'schema':reports.SPEC,'name':'Web canonical report','units':sources}
+
+    def test_web_grades_and_diagnostics_in_unified_report(self):
+        data=reports.build(reports.prepare(self.make_spec(graded=True)))
+        tables=data['presentation']['tables']
+        blocks={b['title']:b['view'] for b in tables['站点评测指标']['render_blocks']}
+        self.assertEqual(blocks['结果与效率指标']['rows'][0][3:7],[70,70,0,71.6])
+        self.assertEqual(blocks['美观度取证与硬伤']['rows'][0][1:],[1,1,1])
+        self.assertNotIn('美观度二级维度汇总',blocks)
+        rows=[dict(zip(tables['用例对比明细']['headers'], r, strict=True)) for r in tables['用例对比明细']['rows']]
+        self.assertEqual(rows[0]['细节做工'],'差')
+        self.assertIn('主图破图',rows[0]['美观度硬伤'])
+        self.assertEqual(rows[1]['美观度未评分原因'],'缺少窄屏截图')
+        self.assertIsNone(rows[1]['美观度总分'])
 
     def test_web_has_all_four_sheets_functional_aesthetic_and_grouped_headers(self):
         snapshot=reports.prepare(self.spec);before=copy.deepcopy(snapshot);data=reports.build(snapshot);p=data['presentation']

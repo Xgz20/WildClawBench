@@ -5,6 +5,8 @@ description: 在桌面评分智能体中对单个自建或 ArtifactsBench Web �
 
 # Web E2E 单题评分
 
+`4.7.0` 默认按常规 Web [新版美观度标准](references/aesthetic-scoring.md) 一次评审整组匿名视口图。已冻结的 `web-aesthetic-v1` 按原版本评审。
+
 `4.5.6` 修复 Linux 容器回收评分服务时，进程在存活探测与 `ps` 读取之间退出的竞态。只有再次确认 PID 不存在才视为已停止，其他身份读取错误仍保留。评分口径与已有批次的冻结 Skill 不变。
 
 `4.5.5` 补充 Codex Desktop 原生确认框的公开 API 时序：触发点击与有界 `getJsDialog()` 观察并行，取得句柄后取消/确认并回读页面，避免等待点击完成后才处理弹窗。评分口径、候选保护和裁判身份不变；既有冻结评分 Skill 与 Prompt 不改写。
@@ -81,7 +83,7 @@ Skill 根目录的 `skill-metadata.json` 是自动编排读取的机器契约，
 4. 首次操作未生效时，不得立即记 0。日期/时间、清空输入、取色器、滑块、HTML5 拖放、原生对话框、下载和瞬时状态必须使用参考文档中的适配方式复核，并回读操作前、提交前和提交后的公开状态。源码只用于识别控件和事件模型，不能替代页面验证。
 5. 逐 criterion 记录动作、观察、理由和证据。视觉检查点必须有视口截图；交互检查点必须写明动作前后状态。截图二进制必须通过 Skill 内置 `screenshot_receiver.mjs` 写入 `private-scoring/evidence/`：每张图启动一个一次性回环接收器，上传成功后自动退出。不得在题目目录临时编写接收器，不得通过剪贴板或手工 Base64 分片传输截图。文件扩展名、`Content-Type` 和实际 PNG/JPEG 签名必须一致；完整命令与 Browser 上传方式见交互参考。原生对话框、下载事件、瞬时状态等无法由截图完整表达的事实可保存为 `private-scoring/evidence/` 下的 Markdown 或 JSON 观察记录并引用。
 6. 在填写完成后审计所有 0 分理由。如果理由实质是“评分工具无法输入、拖动、捕获或验证”，或评分员主动跳过删除、清空等 Rubric 指定操作，必须先按交互指引复核；仍因工具限制无法判定时使用 `evaluation_status=evaluation_error`，不能伪装成候选功能失败。
-7. 仅 `web-e2e-detailed-v1` 读取 [美观度评分标准](references/aesthetic-scoring.md) 和 [结构化定义](references/aesthetic-rubric.json)。复用功能评分截图，常规选择 4–6 张不重复的代表性截图，覆盖桌面主状态、桌面交互状态、适用的空/错误/加载/选中/禁用状态，以及窄屏主状态和窄屏交互状态。简单页面允许只提供最低 2 张桌面图和 1 张不大于 480px 的窄屏图；复杂页面按实际状态增加。对带标签的截图集合做一次统一判定，不得逐图给总分后平均，也不得用重复截图改变分数。ArtifactsBench Profile 跳过本步骤。
+7. 仅 `web-e2e-detailed-v1` 阅读[美观度评分标准](references/aesthetic-scoring.md)。开始填写前先运行下方初始化命令。新版收集实际视口证据后填写 `aesthetic.screenshots`，从题根运行 `node <score-web-e2e-skill-dir>/scripts/aesthetic_review.mjs`，用其完整输出和同序图片一次评审。AStudio 先执行随包的逐图核验，再单独整组评审。按返回 JSON 补齐评分输入后运行合分命令。旧版按[原检查点说明](references/aesthetic-scoring-v1.md)执行，其他 Profile 跳过本步。
 8. 使用评分智能体必有的 Node.js 执行确定性辅助脚本，测试人员不手工运行命令。先从当前已安装 Skill 的实际位置解析 `<score-web-e2e-skill-dir>`，不能假设题目内存在 `.agents/skills/`：
 
    ```bash
@@ -99,9 +101,7 @@ Skill 根目录的 `skill-metadata.json` 是自动编排读取的机器契约，
 
 脚本只校验字段和计算分数，不替 Agent 判断。详细 Profile 的 criterion 为归一化 0–1，页面美观度是独立 0–100 指标，`included_in_total=false`。ArtifactsBench Profile 的输入是 `raw_score` 0–10 整数，输出同时保存原始分与归一化分；总分按归一化 Criterion 加权后转为百分制。
 
-详细 Profile 中，评分 Agent 填写 32 个美观度检查点状态和证据，以及 6 个一级维度的理由和证据，不填写一级维度分数。脚本将 `MET/PARTIAL/UNMET/NA` 固化为 `100/50/0/null`；每个一级维度按所属适用护栏项与加分项等权平均，再按 `15/25/20/15/10/15` 加权计算唯一美观度总分。`NA` 排除分子和分母，某个一级维度全部为 `NA` 时拒绝出分。
-
-美观度标准内置于独立评分 Skill。旧评分包中的 `aesthetic_metric.status=pending_definition` 不影响使用新版 Skill，但旧的单一 `aesthetic_score` 输入不再有效，必须按当前结构重新填写。美观度取证自身失败时使用 `aesthetic.status=evaluation_error` 并填写错误；它不改变功能总分。
+新版按 A-1 至 A-6 先记录截图和理由，再填档位。分数由脚本按[结构化标准](references/aesthetic-rubric.json)计算。维度评差或明确的 hard 缺陷在报告中单列。没有合格宽窄屏组合、整组空白、主内容完全缺失时用 `aesthetic.status=not_scored` 并写原因，排除出美观均值。读图工具或评审流程故障用 `aesthetic.status=evaluation_error`。
 
 证据不足、浏览器不可用、站点无法启动或评分异常时，使用 `evaluation_status=evaluation_error` 并保留错误事实，不伪造成功。
 

@@ -134,6 +134,52 @@ def _astudio_image_read(tool, arguments, payload):
     return None
 
 
+def verify_joint_review(binding, private, score_input, skill):
+    """A successful v2 AStudio judgment must be traceable to one ordered multi-image call."""
+    review = score_input.get("aesthetic") or {}
+    if review.get("status") != "scored":
+        return None
+    images = review.get("screenshots") or []
+    # The frozen finalizer turns an incomplete set into not_scored before assessing grades.
+    desktop = {image["state"].strip() for image in images if image["viewport"]["width"] >= 1024}
+    if len(desktop) < 2 or not any(image["viewport"]["width"] <= 480 for image in images):
+        return None
+    contract = read_json(inside(private, "task_contract.json"))
+    template = inside(skill, "references/aesthetic-review-prompt.txt").read_text(encoding="utf-8")
+    paths = [ntpath.join(GUEST_WORKSPACE, "private-scoring", image["path"]) for image in images]
+    labels = "\n".join("- " + image["label"] for image in images)
+    prompt = template.replace("${screenshots}", labels).replace("${prompt}", contract["prompt"])
+    fields = ("status", "not_scored_reason", "dimensions", "strengths", "defects")
+    observed = set()
+    for _, event, result in _completed_tools(binding):
+        tool = event["invocation"]
+        if tool.get("server") != "acode_apps":
+            continue
+        arguments = tool.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            continue
+        single = _astudio_image_read(tool.get("tool"), arguments, result)
+        if single:
+            observed.update(i for i, path in enumerate(paths) if windows_equal(single[0], path))
+        if tool.get("tool") != "understand_image" or len(observed) != len(paths):
+            continue
+        actual = arguments.get("images")
+        question = arguments.get("prompt")
+        if (not isinstance(actual, list) or len(actual) != len(paths)
+                or any(not isinstance(a, str) or not windows_equal(a, b) for a, b in zip(actual, paths))
+                or not isinstance(question, str) or question.split() != prompt.split()
+                or result.get("finish_reason") != "stop"):
+            continue
+        try:
+            answer = json.loads(result["content"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if isinstance(answer, dict) and all(key in answer and answer[key] == review.get(key) for key in fields):
+            return {"call_id": event["call_id"], "prompt_sha256": digest(question),
+                    "answer_sha256": digest(answer), "screenshots": [item["path"] for item in images]}
+    raise E2EError("DESKTOP_SCORING_AESTHETIC_JOINT_REVIEW_MISSING")
+
+
 def verify_native_browser(binding, private, score_input, *, raw_captures=None):
     references = _referenced_screenshots(score_input)
     opened = False

@@ -8,6 +8,7 @@ import os
 import shutil
 import socket
 import subprocess
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -128,7 +129,7 @@ def fixtures():
             {"index": 1, "key": "content", "name": "内容", "primary": "content_structure", "secondary": "basic_content", "weight": 0.4},
             {"index": 2, "key": "action", "name": "交互", "primary": "interaction_function", "secondary": "operation_feedback", "weight": 0.6},
         ],
-        "aesthetic_metric": {"max_score": 100, "included_in_total": False, "status": "pending_definition"},
+        "aesthetic_metric": {"max_score": 100, "included_in_total": False, "status": "defined", "rubric_id": "web-aesthetic-v1", "rubric_version": "1.1.0"},
         "source": {"task_sha256": "task-hash", "workspace_exec_sha256": "workspace-hash"},
     }
     execution = {
@@ -152,6 +153,24 @@ def fixtures():
         ],
         "aesthetic": aesthetic_input(),
         "scorer": {"agent": "Codex"},
+    }
+    return manifest, contract, execution, score_input
+
+
+def graded_fixtures():
+    manifest, contract, execution, score_input = fixtures()
+    contract.update(prompt="给摄影作品集做纯图片展示，保留 $&。", metric_profile="web-e2e-detailed-v1",
+                    aesthetic_metric={"status": "defined", "rubric_id": "web-aesthetic-v2", "rubric_version": "2.0.0"})
+    score_input["aesthetic"] = {
+        "status": "scored", "not_scored_reason": None,
+        "screenshots": score_input["aesthetic"]["screenshots"],
+        "dimensions": [
+            {"id": f"A-{i}", "evidence": ["desktop-main", "mobile-main"],
+             "rationale": "页面几乎无文字" if i == 3 else "首屏图片细节与窄屏对照", "grade": grade}
+            for i, grade in enumerate(["出色", "差", "NA", "平庸", "好", "好"], start=1)
+        ],
+        "strengths": ["首图有明确焦点（desktop-main）"],
+        "defects": [{"dim": "A-2", "severity": "hard", "where": "mobile-main", "description": "主图破图"}],
     }
     return manifest, contract, execution, score_input
 
@@ -216,6 +235,19 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
 
 
+def write_review_images(private, images):
+    (private / "evidence").mkdir(parents=True, exist_ok=True)
+    for index, image in enumerate(images):
+        width = image["viewport"]["width"]
+        height = image["viewport"]["height"]
+        if image["path"].endswith(".jpg"):
+            header = b"\xff\xd8\xff\xe0\x00\x04ab\xff\xc2\x00\x0b\x08" + struct.pack(">HH", height, width)
+            data = header + b"\x01\x01\x11\x00\xff\xd9"
+        else:
+            data = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", width, height) + bytes([index])
+        (private / image["path"]).write_bytes(data)
+
+
 def run_finalize(
     root: Path,
     values=None,
@@ -226,6 +258,8 @@ def run_finalize(
     manifest, contract, execution, score_input = values or fixtures()
     write_json(root / "private-scoring/task_contract.json", contract)
     write_json(root / "private-scoring/score_input.json", score_input)
+    if (score_input.get("aesthetic") or {}).get("status") == "scored":
+        write_review_images(root / "private-scoring", score_input["aesthetic"]["screenshots"])
     command = [
         "node", str(FINALIZE),
         "--task-contract", str(root / "private-scoring/task_contract.json"),
@@ -243,6 +277,122 @@ def run_finalize(
         capture_output=True,
         text=True,
     )
+
+
+class WebAestheticGradesTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def finalize(self, values):
+        result = run_finalize(self.root, values)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads((self.root / "private-scoring/task_score.json").read_text(encoding="utf-8"))
+
+    def test_unpinned_defaults_to_v2_and_prompt_is_blind_and_ordered(self):
+        _, contract, _, score_input = graded_fixtures()
+        contract["aesthetic_metric"] = {"status": "pending_definition"}
+        private = self.root / "private-scoring"
+        write_json(private / "task_contract.json", contract)
+        target = private / "score_input.json"
+        result = run_process(["node", str(INIT), "--task-contract", str(private / "task_contract.json"),
+                              "--output", str(target)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        initial = json.loads(target.read_text(encoding="utf-8"))["aesthetic"]
+        self.assertNotIn("checklist", initial)
+        self.assertEqual([d["id"] for d in initial["dimensions"]], [f"A-{i}" for i in range(1, 7)])
+        self.assertTrue(all(d["grade"] is None and "score" not in d for d in initial["dimensions"]))
+        write_json(target, score_input)
+        write_review_images(private, score_input["aesthetic"]["screenshots"])
+        prompt = run_process(["node", str(INIT.with_name("aesthetic_review.mjs"))],
+                             cwd=self.root, text=True, capture_output=True, check=True).stdout
+        self.assertIn("- desktop-main\n- desktop-state\n- mobile-main", prompt)
+        self.assertIn(contract["prompt"], prompt)
+        self.assertIn("鼠标指针或光标图标一律忽略", prompt)
+        for text in ["evidence/", "Codex", "gpt-5.5", "task-1", "batch-1"]:
+            self.assertNotIn(text, prompt)
+
+    def test_native_jpeg_supported_and_mislabeled_or_repeated_image_rejected(self):
+        values = graded_fixtures()
+        shots = values[3]["aesthetic"]["screenshots"]
+        shots[2]["path"] = "evidence/narrow.jpg"
+        self.assertEqual(self.finalize(values)["metrics"]["aesthetic"]["score"], 70.3)
+        private = self.root / "private-scoring"
+        cmd = ["node", str(INIT.with_name("aesthetic_review.mjs"))]
+        shots[2]["viewport"]["width"] = 375
+        write_json(private / "score_input.json", values[3])
+        result = run_process(cmd, cwd=self.root, text=True, capture_output=True)
+        self.assertIn("实际 390×844", result.stderr)
+        shutil.copyfile(private / shots[0]["path"], private / shots[1]["path"])
+        result = run_process(cmd, cwd=self.root, text=True, capture_output=True)
+        self.assertIn("截图内容重复", result.stderr)
+
+    def test_grades_na_half_up_hard_and_function_independence(self):
+        values = graded_fixtures()
+        score = self.finalize(values)
+        metric = score["metrics"]["aesthetic"]
+        self.assertEqual(score["metrics"]["total_score"], 70)
+        self.assertEqual(metric["score"], 70.3)  # 5620/80 = 70.25
+        self.assertIsNone(metric["primary_dimensions"]["A-3"])
+        self.assertEqual(metric["hard_issues"][0]["description"], "主图破图")
+        self.assertEqual(metric["rubric_id"], "web-aesthetic-v2")
+        self.assertFalse(metric["included_in_total"])
+        values[3]["aesthetic"]["defects"] = []
+        metric = self.finalize(values)["metrics"]["aesthetic"]
+        self.assertEqual(metric["hard_issues"][0]["dim"], "A-2")
+        self.assertEqual(metric["score"], 70.3)
+
+    def test_four_grade_mapping_and_valid_full_weight(self):
+        for grade, expected in (("差", 30), ("平庸", 67), ("好", 82), ("出色", 95)):
+            values = graded_fixtures()
+            review = values[3]["aesthetic"]
+            review["defects"] = []
+            for d in review["dimensions"]:
+                d.update(grade=grade, rationale="截图中标题的排印与页面风格一致")
+            metric = self.finalize(values)["metrics"]["aesthetic"]
+            self.assertEqual(metric["score"], expected)
+            self.assertEqual(len(metric["hard_issues"]), 6 if grade == "差" else 0)
+
+    def test_missing_viewports_or_blank_are_unscored_not_zero(self):
+        for width, limit in [(0, 2), (481, 3), (1023, 3)]:
+            values = graded_fixtures()
+            images = values[3]["aesthetic"]["screenshots"]
+            del images[limit:]
+            if width:
+                images[0 if width == 1023 else -1]["viewport"]["width"] = width
+            score = self.finalize(values)
+            self.assertEqual(score["metrics"]["total_score"], 70)
+            self.assertIsNone(score["metrics"]["aesthetic"]["score"])
+            self.assertEqual(score["evaluation"]["aesthetic"]["status"], "not_scored")
+            self.assertEqual(score["evaluation"]["aesthetic"]["dimensions"], [])
+            self.assertIn("取证不足", score["evaluation"]["aesthetic"]["not_scored_reason"])
+        values = graded_fixtures()
+        values[3]["aesthetic"].update(status="not_scored", not_scored_reason="整页空白", dimensions=[], strengths=[], defects=[])
+        self.assertEqual(self.finalize(values)["metrics"]["aesthetic"]["reason"], "整页空白")
+        values[3]["aesthetic"] = {"status": "evaluation_error", "error": "读图工具中断"}
+        self.assertEqual(self.finalize(values)["metrics"]["aesthetic"]["status"], "evaluation_error")
+
+    def test_invalid_review_or_downgrade_fails_closed(self):
+        for case, patch in [
+            ("other NA", lambda a: a["dimensions"][0].update(grade="NA")),
+            ("grade", lambda a: a["dimensions"][2].update(grade="不错")),
+            ("score", lambda a: a["dimensions"][1].update(score=99)),
+            ("strength without source", lambda a: a.update(strengths=["很好看"])),
+            ("wrong evidence", lambda a: a["dimensions"][1].update(evidence=["absent"])),
+            ("bad defect", lambda a: a["defects"][0].update(dim="A-1")),
+            ("order", lambda a: a["dimensions"].reverse()),
+            ("unblinded", lambda a: a["screenshots"][0].update(path="evidence/astudio-home.png")),
+            ("empty reason", lambda a: a.update(status="not_scored", dimensions=[])),
+            ("legacy", lambda a: a.update(aesthetic_input())),
+        ]:
+            with self.subTest(case=case):
+                values = graded_fixtures()
+                patch(values[3]["aesthetic"])
+                self.assertNotEqual(run_finalize(self.root, values).returncode, 0)
+        values = graded_fixtures()
+        values[1]["aesthetic_metric"]["rubric_version"] = "3.0.0"
+        self.assertNotEqual(run_finalize(self.root, values).returncode, 0)
 
 
 class FinalizeWebE2EScoreTest(unittest.TestCase):
@@ -351,7 +501,7 @@ class FinalizeWebE2EScoreTest(unittest.TestCase):
         self.assertEqual(score["metrics"]["primary_dimensions"]["interaction_function"], 50)
         self.assertFalse(score["metrics"]["aesthetic"]["included_in_total"])
         self.assertEqual(score["metrics"]["aesthetic"]["score"], 100)
-        self.assertEqual(score["provenance"]["skill_version"], "4.6.0")
+        self.assertEqual(score["provenance"]["skill_version"], "4.7.0")
         self.assertEqual(score["metrics"]["aesthetic"]["primary_dimensions"]["layout_hierarchy"], 100)
         self.assertEqual(score["metrics"]["aesthetic"]["secondary_dimensions"]["v-01"], "MET")
         self.assertEqual(score["metrics"]["aesthetic"]["secondary_dimension_scores"]["v-01"], 100)
