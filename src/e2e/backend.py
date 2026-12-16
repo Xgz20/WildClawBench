@@ -723,7 +723,8 @@ try {
                 }:
                     background = astudio_title_rollout(
                         data, GUEST_WORKSPACE, interrupted_only=str(error) == "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
-                        scoring_prompt=prompt, scoring_skill=title_skill,
+                        execution_prompt=None if self.uses_scoring_runtime else prompt,
+                        scoring_prompt=prompt if self.uses_scoring_runtime else None, scoring_skill=title_skill,
                     )
                     if background:
                         background_titles.append({

@@ -8,7 +8,7 @@ import pytest
 from src.e2e.backend import AStudioSandboxDriver, NATIVE_ROOT, _verify_astudio_turn
 from src.e2e.common import E2EError
 from src.e2e.prompt_transport import PromptVerificationError, verify_astudio_prompt
-from tests.e2e.test_backend import rollout_bytes, title_rollout_rows
+from tests.e2e.test_backend import rollout_bytes, stream_error_title_rows, title_rollout_rows
 from tests.e2e.test_scheduler import native_fixture
 
 
@@ -59,8 +59,9 @@ def test_missing_or_unresolved_text_is_unverified(actual):
     assert exc.value.verification['status'] == 'unverified'
 
 
-@pytest.mark.parametrize('mode', ['linked', 'changed', 'missing', 'foreign-turn'])
-def test_downloaded_rollout_and_background_title_are_independently_verified(tmp_path, mode):
+@pytest.mark.parametrize('stream_error', [False, True])
+@pytest.mark.parametrize('mode', ['linked', 'changed', 'missing', 'foreign-turn', 'unfinished', 'same-session'])
+def test_downloaded_rollout_and_background_title_are_independently_verified(tmp_path, mode, stream_error):
     driver = object.__new__(AStudioSandboxDriver)
     driver.staging = tmp_path
     driver.unit = {'model': 'spark-x2.6', 'reasoning_effort': 'high'}
@@ -72,8 +73,14 @@ def test_downloaded_rollout_and_background_title_are_independently_verified(tmp_
         rows.pop(2)
     elif mode == 'foreign-turn':
         rows[2]['payload']['turn_id'] = 'other'
+    elif mode == 'unfinished':
+        rows[-1] = {'type': 'event_msg', 'payload': {'type': 'stream_error', 'message': 'reconnecting'}}
+    title = stream_error_title_rows(LINKED) if stream_error else title_rollout_rows()
+    if mode == 'same-session':
+        title[0]['payload'].update(id='session', session_id='session')
+    title_raw = rollout_bytes(title)
     files = {NATIVE_ROOT + r'\rollout-task.jsonl': rollout_bytes(rows),
-             NATIVE_ROOT + r'\rollout-title.jsonl': rollout_bytes(title_rollout_rows())}
+             NATIVE_ROOT + r'\rollout-title.jsonl': title_raw}
     driver._inventory_native = Mock(return_value={
         path: {'Length': len(data), 'Sha256': hashlib.sha256(data).hexdigest()} for path, data in files.items()
     })
@@ -82,14 +89,25 @@ def test_downloaded_rollout_and_background_title_are_independently_verified(tmp_
     def bind():
         return driver._bound_native('sid', {}, {'status': 'completed'}, {}, PROMPT, 'before-cleanup')
 
-    if mode == 'foreign-turn':
+    if mode in ('foreign-turn', 'unfinished'):
         with pytest.raises(E2EError, match='NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS'):
+            bind()
+        return
+    if mode == 'same-session':
+        with pytest.raises(E2EError, match='ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING'):
             bind()
         return
     if mode == 'linked':
         _, binding = bind()
         assert binding['session']['turn_id'] == 'turn'
         assert len(binding['background_title_rollouts']) == 1
+        if stream_error:
+            assert binding['background_title_rollouts'][0] == {
+                'session_id': 'title-session', 'turn_id': 'title-turn', 'file': 'rollout-title.jsonl',
+                'size': len(title_raw), 'sha256': hashlib.sha256(title_raw).hexdigest(),
+                'interruption': 'stream_error', 'stream_error_line': 10,
+            }
+            assert (tmp_path / 'native/before-cleanup/rollout-title.jsonl').read_bytes() == title_raw
     else:
         with pytest.raises(PromptVerificationError):
             bind()

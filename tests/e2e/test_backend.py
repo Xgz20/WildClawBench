@@ -63,6 +63,23 @@ def interrupted_title_rows():
     return rows
 
 
+def stream_error_title_rows(prompt="prompt"):
+    rows = empty_title_rows()[:-1]
+    rows[0]["payload"]["base_instructions"] = {"text": _ASTUDIO_BACKGROUND_METADATA_PROMPT}
+    request = "You generate concise chat thread titles.\nReturn JSON.\n\nUser message:\n" + prompt
+    rows[4]["payload"]["content"][0]["text"] = request
+    rows[5]["payload"]["message"] = request
+    rows[3:3] = [
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "<environment_context>\nWindows\n</environment_context>"}]}},
+        {"type": "world_state", "payload": {}},
+    ]
+    return rows + [
+        {"type": "event_msg", "payload": {"type": "token_count"}},
+        {"type": "event_msg", "payload": {"type": "stream_error", "message": "reconnecting"}},
+    ]
+
+
 def denied_title_rows(prompt, package="score-general-e2e"):
     rows = title_rollout_rows()
     request = "You generate concise chat thread titles.\nRules:\nReturn JSON.\n\nUser message:\n" + prompt
@@ -284,6 +301,7 @@ class BackendTests(unittest.TestCase):
     def test_background_title_rollout_defaults_to_astudio(self):
         title = rollout_bytes(title_rollout_rows())
         aborted = rollout_bytes(interrupted_title_rows())
+        stream_error = rollout_bytes(stream_error_title_rows())
         fenced_title = rollout_bytes(title_rollout_rows('```json\n{"title":"Example"}\n```'))
         flag = "WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS"
         for driver_type, setting, raw, accepted in (
@@ -291,6 +309,8 @@ class BackendTests(unittest.TestCase):
             (AStudioSandboxDriver, None, fenced_title, True),
             (AStudioSandboxDriver, "0", title, False),
             (AStudioSandboxDriver, "1", title, True),
+            (AStudioSandboxDriver, "0", stream_error, False),
+            (ScoringDriver, None, stream_error, False),
             (ScoringDriver, None, title, True),
             (ScoringDriver, None, rollout_bytes(empty_title_rows()), True),
             (ScoringDriver, None, aborted, True),
@@ -322,7 +342,8 @@ class BackendTests(unittest.TestCase):
                 driver.client.windows_download.side_effect = lambda sid, path: inputs[path]
                 primary = {"session": {"session_id": "main-session", "turn_id": "main-turn"},
                            "events": [{"type": "assistant_message"}]}
-                error = "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS" if raw == aborted else "NATIVE_PROMPT_MISMATCH"
+                error = ("NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS" if raw in (aborted, stream_error)
+                         else "NATIVE_PROMPT_MISMATCH")
                 with patch("src.e2e.backend.normalize_rollout", side_effect=[primary, E2EError(error)]):
                     if not accepted:
                         with self.assertRaisesRegex(E2EError, "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"):
@@ -424,6 +445,48 @@ class BackendTests(unittest.TestCase):
                 del rows[-2]
             with self.subTest(change=change):
                 self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
+
+    def test_title_stream_error_must_end_an_identifiable_output_free_title_request(self):
+        def bind(rows):
+            return astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE,
+                                         interrupted_only=True, execution_prompt="prompt")
+
+        rows = stream_error_title_rows()
+        self.assertEqual(bind(rows[:3] + rows[5:])["stream_error_line"], 8)
+        rows.extend(rows[-2:])  # An additional retry, still no reply or terminal.
+        self.assertEqual(bind(rows), {"session_id": "title-session", "turn_id": "title-turn",
+                                      "interruption": "stream_error", "stream_error_line": 12})
+        title = title_rollout_rows()
+        for extra in (title[6], title[7], title[8], interrupted_title_rows()[-1],
+                      {"type": "response_item", "payload": {"type": "function_call"}},
+                      {"type": "response_item", "payload": {"type": "reasoning"}},
+                      {"type": "event_msg", "payload": {"type": "agent_reasoning"}},
+                      {"type": "event_msg", "payload": {"type": "error"}}):
+            with self.subTest(extra=extra):
+                rows = stream_error_title_rows()
+                rows.insert(-1, extra)
+                self.assertIsNone(bind(rows))
+        for index, fields in (
+            (0, {"base_instructions": {"text": "other"}}), (0, {"originator": "other"}),
+            (1, {"turn_id": "other"}),
+            (2, {"content": []}), (3, {"content": [{"type": "input_text", "text": "another task"}]}),
+            (5, {"cwd": r"C:\other"}), (6, {"content": []}), (7, {"turn_id": "other"}),
+            (-1, {"turn_id": "other"}), (-1, {"session_id": "other"}), (-1, {"message": ""}),
+            (-1, {"last_agent_message": "partial output"}),
+        ):
+            with self.subTest(index=index, fields=fields):
+                rows = stream_error_title_rows()
+                rows[index]["payload"].update(fields)
+                self.assertIsNone(bind(rows))
+        rows = stream_error_title_rows()
+        self.assertIsNone(bind(stream_error_title_rows("different task")))
+        self.assertIsNone(bind(rows[:-1]))
+        self.assertIsNone(bind(rows + [rows[-2]]))
+        self.assertIsNone(bind(rows[:7] + [rows[-1]] + rows[7:]))
+        self.assertIsNone(bind(rows[:7] + [rows[6]] + rows[7:]))
+        unquoted = "You generate concise chat thread titles.\nprompt"
+        rows[6]["payload"]["content"][0]["text"] = rows[7]["payload"]["message"] = unquoted
+        self.assertIsNone(bind(rows))
 
     def test_scoring_title_wrapped_or_interrupted_after_reply_is_strictly_bound(self):
         prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
