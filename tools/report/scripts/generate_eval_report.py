@@ -33,9 +33,12 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
+from copy import copy
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from html import escape
 from pathlib import Path
 
 try:
@@ -510,7 +513,12 @@ class UnitResult:
         self.pricing_date = pricing_date
         self.model_display = registry.model_display(model) if registry else model
         self.harness_display = registry.harness_display(harness) if registry else harness
-        self.unit_display = f"{self.model_display}@{self.harness_display}"
+        # Platform labels are frozen per run. Keep filesystem and analysis keys tag-free.
+        metadata = unit_dir / ".wcb-unit-display.json"
+        self.display_tags = json.loads(metadata.read_text(encoding="utf-8"))["tags"] if metadata.is_file() else []
+        if not isinstance(self.display_tags, list) or not all(isinstance(tag, str) for tag in self.display_tags):
+            raise ValueError("报告单元标签格式无效")
+        self.unit_display = "-".join([f"{self.model_display}@{self.harness_display}", *self.display_tags])
         self.unit_dir = unit_dir
         self.tasks: list[TaskRecord] = []
         for suite_dir in sorted(unit_dir.iterdir()):
@@ -2861,6 +2869,7 @@ def build_summary(
         first_token = _first_token_metrics(u.tasks)
         run_summaries.append({
             "run_label": u.unit_display,
+            "display_tags": u.display_tags,
             "judge_session_modes": sorted({mode for task in u.tasks for mode in task.judge_session_modes}),
             "unit_id": u.unit,
             "model": u.model,
@@ -3070,13 +3079,17 @@ def build_summary(
     }
 
 
+def _md_cell(value) -> str:
+    return escape(str(value), quote=False).replace("\\", "\\\\").replace("|", r"\|")
+
+
 def _md_table(headers: list[str], rows: list[list]) -> str:
     """生成 Markdown 表格。"""
     lines = []
-    lines.append("| " + " | ".join(str(h) for h in headers) + " |")
+    lines.append("| " + " | ".join(map(_md_cell, headers)) + " |")
     lines.append("|" + "---|" * len(headers))
     for row in rows:
-        lines.append("| " + " | ".join(str(cell) if cell is not None else "-" for cell in row) + " |")
+        lines.append("| " + " | ".join(_md_cell(cell) if cell is not None else "-" for cell in row) + " |")
     return "\n".join(lines)
 
 
@@ -3132,6 +3145,30 @@ def write_retry_overview(wb, overview):
     set_widths(ws, {1: 36}, default=22, ncols=ws.max_column)
 
 
+def fit_tagged_unit_names(wb, units):
+    """Keep long configuration suffixes visible in the comparison sheets."""
+    widths = {name: sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in name)
+              for unit in units if unit.display_tags
+              for name in (unit.unit_display, unit.unit_display + " 得分")}
+    if not widths:
+        return
+    for sheet in wb:
+        if sheet.sheet_state != "visible" or sheet.title.startswith("评分详情_"):
+            continue
+        for row in sheet.iter_rows():
+            for cell in row:
+                if not isinstance(cell.value, str) or cell.value not in widths:
+                    continue
+                available = max(1, int(sheet.column_dimensions[cell.column_letter].width) - 3)
+                lines = (widths[cell.value] + available - 1) // available
+                if lines > 1:
+                    style = copy(cell.alignment)
+                    style.wrap_text = True
+                    cell.alignment = style
+                    dimension = sheet.row_dimensions[cell.row]
+                    dimension.height = max(dimension.height or 0, min(409, 18 * lines + 4))
+
+
 def display_score(value):
     return f'{value*100:.1f}%' if value is not None else '—'
 
@@ -3157,7 +3194,7 @@ def render_markdown(summary: dict) -> str:
     lines.append("|------|--------|--------|---------|---------|---------|---------|---------|---------|----------|------|----------|")
     for item in summary["run_summaries"]:
         lines.append(
-            f"| {item['run_label']} | {display_score(item['average_score'])} | "
+            f"| {_md_cell(item['run_label'])} | {display_score(item['average_score'])} | "
             f"{resources.formatted(item, 'total_tokens')} | {_format_cost_usd(item['cost_usd'])} | "
             f"{resources.formatted(item, 'task_duration_seconds')} | {resources.formatted(item, 'request_count')} | "
             f"{resources.formatted(item, 'call_count')} | {item.get('resource_coverage', {}).get('request_count', {}).get('inferred', '-')} | "
@@ -3219,7 +3256,7 @@ def render_markdown(summary: dict) -> str:
     lines.append("## 用例对比明细")
     lines.append("")
     run_labels = [item['run_label'] for item in summary["run_summaries"]]
-    lines.append("| 用例ID | 难度 | 最优分 | 分差 | " + " | ".join(run_labels) + " |")
+    lines.append("| 用例ID | 难度 | 最优分 | 分差 | " + " | ".join(map(_md_cell, run_labels)) + " |")
     lines.append("|" + "---|" * (4 + len(run_labels)))
     for case in summary["case_comparisons"]:
         scores_str = " | ".join(
@@ -3311,7 +3348,7 @@ def render_html(summary: dict) -> str:
 
     # 单元汇总表
     unit_rows = "".join(
-        f"<tr><td>{item['run_label']}</td><td>{pct01(item['average_score'])}</td>"
+        f"<tr><td>{escape(item['run_label'])}</td><td>{pct01(item['average_score'])}</td>"
         f"<td>{resources.formatted(item, 'total_tokens')}</td><td>{_format_cost_usd(item['cost_usd'])}</td>"
         f"<td>{resources.formatted(item, 'task_duration_seconds')}</td><td>{resources.formatted(item, 'request_count')}</td>"
         f"<td>{resources.formatted(item, 'call_count')}</td><td>{item.get('resource_coverage', {}).get('request_count', {}).get('inferred', '-')}</td>"
@@ -3321,7 +3358,7 @@ def render_html(summary: dict) -> str:
     )
 
     # 用例对比明细表
-    units_th = "".join(f"<th>{label}</th>" for label in run_labels)
+    units_th = "".join(f"<th>{escape(label)}</th>" for label in run_labels)
     case_rows = "".join(
         f"<tr><td>{case['case_task_id']}</td><td>{case['difficulty']}</td>"
         f"<td>{pct01(case['best_score'])}</td>"
@@ -3337,7 +3374,7 @@ def render_html(summary: dict) -> str:
     if cap.get("dimensions"):
         cap_headers = "".join(f"<th>{d['label']}</th>" for d in cap["dimensions"])
         cap_rows = "".join(
-            f"<tr><td>{r['run_label']}</td>"
+            f"<tr><td>{escape(r['run_label'])}</td>"
             + "".join(f"<td>{pct01(r['dim_scores'].get(d['code']))}</td>"
                       for d in cap["dimensions"])
             + "</tr>"
@@ -3357,7 +3394,7 @@ def render_html(summary: dict) -> str:
             if key == "difficulty":
                 diff_headers = "".join(f"<th>{d['name']}(用例数{d['task_count']})</th>" for d in dim_data)
                 diff_rows = "".join(
-                    f"<tr><td>{label}</td>"
+                    f"<tr><td>{escape(label)}</td>"
                     + "".join(f"<td>{pct100(d['scores'].get(label))}</td>" for d in dim_data)
                     + "</tr>"
                     for label in run_labels
@@ -3368,7 +3405,7 @@ def render_html(summary: dict) -> str:
 <tbody>{diff_rows}</tbody></table>"""
             else:
                 # 分类/模态：维度×模型（原逻辑）
-                dim_headers = "".join(f"<th>{label}</th>" for label in run_labels)
+                dim_headers = "".join(f"<th>{escape(label)}</th>" for label in run_labels)
                 dim_rows = "".join(
                     f"<tr><td>{d['name']}</td><td>{d['task_count']}</td>"
                     + "".join(f"<td>{pct100(d['scores'].get(label))}</td>"
@@ -3385,9 +3422,9 @@ def render_html(summary: dict) -> str:
     diff_section = ""
     diff = summary.get("diff_matrix", [])
     if diff:
-        diff_headers = "".join(f"<th>{label}</th>" for label in run_labels)
+        diff_headers = "".join(f"<th>{escape(label)}</th>" for label in run_labels)
         diff_rows = "".join(
-            f"<tr><td>{run_labels[i]}</td>"
+            f"<tr><td>{escape(run_labels[i])}</td>"
             + "".join(f"<td>{v:+.1f}%</td>" for v in row_vals)
             + "</tr>"
             for i, row_vals in enumerate(diff)
@@ -3415,15 +3452,14 @@ def render_html(summary: dict) -> str:
 <li>一致：{counts.get('consistent', 0)}</li>
 </ul>"""
 
-    from html import escape as escape_retry
     retry_tables = []
     for block in summary.get('retry_overview', {}).get('render_blocks', []):
         view = block['view']
-        head = ''.join('<th>' + escape_retry(h) + '</th>' for h in view['headers'])
-        body = ''.join('<tr>' + ''.join('<td>' + escape_retry(v) + '</td>' for v in row) + '</tr>'
+        head = ''.join('<th>' + escape(h) + '</th>' for h in view['headers'])
+        body = ''.join('<tr>' + ''.join('<td>' + escape(v) + '</td>' for v in row) + '</tr>'
                        for row in retry_display_rows(view))
-        retry_tables.append(f"<h2>{escape_retry(block['title'])}</h2><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
-        retry_tables.extend('<p>' + escape_retry(note) + '</p>' for note in view['notes'])
+        retry_tables.append(f"<h2>{escape(block['title'])}</h2><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+        retry_tables.extend('<p>' + escape(note) + '</p>' for note in view['notes'])
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><title>WildClawBench 评测报告</title>
@@ -3605,6 +3641,7 @@ def main() -> None:
     retry_summary = platform_retry_summary(units)
     if retry_summary:
         write_retry_overview(wb, retry_summary['retry_overview'])
+    fit_tagged_unit_names(wb, units)
 
     # 即使 --result-root 传入 model 或 unit，报告仍集中到 round 工作区。
     # 若 --result-root 本身就是 round 根（非 unit 目录、下辖多 unit），直接用它，
