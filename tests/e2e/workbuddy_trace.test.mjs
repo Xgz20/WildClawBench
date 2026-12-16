@@ -88,6 +88,40 @@ test('replay accepts only the observed WorkBuddy inline context newline projecti
   assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /WORKBUDDY_PROMPT_MISMATCH/);
 });
 
+test('a split WorkBuddy envelope can collapse blank lines only inside the sole verified user query', () => {
+  const example = () => {
+    const f = fixture();
+    f.options.prompt = 'First line\n\nSecond line\nLast line';
+    f.options.product_report.product_version = '5.13.1.0';
+    const block = text => ({type: 'input_text', text});
+    f.rows[0].providerData = {agent:'cli', startsNewUserRequest:true, conversationRequestId:'r1'};
+    f.rows[0].content = [
+      block('<system-reminder data-role="user-context">VM</system-reminder>'),
+      block('<system-reminder data-role="additional-data">Time</system-reminder>'),
+      block('<user_query>First line\nSecond line\nLast line</user_query>'),
+    ];
+    return f;
+  };
+  const f = example();
+  const bound = analyzeWorkBuddy(f.bytes(), f.options);
+  assert.equal(bound.prompt_transport.dropped_linefeeds, 1);
+  assert.equal(bound.prompt_transport.kind, 'workbuddy-user-query-blank-lines-collapsed');
+  assert.deepEqual(bound.missing, []);
+  for (const mutate of [
+    row => { row.content[2].text = row.content[2].text.replace('Second', 'Other'); },
+    row => { row.content[2].text = row.content[2].text.replace('line\nSecond', 'lineSecond'); },
+    row => { row.content[1].text += 'another instruction'; },
+    row => { row.content[1].text = '<user_query>second request</user_query>'; },
+    row => { row.content[1].type = 'image'; },
+    row => { row.providerData.startsNewUserRequest = false; },
+    row => { row.providerData.isMeta = true; },
+  ]) {
+    const invalid = example();
+    mutate(invalid.rows[0]);
+    assert.throws(() => analyzeWorkBuddy(invalid.bytes(), invalid.options), /WORKBUDDY_/);
+  }
+});
+
 test('WorkBuddy 5.12.2 binds multiline tasks and reads custom-provider counters', () => {
   const f = fixture();
   f.options.prompt = 'First line\n\nSecond line\nThird line';

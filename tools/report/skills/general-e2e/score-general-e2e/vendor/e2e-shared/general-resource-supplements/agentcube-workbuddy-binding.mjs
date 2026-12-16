@@ -18,6 +18,21 @@ function systemTeammateMessage(row) {
     && /^<teammate-message teammate_id="system"(?:\s+[^<>]*)?>[\s\S]*<\/teammate-message>\s*$/.test(textOf(row.content));
 }
 
+function splitUserQuery(user, query) {
+  // A fresh desktop submission may carry the environment and clock as
+  // separate input blocks. Only the last block may contain task text.
+  const {content, providerData} = user;
+  if (providerData?.agent !== 'cli' || providerData.startsNewUserRequest !== true
+      || !providerData.conversationRequestId || !Array.isArray(content) || content.length !== 3
+      || !content.every(block => block?.type === 'input_text' && typeof block.text === 'string')) return false;
+  return content[2].text === query && ['user-context', 'additional-data'].every((role, index) => {
+    const text = content[index].text;
+    return text.startsWith(`<system-reminder data-role="${role}">`)
+      && text.endsWith('</system-reminder>') && text.indexOf('</system-reminder>') === text.lastIndexOf('</system-reminder>')
+      && !text.includes('<user_query>');
+  });
+}
+
 function bindPrompt(user, prompt, product) {
   const nativePrompt = textOf(user.content);
   const wrappers = [...nativePrompt.matchAll(/<user_query>([\s\S]*?)<\/user_query>/g)];
@@ -35,9 +50,10 @@ function bindPrompt(user, prompt, product) {
     const legacyInlineContext = product.product_version === '5.9.3'
       && sections.length === 2 && sections[0].startsWith('工作区公开指令（AGENTS.md）：\n')
       && sections[1] && !/[\r\n]/.test(sections[1]);
-    const collapsed = wrapped && (legacyInlineContext || product.product_version === '5.12.2')
+    const singleBlock = (legacyInlineContext || product.product_version === '5.12.2')
       && Array.isArray(user.content) && user.content.length === 1 && user.content[0].type === 'input_text'
-      && nativePrompt.startsWith('<system-reminder data-role="user-context">')
+      && nativePrompt.startsWith('<system-reminder data-role="user-context">');
+    const collapsed = wrapped && (singleBlock || splitUserQuery(user, wrappers[0][0]))
       && expected.replace(/\n{2,}/g, '\n') === observed;
     ensure(collapsed, 'WORKBUDDY_PROMPT_MISMATCH');
     kind = legacyInlineContext ? 'workbuddy-user-query-inline-context-blank-lines-collapsed'
