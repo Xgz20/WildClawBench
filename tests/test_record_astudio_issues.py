@@ -200,6 +200,20 @@ def test_bad_evidence_is_not_packaged(sample, problem):
     assert not out.exists()
 
 
+def test_reconnect_can_be_recorded_even_when_same_turn_completes(sample):
+    data, _, out = sample
+    row = data["records"][0]
+    row.update(
+        issue_type="模型重连",
+        observed="Reconnecting... 1/5",
+        outcome="同一轮出现 task_complete",
+        impact="出现一次警告后继续执行",
+    )
+    assert run(sample) == (2, 2)
+    preview = (out / "preview.md").read_text()
+    assert "模型重连" in preview and row["outcome"] in preview
+
+
 @pytest.mark.parametrize("same_unit", [False, True])
 @pytest.mark.parametrize("login", [False, True])
 def test_keep_replaced_kernel_and_bind_each_attempt(sample, same_unit, login):

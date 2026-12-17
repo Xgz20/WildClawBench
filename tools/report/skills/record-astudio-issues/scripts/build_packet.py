@@ -17,6 +17,7 @@ PICTURES = {".png", ".jpg", ".jpeg"}
 KERNELS = {"stock": "原装内核", "replaced": "替换内核", "unknown": "内核待核"}
 FUNCTIONAL_ISSUES = {
     "执行中断",
+    "模型重连",
     "界面报错",
     "启动或登录失败",
     "功能阻塞",
