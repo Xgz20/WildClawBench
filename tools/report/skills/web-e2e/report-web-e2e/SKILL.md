@@ -23,7 +23,7 @@ description: 汇总多个独立 Web E2E 评分回传包，校验批次、Profile
 
 ## 产物
 
-领导版 Markdown 和 Excel 保持各自 Profile 规定的标准结构。需要飞书发布稿时交给独立的 `generate-eval-feishu-report`，从同源报告 JSON 生成并先审阅。没有实际体验统计时不能用效果分代填，未提供的维度不从其他 Profile 推断。
+领导版 Markdown 和 Excel 保持各自 Profile 规定的标准结构。需要飞书报告时，在本地 Codex 使用 `generate-eval-feishu-report`。平台统一报告直接传入「完整离线包 ZIP」，本地 Web 评测传入同版 `web_e2e_report_data.json`。不要把评分回传 ZIP 当成报告离线包。沿用评测目标和当前 Profile 的维度，先交付本地审阅稿，确认后再发布。没有实际体验统计时不能用效果分代填，未提供的维度不从其他 Profile 推断。
 
 - `web_e2e_report_data.json`：可复算的统一数据源；
 - `Web站点端到端评测领导版.md`：详细 Profile 含“结论、总览、难度等级、一级维度、二级维度”；ArtifactsBench Profile 只含前三节；

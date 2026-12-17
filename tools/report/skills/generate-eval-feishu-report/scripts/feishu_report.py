@@ -62,19 +62,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['draft','publish','compare','units'])
     parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--with-goal', action='store_true',
+                        help='Include the frozen evaluation goal and source digest with the unit list')
     parser.add_argument('--options', type=Path, help='UTF-8 JSON publication brief')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--approve-sha256')
     parser.add_argument('--lark-cli', default='lark-cli')
     args = parser.parse_args()
+    if args.with_goal and args.action != 'units':
+        parser.error('--with-goal is only valid for units')
     options = json.loads(args.options.read_text(encoding='utf8')) if args.options else {}
     if args.action == 'units':
-        data, _ = read_report(args.source)
+        data, sha = read_report(args.source)
         labels = data.get('presentation',{}).get('unit_labels',{})
         scene = data.get('scene') or data.get('presentation',{}).get('scenario') or ('web' if 'detail_rows' in data else 'general')
-        print(json.dumps([{'id':u.get('unit_id') or u.get('unit'), 'scene':scene,
-                           'name':labels.get(u.get('unit_id')) or u.get('label') or u.get('unit')}
-                          for u in data['units']],ensure_ascii=False))
+        units = [{'id': u.get('unit_id') or u.get('unit'), 'scene': scene,
+                  'name': labels.get(u.get('unit_id')) or u.get('label') or u.get('unit')}
+                 for u in data['units']]
+        result = {'evaluation_goal': data.get('evaluation_goal') or '', 'source_sha256': sha,
+                  'units': units} if args.with_goal else units
+        print(json.dumps(result, ensure_ascii=False))
         return
     plan, page = prepare(args.source, options)
     if args.action == 'compare':

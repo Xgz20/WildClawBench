@@ -1,6 +1,8 @@
 # 对比与发布配置
 
-所有字段可选，未指定的目标沿用标准报告冻结的 evaluation_goal。title 为对外标题，goal 为评测目标，takeaway 是已核实的补充结论。focus 可选 benchmark、configuration、prompt、components、version、model、harness、stability。aliases 使用真实来源 ID 作键，值填完整、唯一的可读名称。details_url 和 archive_url 分别填写读者有权限查看的在线明细及归档章节，使用 HTTPS。reference_url 仅留作审阅参考，不进入正文。
+用 `units --with-goal` 读取冻结的评测目标及单元清单。Codex 在本地为本次报告编写 `options.json`，所有字段可选。默认沿用 `evaluation_goal`，无需重复填写。用户另有要求时用 `goal` 覆盖本次报告的目标，不改动原包。`title` 为对外标题，`takeaway` 为已核实的补充结论。
+
+`focus` 可选 benchmark、configuration、prompt、components、version、model、harness、stability。`focus` 决定专项标题和展示重点，具体配对由 `pairs` 指定。`aliases` 使用真实来源 ID 作键，值填完整、唯一的可读名称。`details_url` 和 `archive_url` 分别填写读者有权限查看的在线明细及归档章节，使用 HTTPS。`reference_url` 仅留作审阅参考，不进入正文。
 
 ```json
 {

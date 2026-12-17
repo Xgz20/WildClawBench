@@ -1,5 +1,6 @@
 """Offline checks of the exact draft and the publisher's document/table contract."""
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -132,6 +133,32 @@ class DraftTests(unittest.TestCase):
         self.write(d)
         with self.assertRaisesRegex(ValueError,'汇总分'):
             prepare(self.source,{})
+
+    def test_platform_zip_provides_goal_for_local_review_without_publishing(self):
+        path = self.root / 'offline.zip'
+        data = dict(sample(), evaluation_goal='验证同题变化')
+        files = {'json': json.dumps(data).encode(), 'md': b'leader', 'xlsx': b'workbook'}
+        artifacts = {kind: {'path': 'report.' + kind, 'sha256': hashlib.sha256(body).hexdigest()}
+                     for kind, body in files.items()}
+        with zipfile.ZipFile(path, 'w') as archive:
+            for kind, body in files.items():
+                archive.writestr(artifacts[kind]['path'], body)
+            archive.writestr('report-manifest.json', json.dumps({'artifacts': artifacts}))
+
+        cli = [sys.executable, str(SCRIPT / 'feishu_report.py')]
+        units = [*cli, 'units', '--source', str(path)]
+        info = json.loads(subprocess.check_output([*units, '--with-goal']))
+        self.assertEqual(info['units'], json.loads(subprocess.check_output(units)))
+        self.assertEqual(info['evaluation_goal'], data['evaluation_goal'])
+        self.assertEqual(info['source_sha256'], artifacts['json']['sha256'])
+
+        output = self.root / 'review'
+        result = json.loads(subprocess.check_output([*cli, 'draft', '--source', str(path), '--output', str(output)]))
+        self.assertEqual(result['source_sha256'], info['source_sha256'])
+        self.assertIn(data['evaluation_goal'], (output / 'preview.html').read_text())
+        self.assertFalse((output / 'publication.json').exists())
+        self.assertEqual(json.loads(subprocess.check_output([*cli, 'units', '--source', str(self.source),
+                                                            '--with-goal']))['evaluation_goal'], '')
 
     def test_manifest_drift_approval_and_readback(self):
         path=self.root/'source.zip'
