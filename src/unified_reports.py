@@ -600,6 +600,14 @@ def _row(source, item, core):
     return row
 
 
+def evaluation_goal(source):
+    value = source.get('evaluation_goal', '')
+    if not isinstance(value, str) or len(value) > 500 or any(ord(c) < 32 and c not in '\r\n\t' for c in value):
+        raise ValueError('REPORT_GOAL_INVALID')
+    goal = ' '.join(value.split())
+    return {'evaluation_goal': goal} if goal else {}
+
+
 def prepare(spec):
     if spec.get('schema') != SPEC or not spec.get('units'):
         raise ValueError('REPORT_REQUEST_INVALID')
@@ -628,7 +636,7 @@ def prepare(spec):
             'dataset': source['dataset'], 'harness': source['harness'], 'model': source['model'],
             'scorer': source['scorer'], 'selection': source['selection'], 'rows': rows})
     dataset, versions, expected_tasks = report_versions.summarize(units)
-    result = {'schema': SNAPSHOT, 'name': spec['name'], 'dataset': dataset, 'units': units,'scene':next(iter(scenes)),
+    result = {'schema': SNAPSHOT, 'name': spec['name'], **evaluation_goal(spec), 'dataset': dataset, 'units': units,'scene':next(iter(scenes)),
               'task_ids': expected_tasks, 'version_comparison': versions, 'reader': describe(), 'aggregation': 'case-valid-rounds/v1'}
     if not any(row['score_status'] == 'valid' for unit in units for row in unit['rows']):
         raise ValueError('REPORT_NO_VALID_SCORES')
@@ -772,7 +780,7 @@ def build(snapshot):
         {str(index): '0.00' for index in range(1, len(units)+2)}, ['无效或缺席成绩保持空值；只有至少两个有效成绩时计算分差。'])
     # Preserve the familiar order while rendering every artifact from one data source.
     order = ['总览', '分类对比', '难度对比', '用例对比', '分轮明细', '评分配置', '资源覆盖', '来源索引']
-    data = {'schema_version': REPORT, 'title': frozen['name'], 'generated_at': datetime.now(timezone.utc).isoformat(),
+    data = {'schema_version': REPORT, 'title': frozen['name'], **evaluation_goal(frozen), 'generated_at': datetime.now(timezone.utc).isoformat(),
         'dataset': frozen['dataset'],'scene':frozen.get('scene','general'), 'scope': {'unique_task_count': len(frozen['task_ids']), 'task_ids': frozen['task_ids'],
             'task_run_count': len(rounds), 'unit_count': len(units), 'case_result_count': len(tasks),
             'unique_execution_count': len({(row['lineage']['source_kind'], row['execution_attempt_id'], row['task_id']) for row in rounds})},

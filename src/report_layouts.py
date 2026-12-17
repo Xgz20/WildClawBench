@@ -50,6 +50,9 @@ def markdown(data):
     names=list(dict.fromkeys([*presentation.get('chapter_order',[]),*presentation['sheet_order']]))
     lines=['# '+data['title']+' · 领导版报告','',
         f"评测集：{data['dataset']['id']}；比较单元：{data['scope']['unit_count']}；冻结用例：{data['scope']['unique_task_count']}。",'']
+    if data.get('evaluation_goal'):
+        goal = html_module.escape(data['evaluation_goal'], quote=False)
+        lines.extend(['评测目标　' + goal.replace('[', '\\[').replace(']', '\\]'), ''])
     for name in names:
         view=presentation['tables'][name];lines.extend(['## '+titles.get(name,'附录 · '+name),''])
         for block in view.get('render_blocks') or blocks(view):
@@ -78,6 +81,8 @@ def html(data):
     esc=lambda value:html_module.escape(str(value),quote=True)
     parts=['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
         '<title>'+esc(data['title'])+'</title><style>body{font:14px system-ui;color:#172033;margin:24px}section{margin:24px 0}.scroll{overflow:auto}table{border-collapse:collapse;min-width:900px}th,td{border:1px solid #d8dee8;padding:9px;min-width:130px;max-width:460px;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#334155;color:white}td{vertical-align:top}.partial{background:#fffbe6}.note{color:#58677c}h1,h2,h3{color:#16324f}</style><h1>'+esc(data['title'])+'</h1>']
+    if data.get('evaluation_goal'):
+        parts.append('<p>评测目标　' + esc(data['evaluation_goal']) + '</p>')
     p=data['presentation']
     for name in p['sheet_order']:
         view=p['tables'][name];parts.append('<section><h2>'+esc(name)+'</h2>')

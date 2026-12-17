@@ -283,6 +283,8 @@ python scripts/report_general_e2e.py generate \
 
 ## 输出
 
+领导版 Markdown 提供标准结论，Excel 保留固定的分项和明细。对外发布时用独立的 `generate-eval-feishu-report` 读取同一次报告 JSON，按评测目标重新组织配对分析与图表。平台提供历史核验记录时保留任务效果与原生执行体验双表。飞书发布不属于标准报告工作流，不自动创建文档。
+
 - `general_e2e_report_data.json`：唯一可复算数据源。
 - `通用场景端到端自动化评测报告.md`：不带根因分析的领导版报告，与 Excel 使用同一组单元对比表。
 - `通用场景端到端评测审计.md`：执行状态、裁判协议、资源覆盖及谱系，保留异常、未评分和历史状态。

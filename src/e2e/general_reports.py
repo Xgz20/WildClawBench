@@ -610,7 +610,10 @@ def xlsx(data, destination):
                 for note in matrix.get('notes', []):
                     sheet.cell(offset, 1, note);sheet.cell(offset, 1).alignment = Alignment(wrap_text=True);sheet.row_dimensions[offset].height = 48;offset += 1
         for c in range(1, max_columns + 1): sheet.column_dimensions[sheet.cell(1, c).column_letter].width = 34 if c == 1 else 24
-        for note in view.get('notes', []):
+        notes = list(view.get('notes', []))
+        if name == data['presentation']['sheet_order'][0] and data.get('evaluation_goal'):
+            notes.insert(0, '评测目标　' + data['evaluation_goal'])
+        for note in notes:
             sheet.cell(offset, 1, note);sheet.merge_cells(start_row=offset, start_column=1, end_row=offset, end_column=max(2, max_columns));sheet.cell(offset, 1).alignment = Alignment(wrap_text=True, vertical='top');sheet.row_dimensions[offset].height = 48;offset += 1
     book.save(destination)
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "飞书评测报告"
+  short_description: "从已核验的通用或 Web 评测数据生成可审阅的飞书报告，支持配置与版本对比"
+  default_prompt: "使用 $generate-eval-feishu-report 根据评测目标和标准报告制作飞书草稿，先展示审核内容。"

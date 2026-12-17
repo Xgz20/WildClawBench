@@ -23,6 +23,8 @@ description: 汇总多个独立 Web E2E 评分回传包，校验批次、Profile
 
 ## 产物
 
+领导版 Markdown 和 Excel 保持各自 Profile 规定的标准结构。需要飞书发布稿时交给独立的 `generate-eval-feishu-report`，从同源报告 JSON 生成并先审阅。没有实际体验统计时不能用效果分代填，未提供的维度不从其他 Profile 推断。
+
 - `web_e2e_report_data.json`：可复算的统一数据源；
 - `Web站点端到端评测领导版.md`：详细 Profile 含“结论、总览、难度等级、一级维度、二级维度”；ArtifactsBench Profile 只含前三节；
 - `Web站点端到端评测报告_<YYYYMMDD_HHMMSS>.xlsx`：包含 `站点评测指标`、`效率对比`、`难度对比`、`用例对比明细`。Excel 文件名必须带本版报告生成时间；自定义报告标题也保留该时间后缀，交付清单、回执及成员 SHA 清单使用最终文件名。
