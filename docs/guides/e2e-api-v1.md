@@ -68,6 +68,11 @@ python eval/run_e2e.py --api-version 1 rerun-selected \
 `--cancel-before-dispatch` 仍创建可审计的新版本，但取消其派发。
 原 `rerun-case`、单轮重跑、执行历史和版本化导出接口保持兼容。
 
+执行器发布 `execution-version-history-batch-v1` 能力后，`execution-history`
+支持重复传入 `--execution-key`。单键仍返回 `execution_key` 与 `versions`。
+多键时 `histories` 按执行键映射到版本数组，各数组按版本号降序排列。
+请求包含重复或未知的执行键时，整次查询失败。此命令仅查询，不重跑或提交标注。
+
 支持 `execution-rerun-select-template-v1` 的执行器接受可选的 `--template-overrides`。
 该 JSON 由平台按选中的实际执行单元生成，以 `unit_id` 为键，值包含模板登记 ID、客户端、
 模板名、Namespace、镜像摘要、控制器修订、能力 profile ID 和策略版本。已发布的桌面运行能力随模板一并冻结。

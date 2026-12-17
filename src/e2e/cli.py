@@ -149,9 +149,9 @@ def build_parser() -> argparse.ArgumentParser:
     template_choice.add_argument("--workbuddy-repair-template", action="store_true")
     template_choice.add_argument("--template-overrides", type=Path)
     selected_rerun.add_argument("--jsonl", action="store_true")
-    history = commands.add_parser("execution-history", help="只读查询一个用例轮次的历史版本")
+    history = commands.add_parser("execution-history", help="只读查询用例轮次的历史版本，可重复指定执行键")
     _batch(history)
-    history.add_argument("--execution-key", required=True)
+    history.add_argument("--execution-key", required=True, action="append")
     recovery = commands.add_parser("recover-native-terminal", help="从同次原生完成证据恢复采集；不重发题目或生成 WGUI 回执")
     _batch(recovery)
     recovery.add_argument("--execution-key", required=True)
@@ -365,8 +365,10 @@ def _rerun_case(args):
 
 
 def _execution_history(args):
-    from .protocol import execution_history
-    return execution_history(_batch_root(args), args.execution_key)
+    from .protocol import execution_histories, execution_history
+    if len(args.execution_key) == 1:
+        return execution_history(_batch_root(args), args.execution_key[0])
+    return execution_histories(_batch_root(args), args.execution_key)
 
 
 def _confirmed_execution_keys(path):

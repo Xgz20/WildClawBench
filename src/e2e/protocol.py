@@ -127,6 +127,7 @@ def describe(repo: Path) -> dict:
             "dispatch-controls-v1",
             "failed-sandbox-retention-v1",
             "execution-version-history-v1",
+            "execution-version-history-batch-v1",
             backup_capability,
             "versioned-result-export-v1",
             "events",
@@ -752,6 +753,21 @@ def execution_history(batch: Path, execution_key: str) -> dict:
     return {"execution_key": execution_key,
             "versions": sorted(snapshot(batch, execution_rows=versions)["executions"],
                                key=lambda row: row["execution_version"], reverse=True)}
+
+
+def execution_histories(batch: Path, execution_keys: list[str]) -> dict:
+    """Project several immutable version chains from one execution-store read."""
+    from .store import BatchStore
+    grouped = {key: [] for key in execution_keys}
+    if not grouped or len(grouped) != len(execution_keys):
+        raise E2EError("EXECUTION_KEYS_INVALID")
+    rows = [row for row in BatchStore(batch).versions() if row["key"] in grouped]
+    if {r["key"] for r in rows if r["is_final"]} != grouped.keys():
+        raise E2EError("EXECUTION_KEY_UNKNOWN")
+    for entry in snapshot(batch, execution_rows=rows)["executions"]:
+        grouped[entry["execution_key"]].append(entry)
+    return {"histories": {key: sorted(entries, key=lambda row: row["execution_version"], reverse=True)
+                          for key, entries in grouped.items()}}
 
 
 def artifacts(batch: Path, path: str = "", content: bool = False) -> dict:
