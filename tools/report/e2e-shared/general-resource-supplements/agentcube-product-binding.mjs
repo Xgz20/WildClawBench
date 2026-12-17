@@ -235,6 +235,14 @@ export function analyzeProduct(bytes, input) {
     && diagnostics.instruction_sha256 === sha(Buffer.from(prompt))
     && same(diagnostics.workflow, productReport.workflow), 'DISPATCH_UNVERIFIED');
   const effort = input.requested_effort === 'none' ? null : input.requested_effort ?? null;
+  if (product === 'qwenwork' && effort != null) {
+    const expected = {low: '低', auto: '自动', high: '高'}[effort];
+    const workflow = productReport.workflow;
+    // wgui serializes the requested enum and the observed menu label in Chinese.
+    ensure(typeof expected === 'string' && workflow.actual_model === model
+      && workflow.reasoning === expected && workflow.actual_reasoning === expected
+      && workflow.reasoning_verified === true, 'REASONING_UNVERIFIED');
+  }
   if (product === 'doubaowork') ensure(productReport.workflow.runtime_profile === 'wildclawbench.doubaowork-runtime/v1'
     && productReport.workflow.prompt_transport === 'unchanged', 'RUNTIME_UNVERIFIED');
   if (product === 'doubaowork') ensure(typeof productReport.workflow.actual_model === 'string'

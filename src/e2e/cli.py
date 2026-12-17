@@ -85,7 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--modality", choices=("pure-text", "multimodal"))
     run.add_argument("--harness")
     run.add_argument("--model")
-    run.add_argument("--reasoning-effort", type=str.lower, choices=("none", "high", "max"))
+    run.add_argument("--reasoning-effort", type=str.lower, choices=("none", "low", "medium", "auto", "high", "max"))
     run.add_argument("--template")
     run.add_argument("--workbuddy-full-access", action=argparse.BooleanOptionalAction, default=None,
                      help="为 WorkBuddy 明确启用或关闭完全访问权限")

@@ -384,9 +384,11 @@ def normalize_plan(raw: dict) -> dict:
                 raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
             if unit["reasoning_effort"] == "none": unit["reasoning_effort"] = None
         elif unit["harness"] == "qwenwork":
-            if unit["reasoning_effort"] not in {None, "none"}:
-                raise E2EError("PRODUCT_REASONING_NOT_SUPPORTED: model tier is selected through model")
-            unit["reasoning_effort"] = None
+            if unit["reasoning_effort"] not in (None, "none", "low", "auto", "high"):
+                raise E2EError("QWENWORK_REASONING_UNSUPPORTED")
+            # Omission keeps the client setting. Explicit auto selects the automatic tier.
+            if unit["reasoning_effort"] == "none":
+                unit["reasoning_effort"] = None
         elif ("custom_model" not in raw_unit and unit["reasoning_effort"] is not None
               and str(unit["reasoning_effort"]).casefold() not in {"none", "high", "max"}):
             raise E2EError("ASTUDIO_REASONING_UNSUPPORTED")
@@ -454,9 +456,16 @@ def normalize_plan(raw: dict) -> dict:
 
 def prepare_batch(repo: Path, workspace: Path, raw_plan: dict, *, expected_selection_sha256: str | None = None,
                   preprocess_asset_dir: Path | None = None, expected_preprocessing_sha256: str | None = None) -> Path:
-    from .protocol import resolve
+    from .protocol import check_unit_profiles, resolve
     repo, workspace = repo.resolve(strict=True), workspace.expanduser().resolve()
     plan, selected, members, general_manifest, web = resolve(repo, raw_plan)
+    # Direct CLI runs can skip the platform preflight. Older QwenWork templates
+    # only select a model and must not silently accept an explicit effort.
+    explicit = [u for u in plan["units"] if u["harness"] == "qwenwork" and u.get("reasoning_effort")]
+    if explicit:
+        issues, _ = check_unit_profiles(explicit, selected)
+        if issues:
+            raise E2EError(issues[0]["code"])
     for task in selected:
         if task['scene'] == 'general':
             general_workspace_links(task, members)

@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -126,6 +127,81 @@ def test_qwen_usage_requires_complete_bound_reconciliation(tmp_path):
     assert normalize_product(path, **context)["usage"] is None
     context["usage_rows"] = []
     assert normalize_product(path, **context)["usage"] is None
+
+
+@pytest.mark.parametrize("effort,label", [("low", "低"), ("auto", "自动"), ("high", "高")])
+def test_qwen_reasoning_requires_matching_verified_menu(tmp_path, effort, label):
+    path = tmp_path / "session.jsonl"
+    context = fixture(path, "qwenwork", "prompt", {})
+    context.update(requested_effort=effort, requested_model="Qwen4-Max")
+    workflow = context["product_report"]["workflow"]
+    workflow.update(model="Qwen4-Max", actual_model="Qwen4-Max", reasoning=label,
+                    actual_reasoning=label, reasoning_verified=True)
+    assert normalize_product(path, **context)["reasoning_effort"] == effort
+    for invalid in ({"actual_model": "other"}, {"actual_reasoning": None},
+                    {"reasoning": None}, {"reasoning_verified": False}):
+        changed = copy.deepcopy(context)
+        changed["product_report"]["workflow"].update(invalid)
+        with pytest.raises(E2EError, match="PRODUCT_REASONING_UNVERIFIED"):
+            normalize_product(path, **changed)
+
+
+@pytest.mark.parametrize("effort", [None, "none", "low", "auto", "high"])
+def test_qwen_request_preserves_explicit_auto_and_omits_product_default(tmp_path, monkeypatch, effort):
+    from src.e2e.backend import QwenWorkSandboxDriver
+    from src.e2e import windows_workspace
+
+    driver = object.__new__(QwenWorkSandboxDriver)
+    driver.batch, driver.staging = tmp_path, tmp_path / "out"
+    driver.client = Mock()
+    driver.task = {"input_root": "case"}
+    driver._prompt_input = Mock(return_value=(b"prompt", {}))
+    driver._upload_workspace = Mock()
+    monkeypatch.setattr(windows_workspace, "install", Mock())
+    plan = {"selection": {"scenario": "web"}, "units": [
+        {"harness": "qwenwork", "model": "Qwen4-Max", "reasoning_effort": effort}]}
+    driver.unit = normalize_plan(plan)["units"][0]
+    driver._upload("sandbox")
+    config = read_json(driver.staging / "metadata/run-request.json")["product_config"]
+    expected = {"mode": "通用", "permission": "full_access"}
+    if effort not in (None, "none"):
+        expected["reasoning"] = effort
+    assert config == {"model": "Qwen4-Max", "ui": expected}
+    assert driver.unit["reasoning_effort"] == expected.get("reasoning")
+
+
+def test_qwen_explicit_effort_requires_published_model_and_controller(tmp_path, monkeypatch):
+    from src.e2e import protocol
+    from src.e2e.cli import build_parser
+    from src.e2e.backend import QwenWorkSandboxDriver
+
+    raw = {"selection": {"scenario": "web"}, "units": [
+        {"harness": "qwenwork", "model": "Qwen4-Max", "template": "test-qwen", "reasoning_effort": "auto"}]}
+    args = build_parser().parse_args(["run", "--workspace-root", str(tmp_path),
+                                     "--harness", "qwenwork", "--reasoning-effort", "auto"])
+    assert args.reasoning_effort == "auto"
+    plan = normalize_plan(raw)
+    unit = plan["units"][0]
+    profile = {"id": "qwen", "harness": "qwenwork", "template": unit["template"],
+               "enabled": True, "scenarios": ["web"], "reasoning_efforts": ["none", "low", "auto", "high"],
+               "models": [{"id": "Qwen4-Max", "reasoning_efforts": ["none"]}]}
+    monkeypatch.setattr(protocol, "profiles", lambda: [profile])
+    monkeypatch.setattr(protocol, "resolve", lambda *_: (plan, [], {}, None, None))
+    assert "qwenwork-reasoning-v1" in protocol.describe(Path(__file__).resolve().parents[2])["capabilities"]
+    assert "REASONING_NOT_PUBLISHED" in {i["code"] for i in protocol.preflight(tmp_path, raw)["issues"]}
+    with pytest.raises(E2EError, match="REASONING_NOT_PUBLISHED"):
+        prepare_batch(tmp_path, tmp_path, raw)
+    profile["models"][0]["reasoning_efforts"].append("auto")
+    assert not protocol.preflight(tmp_path, raw)["issues"]
+    raw["units"][0]["reasoning_effort"] = "medium"
+    with pytest.raises(E2EError, match="QWENWORK_REASONING_UNSUPPORTED"):
+        normalize_plan(raw)
+    driver = object.__new__(QwenWorkSandboxDriver)
+    driver.staging, driver.unit, driver.client = tmp_path, unit, Mock()
+    driver.client.checked.return_value = json.dumps({"products": ["qwenwork"], "ui_fields": ["permission", "mode"]})
+    with pytest.raises(E2EError, match="QWENWORK_CONTROLLER_REASONING_UNSUPPORTED"):
+        driver._prepare_runtime("sandbox")
+    driver.client.upload.assert_not_called()
 
 
 def test_doubao_explicit_reasoning_requires_actual_readback(tmp_path):

@@ -43,11 +43,16 @@ def sample(tmp_path, change=None):
         ownership={"raw_sha256": digest, "session_id": "local"})
 
 
-def test_engine_turn_download_and_replay(tmp_path):
+@pytest.mark.parametrize("effort", [None, "auto"])
+def test_engine_turn_download_and_replay(tmp_path, effort):
     path, ctx = sample(tmp_path)
+    if effort:
+        ctx.update(requested_model="Qwen4-Max", requested_effort=effort)
+        ctx["product_report"]["workflow"].update(model="Qwen4-Max", actual_model="Qwen4-Max",
+            reasoning="自动", actual_reasoning="自动", reasoning_verified=True)
     driver = object.__new__(QwenWorkSandboxDriver)
     driver.staging = tmp_path
-    driver.unit = {"model": "高级"}
+    driver.unit = {"model": ctx["requested_model"], "reasoning_effort": effort}
     driver._read_diagnostics = lambda sid: ctx["diagnostics"]
     files = {"report.json": json.dumps(ctx["product_report"]).encode(), "native/messages.json": path.read_bytes()}
     driver.client = SimpleNamespace(download=lambda sid, name: files[name.removeprefix(
@@ -55,6 +60,7 @@ def test_engine_turn_download_and_replay(tmp_path):
     local, binding = driver._bound_native("vm", {}, ctx["report"], {}, ctx["prompt"], "before-cleanup")
     assert local.read_bytes() == path.read_bytes()
     assert binding["final_response"] == "answer" and binding["missing"] == []
+    assert binding["reasoning_effort"] == effort
     assert len(binding["calls"]) == 1 and binding["native_duration_ms"] == 600
     assert binding["usage"] is None
     assert normalize_product(local, **ctx)["events"] == binding["events"]

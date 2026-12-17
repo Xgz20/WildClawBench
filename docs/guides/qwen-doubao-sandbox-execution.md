@@ -6,10 +6,12 @@
 
 | 客户端 | Harness / wgui product | 当前模板 | 已开放模型选项 | 推理选项 |
 | --- | --- | --- | --- | --- |
-| QwenWork | `qwenwork` | `winarena-pc-20261211-d` | 标准、高级、Qwen3.8-Max | 使用产品档位，独立推理选项不适用 |
+| QwenWork | `qwenwork` | 按执行模板发布 | 以模板能力清单为准 | 逐模型声明，支持产品默认、low、auto、high |
 | DoubaoWork | `doubaowork` | `winarena-pc-20261211-d`（仅串行） | 自动、豆包 2.1 Lite、豆包 2.1 Pro | 保持默认、low、medium、high |
 
 模型选项来自模板控制器的原生菜单契约。账号订阅、积分及实际菜单可用性在运行中核验；不会把不可用选项回退为其它模型。
+
+支持 `qwenwork-reasoning-v1` 的执行器按所选模型的 `reasoning_efforts` 预检。省略或传入 `none` 会保留客户端设置，旧模板继续按此方式运行。显式指定 `low`、`auto`、`high` 时，执行器将该值发给 wgui 的 `product_config.ui.reasoning`，并核对产品回执和诊断中模型与思考强度的读回结果。显式 `auto` 对应菜单的“自动”。
 
 WorkBuddy、QwenWork 和 DoubaoWork 的框架执行默认均为 `agentcube-windows/winarena-pc-20261211-d`。AStudio 使用[独立的执行默认模板](agentcube-builtin-harnesses.md#客户端适配)。这些模板登记在 `http://cyxh-agent-prod.maas.private`。AStudio 评分模板通过平台的「评分默认」独立发布。已有批次和评分组继续使用各自冻结的模板。
 

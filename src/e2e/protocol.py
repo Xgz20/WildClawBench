@@ -104,6 +104,7 @@ def describe(repo: Path) -> dict:
             "windows-preprocess-validation",
             "managed-preprocess-validation-template-v1",
             "execution",
+            "qwenwork-reasoning-v1",
             doubao_serial.CAPABILITY,
             custom_models.CAPABILITY,
             custom_models.REASONING_CAPABILITY,
@@ -331,13 +332,11 @@ def resolve(
     return plan, selected, members, manifest, web
 
 
-def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_runtime: bool = False) -> dict:
-    plan, tasks, members, _, _ = resolve(repo, raw)
-    preprocess_selection = preprocessing.selection(plan["units"], tasks)
+def check_unit_profiles(units, tasks):
     issues = []
     warnings = []
     published = profiles()
-    for unit in plan["units"]:
+    for unit in units:
         binding = unit.get("template_binding")
         matches = [
             profile
@@ -379,10 +378,10 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
             allowed_efforts = selected_model.get("reasoning_efforts") or profile["reasoning_efforts"]
         if unit.get("max_mode") and not profile.get("max_mode_supported",False):
             issues.append({"code":"WORKBUDDY_MAX_MODE_NOT_PUBLISHED","unit_id":unit["unit_id"]})
-        if (
-            unit.get("reasoning_effort") is not None
-            and unit["reasoning_effort"] not in allowed_efforts
-        ):
+        effort = unit.get("reasoning_effort")
+        if unit["harness"] == "qwenwork" and effort is None:
+            effort = "none"
+        if effort is not None and effort not in allowed_efforts:
             issues.append(
                 {"code": "REASONING_NOT_PUBLISHED", "unit_id": unit["unit_id"]}
             )
@@ -391,6 +390,13 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
             issues.append(
                 {"code": "SCENARIO_NOT_PUBLISHED", "unit_id": unit["unit_id"]}
             )
+    return issues, warnings
+
+
+def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_runtime: bool = False) -> dict:
+    plan, tasks, members, _, _ = resolve(repo, raw)
+    preprocess_selection = preprocessing.selection(plan["units"], tasks)
+    issues, warnings = check_unit_profiles(plan["units"], tasks)
     for task in tasks:
         if task["scene"] == "general":
             try:

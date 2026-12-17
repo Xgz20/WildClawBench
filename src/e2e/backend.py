@@ -524,10 +524,10 @@ try {
             ui={key:value for key,value in proposed.items() if key in getattr(self,"ui_fields",set(proposed))}
         product_config = {"model": self.unit["model"], "ui": ui}
         if self.product in {"qwenwork", "doubaowork"}:
-            # These drivers expose model tiers, not a reasoning-strength control.
             product_config = {"model": self.unit["model"], "ui": {"permission": "full_access", "mode": "通用"}}
-            if self.product == "doubaowork" and self.unit.get("reasoning_effort"):
-                product_config["ui"]["reasoning"] = self.unit["reasoning_effort"]
+            effort = self.unit.get("reasoning_effort")
+            if effort and effort != "none":
+                product_config["ui"]["reasoning"] = effort
         if self.product == "chatgpt-desktop":
             product_config = self._desktop_product_config()
         if self.unit.get("custom_model"):
