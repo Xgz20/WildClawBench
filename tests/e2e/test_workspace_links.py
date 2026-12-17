@@ -13,6 +13,7 @@ import zipfile
 
 from src.e2e import workspace_links as links
 from src.e2e import windows_workspace
+from src.e2e.agentcube import PlatformError
 from src.e2e.artifacts import inventory, seal_execution, restore_execution, remove_temporary_tree, _members, extract_zip
 from src.e2e.common import E2EError, read_json
 from src.e2e.preparation import general_workspace_links
@@ -216,6 +217,37 @@ class WorkspaceLinkTests(unittest.TestCase):
                         driver.store.get.return_value['jobs'][job] = {'submission': 'intent'}
                         windows_workspace.prepare_collection(driver, 'sid', str, job_name=job)
                         capture.assert_not_called()
+
+    def test_retry_read_only_dependency_probe_once_before_collect(self):
+        for code in ('AGENTCUBE_REQUEST_TIMEOUT', 'AGENTCUBE_CONNECTION_FAILED'):
+            with self.subTest(code=code), temporary() as root:
+                driver = SimpleNamespace(staging=root, client=Mock(), key='test', store=Mock(),
+                                         task={'modality': 'pure-text'}, checkpoint=Mock())
+                driver.store.get.return_value = {'jobs': {}}
+                execute = driver.client.windows_execute
+                execute.side_effect = [PlatformError(code, uncertain=True), {'output': 'yes'}]
+                with patch.object(windows_workspace, 'specs', return_value=[]), patch.object(
+                    windows_workspace, '_run', return_value=({'entries': []}, 'guest-snapshot')
+                ) as capture:
+                    windows_workspace.prepare_collection(driver, 'sid', str)
+                self.assertEqual([c.kwargs['timeout'] for c in execute.call_args_list], [120, 30])
+                self.assertEqual(execute.call_args_list[0].args, execute.call_args_list[1].args)
+                driver.checkpoint.assert_called_once()
+                capture.assert_called_once_with(driver, 'sid', 'snapshot', str, exclude_node_modules=True)
+                driver.client.upload.assert_called_once()
+
+    def test_probe_stops_on_cancellation_or_non_transient_error(self):
+        for code, stop, count in [('AGENTCUBE_REQUEST_TIMEOUT', True, 1),
+                                  ('AGENTCUBE_REQUEST_TIMEOUT', False, 2),
+                                  ('WINDOWS_EXECUTE_HTTP_403', False, 1)]:
+            with self.subTest(code=code, stop=stop):
+                driver = SimpleNamespace(client=Mock(), checkpoint=Mock())
+                if stop:
+                    driver.checkpoint.side_effect = E2EError('paused')
+                driver.client.windows_execute.side_effect = PlatformError(code)
+                with self.assertRaisesRegex(E2EError, 'paused' if stop else code):
+                    windows_workspace._has_node_modules(driver, 'sid', str)
+                self.assertEqual(driver.client.windows_execute.call_count, count)
 
     def test_unfiltered_snapshot_and_direct_collection_are_preserved(self):
         with temporary() as root:

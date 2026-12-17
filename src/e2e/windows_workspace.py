@@ -62,6 +62,7 @@ def install(driver, sid, powershell):
 
 
 def _has_node_modules(driver, sid, powershell):
+    from .agentcube import PlatformError
     from .backend import GUEST_WORKSPACE
     # Most text tasks have no dependencies. Look only at directories and stop
     # at the first match, avoiding an extra copy of ordinary deliverables.
@@ -81,7 +82,15 @@ while($pending.Count){
 }
 [Console]::Out.Write('no')
 """.replace('__ROOT__', root.replace("'", "''"))
-    result = driver.client.windows_execute(sid, powershell(script), timeout=120)
+    command = powershell(script)
+    try:
+        result = driver.client.windows_execute(sid, command, timeout=120)
+    except PlatformError as error:
+        if str(error) not in {"AGENTCUBE_REQUEST_TIMEOUT", "AGENTCUBE_CONNECTION_FAILED"}:
+            raise
+        # 只重试目录枚举。不要重放清理、快照写入、采集作业或原任务。
+        driver.checkpoint()
+        result = driver.client.windows_execute(sid, command, timeout=30)
     answer = result.get('output', '').strip()
     if answer not in ('yes', 'no'):
         raise E2EError('WORKSPACE_DEPENDENCY_PROBE_FAILED')
