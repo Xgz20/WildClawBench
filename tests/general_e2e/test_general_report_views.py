@@ -139,6 +139,16 @@ class GeneralReportViewsTests(unittest.TestCase):
         request = overview["headers"].index("总请求数")
         self.assertEqual(overview["headers"][request + 1], "工具调用数")
 
+    def test_reconnects_are_counted_per_round_independently_of_token_coverage(self):
+        tasks = self.data['tasks']
+        for row, attempts in zip(tasks, [0, 1, 3, 0]):
+            row['resource']['request_count']['reconnect_count'] = attempts
+        view = VIEWS.build_views(self.data, self.references)['tables']['效率对比']
+        coverage = view['coverage_table']
+        self.assertEqual(coverage['headers'][-1], '发生重连的轮次')
+        self.assertEqual(coverage['rows'][0][-1], '2/4')
+        self.assertEqual(view['cell_annotations'], self.data['presentation']['tables']['效率对比']['cell_annotations'])
+
     def test_token_sort_keeps_missing_last_zero_first_and_unit_annotations_aligned(self):
         rows = [["missing", None], ["big", 100], ["tie-b", 20], ["partial", 10], ["zero", 0], ["tie-a", 20]]
         view = {

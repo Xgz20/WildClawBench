@@ -6,6 +6,7 @@ import unittest
 
 from src.e2e.common import atomic_json, file_sha256, E2EError
 from src.e2e.trace import normalize_rollout, resource_metrics
+from src.e2e.execution_resources import project
 from src.e2e.general_reports import _native_resource_projection, report_module
 from tests.e2e.test_scheduler import native_fixture, GUEST
 
@@ -80,3 +81,66 @@ class NativeResourceTests(unittest.TestCase):
         self.assertEqual(before,{p:file_sha256(p) for p in before})
         raw.write_text('changed')
         with self.assertRaisesRegex(E2EError,'RESOURCE_DRIFT'):_native_resource_projection(core,row,record,unit.parent)
+
+    def test_sealed_reconnect_is_replayed_only_when_the_observed_subtotals_match(self):
+        core, _ = report_module()
+        self.rows[4:4] = [
+            {'type': 'event_msg', 'payload': {'type': 'token_count', 'info': None}},
+            {'type': 'event_msg', 'payload': {'type': 'stream_error', 'message': 'Reconnecting... 1/5'}},
+        ]
+        binding = self.binding()
+        metrics = resource_metrics(self.identity, binding, [])
+        self.assertEqual(metrics['metrics']['usage']['total_tokens']['value'], 110)
+        self.assertEqual(metrics['collection']['native_usage_reconciliation']['empty_reconnect_lines'], [5])
+        self.assertEqual(metrics['collection']['native_usage_reconciliation']['reconnect_lines'], [6])
+        self.assertEqual(core.metric_observation(metrics, 'request_count')['reconnect_count'], 1)
+        # Simulate the earlier collector: valid advances were stored as subtotals.
+        collection = metrics['collection']
+        collection['native_usage_reconciliation']['reconciled'] = False
+        collection['native_usage_reconciliation'].pop('empty_reconnect_lines')
+        collection['native_usage_reconciliation'].pop('reconnect_lines')
+        collection['warnings'] = ['bound-native-usage-unavailable', 'ROLLOUT_USAGE_UNRECONCILED_OR_ABSENT']
+        for group in ('usage', 'requests'):
+            for name, field in metrics['metrics'][group].items():
+                if field['value'] is not None:
+                    collection['known_subtotals'][name] = field['value']
+                    field.update(status='partial', value=None)
+                    collection['coverage'][name]['known'] = 0
+        root = self.root / 'original'
+        trace = root / 'trace'
+        raw = trace / 'raw/rollout.jsonl'
+        raw.parent.mkdir(parents=True)
+        raw.write_bytes(self.path.read_bytes())
+        transcript = trace / 'transcript.jsonl'
+        transcript.write_text(''.join(json.dumps(e)+'\n' for e in binding['events']))
+        proof = trace / 'bindings/execution-proof.json'
+        atomic_json(proof, {'native_binding': binding, 'identity': self.identity})
+        def ref(path):
+            return {'path': path.relative_to(trace).as_posix(), 'sha256': file_sha256(path), 'size': path.stat().st_size}
+        atomic_json(trace / 'trace-index.json', {
+            'identity': self.identity, 'session': binding['session'], 'adapter': {'id': 'agentcube-astudio-native'},
+            'completeness': {'status': 'complete'}, 'raw_trace': [ref(raw)], 'binding_evidence': [ref(proof)],
+            'transcript': ref(transcript)})
+        def seal():
+            atomic_json(root / 'resource-metrics.json', metrics)
+            entries = [{'kind': 'file', 'path': p.relative_to(root).as_posix(), 'sha256': file_sha256(p)}
+                       for p in root.rglob('*') if p.is_file() and p.name != '.execution-seal.json']
+            atomic_json(root / '.execution-seal.json', {'identity': self.identity, 'entries': entries})
+        def report():
+            resources = {key: core.metric_observation(None, key) for key, _, _ in core.RESOURCE_FIELDS}
+            project(core, root, self.identity, resources, {'status': 'complete'})
+            return resources
+        seal()
+        unchanged = {p: file_sha256(p) for p in root.rglob('*') if p.is_file()}
+        resources = report()
+        self.assertEqual(resources['total_tokens']['value'], 110)
+        self.assertEqual(resources['request_count']['value'], 1)
+        self.assertEqual(resources['request_count']['reconnect_count'], 1)
+        self.assertIsNone(resources['request_attempt_count']['value'])
+        self.assertEqual(unchanged, {p: file_sha256(p) for p in unchanged})
+        collection['known_subtotals']['input_tokens'] += 1
+        seal()
+        self.assertFalse(report()['total_tokens']['complete'])
+        raw.write_text('changed')
+        with self.assertRaisesRegex(ValueError, 'REPORT_EXECUTION_RESOURCE_DRIFT'):
+            report()

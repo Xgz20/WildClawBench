@@ -252,7 +252,7 @@ DoubaoWork General 收集拒绝 Web 等价终态标记；缺失的原生结束�
 
 任务耗时直接使用绑定 turn 的 `task_complete/turn_aborted.payload.duration_ms / 1000`，不从秒级时钟相减或用 provider 时间回填。缺失为 unavailable，负数或重复终态数值冲突拒绝。失败任务的 `task_complete` 只表示结束，不更改原执行状态。流程耗时继续采用执行器的起止时间，包含准备和观察等待。
 
-新归档的 CLI 和编程入口均默认发现并要求 rollout；新资源采集入口缺少归档 rollout 时拒绝。`--legacy-provider-only` 仅用于旧冻结证据兼容，禁止用于新评测。新补充记录固定 `profile_version: 2`，旧 profile 1 回执按原口径验证，不随解析器升级重算成不同数值。
+新归档的 CLI 和编程入口均默认发现并要求 rollout；新资源采集入口缺少归档 rollout 时拒绝。`--legacy-provider-only` 仅用于旧冻结证据兼容，禁止用于新评测。新补充记录使用 `profile_version: 3`，旧 profile 1、2 回执按原口径验证。AStudio 同轮的空用量快照只有在紧邻后续流式重连提示、之后有有效用量增长且累计值对账一致时才跳过。跳过的尝试不补零，也不计为一次模型响应。
 
 已冻结执行可用共享组件 `astronstudio-rollout.mjs create --execution-record ABS --state-file ABS --rollout-file ABS --output-dir NEW_ABS` 生成独立、可复算补充层；`verify` 重验绑定、SHA和统计。`--base-directory ABS` 可叠加既有资源补充层。补充层不改变执行、候选、评分或旧轨迹。
 

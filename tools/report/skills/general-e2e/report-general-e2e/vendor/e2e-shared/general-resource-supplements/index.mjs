@@ -218,8 +218,9 @@ export async function verifyExternalResourceSupplement({unitRoot, executionRecor
     Object.assign(base.metrics.collection.coverage,rollout.metrics.collection.coverage);
     for(const field of Object.keys(rollout.metrics.collection.coverage))delete base.metrics.collection.known_subtotals[field];
     Object.assign(base.metrics.collection.known_subtotals,rollout.metrics.collection.known_subtotals);
-    if(rollout.metrics.profile_version===2){
+    if(rollout.metrics.profile_version>=2){
       Object.assign(base.metrics.collection.metric_sources??={},rollout.metrics.collection.metric_sources);
+      if(rollout.metrics.profile_version>=3)base.metrics.collection.native_usage_reconciliation=rollout.metrics.usage_reconciliation;
       base.metrics.collection.warnings=[...new Set([...(base.metrics.collection.warnings||[]),...rollout.metrics.collection.warnings])];
     }
     return {...rollout,metrics:base.metrics};

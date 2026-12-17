@@ -89,7 +89,7 @@ class GeneralE2ESkillLayoutTests(unittest.TestCase):
                 get_skill_spec("collect-general-e2e").version,
                 get_skill_spec("collect-general-e2e").implementation_status,
             ),
-            ("0.12.50", "operational"),
+            ("0.12.51", "operational"),
         )
         self.assertEqual(
             (
@@ -103,7 +103,7 @@ class GeneralE2ESkillLayoutTests(unittest.TestCase):
                 get_skill_spec("score-general-e2e").version,
                 get_skill_spec("score-general-e2e").implementation_status,
             ),
-            ("0.29.29", "operational"),
+            ("0.29.30", "operational"),
         )
         self.assertEqual(
             (
@@ -117,7 +117,7 @@ class GeneralE2ESkillLayoutTests(unittest.TestCase):
                 get_skill_spec("report-general-e2e").version,
                 get_skill_spec("report-general-e2e").implementation_status,
             ),
-            ("0.11.4", "operational"),
+            ("0.11.5", "operational"),
         )
         self.assertTrue(
             all(

@@ -733,6 +733,7 @@ const state={{phase:'COMPLETED',prompt:{{send_status:'sent',sha256:createHash('s
   session:{{session_id:'session',turn_id:'turn',cwd:'/workspace',verified:true}}}};
 const rows=[row('session_meta',{{id:'session',cwd:'/workspace'}}),row('event_msg',{{type:'task_started',turn_id:'turn'}}),
   row('event_msg',{{type:'user_message',message:'task'}}),row('response_item',{{type:'function_call',name:'read',call_id:'c',arguments:'{{}}'}}),
+  row('event_msg',{{type:'token_count',info:null}}),row('event_msg',{{type:'stream_error',message:'Reconnecting... 1/5'}}),
   row('event_msg',{{type:'token_count',info:{{total_token_usage:usage,last_token_usage:usage}}}}),
   row('event_msg',{{type:'task_complete',turn_id:'turn',duration_ms:1234}})];
 console.log(JSON.stringify(analyzeRollout(Buffer.from(rows.map(JSON.stringify).join('\\n')),state)));
@@ -741,7 +742,8 @@ console.log(JSON.stringify(analyzeRollout(Buffer.from(rows.map(JSON.stringify).j
                                 cwd=detached, env={"PATH": ""}, text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         metrics = json.loads(result.stdout)
-        self.assertEqual(metrics["profile_version"], 2)
+        self.assertEqual(metrics["profile_version"], 3)
+        self.assertEqual(metrics["usage_reconciliation"]["empty_reconnect_lines"], [5])
         self.assertEqual(metrics["metrics"]["usage"]["total_tokens"]["value"], 120)
         self.assertEqual(metrics["metrics"]["timing"]["agent_duration_seconds"]["value"], 1.234)
         self.assertEqual(metrics["metrics"]["requests"]["request_count"]["value"], 1)

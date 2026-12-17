@@ -73,6 +73,58 @@ test('unreconciled usage does not publish a complete request total',()=>{
   assert.equal(r.collection.known_subtotals.total_tokens,24);
   assert.equal(r.metrics.timing.agent_duration_seconds.value,12.345);
 });
+const empty=()=>event('event_msg',{type:'token_count',info:null});
+const retry=()=>event('event_msg',{type:'stream_error',message:'Reconnecting... 1/5'});
+function withUsage(...rows){
+  const original=fixture();
+  return bytes([...original.slice(0,14),...rows,original.at(-1)]);
+}
+test('reconnect markers do not count as model replies or discard the subsequent usage',()=>{
+  const raw=withUsage(empty(),retry(),empty(),retry(),token(3),token(3),retry(),token(4));
+  const r=analyzeRollout(raw,state);
+  assert.equal(r.usage_reconciliation.reconciled,true);
+  assert.deepEqual(r.usage_reconciliation.empty_reconnect_lines,[15,17]);
+  assert.deepEqual(r.usage_reconciliation.reconnect_lines,[16,18,21]);
+  assert.deepEqual(r.usage_reconciliation.source_lines,[19,22]);
+  assert.equal(r.usage_reconciliation.repeated_snapshots,1);
+  assert.equal(r.metrics.requests.request_count.value,2);
+  assert.equal(r.metrics.usage.total_tokens.value,24);
+  assert.deepEqual(r.collection.coverage.total_tokens,{known:2,total:2,unit:'model-usage-advance'});
+  assert.deepEqual(r.collection.known_subtotals,{});
+  assert.deepEqual(r.collection.warnings,[]);
+  for(const profileVersion of [1,2]){
+    const old=analyzeRollout(raw,state,{profileVersion});
+    assert.equal(old.usage_reconciliation.reconciled,false);
+    assert.equal(old.usage_reconciliation.reconnect_lines,undefined);
+  }
+});
+test('a reconnect between responses preserves both advances',()=>{
+  const r=analyzeRollout(withUsage(token(3),empty(),retry(),token(4)),state);
+  assert.equal(r.metrics.usage.input_tokens.value,20);
+  assert.equal(r.metrics.usage.output_tokens.value,4);
+  assert.equal(r.metrics.usage.cache_read_input_tokens.value,8);
+  assert.equal(r.metrics.requests.request_count.value,2);
+  assert.equal(r.metrics.requests.request_attempt_count.value,null);
+});
+test('missing or inconsistent usage stays incomplete without a matching reconnect and recovery',()=>{
+  for(const rows of [
+    [empty(),token(3)],
+    [empty(),retry()],
+    [token(3),empty(),retry(),token(3)],
+    [empty(),event('event_msg',{type:'stream_error',message:'fatal'}),token(3)],
+    [empty(),event('event_msg',{type:'stream_error',message:'Reconnecting... 1/5',turn_id:'other'}),token(3)],
+    [empty(),event('response_item',{type:'message'}),retry(),token(3)],
+    [empty(),retry(),token(4)],
+    [empty(),retry(),token(3),empty()],
+    [event('event_msg',{type:'token_count',info:{last_token_usage:usage(1)}}),retry(),token(3)],
+  ]){
+    const r=analyzeRollout(withUsage(...rows),state);
+    assert.equal(r.metrics.usage.total_tokens.value,null);
+    assert.equal(r.metrics.requests.request_count.value,null);
+    assert.ok(r.collection.warnings.includes('ROLLOUT_USAGE_UNRECONCILED_OR_ABSENT'));
+  }
+  assert.throws(()=>analyzeRollout(withUsage(token(3),empty(),retry(),token(2)),state),/USAGE_RESET/);
+});
 test('failed native terminal retains tool call intents without inventing successes',()=>{
   const rows=fixture();rows[17]=event('event_msg',{type:'error',message:'native turn failed'});
   assert.equal(analyzeRollout(bytes(rows),{...state,phase:'FAILED'}).tool_counts.total,5);
@@ -108,7 +160,7 @@ test('immutable rollout supplement recomputes and rejects raw/summary tampering'
     const linked=join(root,'linked-rollout.mjs');
     await symlink(fileURLToPath(new URL('../../tools/report/e2e-shared/general-resource-supplements/astronstudio-rollout.mjs',import.meta.url)),linked);
     const cli=JSON.parse(execFileSync(process.execPath,[linked,'verify','--directory',out,'--execution-record',ep],{encoding:'utf8'}));
-    assert.equal(cli.status,'PASS');assert.equal(cli.metrics.profile_version,2);
+    assert.equal(cli.status,'PASS');assert.equal(cli.metrics.profile_version,3);
     await assert.rejects(createRolloutSupplement({executionRecord:ep,stateFile:sp,rolloutFile:rp,outputDir:out}),/EXISTS/);
     const native=join(out,'raw/astronstudio-rollout.jsonl');await writeFile(native,(await readFile(native)).toString().replace('"read"','"edit"'));
     await assert.rejects(verifyRolloutSupplement({directory:out,executionRecord:ep}),/SHA_MISMATCH/);

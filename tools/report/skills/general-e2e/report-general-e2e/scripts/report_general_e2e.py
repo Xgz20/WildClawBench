@@ -544,6 +544,8 @@ def metric_observation(metrics: Mapping[str, Any] | None, field: str) -> dict[st
     known_subtotal = value if complete else numeric(known_subtotals.get(field))
     if known_subtotal is None and status == "partial":
         known_subtotal = value
+    reconciliation = (metrics.get("collection") or {}).get("native_usage_reconciliation") or metrics.get("usage_reconciliation") or {}
+    reconnects = reconciliation.get("reconnect_lines")
     return {
         "value": value if complete else None,
         "known_subtotal": known_subtotal,
@@ -555,6 +557,7 @@ def metric_observation(metrics: Mapping[str, Any] | None, field: str) -> dict[st
             "unit": coverage.get("unit") if isinstance(coverage.get("unit"), str) else None,
         },
         "basis": metric.get("basis") if isinstance(metric.get("basis"), str) else "",
+        **({"reconnect_count": len(reconnects)} if field == "request_count" and isinstance(reconnects, list) else {}),
     }
 
 

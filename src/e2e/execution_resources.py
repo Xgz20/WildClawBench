@@ -3,7 +3,9 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from .common import file_sha256, inside, read_json
+from .common import E2EError, file_sha256, inside, read_json
+from .native_resources import replay_resources
+from .trace import ADAPTER as ASTUDIO
 
 CHILD_PROOF = 'trace/bindings/workbuddy-agentcube-child-sdk.json'
 
@@ -33,6 +35,7 @@ def execution_files(root, identity):
 
 def transcript_counts(path, identity):
     calls = {}
+    reconnects = 0
     with path.open(encoding='utf-8-sig') as stream:
         for line in stream:
             if not line.strip():
@@ -40,12 +43,59 @@ def transcript_counts(path, identity):
             event = json.loads(line)
             if event.get('identity') != identity:
                 raise ValueError('REPORT_TRANSCRIPT_IDENTITY_MISMATCH')
+            native_status = event.get('native_status')
+            if (event.get('type') == 'status' and event.get('content') == 'stream_error'
+                    and isinstance(native_status, dict) and str(native_status.get('message', '')).startswith('Reconnecting...')):
+                reconnects += 1
             if event.get('type') == 'tool_call':
                 tool = event['tool']
                 key, name = tool.get('call_id'), tool.get('name') or '未命名工具'
                 if not key or calls.setdefault(key, name) != name:
                     raise ValueError('REPORT_TOOL_CALL_ID_CONFLICT')
-    return Counter(calls.values())
+    return Counter(calls.values()), reconnects
+
+
+def _recover_reconnect_usage(core, read, index, metrics, resource):
+    """Replay pre-fix receipts without modifying the sealed execution or imputing failed requests."""
+    collection = metrics['collection']
+    prior = collection.get('native_usage_reconciliation') or {}
+    if (prior.get('reconciled') is not False or 'ROLLOUT_USAGE_UNRECONCILED_OR_ABSENT' not in collection.get('warnings', [])
+            or resource['total_tokens']['complete'] or len(index.get('raw_trace', [])) != 1):
+        return
+    proofs = [p for p in index.get('binding_evidence', []) if p.get('path') == 'bindings/execution-proof.json']
+    if len(proofs) != 1:
+        return
+    proof = read_json(read('trace/' + proofs[0]['path'], proofs[0]['sha256']))
+    binding = proof.get('native_binding') or {}
+    ref = index['raw_trace'][0]
+    if (proof.get('identity') != index['identity'] or binding.get('identity') != index['identity']
+            or binding.get('session') != index['session'] or binding.get('raw_sha256') != ref['sha256']):
+        raise ValueError('REPORT_NATIVE_RESOURCE_IDENTITY')
+    if not (binding.get('prompt_transport') or {}).get('native_message_sha256'):
+        return
+    raw = read('trace/' + ref['path'], ref['sha256'])
+    try:
+        replay = replay_resources(raw, binding)
+    except E2EError:
+        # A failed replay cannot promote a partial receipt.
+        return
+    current = replay['usage_reconciliation']
+    if not current['reconciled'] or not current.get('empty_reconnect_lines'):
+        return
+    # The only allowable difference is how an empty reconnect marker affects
+    # coverage. Require the same source lines, sums and per-field subtotals.
+    if any(current[k] != prior.get(k) for k in ('source_lines', 'advancing_updates', 'summed_usage')):
+        return
+    recovered = {}
+    for group in ('usage', 'requests'):
+        for field, item in replay['metrics'][group].items():
+            if field not in resource or item['value'] is None:
+                continue
+            value = core.metric_observation(replay, field)
+            if not value['complete'] or resource[field]['known_subtotal'] != value['value']:
+                return
+            recovered[field] = value
+    resource.update(recovered)
 
 
 def workbuddy_child(path, child):
@@ -110,11 +160,19 @@ def project(core, root: Path, identity, resource, tools, *, supplement=False):
     if index.get('identity') != identity:
         raise ValueError('REPORT_TRACE_IDENTITY_MISMATCH')
     ref = index.get('transcript')
-    if ref and tools.get('status') != 'complete':
-        counts = transcript_counts(read('trace/' + ref['path'], ref['sha256']), identity)
-        total = sum(counts.values())
-        complete = index.get('completeness', {}).get('status') == 'complete' and resource['call_count']['value'] == total
-        tools = {'status': 'complete' if complete else 'partial', 'total': total, 'by_tool': dict(counts)}
+    astudio = (index.get('adapter', {}).get('id') == ASTUDIO and metrics['collection'].get('collector') == ASTUDIO
+               and index.get('completeness', {}).get('status') == 'complete')
+    need_reconnects = astudio and 'reconnect_count' not in resource['request_count']
+    if ref and (need_reconnects or tools.get('status') != 'complete'):
+        counts, reconnects = transcript_counts(read('trace/' + ref['path'], ref['sha256']), identity)
+        if need_reconnects:
+            if reconnects:
+                _recover_reconnect_usage(core, read, index, metrics, resource)
+            resource['request_count']['reconnect_count'] = reconnects
+        if tools.get('status') != 'complete':
+            total = sum(counts.values())
+            complete = index.get('completeness', {}).get('status') == 'complete' and resource['call_count']['value'] == total
+            tools = {'status': 'complete' if complete else 'partial', 'total': total, 'by_tool': dict(counts)}
     if CHILD_PROOF not in entries:
         return tools
     proof = read_json(read(CHILD_PROOF))
