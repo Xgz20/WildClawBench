@@ -1,6 +1,17 @@
 import{test}from'node:test';import assert from'node:assert/strict';
 import{analyzeWorkBuddy,bindAgentCubeWorkBuddyChildren}from'../../tools/report/e2e-shared/general-resource-supplements/agentcube-workbuddy-binding.mjs';
 
+test('WorkBuddy explicit effort requires a matching verified readback independent of Max', () => {
+  const f = fixture();
+  f.options.requested_effort = 'adaptive-v2';
+  const workflow = f.options.product_report.workflow;
+  assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /REASONING_UNVERIFIED/);
+  Object.assign(workflow, {reasoning: 'adaptive-v2', actual_reasoning: 'adaptive-v2', reasoning_verified: true});
+  assert.equal(analyzeWorkBuddy(f.bytes(), f.options).reasoning_effort, 'adaptive-v2');
+  workflow.actual_reasoning = 'high';
+  assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /REASONING_UNVERIFIED/);
+});
+
 test('WorkBuddy team notices and wrapped background assignments use native provenance', () => {
   const f = fixture();
   const cwd = f.options.guest_cwd;

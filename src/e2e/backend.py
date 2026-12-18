@@ -28,13 +28,13 @@ from .trace import astudio_title_rollout, normalize_rollout, windows_equal
 from .prompt_transport import PromptVerificationError
 from .windows_runtime import scoring_runtime_options
 from . import acode_witness, custom_models, execution_templates, preprocessing, windows_preprocess
+from .controller_catalog import valid_effort
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
 
 WGUI = "/opt/wgui-venv/bin/python -m controller.cli.main"
 GUEST_WORKSPACE = WINDOWS_ROOT
 NATIVE_ROOT = r"C:\Users\Docker\AppData\Local\Programs\AStudio Data\acode-home-overlay\sessions"
-ASTUDIO_CATALOG_MODELS = {"spark-x2.6-preview", "glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash"}
 
 
 class SessionStateWriteError(PlatformError):
@@ -283,6 +283,7 @@ class AStudioSandboxDriver:
         self.batch = batch_root
         unit = execution_templates.effective_unit(unit, item)
         self.store, self.key, self.task, self.unit = store, item["key"], task, unit
+        self.native_builtin_model = item.get("native_builtin_model")
         self.config = replace(
             config,
             template=unit["template"],
@@ -509,8 +510,9 @@ try {
         prompt, _ = self._prompt_input(freeze=True)
         self.client.upload(sid, "/run/wgui/instruction.txt", prompt)
         ui = {"permission": "full access"}
-        if self.product == "astudio" and not self.unit.get("custom_model") and self.unit.get("reasoning_effort") is not None:
-            ui["reasoning"] = {"none": "None", "high": "High", "max": "Max"}[self.unit["reasoning_effort"].casefold()]
+        effort = None if self.unit.get("custom_model") else self.unit.get("reasoning_effort")
+        if self.product == "astudio" and effort is not None:
+            ui["reasoning"] = effort.capitalize()
         if self.product=="workbuddy":
             # The 5.12.2 template opens a regular composer without mode pills.
             regular_composer = custom_models.desktop_runtime(self.unit).get(
@@ -519,13 +521,16 @@ try {
             )
             proposed = {"mode": "日常办公" if regular_composer else "代码开发",
                         "max_mode": self.unit.get("max_mode", False), "permission": "full access"}
+            if effort not in (None, "none"):
+                if "reasoning" not in self.ui_fields:
+                    raise E2EError("WORKBUDDY_CONTROLLER_REASONING_UNSUPPORTED")
+                proposed["reasoning"] = effort
             if not regular_composer:
                 proposed.update(plan_mode=False, ask_mode=False)
             ui={key:value for key,value in proposed.items() if key in getattr(self,"ui_fields",set(proposed))}
         product_config = {"model": self.unit["model"], "ui": ui}
         if self.product in {"qwenwork", "doubaowork"}:
             product_config = {"model": self.unit["model"], "ui": {"permission": "full_access", "mode": "通用"}}
-            effort = self.unit.get("reasoning_effort")
             if effort and effort != "none":
                 product_config["ui"]["reasoning"] = effort
         if self.product == "chatgpt-desktop":
@@ -543,12 +548,6 @@ try {
         self._upload_workspace(sid, public)
         from . import windows_workspace
         windows_workspace.install(self, sid, powershell)
-        if self.product == "astudio" and not self.unit.get("custom_model") and self.unit["model"].casefold() in ASTUDIO_CATALOG_MODELS:
-            mapping = read_astudio_native_model(self.client, sid, self.unit["model"])
-            previous = self.store.get(self.key).get("native_builtin_model")
-            if previous and previous["slug"] != mapping["slug"]:
-                raise E2EError("ASTUDIO_NATIVE_MODEL_CATALOG_DRIFT")
-            self._phase("PREPARING", native_builtin_model=mapping)
 
     def _prompt_input(self, *, freeze=False):
         base = (inside(self.batch, self.task["input_root"]) / "execution/PROMPT.md").read_bytes()
@@ -668,11 +667,31 @@ try {
 
     def _native_model(self):
         model = self.unit["model"]
-        if self.product == "astudio" and not self.unit.get("custom_model") and model.casefold() in ASTUDIO_CATALOG_MODELS:
-            mapping = self.store.get(self.key).get("native_builtin_model")
-            if mapping:
-                return mapping["slug"]
+        mapping = getattr(self, "native_builtin_model", None)
+        if mapping and self.product == "astudio" and not self.unit.get("custom_model"):
+            if mapping["name"] != model:
+                raise E2EError("ASTUDIO_NATIVE_MODEL_CATALOG_DRIFT")
+            return mapping["slug"]
         return model
+
+    def _normalize_native_turn(self, sid, local, identity, prompt, report):
+        args = dict(identity=identity, prompt=prompt, guest_cwd=GUEST_WORKSPACE,
+                    requested_effort=self.unit.get("reasoning_effort"), report=report,
+                    custom_model=bool(self.unit.get("custom_model")), desktop=self.product == "chatgpt-desktop")
+        try:
+            return normalize_rollout(local, requested_model=self._native_model(), **args)
+        except E2EError as error:
+            if (str(error) != "TESTED_MODEL_MISMATCH" or self.product != "astudio" or self.uses_scoring_runtime
+                    or args["custom_model"] or self.unit["model"].casefold() == "auto"
+                    or getattr(self, "native_builtin_model", None)):
+                raise
+        # AStudio can record a provider slug instead of its menu name. Only
+        # accept a unique catalog mapping and verify the same turn again.
+        mapping = read_astudio_native_model(self.client, sid, self.unit["model"])
+        binding = normalize_rollout(local, requested_model=mapping["slug"], **args)
+        self._phase(self.store.get(self.key)["phase"], native_builtin_model=mapping)
+        self.native_builtin_model = mapping
+        return binding
 
     def _bound_native(self, sid, before, report, identity, prompt, stage):
         after = self._inventory_native(sid)
@@ -712,10 +731,7 @@ try {
             local = native_dir / name
             local.write_bytes(data)
             try:
-                binding = normalize_rollout(local, identity=identity, prompt=prompt, guest_cwd=GUEST_WORKSPACE,
-                                            requested_model=self._native_model(), requested_effort=self.unit.get("reasoning_effort"), report=report,
-                                            custom_model=bool(self.unit.get("custom_model")),
-                                            desktop=self.product == "chatgpt-desktop")
+                binding = self._normalize_native_turn(sid, local, identity, prompt, report)
                 bound.append((local, binding))
             except E2EError as error:
                 if accept_background_titles and str(error) in {
@@ -1041,14 +1057,22 @@ class WorkBuddySandboxDriver(AStudioSandboxDriver):
         script = """import ast, importlib.util, json, pathlib, typing
 from controller.contracts.models import ProductUIConfig, RunRequestV2
 
-def loads_permission(node):
+def loads_option(node, name):
     return any(
-        (isinstance(part, ast.Attribute) and part.attr in {'permission', '_permission'})
-        or (isinstance(part, ast.Constant) and part.value == 'permission')
+        (isinstance(part, ast.Attribute) and part.attr in {name, '_' + name})
+        or (isinstance(part, ast.Constant) and part.value == name)
         for part in ast.walk(node)
     )
 
-permission_forwarded = False
+def forwarded(configure, run, name):
+    return bool(configure and run and loads_option(configure, name) and any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == 'run'
+        and any(keyword.arg == name and loads_option(keyword.value, name) for keyword in node.keywords)
+        for node in ast.walk(run)
+    ))
+
+permission_forwarded = reasoning_forwarded = False
 spec = importlib.util.find_spec('guest.products.workbuddy.ui_driver')
 if spec is not None and spec.origin:
     tree = ast.parse(pathlib.Path(spec.origin).read_text(encoding='utf-8'))
@@ -1058,17 +1082,13 @@ if spec is not None and spec.origin:
         methods = {node.name: node for node in klass.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
         configure = methods.get('configure')
         run = methods.get('_do_automation')
-        if configure and run and loads_permission(configure):
-            permission_forwarded = any(
-                isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == 'run'
-                and any(keyword.arg == 'permission' and loads_permission(keyword.value) for keyword in node.keywords)
-                for node in ast.walk(run)
-            )
+        permission_forwarded = forwarded(configure, run, 'permission')
+        reasoning_forwarded = forwarded(configure, run, 'reasoning')
 print(json.dumps({
     'ui_fields': list(ProductUIConfig.model_fields),
     'products': list(typing.get_args(RunRequestV2.model_fields['product'].annotation)),
     'workbuddy_permission_forwarded': permission_forwarded,
+    'workbuddy_reasoning_forwarded': reasoning_forwarded,
 }))"""
         value=json.loads(self.client.checked(sid,"/opt/wgui-venv/bin/python -c "+shlex.quote(script),timeout=30))
         reviewed_permission_drivers = {
@@ -1097,6 +1117,9 @@ print(json.dumps({
         atomic_json(self.staging/"metadata/controller-capabilities.json",value)
         if 'workbuddy' not in value.get('products',[]):raise E2EError('DEPLOYED_CONTROLLER_WORKBUDDY_UNSUPPORTED')
         self.ui_fields=set(value.get('ui_fields',[]))
+        if (not self.unit.get("custom_model") and self.unit.get("reasoning_effort") not in (None, "none")
+                and ("reasoning" not in self.ui_fields or not value.get("workbuddy_reasoning_forwarded"))):
+            raise E2EError("WORKBUDDY_CONTROLLER_REASONING_UNSUPPORTED")
         if self.unit.get('max_mode') and 'max_mode' not in self.ui_fields:raise E2EError('DEPLOYED_CONTROLLER_MAX_MODE_UNSUPPORTED')
         if self.unit.get("workbuddy_full_access") is False:
             raise E2EError("GENERAL_E2E_FULL_ACCESS_REQUIRED: sandbox unit requests default permissions")
@@ -1128,7 +1151,10 @@ print(json.dumps({
             (child_paths if name.startswith("agent-") else primary_paths).append(local)
         for local in primary_paths:
             try:
-                binding=normalize_workbuddy(local,identity=identity,prompt=prompt,guest_cwd=GUEST_WORKSPACE,requested_model=self.unit['model'],requested_max_mode=self.unit.get('max_mode',False),report=report,product_report=product,diagnostics=diagnostics,child_paths=child_paths)
+                binding=normalize_workbuddy(local,identity=identity,prompt=prompt,guest_cwd=GUEST_WORKSPACE,
+                    requested_model=self.unit['model'],requested_max_mode=self.unit.get('max_mode',False),
+                    requested_effort=None if self.unit.get("custom_model") else self.unit.get("reasoning_effort"),
+                    report=report,product_report=product,diagnostics=diagnostics,child_paths=child_paths)
                 bound.append((local,binding))
             except E2EError as error:
                 atomic_json(self.staging/'metadata'/(stage+'-'+local.name+'.binding-error.json'),{'error':str(error)})
@@ -1160,7 +1186,8 @@ class ChatGPTDesktopSandboxDriver(AStudioSandboxDriver):
 
     def preflight(self):
         super().preflight()
-        if not re.fullmatch(r"gpt-[0-9]+(?:\.[0-9]+)?-(?:astra|sol|terra|luna)", self.unit["model"]) or self.unit["reasoning_effort"] not in {"low", "high"}:
+        if (not self.unit["model"].strip() or "/" in self.unit["model"]
+                or not valid_effort(self.unit.get("reasoning_effort"))):
             raise E2EError("CHATGPT_DESKTOP_MODEL_OR_REASONING_UNSUPPORTED")
         if self._uses_gateway():
             validate_chatgpt_gateway(self.config.chatgpt_gateway_url or "")

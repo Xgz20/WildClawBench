@@ -41,13 +41,14 @@ def envelope(kind: str, data: dict) -> dict:
 def profiles() -> list[dict]:
     """Operators may publish template/model metadata with the executor release."""
     source = os.environ.get("WCB_E2E_CAPABILITIES_FILE")
-    from .controller_catalog import default_profiles
+    from .controller_catalog import default_profiles, validate_model_options
     values = read_json(Path(source))["profiles"] if source else default_profiles()
     from .backend import DRIVERS
 
     result = []
     for value in values:
         row = dict(value)
+        validate_model_options(row)
         if not all(
             row.get(key)
             for key in (
@@ -333,24 +334,23 @@ def resolve(
 
 
 def check_unit_profiles(units, tasks):
+    from .controller_catalog import matching_profiles, model_options
     issues = []
     warnings = []
     published = profiles()
     for unit in units:
         binding = unit.get("template_binding")
-        matches = [
-            profile
-            for profile in published
-            if profile["harness"] == unit["harness"]
-            and (profile["id"] == binding["profile_id"] if binding else profile["template"] == unit["template"])
-            and profile["enabled"]
-        ]
+        matches = matching_profiles(published, unit)
         if len(matches) != 1:
             issues.append(
                 {"code": "EXECUTOR_PROFILE_UNAVAILABLE", "unit_id": unit["unit_id"]}
             )
             continue
         profile = matches[0]
+        if profile.get("template_binding") and (
+                binding != profile["template_binding"] or profile["template"] != unit["template"]):
+            issues.append({"code": "EXECUTOR_TEMPLATE_RUNTIME_BINDING_MISMATCH", "unit_id": unit["unit_id"]})
+            continue
         if binding and "desktop_runtime" in binding and (
             profile["template"] != unit["template"]
             or profile.get("template_namespace") != binding["namespace"]
@@ -374,12 +374,11 @@ def check_unit_profiles(units, tasks):
         if unit.get("custom_model"):
             allowed_efforts = custom_models.allowed_efforts(unit)
         else:
-            selected_model = next((model for model in profile["models"] if model["id"] == unit["model"]), {})
-            allowed_efforts = selected_model.get("reasoning_efforts") or profile["reasoning_efforts"]
+            allowed_efforts, _ = model_options(profile, unit["model"])
         if unit.get("max_mode") and not profile.get("max_mode_supported",False):
             issues.append({"code":"WORKBUDDY_MAX_MODE_NOT_PUBLISHED","unit_id":unit["unit_id"]})
         effort = unit.get("reasoning_effort")
-        if unit["harness"] == "qwenwork" and effort is None:
+        if not unit.get("custom_model") and effort is None:
             effort = "none"
         if effort is not None and effort not in allowed_efforts:
             issues.append(

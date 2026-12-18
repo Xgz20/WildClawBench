@@ -339,8 +339,10 @@ def normalize_plan(raw: dict) -> dict:
         raise E2EError("GENERAL_DATASET_REQUIRED")
     if not plan["units"]:
         raise E2EError("HARNESS_UNITS_REQUIRED")
+    from .controller_catalog import execution_profile_binding, matching_profiles, model_options, valid_effort
+    from .protocol import profiles
     external = os.environ.get("WCB_E2E_CAPABILITIES_FILE")
-    astudio_profiles = None
+    published = profiles()
     units = []
     for raw_unit in plan["units"]:
         if not isinstance(raw_unit, dict):
@@ -348,12 +350,9 @@ def normalize_plan(raw: dict) -> dict:
         if set(raw_unit) - {"unit_id", "harness", "backend", "model", "reasoning_effort", "template", "max_concurrency", "timeout_override", "max_mode", "workbuddy_full_access", "chatgpt_permission", "preprocessing", "prompt_directives", "template_binding", "custom_model"}:
             raise E2EError("HARNESS_UNIT_UNKNOWN_KEYS")
         default_template = default_execution_template(raw_unit.get("harness"))
-        if external and raw_unit.get("harness") == "astronstudio" and "template_binding" not in raw_unit:
-            if astudio_profiles is None:
-                from .protocol import profiles
-                astudio_profiles = [p for p in profiles() if p["harness"] == "astronstudio" and p["enabled"]]
-            if astudio_profiles:
-                default_template = astudio_profiles[0]["template"]
+        if external and "template_binding" not in raw_unit:
+            default_template = next((p["template"] for p in published
+                                     if p["harness"] == raw_unit.get("harness") and p["enabled"]), default_template)
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
                 "model": raw_unit.get("model"), "reasoning_effort": raw_unit.get("reasoning_effort"),
                 "template": raw_unit.get("template", default_template),
@@ -367,36 +366,38 @@ def normalize_plan(raw: dict) -> dict:
             raise E2EError("UNIT_CONCURRENCY_INVALID")
         if type(unit["timeout_override"]) is not int or unit["timeout_override"] < 1:
             raise E2EError("UNIT_TIMEOUT_INVALID")
+        if "template_binding" in raw_unit:
+            unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"], unit["harness"])
+        matches = matching_profiles(published, unit)
+        profile = matches[0] if len(matches) == 1 else None
+        if "custom_model" not in raw_unit:
+            effort = unit["reasoning_effort"]
+            if effort is None and profile:
+                _, effort = model_options(profile, unit["model"])
+            if isinstance(effort, str):
+                effort = effort.casefold()
+            if effort is not None and not valid_effort(effort):
+                raise E2EError("REASONING_EFFORT_INVALID")
+            # The two office clients omit the control for product default.
+            # Explicit auto is a distinct action. AStudio uses a literal None option.
+            if effort == "none" and unit["harness"] in ("qwenwork", "doubaowork"):
+                effort = None
+            unit["reasoning_effort"] = effort
         if unit["harness"] == "chatgpt-desktop":
-            if unit["reasoning_effort"] not in {None, "low", "high"}:
-                raise E2EError("CHATGPT_DESKTOP_REASONING_UNSUPPORTED")
-            unit["reasoning_effort"] = unit["reasoning_effort"] or "low"
             if "chatgpt_permission" in raw_unit:
                 permission = raw_unit["chatgpt_permission"]
                 if permission not in ("ask for approval", "full access"):
                     raise E2EError("CHATGPT_DESKTOP_PERMISSION_UNSUPPORTED")
                 unit["chatgpt_permission"] = permission
+            elif profile and profile.get("default_permission"):
+                unit["chatgpt_permission"] = profile["default_permission"]
             elif unit["template"] == DEFAULT_CHATGPT_DESKTOP_TEMPLATE:
                 unit["chatgpt_permission"] = "full access"
         elif unit["harness"] == "doubaowork":
             unit["max_concurrency"] = 1
-            if unit["reasoning_effort"] not in {None, "none", "low", "medium", "high"}:
-                raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
-            if unit["reasoning_effort"] == "none": unit["reasoning_effort"] = None
-        elif unit["harness"] == "qwenwork":
-            if unit["reasoning_effort"] not in (None, "none", "low", "auto", "high"):
-                raise E2EError("QWENWORK_REASONING_UNSUPPORTED")
-            # Omission keeps the client setting. Explicit auto selects the automatic tier.
-            if unit["reasoning_effort"] == "none":
-                unit["reasoning_effort"] = None
-        elif ("custom_model" not in raw_unit and unit["reasoning_effort"] is not None
-              and str(unit["reasoning_effort"]).casefold() not in {"none", "high", "max"}):
-            raise E2EError("ASTUDIO_REASONING_UNSUPPORTED")
         if "chatgpt_permission" in raw_unit and unit["harness"] != "chatgpt-desktop":
             raise E2EError("CHATGPT_DESKTOP_PERMISSION_REQUIRES_CHATGPT")
         if unit["harness"] == "workbuddy":
-            if "custom_model" not in raw_unit and unit["reasoning_effort"] not in {None,"none"}:
-                raise E2EError("WORKBUDDY_USES_MAX_MODE_NOT_REASONING")
             if type(raw_unit.get("max_mode",False)) is not bool: raise E2EError("WORKBUDDY_MAX_MODE_INVALID")
             unit["max_mode"] = raw_unit.get("max_mode",False)
         elif "max_mode" in raw_unit: raise E2EError("MAX_MODE_REQUIRES_WORKBUDDY")
@@ -410,25 +411,23 @@ def normalize_plan(raw: dict) -> dict:
                 DEFAULT_AGENTCUBE_TEMPLATE, LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
                 "winarena-pc-20261210-a", "winarena-pc-20261118-a"}:
             unit["workbuddy_full_access"] = True
-        if "template_binding" in raw_unit:
-            unit["template_binding"] = normalize_template_binding(raw_unit["template_binding"], unit["harness"])
-        elif (
-            unit["template"] in (DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_ASTUDIO_EXECUTION_TEMPLATE)
+        if (
+            "template_binding" not in raw_unit
+            and unit["template"] in (DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_ASTUDIO_EXECUTION_TEMPLATE)
             and unit["harness"] != "chatgpt-desktop"
             and not external
         ):
             from .controller_catalog import builtin_execution_binding
             unit["template_binding"] = builtin_execution_binding(unit["harness"], unit["template"])
-        elif astudio_profiles and unit["harness"] == "astronstudio":
+        elif external and profile and "template_binding" not in raw_unit:
             # Freeze only complete external publications. Never mix their runtime with a built-in image.
-            matches = [p for p in astudio_profiles if p["template"] == unit["template"]]
-            if len(matches) == 1 and all(matches[0].get(k) for k in (
-                    "template_namespace", "controller_revision", "image_digest")):
-                from .controller_catalog import execution_profile_binding
-                binding = execution_profile_binding(matches[0])
-                if "custom_model" in raw_unit and not custom_models.supported(matches[0]):
-                    raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
-                unit["template_binding"] = normalize_template_binding(binding, unit["harness"], managed=False)
+            if "custom_model" in raw_unit and not custom_models.supported(profile):
+                raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
+            if profile.get("template_binding"):
+                unit["template_binding"] = normalize_template_binding(profile["template_binding"], unit["harness"])
+            elif all(profile.get(k) for k in ("template_namespace", "controller_revision", "image_digest")):
+                unit["template_binding"] = normalize_template_binding(
+                    execution_profile_binding(profile), unit["harness"], managed=False)
         if "custom_model" in raw_unit:
             unit["custom_model"] = custom_models.normalize(raw_unit["custom_model"], unit)
             unit["reasoning_effort"] = custom_models.reasoning_effort(unit)
@@ -459,13 +458,11 @@ def prepare_batch(repo: Path, workspace: Path, raw_plan: dict, *, expected_selec
     from .protocol import check_unit_profiles, resolve
     repo, workspace = repo.resolve(strict=True), workspace.expanduser().resolve()
     plan, selected, members, general_manifest, web = resolve(repo, raw_plan)
-    # Direct CLI runs can skip the platform preflight. Older QwenWork templates
-    # only select a model and must not silently accept an explicit effort.
-    explicit = [u for u in plan["units"] if u["harness"] == "qwenwork" and u.get("reasoning_effort")]
-    if explicit:
-        issues, _ = check_unit_profiles(explicit, selected)
-        if issues:
-            raise E2EError(issues[0]["code"])
+    # Direct runs can skip the platform preflight. Apply the same admission
+    # rules before creating a workspace, including the model-specific tier.
+    issues, _ = check_unit_profiles(plan["units"], selected)
+    if issues:
+        raise E2EError(issues[0]["code"])
     for task in selected:
         if task['scene'] == 'general':
             general_workspace_links(task, members)

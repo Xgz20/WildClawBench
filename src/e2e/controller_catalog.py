@@ -3,6 +3,7 @@
 from __future__ import annotations
 import ast
 import json
+import re
 from pathlib import Path
 import hashlib
 import subprocess
@@ -20,6 +21,46 @@ CATALOG = Path(__file__).with_name("builtin_models.json")
 CHATGPT_PROFILE = Path(__file__).with_name("builtin_chatgpt_desktop.json")
 OFFICE_PROFILES = Path(__file__).with_name("builtin_windows_office.json")
 DEFAULT_EXECUTION_PROFILES = Path(__file__).with_name("builtin_execution_default.json")
+
+
+def valid_effort(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", value) is not None
+
+
+def validate_model_options(profile):
+    def valid_list(values):
+        return isinstance(values, list) and values and all(map(valid_effort, values)) and len(set(values)) == len(values)
+
+    models = profile.get("models")
+    if not isinstance(models, list) or not models:
+        raise E2EError("EXECUTOR_PROFILE_INVALID")
+    declared = profile.get("reasoning_efforts")
+    if "reasoning_efforts" in profile and not valid_list(declared):
+        raise E2EError("EXECUTOR_PROFILE_REASONING_INVALID")
+    seen = set()
+    for model in models:
+        if (not isinstance(model, dict) or not isinstance(model.get("id"), str)
+                or not model["id"].strip() or model["id"] in seen):
+            raise E2EError("EXECUTOR_PROFILE_MODEL_INVALID")
+        seen.add(model["id"])
+        efforts = model.get("reasoning_efforts", declared)
+        if (not valid_list(efforts) or (declared and not set(efforts).issubset(declared))
+                or model.get("default_effort", efforts[0]) not in efforts):
+            raise E2EError("EXECUTOR_PROFILE_REASONING_INVALID")
+    if declared is None:
+        profile["reasoning_efforts"] = list(dict.fromkeys(e for m in models for e in m["reasoning_efforts"]))
+
+
+def matching_profiles(published, unit):
+    binding = unit.get("template_binding")
+    return [profile for profile in published if profile["enabled"] and profile["harness"] == unit["harness"]
+            and (profile["id"] == binding["profile_id"] if binding else profile["template"] == unit["template"])]
+
+
+def model_options(profile, model_id):
+    model = next((m for m in profile["models"] if m["id"] == model_id), {})
+    efforts = model.get("reasoning_efforts", profile["reasoning_efforts"])
+    return efforts, model.get("default_effort", efforts[0])
 
 
 def builtin_catalog():
@@ -115,7 +156,7 @@ def controller_catalog(source: Path):
                 "product": "astudio",
                 "display_name": "AStudio",
                 "models": models,
-                "reasoning_efforts": ["none", "high", "max"],
+                "reasoning_efforts": list(dict.fromkeys(e for m in models for e in m["reasoning_efforts"])),
             },
             "workbuddy": {
                 "product": "workbuddy",
@@ -155,11 +196,7 @@ def profiles_from_catalog(catalog, template=None):
             "model_catalog_source": "windows-agent-arena-builtin",
             "custom_models_supported": False,
             "allow_unlisted_builtin_models": True,
-            "default_model": (
-                "GLM-5.3"
-                if name == "workbuddy"
-                else catalog["products"][name]["models"][0]["id"]
-            ),
+            "default_model": product.get("default_model") or product["models"][0]["id"],
         }
         for name, product in catalog["products"].items()
     ]
@@ -184,14 +221,14 @@ def chatgpt_desktop_profile(controller_root: Path, template: str, revision: str)
     scenarios = values.get("PILOT_SCENARIOS", ("general",))
     permission = values.get("PILOT_PERMISSION", "ask for approval")
     if (not isinstance(efforts, (tuple, list)) or effort not in efforts
-            or not all(value in ("low", "high") for value in efforts)
+            or not all(map(valid_effort, efforts)) or len(set(efforts)) != len(efforts)
             or not isinstance(scenarios, (tuple, list)) or not scenarios
             or not all(value in ("general", "web") for value in scenarios)
             or permission not in ("ask for approval", "full access")):
         raise E2EError("CHATGPT_DESKTOP_CONTROLLER_PROFILE_INVALID")
     models = values.get("MODEL_NAMES", {model: model})
     if (not isinstance(models, dict) or model not in models
-            or not all(isinstance(key, str) and key.startswith("gpt-")
+            or not all(isinstance(key, str) and key.strip() and "/" not in key
                        and isinstance(label, str) and label for key, label in models.items())):
         raise E2EError("CHATGPT_DESKTOP_CONTROLLER_MODEL_CATALOG_INVALID")
     return {
@@ -202,7 +239,8 @@ def chatgpt_desktop_profile(controller_root: Path, template: str, revision: str)
         "template": template,
         "scenarios": list(scenarios),
         "enabled": True,
-        "models": [{"id": key, "display_name": label, "reasoning_efforts": list(efforts), "kind": "builtin"}
+        "models": [{"id": key, "display_name": label, "reasoning_efforts": list(efforts),
+                    "default_effort": effort, "kind": "builtin"}
                    for key, label in models.items()],
         "reasoning_efforts": list(efforts),
         "default_model": model,

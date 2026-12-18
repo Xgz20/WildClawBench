@@ -115,7 +115,10 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
              "native_binding": {key: value for key, value in binding.items() if key != "events"},
              "report": outcome["report"], "process_cleanup": outcome["cleanup"],
              "public_input_sha256": digest(task["public_inventory"]), "prompt_sha256": task["prompt_sha256"]}
-    prompt_metadata = store.get(item["key"]).get("prompt")
+    state = store.get(item["key"])
+    if state.get("native_builtin_model") and unit["harness"] == "astronstudio" and not unit.get("custom_model"):
+        proof["native_builtin_model"] = state["native_builtin_model"]
+    prompt_metadata = state.get("prompt")
     if prompt_metadata:
         if (prompt_metadata.get("base_prompt_sha256") != task["prompt_sha256"]
                 or prompt_metadata.get("effective_prompt_sha256") != binding["prompt_sha256"]):
@@ -210,6 +213,7 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
         children = [inside(original / "trace", child["path"]) for child in archived.get("linked_children", ())]
         binding=normalize_workbuddy(primary,identity=outcome["identity"],prompt=prompt,guest_cwd=archived["session"]["cwd"],
             requested_model=unit["model"],requested_max_mode=unit.get("max_mode",False),report=outcome["report"],
+            requested_effort=None if unit.get("custom_model") else unit.get("reasoning_effort"),
             child_paths=children,**{k:archived["controller_binding"][k] for k in ["product_report","diagnostics"]})
         if binding.get("linked_children") != archived.get("linked_children"):
             raise E2EError("WORKBUDDY_CHILD_ARCHIVE_BINDING_DRIFT")
@@ -223,7 +227,8 @@ def _reconcile_sealed(root, store, item, manifest, unit, task):
         binding = normalize_rollout(inside(original, outcome["native_path"]), identity=outcome["identity"], prompt=prompt,
                                     guest_cwd=outcome["binding_cwd"] if "binding_cwd" in outcome else
                                     read_json(original / "metadata/native-binding.json")["session"]["cwd"],
-                                    requested_model=unit["model"], requested_effort=unit.get("reasoning_effort"), report=outcome["report"],
+                                    requested_model=(item.get("native_builtin_model") or {}).get("slug", unit["model"]),
+                                    requested_effort=unit.get("reasoning_effort"), report=outcome["report"],
                                     desktop=unit["harness"] == "chatgpt-desktop", custom_model=bool(unit.get("custom_model")))
     if binding["missing"] or outcome["identity"] != receipt["identity"]:
         raise E2EError("SEALED_RESULT_BINDING_INVALID")

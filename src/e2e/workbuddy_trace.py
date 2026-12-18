@@ -28,6 +28,7 @@ def normalize_workbuddy(
         "prompt": prompt,
         "guest_cwd": guest_cwd,
         "requested_model": requested_model,
+        "requested_effort": requested_effort,
         "requested_max_mode": requested_max_mode,
         "report": report,
         "product_report": product_report,

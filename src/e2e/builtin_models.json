@@ -130,6 +130,7 @@
     "workbuddy": {
       "product": "workbuddy",
       "display_name": "WorkBuddy",
+      "default_model": "GLM-5.3",
       "models": [
         {
           "id": "Auto",

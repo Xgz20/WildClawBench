@@ -47,8 +47,8 @@ def validate_desktop_runtime(value, harness):
         raise E2EError("DESKTOP_TEMPLATE_RUNTIME_INVALID")
     if "custom_model_reasoning_efforts" in value:
         efforts = value["custom_model_reasoning_efforts"]
-        if (not isinstance(efforts, list) or not efforts or any(
-            not isinstance(effort, str) or effort not in REASONING_EFFORTS.get(harness, ())
+        if (harness not in FORMATS or not isinstance(efforts, list) or not efforts or any(
+            not isinstance(effort, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", effort)
             for effort in efforts
         ) or len(set(efforts)) != len(efforts)):
             raise E2EError("DESKTOP_TEMPLATE_REASONING_INVALID")

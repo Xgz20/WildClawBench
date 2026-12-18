@@ -278,7 +278,10 @@ export async function verifyAgentCubeNative({ unitRoot, traceRoot, index, stateB
       && model.equals(Buffer.from(state.unit.model, 'utf8'))
       && record.model.actual_id === state.unit.model;
   } else {
-    const expected = state.unit.model.toLowerCase() === 'auto' ? 'astronclaw-auto' : state.unit.model;
+    const mapping = state.native_builtin_model;
+    if (mapping) requireValue(state.unit.harness === 'astronstudio' && mapping.name === state.unit.model
+      && typeof mapping.slug === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(mapping.slug), 'AGENTCUBE_MODEL_BINDING_MISMATCH');
+    const expected = state.unit.model.toLowerCase() === 'auto' ? 'astronclaw-auto' : mapping?.slug ?? state.unit.model;
     const actual = [...new Set(contexts.map(item => decodeModel(String(item.model || ''))))];
     const recorded = record.model.actual_id?.toLowerCase() === 'auto' ? 'astronclaw-auto' : record.model.actual_id;
     modelMatches = actual.length === 1 && actual[0].toLowerCase() === expected.toLowerCase()

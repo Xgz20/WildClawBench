@@ -89,7 +89,12 @@ export function analyzeWorkBuddy(bytes, input) {
   const modelNames=new Set(scoped.map(x=>x.value.providerData?.requestModelName||x.value.providerData?.model).filter(Boolean));
   ensure(modelNames.size===1,'WORKBUDDY_NATIVE_MODEL_AMBIGUOUS');const actualModel=[...modelNames][0];
   if(!['auto','极致'].includes(modelKey(model)))ensure(modelKey(actualModel)===modelKey(model),'WORKBUDDY_TESTED_MODEL_MISMATCH');
-  // Max is a product switch, not AStudio reasoning. The controller must retain its readback.
+  const effort = input.requested_effort === 'none' ? null : input.requested_effort ?? null;
+  if (effort !== null) {
+    ensure(product.workflow.reasoning === effort && product.workflow.actual_reasoning === effort
+      && product.workflow.reasoning_verified === true, 'WORKBUDDY_REASONING_UNVERIFIED');
+  }
+  // Max is an independent product switch.
   const diagnostics=input.diagnostics;
   ensure(diagnostics?.max_mode===maxMode&&diagnostics.model===model&&pathEqual(diagnostics.workspace,cwd),'WORKBUDDY_MAX_MODE_UNVERIFIED');
   let terminal=null;
@@ -160,7 +165,7 @@ export function analyzeWorkBuddy(bytes, input) {
   const started=time(user.timestamp),ended=time(terminal.value.timestamp);const duration=started&&ended?Date.parse(ended)-Date.parse(started):null;
   ensure(duration===null||duration>=0,'WORKBUDDY_NATIVE_CLOCK_INVALID');
   fields.timing={duration_seconds:{value:duration===null?null:duration/1000,status:duration===null?'unavailable':'observed',basis:'native bound user record to native terminal; excludes scoring'},agent_duration_seconds:{value:null,status:'unavailable',basis:'native request start clock is not supplied by JSONL'}};
-  return {schema:'wildclawbench.agentcube-workbuddy-native-binding/v1',adapter:ADAPTER,identity,session,actual_model:actualModel,native_model:actualModel,reasoning_effort:null,max_mode:maxMode,
+  return {schema:'wildclawbench.agentcube-workbuddy-native-binding/v1',adapter:ADAPTER,identity,session,actual_model:actualModel,native_model:actualModel,reasoning_effort:effort,max_mode:maxMode,
     prompt_sha256:sha(Buffer.from(prompt)),prompt_transport:promptTransport,
     raw_sha256:sha(bytes),user_line:users[0].line,terminal_line:terminal.line,native_event_count:rows.length,filtered_native_event_count:filtered,events,calls:[...calls.values()].map(call=>({...call,result_sequence:results.get(call.call_id)??null})),missing,
     final_response:textOf(final.value.content),native_duration_ms:null,native_started_at:started,native_finished_at:ended,
@@ -258,8 +263,10 @@ export async function verifyAgentCubeWorkBuddy({unitRoot,traceRoot,index,stateBy
  ensure(index.raw_trace?.length===1,'WORKBUDDY_ARCHIVE_PRIMARY_TRACE');const ref=index.raw_trace[0],raw=await readInside(traceRoot,ref.path);
  ensure(sha(raw)===ref.sha256&&raw.length===ref.size,'WORKBUDDY_ARCHIVE_RAW_DRIFT');
  const prompt=(await readInside(unitRoot,`execution/tasks/${record.identity.task_id}/PROMPT.md`)).toString('utf8');
- const replay=analyzeWorkBuddy(raw,{identity:state.identity,prompt,guest_cwd:bound.session.cwd,requested_model:state.unit.model,requested_max_mode:state.unit.max_mode||false,report:state.report,...bound.controller_binding,raw_name:ref.path.split('/').at(-1)});
+ const replay=analyzeWorkBuddy(raw,{identity:state.identity,prompt,guest_cwd:bound.session.cwd,requested_model:state.unit.model,requested_max_mode:state.unit.max_mode||false,
+   requested_effort:state.unit.custom_model ? null : state.unit.reasoning_effort,report:state.report,...bound.controller_binding,raw_name:ref.path.split('/').at(-1)});
  ensure(!replay.missing.length&&same(replay.session,bound.session)&&replay.actual_model===bound.actual_model&&replay.max_mode===bound.max_mode&&replay.raw_sha256===bound.raw_sha256&&replay.prompt_sha256===state.prompt_sha256,'WORKBUDDY_ARCHIVE_BINDING');
+ ensure(replay.reasoning_effort === (bound.reasoning_effort ?? null), 'WORKBUDDY_ARCHIVE_REASONING_DRIFT');
  ensure(same(replay.prompt_transport,bound.prompt_transport),'WORKBUDDY_ARCHIVE_PROMPT_TRANSPORT');
  const childProofs=(index.binding_evidence || []).filter(entry=>entry.path===CHILD_PROOF);
  const children=bound.linked_children || [];

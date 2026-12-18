@@ -174,6 +174,18 @@ class BackendTests(unittest.TestCase):
                 driver._prepare_runtime("sid")
 
             capabilities["workbuddy_permission_forwarded"] = True
+            driver.unit["reasoning_effort"] = "adaptive-v2"
+            capabilities["ui_fields"].append("reasoning")
+            driver.client.checked.return_value = json.dumps(capabilities)
+            with self.assertRaisesRegex(E2EError, "WORKBUDDY_CONTROLLER_REASONING_UNSUPPORTED"):
+                driver._prepare_runtime("sid")
+            capabilities["workbuddy_reasoning_forwarded"] = True
+            driver.client.checked.return_value = json.dumps(capabilities)
+            driver._prepare_runtime("sid")
+            driver._upload("sid")
+            request = json.loads((driver.staging / "metadata/run-request.json").read_text())
+            self.assertEqual(request["product_config"]["ui"]["reasoning"], "adaptive-v2")
+            del driver.unit["reasoning_effort"]
             driver.client.checked.return_value = json.dumps(capabilities)
             driver._prepare_runtime("sid")
             driver._upload("sid")

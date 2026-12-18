@@ -31,6 +31,7 @@ def _replay(source, item, unit, report, identity, prompt):
     primary, children = _native_paths(source, item)
     binding = normalize_workbuddy(primary, identity=identity, prompt=prompt,
         guest_cwd=GUEST_WORKSPACE, requested_model=unit["model"], requested_max_mode=unit.get("max_mode", False),
+        requested_effort=None if unit.get("custom_model") else unit.get("reasoning_effort"),
         report=report, product_report=read_json(source / "metadata/workbuddy-product-report.json"),
         diagnostics=read_json(source / "metadata/workbuddy-diagnostics.json"), child_paths=children)
     return primary, children, binding

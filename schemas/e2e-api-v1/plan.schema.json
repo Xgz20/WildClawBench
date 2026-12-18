@@ -96,7 +96,7 @@
                     "type": "array",
                     "minItems": 1,
                     "uniqueItems": true,
-                    "items": {"enum": ["low", "medium", "high", "xhigh", "max"]}
+                    "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$"}
                   },
                   "workbuddy_regular_composer": {"type": "boolean"},
                   "workbuddy_permission_sha256": {

@@ -129,7 +129,7 @@ def test_qwen_usage_requires_complete_bound_reconciliation(tmp_path):
     assert normalize_product(path, **context)["usage"] is None
 
 
-@pytest.mark.parametrize("effort,label", [("low", "低"), ("auto", "自动"), ("high", "高")])
+@pytest.mark.parametrize("effort,label", [("low", "低"), ("auto", "自动"), ("high", "高"), ("adaptive-v2", "adaptive-v2")])
 def test_qwen_reasoning_requires_matching_verified_menu(tmp_path, effort, label):
     path = tmp_path / "session.jsonl"
     context = fixture(path, "qwenwork", "prompt", {})
@@ -146,7 +146,7 @@ def test_qwen_reasoning_requires_matching_verified_menu(tmp_path, effort, label)
             normalize_product(path, **changed)
 
 
-@pytest.mark.parametrize("effort", [None, "none", "low", "auto", "high"])
+@pytest.mark.parametrize("effort", [None, "none", "low", "auto", "high", "adaptive-v2"])
 def test_qwen_request_preserves_explicit_auto_and_omits_product_default(tmp_path, monkeypatch, effort):
     from src.e2e.backend import QwenWorkSandboxDriver
     from src.e2e import windows_workspace
@@ -168,6 +168,46 @@ def test_qwen_request_preserves_explicit_auto_and_omits_product_default(tmp_path
         expected["reasoning"] = effort
     assert config == {"model": "Qwen4-Max", "ui": expected}
     assert driver.unit["reasoning_effort"] == expected.get("reasoning")
+
+
+@pytest.mark.parametrize("harness,wire", [
+    ("astronstudio", "Adaptive-v2"), ("chatgpt-desktop", "adaptive-v2"), ("doubaowork", "adaptive-v2"),
+])
+def test_client_requests_keep_new_model_and_tier(tmp_path, monkeypatch, harness, wire):
+    from src.e2e import backend, windows_workspace
+
+    driver = object.__new__(DRIVERS[("agentcube", harness)])
+    driver.batch, driver.staging = tmp_path, tmp_path / "out"
+    driver.client = Mock()
+    driver.task = {"input_root": "case"}
+    driver._prompt_input = Mock(return_value=(b"prompt", {}))
+    driver._upload_workspace = Mock()
+    driver._uses_gateway = Mock(return_value=False)
+    driver._phase = Mock()
+    driver.native_builtin_model = None
+    monkeypatch.setattr(windows_workspace, "install", Mock())
+    monkeypatch.setattr(backend, "read_astudio_native_model", Mock(return_value={
+        "name": "new-model", "slug": "native-new-model"}))
+    driver.unit = {"model": "new-model", "reasoning_effort": "adaptive-v2", "timeout_override": 300}
+    if harness == "chatgpt-desktop":
+        monkeypatch.setattr(backend.AStudioSandboxDriver, "preflight", Mock())
+        driver.preflight()
+    driver._upload("sandbox")
+    config = read_json(driver.staging / "metadata/run-request.json")["product_config"]
+    assert config["model"] == "new-model" and config["ui"]["reasoning"] == wire
+    if harness == "astronstudio":
+        backend.read_astudio_native_model.assert_not_called()
+        driver.key, driver.store = "unit", Mock()
+        driver.store.get.return_value = {"phase": "COLLECTING"}
+        normalize = Mock(side_effect=[E2EError("TESTED_MODEL_MISMATCH"), {"verified": True}])
+        monkeypatch.setattr(backend, "normalize_rollout", normalize)
+        assert driver._normalize_native_turn("sandbox", tmp_path / "trace", {}, "test", {})["verified"]
+        assert [call.kwargs["requested_model"] for call in normalize.call_args_list] == ["new-model", "native-new-model"]
+        assert driver._native_model() == "native-new-model"
+        normalize.side_effect = E2EError("TESTED_MODEL_MISMATCH")
+        with pytest.raises(E2EError, match="TESTED_MODEL_MISMATCH"):
+            driver._normalize_native_turn("sandbox", tmp_path / "trace", {}, "test", {})
+        backend.read_astudio_native_model.assert_called_once()
 
 
 def test_qwen_explicit_effort_requires_published_model_and_controller(tmp_path, monkeypatch):
@@ -194,8 +234,12 @@ def test_qwen_explicit_effort_requires_published_model_and_controller(tmp_path, 
     profile["models"][0]["reasoning_efforts"].append("auto")
     assert not protocol.preflight(tmp_path, raw)["issues"]
     raw["units"][0]["reasoning_effort"] = "medium"
-    with pytest.raises(E2EError, match="QWENWORK_REASONING_UNSUPPORTED"):
-        normalize_plan(raw)
+    unpublished = normalize_plan(raw)
+    issues, _ = protocol.check_unit_profiles(unpublished["units"], [])
+    assert [issue["code"] for issue in issues] == ["REASONING_NOT_PUBLISHED"]
+    profile["reasoning_efforts"].append("medium")
+    profile["models"][0]["reasoning_efforts"].append("medium")
+    assert protocol.check_unit_profiles(unpublished["units"], []) == ([], [])
     driver = object.__new__(QwenWorkSandboxDriver)
     driver.staging, driver.unit, driver.client = tmp_path, unit, Mock()
     driver.client.checked.return_value = json.dumps({"products": ["qwenwork"], "ui_fields": ["permission", "mode"]})

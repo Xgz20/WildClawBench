@@ -236,9 +236,10 @@ export function analyzeProduct(bytes, input) {
     && same(diagnostics.workflow, productReport.workflow), 'DISPATCH_UNVERIFIED');
   const effort = input.requested_effort === 'none' ? null : input.requested_effort ?? null;
   if (product === 'qwenwork' && effort != null) {
-    const expected = {low: '低', auto: '自动', high: '高'}[effort];
+    // Known controllers use localized wire labels. A new ID may also
+    // round-trip literally, but it still needs an independent verified readback.
+    const expected = new Map([['low', '低'], ['auto', '自动'], ['high', '高']]).get(effort) ?? effort;
     const workflow = productReport.workflow;
-    // wgui serializes the requested enum and the observed menu label in Chinese.
     ensure(typeof expected === 'string' && workflow.actual_model === model
       && workflow.reasoning === expected && workflow.actual_reasoning === expected
       && workflow.reasoning_verified === true, 'REASONING_UNVERIFIED');
@@ -250,8 +251,9 @@ export function analyzeProduct(bytes, input) {
   if (product === 'doubaowork' && 'prompt_verified_sha256' in productReport.workflow)
     ensure(productReport.workflow.prompt_verified_sha256 === sha(Buffer.from(prompt)), 'PROMPT_READBACK_UNVERIFIED');
   if (product === 'doubaowork' && effort) {
-    ensure(productReport.workflow.reasoning === effort && productReport.workflow.reasoning_verified === true
-      && productReport.workflow.actual_reasoning === {low: '低', medium: '中', high: '高'}[effort]
+    const expected = new Map([['low', '低'], ['medium', '中'], ['high', '高']]).get(effort) ?? effort;
+    ensure(typeof expected === 'string' && productReport.workflow.reasoning === effort && productReport.workflow.reasoning_verified === true
+      && productReport.workflow.actual_reasoning === expected
       && productReport.workflow.actual_model.split(/\s+/).at(-1) === productReport.workflow.actual_reasoning, 'REASONING_UNVERIFIED');
   }
   const sid = productReport.session_id;

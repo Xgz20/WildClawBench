@@ -94,9 +94,9 @@ print(json.dumps({'products': list(typing.get_args(RunRequestV2.model_fields['pr
         atomic_json(self.staging / "metadata/controller-capabilities.json", value)
         if self.product not in value.get("products", []) or not {"model", "permission", "mode"} <= {"model", *value.get("ui_fields", [])}:
             raise E2EError("DEPLOYED_CONTROLLER_PRODUCT_UNSUPPORTED: " + self.product)
-        if (self.product == "qwenwork" and self.unit.get("reasoning_effort") not in (None, "none")
+        if (self.unit.get("reasoning_effort") not in (None, "none")
                 and "reasoning" not in value.get("ui_fields", [])):
-            raise E2EError("QWENWORK_CONTROLLER_REASONING_UNSUPPORTED")
+            raise E2EError(self.product.upper() + "_CONTROLLER_REASONING_UNSUPPORTED")
         display_name = "千问办公" if self.product == "qwenwork" else "豆包工作"
         script = r"""$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';
 $rows=@(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue|Where-Object {$_.DisplayName -eq '__NAME__'}|Select-Object DisplayName,DisplayVersion);

@@ -8,6 +8,7 @@ import time
 
 from .backend import powershell
 from .common import E2EError, atomic_json
+from .controller_catalog import valid_effort
 
 PROFILE = "wildclawbench.doubaowork-runtime/v1"
 DRIVER_SHA = "b51d7a360b9bcd0b5e71f18a06e4b76ec61d3de6e228336be67ba19517987a30"
@@ -197,7 +198,7 @@ DoubaoWorkUiAutomation.wait_for_answer_stable = _wcb_wait
 
 
 def adapt_sources(driver: bytes, ui: bytes, effort: str | None):
-    if effort not in {None, "none", "low", "medium", "high"}:
+    if effort is not None and not valid_effort(effort):
         raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
     fingerprints = hashlib.sha256(driver).hexdigest(), hashlib.sha256(ui).hexdigest()
     if fingerprints not in {(DRIVER_SHA, UI_SHA), (DRIVER_20261203_SHA, UI_20261203_SHA),
