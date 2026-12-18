@@ -2,6 +2,8 @@
 
 平台、Python 脚本与执行 Skill 共用 eval/run_e2e.py。平台在子命令前传入 --api-version 1。响应包含 schema、api_version、type 和 data，type 为 result、event 或 error。
 
+执行器与平台的同机磁盘并发控制采用[共享文件锁](shared-io.md)。限流及统计均由部署环境配置，保持 v1 消息、批次清单和评分契约不变。
+
 支持 `runtime-preflight` 能力的发行可使用 `preflight --plan PLAN --check-runtime`，额外验证执行进程的 AgentCube Token、User-ID、TTL 和端点域名解析。失败返回 `valid=false` 及具体 issues，不创建沙箱。默认 preflight 仍可离线检查选题和参数；带 `--agentcube-config` 的原调用规则保持兼容。该检查不验证远端账号权限或 VM 可用性，实际执行仍需可访问的公司网络。
 
 `--agentcube-config` 指向非密钥 JSON 配置；平台通过 `WCB_E2E_AGENTCUBE_CONFIG` 引用同一文件。`namespace` 未填写时为 `agentcube-windows`，同时用于会话创建请求和 PicoD/Windows 路由。以下为相关字段示例，其余身份、地址和运行时字段按部署配置保留：

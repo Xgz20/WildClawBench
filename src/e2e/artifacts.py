@@ -15,6 +15,7 @@ import time
 import uuid
 import zipfile
 
+from .io_limits import io_task, scheduler
 from .common import E2EError, atomic_json, file_sha256, inside, read_json, relative_path, utc_now
 
 
@@ -52,6 +53,7 @@ def copy_stream_readonly(source, destination: Path, mode=0o444):
         _protect_office_inode(destination, output.fileno())
 
 
+@io_task("inventory")
 def inventory(root: Path, *, allow_symlinks=False, on_entry=None) -> list[dict]:
     if root.is_symlink() or not root.is_dir():
         raise E2EError("ARTIFACT_ROOT_INVALID")
@@ -281,6 +283,7 @@ def _verify_archive(path: Path, expected_seal_sha: str | None = None) -> dict:
         return manifest
 
 
+@io_task("extract")
 def extract_zip(archive_path: Path, destination: Path, *, strip_root: bool = False, readonly_data: bool = False,
                 allow_symlinks=False, max_members=100_000, max_bytes=MAX_ARCHIVE_BYTES):
     if destination.exists():
@@ -319,6 +322,7 @@ def extract_zip(archive_path: Path, destination: Path, *, strip_root: bool = Fal
         raise
 
 
+@io_task("seal-execution", group="seal")
 def seal_execution(execution_root: Path, identity: dict) -> dict:
     staging = execution_root / "staging"
     original = execution_root / "original"
@@ -360,6 +364,7 @@ def seal_execution(execution_root: Path, identity: dict) -> dict:
             temporary.unlink()
         else:
             temporary.rename(final)
+            scheduler().record_size("backup_bytes", final)
         receipt = {"schema": BACKUP_SCHEMA, "identity": identity, "created_at": utc_now(),
                    "archive": "backups/execution-original.zip", "archive_sha256": file_sha256(final),
                    "seal_sha256": seal_sha, "entry_count": len(manifest["entries"])}
@@ -369,6 +374,7 @@ def seal_execution(execution_root: Path, identity: dict) -> dict:
         temporary.unlink(missing_ok=True)
 
 
+@io_task("verify-backup", group="seal")
 def verify_backup(execution_root: Path) -> tuple[dict, dict]:
     receipt = read_json(execution_root / "backups/backup-receipt.json")
     if receipt.get("schema") != BACKUP_SCHEMA:
@@ -382,6 +388,7 @@ def verify_backup(execution_root: Path) -> tuple[dict, dict]:
     return receipt, manifest
 
 
+@io_task("verify-execution", group="seal")
 def verify_execution(execution_root: Path) -> dict:
     receipt, manifest = verify_backup(execution_root)
     if file_sha256(execution_root / "original" / SEAL) != receipt["seal_sha256"]:
@@ -390,6 +397,7 @@ def verify_execution(execution_root: Path) -> dict:
     return receipt
 
 
+@io_task("execution-source", group="seal")
 def execution_source(execution_root: Path) -> tuple[Path, dict]:
     receipt, manifest = verify_backup(execution_root)
     task_root = execution_root.parent.parent
@@ -409,6 +417,7 @@ def execution_source(execution_root: Path) -> tuple[Path, dict]:
     return source, receipt
 
 
+@io_task("restore-execution", group="seal")
 def restore_execution(execution_root: Path, destination: Path) -> dict:
     receipt, manifest = verify_backup(execution_root)
     if destination.exists() or destination.is_symlink():

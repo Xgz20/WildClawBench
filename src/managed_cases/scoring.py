@@ -18,6 +18,7 @@ import uuid
 from .contracts import CONTEXT_SCHEMA, canonical, sha, render_template, effective_scoring
 from src.e2e.artifacts import inventory
 from src.cli_scoring import input_inventory, workspace_inventory, copy_workspace
+from src.e2e.io_limits import bulk_io
 from src.e2e.common import atomic_json,digest,file_sha256
 from src.e2e.scoring_limits import SCORING_CONCURRENCY_LIMITS
 from src.utils.judge_shim import parse_json_candidate
@@ -189,7 +190,9 @@ def score(source,output,config,agentcube_config=None):
     if manifest.get('execution_outcome',{}).get('scoring_allowed') is False:raise ValueError('MANAGED_EXECUTION_NOT_READY_FOR_SCORING')
     observed=[r for r in input_inventory(source) if r['path']!='manifest.json']
     if observed!=manifest['files']:raise ValueError('CLI_SCORING_INPUT_DRIFT')
-    work=output/'judge';work.mkdir();copy_workspace(source/'workspace',work/'candidate')
+    work=output/'judge';work.mkdir()
+    with bulk_io("managed-workspace", group="prepare"):
+        copy_workspace(source/'workspace',work/'candidate')
     original=digest(workspace_inventory(work/'candidate'))
     rules={};grading=task['grading_type']
     mark_scoring_stage('rule_grading')
@@ -268,26 +271,27 @@ def score_batch(batch,output,config,agentcube_config=None,keys=None):
             'execution_attempt_id':row['attempt_id'],'scoring_attempt_id':identifier,'scene':'general',
             'work_root':str(work.resolve()),'container_released':True,'artifacts':{}}
         try:
-            ready=verify_ready(batch,{'key':row['key'],**row},manifest)
-            source=work/'input';source.mkdir(exist_ok=True)
-            restored=work/'execution-source'
-            if not restored.exists():restore_execution(batch/row['execution_root'],restored)
-            candidate=source/'workspace'
-            if not candidate.exists():copy_workspace(restored/ready['workspace'],candidate)
-            candidate.chmod(0o700)
-            gt=batch/definition['input_root']/'private-scoring/gt'
-            if gt.is_dir() and not (candidate/'gt').exists():shutil.copytree(gt,candidate/'gt')
-            task=parse_task_md(batch/definition['input_root']/'task.md',repo_root=batch)
-            if not task.get('managed_scoring'):
-                task['managed_scoring']={'source_sha256':digest(manifest),'config':{},'scene':{'base_contract':'general'}}
-            atomic_json(source/'task.json',task)
-            # Preserve the original normalized transcript, including tools, and the native final answer.
-            texts=[]
-            for path in sorted((restored/'trace').rglob('*.jsonl')) if (restored/'trace').is_dir() else []:
-                texts.append(path.read_text(encoding='utf-8'))
-            if (restored/'final-response.md').is_file():texts.append((restored/'final-response.md').read_text(encoding='utf-8'))
-            (source/'transcript.jsonl').write_text('\n'.join(texts),encoding='utf-8')
-            atomic_json(source/'manifest.json',{'schema':'wildclawbench.cli-scoring-input/v1','image':config.get('rule_image_id') or config.get('image_id'),'files':input_inventory(source)})
+            with bulk_io("managed-prepare", group="prepare"):
+                ready=verify_ready(batch,{'key':row['key'],**row},manifest)
+                source=work/'input';source.mkdir(exist_ok=True)
+                restored=work/'execution-source'
+                if not restored.exists():restore_execution(batch/row['execution_root'],restored)
+                candidate=source/'workspace'
+                if not candidate.exists():copy_workspace(restored/ready['workspace'],candidate)
+                candidate.chmod(0o700)
+                gt=batch/definition['input_root']/'private-scoring/gt'
+                if gt.is_dir() and not (candidate/'gt').exists():shutil.copytree(gt,candidate/'gt')
+                task=parse_task_md(batch/definition['input_root']/'task.md',repo_root=batch)
+                if not task.get('managed_scoring'):
+                    task['managed_scoring']={'source_sha256':digest(manifest),'config':{},'scene':{'base_contract':'general'}}
+                atomic_json(source/'task.json',task)
+                # Preserve the original normalized transcript, including tools, and the native final answer.
+                texts=[]
+                for path in sorted((restored/'trace').rglob('*.jsonl')) if (restored/'trace').is_dir() else []:
+                    texts.append(path.read_text(encoding='utf-8'))
+                if (restored/'final-response.md').is_file():texts.append((restored/'final-response.md').read_text(encoding='utf-8'))
+                (source/'transcript.jsonl').write_text('\n'.join(texts),encoding='utf-8')
+                atomic_json(source/'manifest.json',{'schema':'wildclawbench.cli-scoring-input/v1','image':config.get('rule_image_id') or config.get('image_id'),'files':input_inventory(source)})
             if (work/'grading').exists():
                 recover_resources(work/'grading',agentcube_config)
                 (work/'grading').rename(work/('interrupted-grading-'+uuid.uuid4().hex))

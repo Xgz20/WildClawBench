@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path, PureWindowsPath
 import shlex
 
+from .io_limits import io_task
 from .common import E2EError, atomic_json, digest, file_sha256, identifier
 from . import workspace_links
 
@@ -116,6 +117,7 @@ def prepare_collection(driver, sid, powershell, *, job_name='task-collect'):
     return receipt
 
 
+@io_task("restore-collection")
 def restore_collection(driver, collected):
     path = driver.staging / 'metadata/workspace-links-snapshot.json'
     if not path.is_file():
