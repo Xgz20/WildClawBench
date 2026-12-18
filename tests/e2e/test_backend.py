@@ -191,7 +191,7 @@ class BackendTests(unittest.TestCase):
             driver._upload("sid")
             request = json.loads((driver.staging / "metadata/run-request.json").read_text())
             self.assertEqual(request["product_config"]["ui"]["permission"], "full access")
-            self.assertEqual(request["product_config"]["ui"]["mode"], "代码开发")
+            self.assertNotIn("mode", request["product_config"]["ui"])
             driver.ui_fields.update({"plan_mode", "ask_mode"})
             driver.unit["template"] = "winarena-pc-20261203-a"
             driver._upload("sid")

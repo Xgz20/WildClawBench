@@ -163,7 +163,7 @@ def test_qwen_request_preserves_explicit_auto_and_omits_product_default(tmp_path
     driver.unit = normalize_plan(plan)["units"][0]
     driver._upload("sandbox")
     config = read_json(driver.staging / "metadata/run-request.json")["product_config"]
-    expected = {"mode": "通用", "permission": "full_access"}
+    expected = {"permission": "full_access"}
     if effort not in (None, "none"):
         expected["reasoning"] = effort
     assert config == {"model": "Qwen4-Max", "ui": expected}
@@ -463,3 +463,121 @@ def test_seal_and_frozen_scoring_handoff(tmp_path, monkeypatch, product, scene):
     finally:
         for path in tmp_path.rglob("*"):
             if path.is_dir(): path.chmod(0o700)
+
+
+@pytest.mark.parametrize("harness,runtime,mode", [
+    ("qwenwork", {}, None), ("qwenwork", {"execution_mode": "通用"}, "通用"),
+    ("doubaowork", {}, None), ("workbuddy", {}, None),
+    ("workbuddy", {"workbuddy_regular_composer": True}, "日常办公"),
+    ("workbuddy", {"workbuddy_regular_composer": False}, "代码开发"),
+])
+def test_execution_mode_is_a_frozen_capability(tmp_path, monkeypatch, harness, runtime, mode):
+    from src.e2e import custom_models, windows_workspace
+    from src.e2e.backend import DRIVERS
+
+    if runtime:
+        custom_models.validate_desktop_runtime(runtime, harness)
+    driver = object.__new__(DRIVERS[("agentcube", harness)])
+    driver.batch, driver.staging = tmp_path, tmp_path / "out"
+    driver.task, driver.client = {"input_root": "case"}, Mock()
+    driver._prompt_input = Mock(return_value=(b"prompt", {}))
+    driver._upload_workspace = Mock()
+    monkeypatch.setattr(windows_workspace, "install", Mock())
+    driver.unit = {"harness": harness, "model": "selected", "timeout_override": 600,
+                   "template": "future", "template_binding": {"desktop_runtime": runtime}}
+    driver._upload("sandbox")
+    ui = read_json(driver.staging / "metadata/run-request.json")["product_config"]["ui"]
+    assert ui.get("mode") == mode and ("mode" in ui) == bool(mode)
+    assert ("ask_mode" in ui) == (mode == "代码开发")
+    assert ui["permission"] in ("full_access", "full access")
+
+
+def test_native_doubao_uses_read_only_guest_without_restart(tmp_path):
+    from src.e2e import doubao_runtime
+    driver_source = b"""
+NATIVE_MODEL_SELECTION_VERSION = 1
+class DoubaoWorkUiDriver:
+    def _do_automation(self, instruction):
+        automation.set_permission(p)
+        automation.select_model(m)
+        automation.select_reasoning(r)
+        automation.set_prompt(instruction)
+        automation.send_task()
+    def _workflow_details(self):
+        return dict_placeholder
+""".replace(b'dict_placeholder', b'{"model_selection_version": NATIVE_MODEL_SELECTION_VERSION, '
+            b'"selected_workspace": x, "selected_permission": y, "selected_model": m, "selected_reasoning": r}')
+    ui = b"""class DoubaoWorkUiAutomation:
+    def select_model(self): pass
+    def select_reasoning(self): pass
+    def set_permission(self): pass
+    def set_prompt(self): pass
+    def send_task(self): pass
+"""
+    driver = Mock(staging=tmp_path, unit={"reasoning_effort": "high"})
+    driver.client.download.side_effect = [driver_source, ui]
+    doubao_runtime.prepare(driver, "sid")
+    receipt = read_json(tmp_path / "metadata/doubaowork-runtime.json")
+    assert receipt["schema"] == "wildclawbench.doubaowork-native-selection/v1"
+    driver.client.upload.assert_not_called()
+    driver.client.windows_execute.assert_not_called()
+    for old, new in [(b"VERSION = 1", b"VERSION = 2"), (b"set_prompt(instruction)", b"set_prompt(instruction + hint)")]:
+        assert not doubao_runtime.native_selection_v1(driver_source.replace(old, new), ui)
+    assert not doubao_runtime.native_selection_v1(driver_source, ui.replace(b"select_reasoning", b"click"))
+
+
+def native_receipt(path):
+    ctx = fixture(path, "doubaowork", "test prompt", {})
+    ctx["requested_effort"] = "high"
+    product = ctx["product_report"]
+    workflow = product["workflow"]
+    workflow.clear()
+    workflow.update(model_selection_version=1, selected_model=ctx["requested_model"],
+                    selected_workspace=GUEST_WORKSPACE, selected_permission="全部允许",
+                    selected_reasoning="高", reasoning="high", model=ctx["requested_model"],
+                    workspace=GUEST_WORKSPACE, permission="full_access")
+    product.update(schema_version=1, agent_id="agent-a", native_status="completed", ownership="assignment",
+                   native_files=["native/trajectory.jsonl", "native/assignment.md"])
+    ctx["diagnostics"].pop("instruction_sha256")
+    ctx["diagnostics"].update(session_id="sid", task_timing={"submitted_at": "2026-11-30T00:00:00Z"})
+    ctx["ownership"].update(
+        source_path=r"C:\Users\Docker\.sessions\sid\agents\agent-a\system\trajectory.jsonl",
+        assignment="# Assignment\n- Agent ID: agent-a\n- Role: main\n- Assigned by: user\n"
+                   "- Created: 2026-11-30T00:00:01Z\n\n> append-only\n\n"
+                   "## [2026-11-30T00:00:01Z] 需求\ntest prompt\n")
+    return ctx
+
+
+def test_native_doubao_replay_requires_original_assignment_and_terminal(tmp_path):
+    path = tmp_path / "trajectory.jsonl"
+    ctx = native_receipt(path)
+    assert normalize_product(path, **ctx)["final_response"] == "done"
+    for group, field, value in [
+        ("ownership", "assignment", ctx["ownership"]["assignment"].replace("test prompt", "other")),
+        ("diagnostics", "instruction_sha256", "bad"), ("diagnostics", "session_id", "old"),
+        ("product_report", "native_status", "running"), ("ownership", "fresh", False),
+        ("workflow", "selected_reasoning", "低"), ("workflow", "selected_workspace", "C:\\other"),
+        ("workflow", "selected_permission", "始终询问"), ("workflow", "selected_model", "other"),
+    ]:
+        invalid = copy.deepcopy(ctx)
+        (invalid["product_report"]["workflow"] if group == "workflow" else invalid[group])[field] = value
+        with pytest.raises(E2EError):
+            normalize_product(path, **invalid)
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join([lines[0], lines[-1]]))
+    ctx["ownership"]["raw_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(E2EError, match="NATIVE_TERMINAL_UNVERIFIED"):
+        normalize_product(path, **ctx)
+
+
+def test_current_qwen_without_legacy_hash_verifies_native_user(tmp_path):
+    path = tmp_path / "sid.jsonl"
+    ctx = fixture(path, "qwenwork", "prompt", {})
+    ctx["diagnostics"].pop("instruction_sha256")
+    ctx["diagnostics"]["task_timing"] = {"submitted_at": "2026-11-30T00:00:01Z"}
+    ctx["product_report"]["schema_version"] = 1
+    ctx["product_report"]["workflow"]["actual_model"] = ctx["requested_model"]
+    assert normalize_product(path, **ctx)["final_response"] == "done"
+    ctx["prompt"] = "wrong"
+    with pytest.raises(E2EError):
+        normalize_product(path, **ctx)

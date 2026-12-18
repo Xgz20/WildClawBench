@@ -20,7 +20,7 @@ class CodexMaasTests(unittest.TestCase):
         }), patch("src.agents.codex.runner.subprocess.run",
                   return_value=subprocess.CompletedProcess([], 0, "", "")) as docker:
             output = Path(temp)
-            agent._write_codex_config("test", "openrouter/spark-x2.6", "high", None, output)
+            agent._write_codex_config("test", "openrouter/spark-x2.6", "high", None, output, observed_version="0.171.0")
             config = tomllib.loads((output / "config.toml").read_text())
             model, = json.loads((output / "codex-model-catalog.json").read_text())["models"]
             self.assertEqual(config["model_catalog_json"], "/root/.codex/wcb-model-catalog.json")
@@ -29,6 +29,20 @@ class CodexMaasTests(unittest.TestCase):
             self.assertEqual(model["context_window"], 1_000_000)
             self.assertEqual(model["max_context_window"], 1_000_000)
             self.assertIn(config["model_catalog_json"], docker.call_args.args[0][-1])
+
+    def test_unknown_image_preserves_native_prompt_and_explicit_context(self):
+        agent = CodexAgent(openrouter_base_url="https://example.invalid/v1")
+        with tempfile.TemporaryDirectory() as temp, patch.dict("os.environ", {
+            "CODEX_CONTEXT_WINDOWS": '{"test-model":64000}',
+        }), patch("src.agents.codex.runner.subprocess.run",
+                  return_value=subprocess.CompletedProcess([], 0, "", "")):
+            for version in ("", "999.0.1"):
+                output = Path(temp)
+                agent._write_codex_config("test", "openrouter/test-model", None, None, output, version)
+                config = tomllib.loads((output / "config.toml").read_text())
+                self.assertNotIn("model_catalog_json", config)
+                self.assertEqual(config["model_context_window"], 64000)
+                self.assertFalse((output / "codex-model-catalog.json").exists())
 
     def test_proxy_base_url_is_written_for_maas_candidate(self) -> None:
         agent = CodexAgent(

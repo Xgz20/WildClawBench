@@ -518,23 +518,25 @@ try {
         if self.product == "astudio" and effort is not None:
             ui["reasoning"] = effort.capitalize()
         if self.product=="workbuddy":
-            # The 5.12.2 template opens a regular composer without mode pills.
-            regular_composer = custom_models.desktop_runtime(self.unit).get(
-                "workbuddy_regular_composer",
-                self.unit["template"] == custom_models.TEMPLATE or custom_models.uses_reasoning_template(self.unit),
-            )
-            proposed = {"mode": "日常办公" if regular_composer else "代码开发",
-                        "max_mode": self.unit.get("max_mode", False), "permission": "full access"}
+            mode = custom_models.execution_mode(self.unit)
+            proposed = {"max_mode": self.unit.get("max_mode", False), "permission": "full access"}
+            if mode:
+                if "mode" not in getattr(self, "ui_fields", {"mode"}):
+                    raise E2EError("WORKBUDDY_CONTROLLER_MODE_UNSUPPORTED")
+                proposed["mode"] = mode
             if effort not in (None, "none"):
                 if "reasoning" not in self.ui_fields:
                     raise E2EError("WORKBUDDY_CONTROLLER_REASONING_UNSUPPORTED")
                 proposed["reasoning"] = effort
-            if not regular_composer:
+            if mode == "代码开发":
                 proposed.update(plan_mode=False, ask_mode=False)
             ui={key:value for key,value in proposed.items() if key in getattr(self,"ui_fields",set(proposed))}
         product_config = {"model": self.unit["model"], "ui": ui}
         if self.product in {"qwenwork", "doubaowork"}:
-            product_config = {"model": self.unit["model"], "ui": {"permission": "full_access", "mode": "通用"}}
+            product_config = {"model": self.unit["model"], "ui": {"permission": "full_access"}}
+            mode = custom_models.execution_mode(self.unit)
+            if mode:
+                product_config["ui"]["mode"] = mode
             if effort and effort != "none":
                 product_config["ui"]["reasoning"] = effort
         if self.product == "chatgpt-desktop":
@@ -1243,7 +1245,7 @@ class ChatGPTDesktopSandboxDriver(AStudioSandboxDriver):
     def _desktop_product_config(self) -> dict:
         config = {
             "model": self.unit["model"],
-            "ui": {"mode": "codex", "reasoning": self.unit["reasoning_effort"],
+            "ui": {"mode": custom_models.execution_mode(self.unit) or "codex", "reasoning": self.unit["reasoning_effort"],
                    "permission": self.unit.get("chatgpt_permission", "ask for approval")},
         }
         if self._uses_gateway():

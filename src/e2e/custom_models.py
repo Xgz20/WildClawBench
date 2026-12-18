@@ -40,11 +40,44 @@ def desktop_runtime(unit):
     return (unit.get("template_binding") or {}).get("desktop_runtime", {})
 
 
+RUNTIME_OPTIONS_CAPABILITY = "desktop-execution-options-v1"
+
+
+def execution_mode(unit):
+    """Only request a UI mode the profile explicitly describes."""
+    runtime = desktop_runtime(unit)
+    if "execution_mode" in runtime:
+        return runtime["execution_mode"]
+    if unit.get("harness") == "workbuddy":
+        if "workbuddy_regular_composer" in runtime:
+            return "日常办公" if runtime["workbuddy_regular_composer"] else "代码开发"
+        # Frozen profiles predating desktop_runtime only described their template.
+        if not runtime and unit.get("template") in (TEMPLATE, REASONING_TEMPLATE, WORKBUDDY_REPAIR_TEMPLATE):
+            return "日常办公"
+    return None
+
+
 def validate_desktop_runtime(value, harness):
     if not isinstance(value, dict) or not value or set(value) - {
         "custom_model_reasoning_efforts", "workbuddy_regular_composer", "workbuddy_permission_sha256",
+        "execution_mode", "custom_model_api_formats", "custom_model_default_effort",
     }:
         raise E2EError("DESKTOP_TEMPLATE_RUNTIME_INVALID")
+    if "execution_mode" in value:
+        mode = value["execution_mode"]
+        if (harness not in ("qwenwork", "workbuddy", "chatgpt-desktop")
+                or not isinstance(mode, str) or not mode or mode != mode.strip()
+                or len(mode) > 64 or not mode.isprintable()
+                or (harness == "chatgpt-desktop" and mode != "codex")
+                or ("workbuddy_regular_composer" in value and
+                    value["workbuddy_regular_composer"] != (mode == "日常办公"))):
+            raise E2EError("DESKTOP_EXECUTION_MODE_INVALID")
+    if "custom_model_api_formats" in value:
+        formats = value["custom_model_api_formats"]
+        if (not isinstance(formats, list) or not formats
+                or any(not isinstance(fmt, str) or fmt not in FORMATS.get(harness, ()) for fmt in formats)
+                or len(formats) != len(set(formats))):
+            raise E2EError("CUSTOM_MODEL_API_FORMAT_UNSUPPORTED")
     if "custom_model_reasoning_efforts" in value:
         efforts = value["custom_model_reasoning_efforts"]
         if (harness not in FORMATS or not isinstance(efforts, list) or not efforts or any(
@@ -52,6 +85,9 @@ def validate_desktop_runtime(value, harness):
             for effort in efforts
         ) or len(set(efforts)) != len(efforts)):
             raise E2EError("DESKTOP_TEMPLATE_REASONING_INVALID")
+    if ("custom_model_default_effort" in value
+            and value["custom_model_default_effort"] not in value.get("custom_model_reasoning_efforts", [])):
+        raise E2EError("DESKTOP_TEMPLATE_REASONING_INVALID")
     if "workbuddy_regular_composer" in value and (
         harness != "workbuddy" or type(value["workbuddy_regular_composer"]) is not bool
     ):
@@ -112,7 +148,7 @@ def reasoning_effort(unit):
     if uses_reasoning_template(unit):
         if effort is None:
             allowed = allowed_efforts(unit)
-            effort = "high" if "high" in allowed else allowed[0]
+            effort = desktop_runtime(unit).get("custom_model_default_effort") or ("high" if "high" in allowed else allowed[0])
         elif isinstance(effort, str):
             effort = effort.casefold()
         if unit.get("max_mode"):
@@ -131,7 +167,7 @@ def normalize(binding, unit):
         raise E2EError("CUSTOM_MODEL_BINDING_INVALID")
     if any(type(binding[k]) is not int or binding[k] < 1 for k in ("registry_id", "provider_id")):
         raise E2EError("CUSTOM_MODEL_BINDING_INVALID")
-    if binding["api_format"] not in FORMATS[harness]:
+    if binding["api_format"] not in desktop_runtime(unit).get("custom_model_api_formats", FORMATS[harness]):
         raise E2EError("CUSTOM_MODEL_API_FORMAT_UNSUPPORTED")
     for name in ("provider_name", "display_name", "base_url"):
         value = binding[name]

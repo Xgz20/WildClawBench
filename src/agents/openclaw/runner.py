@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -145,17 +146,7 @@ class OpenClawAgent(BaseAgent):
             run_warmup(spec.task_id, spec.task.get("warmup", ""))
 
             write_execution_status(spec.output_dir, status="preparing_harness_input")
-            # 注册自定义 provider（openai-completions + 讯飞 baseUrl）到 models 段。
-            # 若外部显式传入 models_config，则以它为准（信任外部完整配置）。
-            if spec.models_config:
-                inject_openclaw_models(spec.task_id, spec.models_config)
-            else:
-                self._register_provider(spec.task_id, spec.model, spec.timeout_seconds)
-
-            self._set_model(spec.task_id, spec.model)
-            self._inject_openrouter_key(spec.task_id)
-            image_model = self.image_model or spec.model
-            self._set_image_model(spec.task_id, image_model)
+            self._configure_models(spec)
 
             self._configure_harness(spec.task_id)
 
@@ -324,7 +315,8 @@ class OpenClawAgent(BaseAgent):
             )
             return ""
         out = (r.stdout or "").strip()
-        return out.splitlines()[0].strip().split()[-1] if out else ""
+        match = re.search(r"\b[vV]?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b", out)
+        return match[1] if match else ""
 
     def _configure_harness(self, task_id: str) -> None:
         """Configure the optional web search backend before starting the gateway."""
@@ -414,6 +406,38 @@ PY"""
         """把 openrouter/xopglm52 这样的模型 id 去掉 provider 前缀 → xopglm52。"""
         return model.split("/", 1)[-1] if "/" in model else model
 
+    @staticmethod
+    def _configured_model(model: str, models_config: dict) -> str:
+        """Keep the registered provider, including model IDs containing slashes."""
+        providers = models_config.get("providers", {})
+        name, separator, model_id = model.partition("/")
+        if not separator and len(providers) == 1:
+            name, model_id = next(iter(providers)), model
+        provider = providers.get(name)
+        if not isinstance(provider, dict) or not model_id:
+            raise ValueError("Requested model is missing its configured OpenClaw provider")
+        if provider.get("models") and not any(
+            row.get("id") == model_id for row in provider["models"] if isinstance(row, dict)
+        ):
+            raise ValueError("Requested model not found in OpenClaw provider")
+        return f"{name}/{model_id}"
+
+    def _configure_models(self, spec: AgentTaskSpec) -> None:
+        image = self.image_model or spec.model
+        if spec.models_config is not None:
+            # The supplied config owns both routing and credentials. Do not
+            # overwrite it with another provider's credentials from the host.
+            target = self._configured_model(spec.model, spec.models_config)
+            image_target = self._configured_model(image, spec.models_config)
+            inject_openclaw_models(spec.task_id, spec.models_config)
+        else:
+            self._register_provider(spec.task_id, spec.model, spec.timeout_seconds)
+            target = f"{self.PROVIDER}/{self._bare_model_id(spec.model)}"
+            image_target = f"{self.PROVIDER}/{self._bare_model_id(image)}"
+            self._inject_openrouter_key(spec.task_id)
+        self._set_model(spec.task_id, target)
+        self._set_image_model(spec.task_id, image_target)
+
     def _register_provider(self, task_id: str, model: str, timeout_seconds: int) -> None:
         """
         在 openclaw.json 的 models 段注册自定义 provider（openai-completions +
@@ -437,8 +461,11 @@ PY"""
                 image_entry["maxTokens"] = maas_max_tokens
                 image_entry["compat"] = {"maxTokensField": "max_tokens"}
             model_entries.append(image_entry)
+        api = os.environ.get("WCB_OPENCLAW_PROVIDER_API", "openai-completions")
+        if api not in ("openai-completions", "openai-responses", "anthropic-messages"):
+            raise ValueError("Unsupported OpenClaw provider API")
         provider_config = {
-            "api": "openai-completions",
+            "api": api,
             "baseUrl": self.openrouter_base_url,
             "models": model_entries,
         }
@@ -472,10 +499,9 @@ PY"""
             ", ".join(m["id"] for m in model_entries),
         )
 
-    def _set_model(self, task_id: str, model: str) -> None:
-        target = f"{self.PROVIDER}/{self._bare_model_id(model)}"
+    def _set_model(self, task_id: str, target: str) -> None:
         r = subprocess.run(
-            ["docker", "exec", task_id, "/bin/bash", "-c", f"openclaw models set '{target}'"],
+            ["docker", "exec", task_id, "openclaw", "models", "set", target],
             capture_output=True,
             text=True,
         )
@@ -509,10 +535,10 @@ PY"""
         )
         logger.info("[%s] Injected API key into auth-profiles.json (provider=%s)", task_id, self.PROVIDER)
 
-    def _set_image_model(self, task_id: str, model: str) -> None:
-        target = f"{self.PROVIDER}/{self._bare_model_id(model)}"
+    def _set_image_model(self, task_id: str, target: str) -> None:
         subprocess.run(
-            ["docker", "exec", task_id, "/bin/bash", "-c", f"openclaw config set agents.defaults.imageModel.primary '{target}'"],
+            ["docker", "exec", task_id, "openclaw", "config", "set", "agents.defaults.imageModel.primary", target],
+            check=True,
             capture_output=True,
             text=True,
         )

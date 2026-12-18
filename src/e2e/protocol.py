@@ -50,6 +50,8 @@ def profiles() -> list[dict]:
     for value in values:
         row = dict(value)
         validate_model_options(row)
+        if "desktop_runtime" in row:
+            custom_models.validate_desktop_runtime(row["desktop_runtime"], row.get("harness"))
         if not all(
             row.get(key)
             for key in (
@@ -114,6 +116,7 @@ def describe(repo: Path) -> dict:
             custom_models.CAPABILITY,
             custom_models.REASONING_CAPABILITY,
             custom_models.RUNTIME_PROFILE_CAPABILITY,
+            custom_models.RUNTIME_OPTIONS_CAPABILITY,
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
             custom_models.WORKBUDDY_REPAIR_CAPABILITY,

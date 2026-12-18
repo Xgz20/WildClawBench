@@ -172,7 +172,10 @@ function qwenEngineRows(bytes, input) {
   const proof = product.engine_evidence;
   ensure(proof?.schema === 'qwenwork.engine-messages/v1' && proof.sha256 === sha(bytes)
     && same(product.native_files, ['native/messages.json'])
-    && diagnostics.answer_source === 'qwenwork_engine_sqlite', 'ENGINE_PROOF_REQUIRED');
+    && (diagnostics.answer_source === 'qwenwork_engine_sqlite'
+      || (diagnostics.answer_source === undefined && product.schema_version === 1
+        && diagnostics.task_timing?.submitted_at && product.workflow.actual_model === input.requested_model)),
+    'ENGINE_PROOF_REQUIRED');
   const messages = JSON.parse(bytes.toString('utf8'));
   const start = Date.parse(report.accepted_at), end = Date.parse(report.finished_at);
   ensure(Array.isArray(messages) && messages.length >= 2 && Number.isSafeInteger(proof.send_started_ms)
@@ -220,6 +223,45 @@ function qwenEngineRows(bytes, input) {
   return rows;
 }
 
+// Guest v1 records menu readbacks and archives the unmodified main trace.
+// Keep this separate from the legacy runtime patch and its own evidence.
+function verifyDoubaoSelection(product, diagnostics, ownership, model, effort, cwd) {
+  const w = product.workflow;
+  ensure(w.model_selection_version === 1 && !('runtime_profile' in w)
+    && product.native_status === 'completed' && product.session_id === diagnostics.session_id
+    && ['assignment', 'new_session_user'].includes(product.ownership)
+    && Array.isArray(product.native_files) && product.native_files.includes('native/trajectory.jsonl'),
+    'RUNTIME_UNVERIFIED');
+  ensure(pathEqual(w.selected_workspace, cwd) && w.selected_permission === '全部允许',
+    'WORKFLOW_MISMATCH');
+  ensure(typeof w.selected_model === 'string' && w.selected_model.trim().toLowerCase() === model.trim().toLowerCase(),
+    'MODEL_READBACK_MISMATCH');
+  const labels = new Map([['auto', '自动'], ['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '极高'], ['max', '最高']]);
+  ensure((w.reasoning ?? null) === effort && (!effort || w.selected_reasoning === (labels.get(effort) ?? effort)),
+    'REASONING_UNVERIFIED');
+  const path = win32.normalize(ownership.source_path ?? '').split('\\');
+  ensure(/^[\w-]+$/.test(product.session_id) && path.at(-5) === product.session_id
+    && path.at(-4) === 'agents' && path.at(-3) === product.agent_id
+    && path.at(-2) === 'system' && path.at(-1) === 'trajectory.jsonl', 'FRESH_SESSION_REQUIRED');
+}
+
+function verifyAssignment(product, ownership, prompt, report) {
+  ensure(product.native_files.includes('native/assignment.md') && typeof ownership.assignment === 'string',
+    'ASSIGNMENT_REQUIRED');
+  const text = canonical(ownership.assignment);
+  const header = text.split('\n\n', 1)[0].split('\n');
+  const fields = key => header.filter(line => line.startsWith('- ' + key + ': ')).map(line => line.slice(key.length + 4));
+  const created = fields('Created');
+  const when = Date.parse(created[0]);
+  ensure(header[0] === '# Assignment' && same(fields('Role'), ['main']) && same(fields('Assigned by'), ['user'])
+    && same(fields('Agent ID'), [product.agent_id]) && created.length === 1
+    && when >= Date.parse(report.accepted_at) - 1000 && when <= Date.parse(report.finished_at) + 1000,
+    'ASSIGNMENT_OWNERSHIP_INVALID');
+  const turns = [...text.matchAll(/^## \[([^\]\n]+)\] 需求[ \t]*\n/gm)];
+  ensure(turns.length === 1 && Date.parse(turns[0][1]) === when
+    && canonical(text.slice(turns[0].index + turns[0][0].length)) === canonical(prompt), 'PROMPT_MISMATCH');
+}
+
 export function analyzeProduct(bytes, input) {
   const { product, identity, prompt, guest_cwd: cwd, requested_model: model, report,
     product_report: productReport, diagnostics, ownership } = input;
@@ -231,8 +273,16 @@ export function analyzeProduct(bytes, input) {
     && (engine || productReport.completion_source === `${product}_native_trace`), 'NATIVE_SOURCE_REQUIRED');
   ensure(pathEqual(productReport.workflow?.workspace, cwd) && productReport.workflow.model === model
     && productReport.workflow.permission === 'full_access', 'WORKFLOW_MISMATCH');
+  const nativeDoubao = product === 'doubaowork' && 'model_selection_version' in productReport.workflow;
+  const nativeQwen = product === 'qwenwork' && diagnostics?.instruction_sha256 === undefined
+    && productReport.workflow.actual_model === model && productReport.schema_version === 1;
+  // Recent native drivers omit the legacy hash. Require their timed submission
+  // plus the exact native user turn or assignment below. Never ignore a bad hash.
+  const sent = Date.parse(diagnostics?.task_timing?.submitted_at);
   ensure(diagnostics?.product === product && diagnostics.status === 'succeeded'
-    && diagnostics.instruction_sha256 === sha(Buffer.from(prompt))
+    && (diagnostics.instruction_sha256 !== undefined
+      ? diagnostics.instruction_sha256 === sha(Buffer.from(prompt))
+      : (nativeDoubao || nativeQwen) && sent >= Date.parse(report.accepted_at) && sent <= Date.parse(report.finished_at))
     && same(diagnostics.workflow, productReport.workflow), 'DISPATCH_UNVERIFIED');
   const effort = input.requested_effort === 'none' ? null : input.requested_effort ?? null;
   if (product === 'qwenwork' && effort != null) {
@@ -244,17 +294,21 @@ export function analyzeProduct(bytes, input) {
       && workflow.reasoning === expected && workflow.actual_reasoning === expected
       && workflow.reasoning_verified === true, 'REASONING_UNVERIFIED');
   }
-  if (product === 'doubaowork') ensure(productReport.workflow.runtime_profile === 'wildclawbench.doubaowork-runtime/v1'
-    && productReport.workflow.prompt_transport === 'unchanged', 'RUNTIME_UNVERIFIED');
-  if (product === 'doubaowork') ensure(typeof productReport.workflow.actual_model === 'string'
-    && productReport.workflow.actual_model.replaceAll(' ', '').toLowerCase().startsWith(model.replaceAll(' ', '').toLowerCase()), 'MODEL_READBACK_MISMATCH');
-  if (product === 'doubaowork' && 'prompt_verified_sha256' in productReport.workflow)
-    ensure(productReport.workflow.prompt_verified_sha256 === sha(Buffer.from(prompt)), 'PROMPT_READBACK_UNVERIFIED');
-  if (product === 'doubaowork' && effort) {
-    const expected = new Map([['low', '低'], ['medium', '中'], ['high', '高']]).get(effort) ?? effort;
-    ensure(typeof expected === 'string' && productReport.workflow.reasoning === effort && productReport.workflow.reasoning_verified === true
-      && productReport.workflow.actual_reasoning === expected
-      && productReport.workflow.actual_model.split(/\s+/).at(-1) === productReport.workflow.actual_reasoning, 'REASONING_UNVERIFIED');
+  if (nativeDoubao) {
+    verifyDoubaoSelection(productReport, diagnostics, ownership, model, effort, cwd);
+  } else if (product === 'doubaowork') {
+    ensure(productReport.workflow.runtime_profile === 'wildclawbench.doubaowork-runtime/v1'
+      && productReport.workflow.prompt_transport === 'unchanged', 'RUNTIME_UNVERIFIED');
+    ensure(typeof productReport.workflow.actual_model === 'string'
+      && productReport.workflow.actual_model.replaceAll(' ', '').toLowerCase().startsWith(model.replaceAll(' ', '').toLowerCase()), 'MODEL_READBACK_MISMATCH');
+    if ('prompt_verified_sha256' in productReport.workflow)
+      ensure(productReport.workflow.prompt_verified_sha256 === sha(Buffer.from(prompt)), 'PROMPT_READBACK_UNVERIFIED');
+    if (effort) {
+      const expected = new Map([['low', '低'], ['medium', '中'], ['high', '高']]).get(effort) ?? effort;
+      ensure(typeof expected === 'string' && productReport.workflow.reasoning === effort && productReport.workflow.reasoning_verified === true
+        && productReport.workflow.actual_reasoning === expected
+        && productReport.workflow.actual_model.split(/\s+/).at(-1) === productReport.workflow.actual_reasoning, 'REASONING_UNVERIFIED');
+    }
   }
   const sid = productReport.session_id;
   if (product === 'doubaowork' && productReport.workflow.native_navigation) {
@@ -278,12 +332,17 @@ export function analyzeProduct(bytes, input) {
     if (turn.skill) promptKind = 'qwenwork-verified-skill-prefix';
   } else {
     const users = rows.filter(r => r.value.role === 'user');
+    if (nativeDoubao && productReport.ownership === 'assignment')
+      verifyAssignment(productReport, ownership, prompt, report);
     if (users.length) {
       ensure(users.length === 1, 'PROMPT_AMBIGUOUS');
       const actual = canonical(textOf(users[0].value.content));
-      ensure([canonical(prompt), canonical(prompt + deliveryHint)].includes(actual), 'PROMPT_MISMATCH');
+      ensure(actual === canonical(prompt) || (!nativeDoubao && actual === canonical(prompt + deliveryHint)), 'PROMPT_MISMATCH');
       promptKind = actual === canonical(prompt) ? 'exact-native-user' : 'doubaowork-controller-delivery-hint';
       scoped = rows.slice(rows.indexOf(users[0]));
+    } else if (nativeDoubao) {
+      ensure(productReport.ownership === 'assignment', 'PROMPT_MISSING');
+      promptKind = 'doubaowork-native-assignment';
     } else promptKind = 'fresh-session-controller-instruction-hash';
   }
   for (const {value} of scoped) if (value.cwd) ensure(pathEqual(value.cwd, cwd), 'WORKSPACE_MISMATCH');
@@ -332,6 +391,11 @@ export function analyzeProduct(bytes, input) {
   const missing = [];
   if ([...calls.keys()].some(id => !results.has(id)) || [...results.keys()].some(id => !calls.has(id))) missing.push('native-tool-trajectory-incomplete');
   if ([...calls].some(([id, c]) => results.has(id) && results.get(id) < c.call_sequence)) missing.push('native-tool-order-invalid');
+  if (nativeDoubao) {
+    const last = finalRow.value;
+    ensure(!missing.length && !last.error && [undefined, null, 'completed', 'succeeded'].includes(last.status)
+      && [undefined, null, 'stop', 'end_turn'].includes(last.finish_reason), 'NATIVE_TERMINAL_UNVERIFIED');
+  }
   const started = product === 'qwenwork' ? stamp(scoped[0].value.timestamp) : report.accepted_at;
   const finished = engine ? stamp(finalRow.value.completed)
     : product === 'qwenwork' ? stamp(finalRow.value.timestamp) : report.finished_at;
