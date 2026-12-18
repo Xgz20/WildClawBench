@@ -74,6 +74,73 @@ function fixture(){const cwd='C:\\ProgramData\\WGUI\\workspace\\project',prompt=
  const rows=[{type:'message',role:'user',content:[{type:'input_text',text:'<user_query>'+prompt+'</user_query>'}],timestamp:'2026-11-17T00:00:00Z'},{type:'function_call',callId:'call1',name:'Read',arguments:'{}',providerData,timestamp:'2026-11-17T00:00:00.100Z'},{type:'function_call_result',callId:'call1',content:'data',timestamp:'2026-11-17T00:00:00.200Z'},{type:'message',role:'assistant',content:[{type:'output_text',text:'Done'}],status:'completed',providerData:{...providerData,messageId:'m2'},timestamp:'2026-11-17T00:00:01Z'}].map(x=>({sessionId:'session-123456',cwd,...x}));
  const options={identity:{batch_id:'b',unit_id:'u',task_id:'t',attempt_id:'a'},prompt,guest_cwd:cwd,requested_model:'GLM-5.3',raw_name:'s.jsonl',report:{schema_version:2,status:'completed'},product_report:{product_report:true,workflow:{workspace:cwd,model:'GLM-5.3'}},diagnostics:{model:'GLM-5.3',workspace:cwd,max_mode:false}};return {rows,options,bytes:()=>Buffer.from(rows.map(x=>JSON.stringify(x)).join('\n'))};}
 test('bind native model, user, tools, final and deduplicated usage',()=>{const f=fixture(),b=analyzeWorkBuddy(f.bytes(),f.options);assert.deepEqual(b.missing,[]);assert.deepEqual(b.calls,[{call_id:'call1',call_sequence:1,result_sequence:2}]);assert.equal(b.native_resources.metrics.usage.total_tokens.value,220);assert.equal(b.final_response,'Done');});
+
+function backgroundFixture() {
+  const f = fixture();
+  const [user, bash, result, answer] = f.rows;
+  user.providerData = {agent:'cli', startsNewUserRequest:true, conversationRequestId:'r1'};
+  bash.name = 'Bash';
+  Object.assign(result, {name:'Bash', status:'completed', providerData:{conversationRequestId:'r1',
+    toolResult:{terminalId:'term1', content:'Status: Running in background with task_id: job42'}},
+    output:{text:'Status: Running in background with task_id: job42\nReason: foreground timeout'}});
+  answer.id = 'answer';
+  const pd = {agent:'cli', conversationRequestId:'bg'};
+  const common = {sessionId:user.sessionId, cwd:user.cwd, timestamp:'2026-11-17T00:01:00Z', providerData:pd};
+  f.rows.push(
+    {type:'acp-terminal-state', parentId:'answer', cwd:user.cwd, requestId:'r1', rootRequestId:'r1', stopReason:'end_turn'},
+    {type:'context-usage'},
+    {...common, type:'message', role:'user', id:'notice', parentId:'answer',
+      providerData:{...pd, isMeta:true, backgroundTaskNotification:true, __codebuddyInteractionType:'notification'},
+      content:[{type:'input_text', text:'<task-notification>\n<task-id>job42</task-id>\n<tool-use-id>call1</tool-use-id>\n<status>completed</status>\n</task-notification>'}]},
+    {...common, type:'function_call', id:'read', parentId:'notice', callId:'call2', name:'TaskOutput', arguments:'{"task_id":"job42"}'},
+    {...common, type:'function_call_result', id:'read-result', parentId:'read', callId:'call2', name:'TaskOutput', status:'incomplete'},
+    {...common, type:'message', role:'assistant', id:'followup', parentId:'read-result', status:'completed',
+      providerData:{...answer.providerData, ...pd, messageId:'m3'}, content:'Background job finished'},
+  );
+  return f;
+}
+
+test('an authenticated background turn remains auditable without replacing the original final or time', () => {
+  const f = backgroundFixture();
+  const bound = analyzeWorkBuddy(f.bytes(), f.options);
+  assert.equal(bound.session.turn_id, 'r1');
+  assert.equal(bound.final_response, 'Done');
+  assert.equal(bound.terminal_line, 4);
+  assert.equal(bound.native_finished_at, new Date(f.rows[3].timestamp).toISOString());
+  assert.equal(bound.native_resources.metrics.usage.total_tokens.value, 330);
+  assert.deepEqual(bound.missing, []);
+  assert.equal(bound.calls.length, 2);
+  assert.deepEqual(bound.events.slice(-4).map(x => x.type), ['status','tool_call','tool_result','status']);
+  assert.equal(bound.events.at(-1).native_status.content, 'Background job finished');
+  assert.equal(bound.events.length + bound.filtered_native_event_count, f.rows.length);
+});
+
+test('a second request must be a closed read-only continuation of a known background job', () => {
+  for (const mutate of [
+    rows => { rows[4].stopReason = 'cancelled'; },
+    rows => { rows[4].rootRequestId = 'other'; },
+    rows => { rows.splice(4,1); },
+    rows => { rows[6].providerData.isMeta = false; },
+    rows => { rows[6].providerData.startsNewUserRequest = true; },
+    rows => { delete rows[6].providerData.backgroundTaskNotification; },
+    rows => { rows[6].content[0].text += '<user_query>new task</user_query>'; },
+    rows => { rows[6].sessionId = 'foreign'; },
+    rows => { rows[6].parentId = 'foreign'; },
+    rows => { rows[2].output.text = 'Status: Running in background with task_id: job99'; },
+    rows => { rows[2].name = 'Read'; },
+    rows => { delete rows[2].providerData.toolResult; },
+    rows => { rows[5].cwd = 'foreign'; },
+    rows => { rows[7].arguments = '{"task_id":"foreign"}'; },
+    rows => { rows[7].name = 'Bash'; },
+    rows => { rows[8].callId = 'unknown'; },
+    rows => { rows.length = 8; },
+    rows => { rows[9].providerData.conversationRequestId = 'third'; },
+  ]) {
+    const f = backgroundFixture();
+    mutate(f.rows);
+    assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /WORKBUDDY_/, String(mutate));
+  }
+});
 test('reject cross-workspace, wrong prompt/model, unverified Max and incomplete native terminal',()=>{for(const kind of ['cwd','prompt','model','max','terminal']){const f=fixture();if(kind==='cwd')f.rows[1].cwd='C:\\other';if(kind==='prompt')f.options.prompt='different';if(kind==='model')f.rows[1].providerData.requestModelName='different';if(kind==='max')f.options.requested_max_mode=true;if(kind==='terminal')delete f.rows.at(-1).status;assert.throws(()=>analyzeWorkBuddy(f.bytes(),f.options),/WORKBUDDY_/);}});
 test('missing raw provider counters remain unknown instead of normalized zero',()=>{const f=fixture();for(const row of f.rows)if(row.providerData){delete row.providerData.rawUsage;row.providerData.usage={requests:1,inputTokens:0,outputTokens:0,totalTokens:0}};assert.equal(analyzeWorkBuddy(f.bytes(),f.options).native_resources.metrics.usage.total_tokens.value,null);});
 

@@ -65,6 +65,86 @@ function bindPrompt(user, prompt, product) {
     ...(droppedLinefeeds === undefined ? {} : {dropped_linefeeds: droppedLinefeeds})};
 }
 
+// WorkBuddy can append a notification turn after the task has ended. Bind it
+// back to an actual background launch, never to a matching phrase alone.
+function backgroundReceipt(row, launches, notified) {
+  const pd = row.providerData;
+  const block = row.content?.[0];
+  if (row.role !== 'user' || pd?.agent !== 'cli' || pd.isMeta !== true || pd.backgroundTaskNotification !== true
+      || pd.__codebuddyInteractionType !== 'notification' || pd.startsNewUserRequest === true
+      || !Array.isArray(row.content) || row.content.length !== 1 || block?.type !== 'input_text'
+      || typeof block.text !== 'string') return false;
+  const ids = /^<task-notification>\s*<task-id>([\w-]+)<\/task-id>\s*<tool-use-id>([\w-]+)<\/tool-use-id>\s*<status>completed<\/status>/.exec(block.text);
+  if (!ids || !block.text.includes('</task-notification>') || block.text.includes('<user_query>')) return false;
+  const [, task, call] = ids;
+  if (notified.has(task) || launches.get(call) !== task) return false;
+  notified.add(task);
+  return true;
+}
+
+function backgroundBoundary(rows, user, cwd) {
+  const ok = condition => ensure(condition, 'WORKBUDDY_NATIVE_REQUEST_AMBIGUOUS');
+  const root = user.providerData?.conversationRequestId;
+  const ends = rows.filter(({value}) => value.type === 'acp-terminal-state');
+  ok(root && user.providerData.startsNewUserRequest === true && ends.length === 1);
+  const {value: end, line} = ends[0];
+  ok(end.requestId === root && end.rootRequestId === root && !end.error && end.stopReason === 'end_turn'
+    && pathEqual(end.cwd, cwd) && (!end.sessionId || end.sessionId === user.sessionId));
+  const bash = new Set(), launches = new Map(), notified = new Set(), pending = new Set();
+  let parent, notificationRequest;
+  for (const {value: r, line: n} of rows) {
+    const pd = r.providerData;
+    const id = pd?.conversationRequestId;
+    if (n < line) {
+      ok(!id || id === root);
+      if (r.type === 'function_call' && r.name === 'Bash' && id === root) bash.add(r.callId);
+      if (r.type === 'function_call_result' && r.name === 'Bash' && r.status === 'completed'
+          && !r.isError && id === root && bash.has(r.callId)) {
+        const launched = /^Status: Running in background with task_id: ([\w-]+)(?:\r?\n|$)/;
+        const task = launched.exec(pd.toolResult?.content)?.[1];
+        if (task && pd.toolResult.terminalId && launched.exec(r.output?.text)?.[1] === task) {
+          launches.set(r.callId, task);
+        }
+      }
+      if (r.type === 'message' && r.role === 'assistant') parent = r.status === 'completed' && id === root && r.id;
+      if (r.type === 'function_call') parent = null;
+      continue;
+    }
+    if (n === line) {
+      ok(parent && end.parentId === parent);
+      continue;
+    }
+    if (['context-usage', 'file-history-snapshot'].includes(r.type) && !id) {
+      ok((!r.sessionId || r.sessionId === user.sessionId) && (!r.cwd || pathEqual(r.cwd, cwd)));
+      continue;
+    }
+    ok(typeof id === 'string' && id && id !== root && r.id && r.parentId === parent
+      && r.sessionId === user.sessionId && pathEqual(r.cwd, cwd)
+      && pd.agent === 'cli' && pd.startsNewUserRequest !== true && !r.error);
+    parent = r.id;
+    if (r.type === 'message' && r.role === 'user') {
+      ok(backgroundReceipt(r, launches, notified));
+      notificationRequest ??= id;
+    }
+    ok(id === notificationRequest);
+    if (r.type === 'function_call') {
+      let args = r.arguments;
+      if (typeof args === 'string') {
+        try { args = JSON.parse(args); } catch { ok(false); }
+      }
+      ok(r.name === 'TaskOutput' && notified.has(args?.task_id));
+      pending.add(r.callId);
+    } else if (r.type === 'function_call_result') {
+      ok(r.name === 'TaskOutput' && pending.delete(r.callId || r.toolCallId));
+    } else {
+      ok(r.type === 'reasoning' || (r.type === 'message'
+        && (r.role === 'user' || (r.role === 'assistant' && r.status === 'completed'))));
+    }
+  }
+  ok(notified.size && pending.size === 0);
+  return line;
+}
+
 export function analyzeWorkBuddy(bytes, input) {
   const {identity,prompt,guest_cwd:cwd,requested_model:model,requested_max_mode:maxMode=false,report,product_report:product}=input;
   ensure(report?.schema_version===2&&report.status==='completed','WORKBUDDY_CONTROLLER_TERMINAL_UNVERIFIED');
@@ -84,8 +164,9 @@ export function analyzeWorkBuddy(bytes, input) {
     ensure(pathEqual(r.cwd,cwd)&&(r.sessionId===[...sessions][0]||baggage.get('codebuddy.session_id')===[...sessions][0]),'WORKBUDDY_USAGE_SESSION_MISMATCH');
   }
   const requestIds=new Set(scoped.map(x=>x.value.providerData?.conversationRequestId).filter(Boolean));
-  ensure(requestIds.size===1,'WORKBUDDY_NATIVE_REQUEST_AMBIGUOUS');
-  const session={session_id:[...sessions][0],turn_id:[...requestIds][0],thread_id:null,cwd:user.cwd,lifecycle_generation:null};
+  const boundary = requestIds.size > 1 ? backgroundBoundary(rows, user, cwd) : Infinity;
+  ensure(requestIds.size,'WORKBUDDY_NATIVE_REQUEST_AMBIGUOUS');
+  const session={session_id:[...sessions][0],turn_id:user.providerData?.conversationRequestId || [...requestIds][0],thread_id:null,cwd:user.cwd,lifecycle_generation:null};
   const modelNames=new Set(scoped.map(x=>x.value.providerData?.requestModelName||x.value.providerData?.model).filter(Boolean));
   ensure(modelNames.size===1,'WORKBUDDY_NATIVE_MODEL_AMBIGUOUS');const actualModel=[...modelNames][0];
   if(!['auto','极致'].includes(modelKey(model)))ensure(modelKey(actualModel)===modelKey(model),'WORKBUDDY_TESTED_MODEL_MISMATCH');
@@ -98,19 +179,23 @@ export function analyzeWorkBuddy(bytes, input) {
   const diagnostics=input.diagnostics;
   ensure(diagnostics?.max_mode===maxMode&&diagnostics.model===model&&pathEqual(diagnostics.workspace,cwd),'WORKBUDDY_MAX_MODE_UNVERIFIED');
   let terminal=null;
-  for(const row of rows){const r=row.value;if(row.line<users[0].line)continue;
+  for(const row of rows){const r=row.value;if(row.line<users[0].line||row.line>boundary)continue;
     if(['finish','task_finished','task-completed'].includes(r.type))terminal=row;
     else if(r.type==='function_call')terminal=null;
     else if(r.type==='message'&&r.role==='assistant'&&r.status==='completed')terminal=row;
   }
   ensure(terminal,'WORKBUDDY_NATIVE_TERMINAL_MISSING');
-  const assistants=messages.filter(x=>x.value.role==='assistant'&&x.line>users[0].line);
+  const assistants=messages.filter(x=>x.value.role==='assistant'&&x.line>users[0].line&&x.line<boundary);
   const final=assistants.at(-1);ensure(final&&textOf(final.value.content).trim(),'WORKBUDDY_NATIVE_FINAL_MISSING');
   const events=[],calls=new Map(),results=new Map(),missing=[];let filtered=0;
   const rawName='raw/'+input.raw_name;
   function emit(row,type,extra){events.push({schema_id:'urn:wildclawbench:schema:general-e2e:transcript-event:v1',schema_version:1,identity,event_id:'native-L'+row.line,sequence:events.length,occurred_at:time(row.value.timestamp),type,source:{adapter:ADAPTER,raw_ref:rawName+'#L'+row.line,redacted:false},...extra})}
   for(const row of rows){const r=row.value;
-    if(systemTeammateMessage(r)){
+    if(row.line>boundary && r.type==='message'){
+      // Keep notifications and their replies auditable without introducing
+      // another user prompt or replacing the answer shown to the judge.
+      emit(row,'status',{content:'workbuddy_background_'+r.role,native_status:r});
+    }else if(systemTeammateMessage(r)){
       ensure(r.sessionId===session.session_id&&r.providerData.conversationRequestId===session.turn_id,
         'WORKBUDDY_TEAMMATE_MESSAGE_UNBOUND');
       emit(row,'status',{content:'workbuddy_system_teammate_message',native_status:r});

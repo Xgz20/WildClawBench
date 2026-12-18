@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig
+from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from src.e2e.backend import (
     AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver,
     GUEST_WORKSPACE, NATIVE_ROOT, powershell, process_cleanup_script,
@@ -236,19 +236,17 @@ class BackendTests(unittest.TestCase):
         )
         self.assertLess(script.index("if($remaining){throw}"), script.index("while($quiet.ElapsedMilliseconds -lt 5000)"))
 
-    def test_chatgpt_cleanup_waits_for_the_original_process_to_disappear(self):
-        script = process_cleanup_script(
-            r"C:\Windows\Temp\wcb-cleanup-attempt.json",
-            GUEST_WORKSPACE,
-            product="chatgpt-desktop",
-        )
-        self.assertIn("$ownedExitGraceMs=15000", script)
-        self.assertIn("$_.pid -eq $sample.pid -and $_.created -eq $sample.created", script)
-        self.assertIn("if($unexpected.Count -eq 0){$quiet.Reset();continue}", script)
-        self.assertIn("if(-not $quiet.IsRunning){$quiet.Start()}", script)
-        self.assertIn("quiet_observed_milliseconds=$quiet.ElapsedMilliseconds", script)
-        for product in ("astudio", "workbuddy"):
-            self.assertIn("$ownedExitGraceMs=0", process_cleanup_script("proof.json", GUEST_WORKSPACE, product=product))
+    def test_cleanup_waits_only_for_original_processes_then_requires_quiescence(self):
+        for product in ("chatgpt-desktop", "workbuddy", "qwenwork", "doubaowork"):
+            with self.subTest(product=product):
+                script = process_cleanup_script("proof.json", GUEST_WORKSPACE, product=product)
+                self.assertIn("$ownedExitGraceMs=15000", script)
+                self.assertIn("$_.pid -eq $sample.pid -and $_.created -eq $sample.created", script)
+                self.assertIn("if($unexpected.Count -eq 0){$quiet.Reset();continue}", script)
+                self.assertIn("if(-not $quiet.IsRunning){$quiet.Start()}", script)
+                self.assertIn("quiet_observed_milliseconds=$quiet.ElapsedMilliseconds", script)
+                self.assertIn("$quiet.ElapsedMilliseconds -ge 5000", script)
+        self.assertIn("$ownedExitGraceMs=0", process_cleanup_script("proof.json", GUEST_WORKSPACE, product="astudio"))
 
     def test_windows_execute_preserves_explicit_argument_arrays(self):
         client = AgentCubeClient(AgentCubeConfig(user_id="test", auth_token="test"))
@@ -576,6 +574,43 @@ class BackendTests(unittest.TestCase):
         ):
             with self.subTest(response=response):
                 self.assertIsNone(astudio_title_rollout(rollout_bytes(title_rollout_rows(response)), GUEST_WORKSPACE))
+
+    def test_workbuddy_read_timeout_retries_once_and_only_for_transport_timeouts(self):
+        driver = object.__new__(WorkBuddySandboxDriver)
+        driver.stop, driver.checkpoint = Mock(), Mock()
+        timeout = PlatformError("AGENTCUBE_REQUEST_TIMEOUT", uncertain=True)
+        read = Mock(side_effect=[timeout, b"verified"])
+        self.assertEqual(driver._read_evidence(read, 'sid'), b"verified")
+        driver.checkpoint.assert_called_once()
+        for error, count in [(timeout, 2), (PlatformError("ACCESS_DENIED"), 1)]:
+            read = Mock(side_effect=error)
+            with self.assertRaises(PlatformError):
+                driver._read_evidence(read, 'sid')
+            self.assertEqual(read.call_count, count)
+
+    def test_workbuddy_lost_cleanup_reply_reads_same_attempt_without_repeating_command(self):
+        proof = {"schema": "wildclawbench.agentcube-process-cleanup/v1", "phase": "completed",
+                 "supported": True, "success": True, "platform": "win32", "after": [], "before": [],
+                 "quiet_observed_milliseconds": 5000, "workspace": GUEST_WORKSPACE}
+        for change in ({}, {"phase":"started"}, {"workspace":"other"}, {"quiet_observed_milliseconds":4999},
+                       {"success":False}, {"after":[{"pid":8}]}, {"after":None}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                driver = object.__new__(WorkBuddySandboxDriver)
+                driver.staging, driver.key = Path(directory), "key"
+                driver.store, driver.client = Mock(), Mock()
+                driver.store.get.return_value = {"attempt_id":"attempt1", "session_id":"sid",
+                                                 "process_cleanup_intent": {"at":"earlier"}}
+                driver.client.windows_execute.side_effect = PlatformError("AGENTCUBE_REQUEST_TIMEOUT", uncertain=True)
+                driver.client.windows_download.return_value = json.dumps({**proof, **change}).encode()
+                if change:
+                    with self.assertRaises(E2EError):
+                        driver._cleanup_processes("sid")
+                else:
+                    self.assertEqual(driver._cleanup_processes("sid"), proof)
+                    self.assertEqual(driver._cleanup_processes("sid"), proof)
+                driver.client.windows_execute.assert_called_once()
+                driver.client.windows_download.assert_called_once_with(
+                    "sid", r"C:\Windows\Temp\wcb-cleanup-attempt1.json", timeout=15)
 
     def test_cleanup_discovery_can_resume_when_no_mutation_proof_exists(self):
         for driver_type in (AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):

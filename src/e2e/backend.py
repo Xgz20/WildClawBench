@@ -244,7 +244,10 @@ $proof.phase='completed';foreach($entry in @{after=$after;late_process_detected=
         script = script.replace(r"*\Programs\AStudio\*", package)
         script = script.replace(r" -or $_.ExecutablePath -like '*\Programs\AStudio Data\*'", "")
     elif product != "astudio": raise E2EError("UNSUPPORTED_PROCESS_CLEANUP_PRODUCT")
-    return script.replace("__OWNED_EXIT_GRACE_MS__", "15000" if product in {"chatgpt-desktop", "qwenwork", "doubaowork"} else "0")
+    # WorkBuddy child processes can outlive Stop-Process in CIM. Only the
+    # original PID + creation time may settle, then require a full quiet period.
+    settle_owned = product in {"chatgpt-desktop", "qwenwork", "doubaowork", "workbuddy"}
+    return script.replace("__OWNED_EXIT_GRACE_MS__", "15000" if settle_owned else "0")
 
 
 
@@ -656,7 +659,25 @@ try {
             script = process_cleanup_script(proof_path, GUEST_WORKSPACE, product=self.product)
             # The shared cleanup script can exceed cmd.exe's command-line limit.
             command = ["powershell.exe", *_powershell_arguments(script)]
-            proof = _decode_output(self.client.windows_execute(sid, command, timeout=120))
+            try:
+                proof = _decode_output(self.client.windows_execute(sid, command, timeout=120))
+            except PlatformError as error:
+                if (self.product != "workbuddy" or str(error) != "AGENTCUBE_REQUEST_TIMEOUT"
+                        or row.get("session_id") != sid):
+                    raise
+                # The command may already have stopped the owned process tree.
+                # Observe its attempt-specific receipt once, never resend it on timeout.
+                try:
+                    raw = self.client.windows_download(sid, proof_path, timeout=15)
+                    proof = json.loads(raw.decode("utf-8-sig"))
+                except (OSError, PlatformError, ValueError):
+                    raise error from None
+                if (not isinstance(proof, dict) or proof.get("phase") != "completed"
+                        or proof.get("platform") != "win32" or not isinstance(proof.get("after"), list)
+                        or type(proof.get("quiet_observed_milliseconds")) is not int):
+                    raise error
+                atomic_json(self.staging / "metadata/cleanup-receipt-readback.json",
+                            {"attempt_id": row["attempt_id"], "reason": str(error)})
             if proof.get("phase") == "completed":
                 atomic_json(path, proof)
         if (proof.get("schema") != "wildclawbench.agentcube-process-cleanup/v1" or proof.get("phase") != "completed"
@@ -1126,16 +1147,27 @@ print(json.dumps({
         if not explicit and not value.get("workbuddy_full_access_pinned"):
             raise E2EError("WORKBUDDY_PERMISSION_NOT_SUPPORTED: 正式评测要求控制器显式传递并核验完全访问")
 
+    def _read_evidence(self, read, *args):
+        """Only retry read-only operations. Never retry a dispatch or a cleanup command."""
+        try:
+            return read(*args)
+        except PlatformError as error:
+            if str(error) != "AGENTCUBE_REQUEST_TIMEOUT":
+                raise
+        self.stop.wait(1)
+        self.checkpoint()
+        return read(*args)
+
     def _bound_native(self,sid,before,report,identity,prompt,stage):
         from .workbuddy_trace import normalize_workbuddy
-        after=self._inventory_native(sid)
+        after=self._read_evidence(self._inventory_native,sid)
         atomic_json(self.staging/'metadata'/('native-'+stage+'.json'),after)
         changed=[path for path in after if before.get(path)!=after[path]]
         native_dir=self.staging/'native'/stage;native_dir.mkdir(parents=True,exist_ok=True)
         product_path='/logs/agent/native-trajectory/workbuddy-trajectory/report.json'
-        product=json.loads(self.client.download(sid,product_path))
+        product=json.loads(self._read_evidence(self.client.download,sid,product_path))
         # The WGUI guest retains model/Max/workspace observations under its artifact root.
-        diagnostics=self._read_workbuddy_diagnostics(sid)
+        diagnostics=self._read_evidence(self._read_workbuddy_diagnostics,sid)
         atomic_json(self.staging/'metadata/workbuddy-product-report.json',product)
         atomic_json(self.staging/'metadata/workbuddy-diagnostics.json',diagnostics)
         bound=[]
@@ -1144,7 +1176,7 @@ print(json.dumps({
         child_paths = []
         for path in changed:
             if not path.casefold().startswith(self.native_root.casefold()+'\\'):raise E2EError('NATIVE_PATH_OUTSIDE_ROOT')
-            data=self.client.windows_download(sid,path)
+            data=self._read_evidence(self.client.windows_download,sid,path)
             if len(data)!=after[path]['Length'] or hashlib.sha256(data).hexdigest()!=after[path]['Sha256']:raise E2EError('NATIVE_TRANSFER_MISMATCH')
             name=path.replace('\\','/').rsplit('/',1)[-1];identifier(name,'native_filename');local=native_dir/name;local.write_bytes(data)
             (child_paths if name.startswith("agent-") else primary_paths).append(local)
