@@ -79,6 +79,7 @@ class DatasetAssetsTests(unittest.TestCase):
     def test_only_final_releases_are_offered_and_old_ids_cannot_start_new_batches(self):
         self.assertEqual(set(maintained_releases(REPO)), {
             'general-custom60-v1', 'general-custom70-v7', 'general-challenge60-v3', 'xiaofa-legal30-v1',
+            'wf50-platform-v1',
         })
         group = index(REPO, 'general-work')['datasets'][0]
         self.assertEqual([row['id'] for row in group['releases']], ['general-custom70-v7'])
@@ -92,6 +93,13 @@ class DatasetAssetsTests(unittest.TestCase):
             index(REPO, 'general-work', 'general-custom70-v5')
         with self.assertRaisesRegex(E2EError, 'GENERAL_DATASET_UNKNOWN'):
             frozen_dataset(REPO, 'general-challenge-v3')
+
+    def test_workflow_release_is_scoped_to_workflow(self):
+        workflow = maintained_releases(REPO, scenario='workflow')
+        self.assertEqual(set(workflow), {'wf50-platform-v1'})
+        self.assertEqual(workflow['wf50-platform-v1']['task_count'], 50)
+        self.assertNotIn('wf50-platform-v1', maintained_releases(REPO, scenario='general'))
+        self.assertNotIn('wf50-platform-v1', maintained_releases(REPO, scenario='web'))
 
     def test_cli_release_missing_assets_never_tries_to_rebuild_from_git(self):
         self.freeze()

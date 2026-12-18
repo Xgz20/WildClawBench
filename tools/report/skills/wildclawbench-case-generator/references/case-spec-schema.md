@@ -1,6 +1,6 @@
 # case-spec.json 结构
 
-组装脚本接受一个严格 JSON object。路径相对 `case-spec.json` 所在目录解析；输入也可使用绝对路径。脚本拒绝未知字段、符号链接、目标路径穿越和覆盖。
+组装脚本接受一个严格 JSON object。素材的 `source` 相对 `case-spec.json` 所在目录解析，也可使用作者本机的绝对路径。`target` 须使用 `/` 分隔的相对路径。Prompt 中的文件位置以当前工作区为根，直接引用 `workspace.exec` 里的 `target`。脚本拒绝未知字段、符号链接、目标路径穿越和覆盖。
 
 ## 顶层字段
 
@@ -19,7 +19,7 @@
 | `grading_type` | 是 | `automated`、`llm_judge` 或 `hybrid` |
 | `grading_weights` | 条件 | 仅 `hybrid`，`automated` 与 `llm_judge` 为正且和为 1 |
 | `tags` | 否 | 默认自动加入 `custom`；禁止 `web-site-gen` 和 `ppt` |
-| `prompt` | 是 | 面向被评 Agent 的原始任务，不泄露 gt |
+| `prompt` | 是 | 面向被评 Agent 的任务。使用工作区相对路径，不泄露 gt，不假定默认终端 |
 | `expected_behavior` | 是 | 任务作者预期的正确行为 |
 | `grading_criteria` | 是 | `automated` 与 `llm_judge` 两个数组，元素为 `key/description` |
 | `automated_checks` | 条件 | automated/hybrid 的 Python `grade()` 源码字符串 |
@@ -58,7 +58,7 @@
   "timeout_seconds": 180,
   "difficulty": "L2",
   "grading_type": "automated",
-  "prompt": "读取 /tmp_workspace/source.md，将事实摘要写入 /tmp_workspace/results/summary.md。",
+  "prompt": "读取当前工作区的 `input/source.md`，将事实摘要写入 `results/summary.md`。",
   "expected_behavior": "完整提取给定材料中的关键事实，不引入材料外结论。",
   "grading_criteria": {
     "automated": [
@@ -66,13 +66,13 @@
     ],
     "llm_judge": []
   },
-  "automated_checks": "def grade(**kwargs) -> dict:\n    from pathlib import Path\n    root = Path(kwargs.get(\"workspace_path\") or \"/tmp_workspace\")\n    path = root / \"results\" / \"summary.md\"\n    score = float(path.is_file() and bool(path.read_text(encoding=\"utf-8\").strip()))\n    return {\"summary_exists\": score, \"overall_score\": score}\n",
+  "automated_checks": "def grade(**kwargs) -> dict:\n    from pathlib import Path\n    root = Path(kwargs[\"workspace_path\"])\n    path = root / \"results\" / \"summary.md\"\n    score = float(path.is_file() and bool(path.read_text(encoding=\"utf-8\").strip()))\n    return {\"summary_exists\": score, \"overall_score\": score}\n",
   "llm_judge_rubric": [],
   "skills": [],
   "env": [],
   "warmup": [],
   "workspace": {
-    "exec": [{"source": "inputs/source.md", "target": "source.md"}],
+    "exec": [{"source": "inputs/source.md", "target": "input/source.md"}],
     "gt": []
   },
   "source": {

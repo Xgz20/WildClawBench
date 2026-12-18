@@ -725,6 +725,7 @@ def build_views(data, references):
     overview_cells, efficiency_cells, tool_cells = {}, {}, {}
     tool_groups = []
     overview_coverage, efficiency_coverage, resource_display_by_unit = [], [], {}
+    reconnect_coverage = []
     labels_by_id, caps = {}, {}
     for unit, rows, label, readback in prepared:
         if labels[label] > 1 and (not platform_report or data.get("scene") == "workflow"):
@@ -767,6 +768,11 @@ def build_views(data, references):
         for col, item in enumerate(efficiency_items, 1):
             efficiency_cells[f"{row_index}:{col}"] = item
         efficiency_coverage.append([label, *[coverage_label(item) for item in efficiency_items]])
+        # Count each execution once, even when the client retried several times.
+        reconnects = [r["resource"]["request_count"].get("reconnect_count")
+                      for row in rows for r in (row.get("rounds") or [row])]
+        known = [n for n in reconnects if type(n) is int and n >= 0]
+        reconnect_coverage.append(f"{sum(n > 0 for n in known)}/{len(known)}" if known else None)
         resource_display_by_unit[unit["unit_id"]] = {"metrics": display_metrics, "average_tokens": average,
                                                     "median_tokens": token_median, "ordinary_input_tokens": ordinary, "cache_hit_rate": hit_rate}
         caps[unit["unit_id"]] = capability_scores(rows, capability_mapping, dimensions)
@@ -811,6 +817,14 @@ def build_views(data, references):
         notes=["模型请求统计可观测响应，未关联子会话及不可观测 HTTP 重试不计入。任务耗时仅计主任务，子会话并行时间不重复相加。"])
     views["效率对比"]["cell_annotations"] = efficiency_cells
     views["效率对比"]["coverage_table"] = table(["模型@Harness", "总Token覆盖", "平均Token覆盖", "中位数Token样本", "输入覆盖", "普通输入覆盖", "缓存命中覆盖", "缓存写入覆盖", "输出覆盖", "命中率样本"], efficiency_coverage)
+    if any(reconnect_coverage):
+        coverage = views["效率对比"]["coverage_table"]
+        coverage["headers"].append("发生重连的轮次")
+        for row, count in zip(coverage["rows"], reconnect_coverage):
+            row.append(count or "—")
+        views["效率对比"]["notes"].append(
+            "重连列为发生流式重连的轮次占可核验轮次的比例。Token 与请求数只统计客户端已上报且对账一致的用量，"
+            "重连时未返回用量的尝试不计入。")
     for name, key, names in [("分类对比", "category", category_labels), ("难度对比", "difficulty", {}), ("模态对比", "modality", MODALITIES)]:
         groups = sorted({row.get(key) or "unknown" for row in data["tasks"]})
         if key == "category" and category_order:

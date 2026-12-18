@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 from src import case_catalog
+from src.wildclawbench_workspace import LOGICAL_ROOT, relative_prompt_paths
 from . import contracts,bundle
 
 
@@ -43,7 +44,9 @@ def export_case(repo,selection,output):
         body['assets'].append({'role':role,'path':path,'file':member,'sha256':contracts.sha(value)})
     inputs={r['path'] for r in body['assets'] if r['role']=='input'}
     prompt=body['sections'].get('Prompt','')
-    for value in re.findall(r'/tmp_workspace/([^\s`"<>，。；、)]+)',prompt):
+    references = (re.findall(r'/tmp_workspace/([^\s`"<>，。；、)]+)', prompt)
+                  if LOGICAL_ROOT in prompt else relative_prompt_paths(prompt, outputs=True))
+    for value in references:
         value=value.rstrip('.,;:')
         if value not in inputs and not any(p.startswith(value.rstrip('/')+'/') for p in inputs):
             body['outputs'].append(value.rstrip('/'))

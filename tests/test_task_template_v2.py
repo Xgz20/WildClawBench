@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import unittest
 from pathlib import Path
+
+from eval_general_e2e.datasets.capability_audit import _task_audit
+from src.utils.task_parser import parse_task_md
+from src.wildclawbench_workspace import relative_prompt_paths
+from tools.report.lib.eval_dataset.task_files import prompt_needs_path_review
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +15,32 @@ TEMPLATE = REPO_ROOT / "tasks" / "TASK_TEMPLATE_v2.md"
 
 
 class TaskTemplateV2Test(unittest.TestCase):
+    def test_example_paths_are_portable_from_prompt_to_grading(self) -> None:
+        task = parse_task_md(TEMPLATE)
+        self.assertEqual(relative_prompt_paths(task["prompt"]), ["input/sales_data.csv"])
+        self.assertEqual(relative_prompt_paths(task["prompt"], outputs=True), ["results/top_products.md"])
+        self.assertIn('workspace / "results" / "top_products.md"', task["automated_checks"])
+        self.assertEqual(Path(task["workspace_path"]).name, task["task_id"])
+        for template in (TEMPLATE, TEMPLATE.with_name("task0_template.md")):
+            with self.subTest(template=template.name):
+                prompt = template.read_text(encoding="utf-8").split("## Prompt\n", 1)[1].split("\n## ", 1)[0]
+                self.assertFalse(prompt_needs_path_review(prompt))
+
+    def test_relative_output_is_recognized_as_a_file_delivery(self) -> None:
+        task = parse_task_md(TEMPLATE)
+        record = {
+            "task_id": task["task_id"],
+            "source": {"task_path": "tasks/TASK_TEMPLATE_v2.md"},
+            "digests": {
+                "task_sha256": hashlib.sha256(TEMPLATE.read_bytes()).hexdigest(),
+                "prompt_sha256": hashlib.sha256(task["prompt"].encode()).hexdigest(),
+            },
+        }
+        audit = _task_audit(REPO_ROOT, record)["execution"]
+        self.assertEqual(audit["delivery_mode"], "workspace_artifacts")
+        self.assertIn("workspace.write", audit["required_tool_capabilities"])
+        self.assertEqual(audit["declared_result_paths"], ["results/top_products.md"])
+
     def test_optional_executable_sections_require_an_empty_body_when_unused(self) -> None:
         content = TEMPLATE.read_text(encoding="utf-8")
 

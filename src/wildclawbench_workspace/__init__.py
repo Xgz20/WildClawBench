@@ -10,6 +10,35 @@ WINDOWS_ROOT = r"C:\ProgramData\WGUI\workspace\project"
 WINDOWS_ALIAS = r"C:\tmp_workspace"
 
 
+def declares_workspace_root(prompt: str) -> bool:
+    """Accept the current workspace in new tasks and the historical logical root."""
+    return bool(re.search(r"/tmp_workspace\b|当前工作区|(?i:\bcurrent workspace\b)", prompt))
+
+
+def relative_prompt_paths(prompt: str, *, outputs: bool = False) -> list[str]:
+    """Find conventional workspace paths in prose. Never rewrite the prompt.
+
+    Use inline code for names with spaces. Ignore fenced examples, URL suffixes
+    and components of absolute paths. Callers still validate paths before I/O.
+    """
+    roots = r"(?:results|outputs?)" if outputs else r"(?:inputs?|fixtures?|attachments?)"
+    prefix = rf"(?:\./)?{roots}/"
+    pattern = (
+        rf'`({prefix}[^`\n]*)`|"({prefix}[^"\n]*)"'
+        rf'|(?<![A-Za-z0-9_./:\\-])({prefix}[^\s`"<>，。；：、！？）]+)'
+    )
+    paths = []
+    for match in re.finditer(pattern, re.sub(r"```.*?```", "", prompt, flags=re.S)):
+        inline, quoted, bare = match.groups()
+        path = inline or quoted or bare.rstrip(".,;:!?)]}")
+        if bare:
+            # Avoid swallowing prose in e.g. "读取 input/a.csv并汇总".
+            path = re.sub(r"(\.[A-Za-z][A-Za-z0-9]*)[\u4e00-\u9fff][^./]*$", r"\1", path)
+        path = path.removeprefix("./")
+        paths.append(path)
+    return paths
+
+
 def rewrite_root(text: str, target: str, *, source: str = LOGICAL_ROOT):
     """Match a complete logical root, including adjacent Chinese prose.
 
@@ -55,12 +84,15 @@ def relative_workspace_path(value, *, roots=()):
 def environment_note(platform: str, *, workspace: str | None = None):
     """Execution-only context; task semantics and public assets stay unchanged."""
     if platform == "windows":
-        system, shell, root = 'Windows', 'PowerShell', workspace or WINDOWS_ROOT
+        # The harness selects its shell independently of the Windows host.
+        environment = '操作系统：Windows。'
+        root = workspace or WINDOWS_ROOT
     elif platform == "linux":
-        system, shell, root = 'Linux', '容器配置的默认终端', workspace or LOGICAL_ROOT
+        environment = '操作系统：Linux；默认终端：容器配置的默认终端。'
+        root = workspace or LOGICAL_ROOT
     else:
         raise ValueError("UNSUPPORTED_WORKSPACE_PLATFORM: " + platform)
-    return (f"[执行环境]\n操作系统：{system}；默认终端：{shell}。本题工作区：{root}。\n"
+    return (f"[执行环境]\n{environment}本题工作区：{root}。\n"
             "题目中的工作区根目录 /tmp_workspace 映射至上述目录。此映射仅用于文件定位，不改动要求原样保留的路径字符串。\n"
             "业务要求、交付物名称、输出结构、明确指定的命令/解释器及操作限制均按原题执行。\n\n")
 

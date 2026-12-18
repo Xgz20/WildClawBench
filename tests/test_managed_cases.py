@@ -13,6 +13,29 @@ def fixture():
 
 
 class ManagedCasesTests(unittest.TestCase):
+    def test_system_export_recognizes_relative_output_without_publishing_examples(self):
+        from unittest.mock import patch
+        from src.managed_cases import system
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            task = root / 'task.md'
+            value = fixture()
+            value['sections']['Workspace Path'] = 'workspace/case'
+            value['sections']['Prompt'] = (
+                '读取 `inputs/in.txt`，输出 `results/会议 纪要.md`。'
+                '参考 https://example.org/results/unrelated.txt\n```text\nresults/example.txt\n```'
+            )
+            task.write_text(c.render_markdown(value), encoding='utf-8')
+            inputs = root / 'workspace/case/exec/inputs'
+            inputs.mkdir(parents=True)
+            (inputs / 'in.txt').write_text('data')
+            selection = {'task_id': value['metadata']['id'], 'dataset': 'test'}
+            with patch.object(system.case_catalog, 'dataset_entry', return_value={'scene': 'general'}), \
+                 patch.object(system.case_catalog, 'current_cases', return_value=[{**selection, 'task_path': task.name}]):
+                result = system.export_case(root, selection, root / 'case.zip')
+            self.assertEqual(result['document']['outputs'], ['results/会议 纪要.md'])
+
     def test_roundtrip_keeps_extension_fields_and_bom(self):
         value=fixture();value['metadata']['extension']={'a':1}
         raw=c.render_markdown(value,'workspace/custom/user_case_1')

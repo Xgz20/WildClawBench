@@ -67,7 +67,7 @@ python3 .agents/skills/prepare-web-e2e-workspaces/scripts/prepare_web_e2e_worksp
 <harness-package-root>/execution/tasks/<task_id>/
 ```
 
-该目录只保留一个有效 `PROMPT.md`；`/tmp_workspace` 已改写为 `./workspace`。原始题目由仓库与哈希审计，不把两个 Prompt 同时放进 Agent 可见工作空间。
+该目录只保留一个有效 `PROMPT.md`。新题用“当前工作区根目录”描述项目位置。独立桌面包在正文前说明工作区为 `./workspace`，原样保留题中相对路径。历史题的 `/tmp_workspace` 仍映射为 `./workspace`。原始题目由仓库与哈希审计。
 
 评分前人工主流程：
 
@@ -88,6 +88,6 @@ python3 .agents/skills/prepare-web-e2e-workspaces/scripts/prepare_web_e2e_worksp
 - 每个评分工作空间只含一个用例；评分 Agent 选择 `score/tasks/<task_id>/`，不能选择 Harness 根目录。
 - `.git` 在候选 `workspace/` 任一层级都属于禁止项。被评 Harness 在执行阶段生成的 `.cache`、`.vite`、`node_modules` 属于可忽略运行时目录：只有新 `execution-receipt.json` 声明 `wildclawbench.web-e2e-runtime-directory-policy/v1` 时才允许保留在 execution 原件中，评分复制会过滤它们；旧回执仍严格拒绝。控制 Agent 不得在冻结后清理或修改 execution 原件。
 
-详细 Profile 的页面美观度默认使用评分 Skill 内置的 `web-aesthetic-v1` 标准，并在 task contract 中记录版本、来源和 `joint_screenshot_set` 判定方式。`--aesthetic-rubric` 仅用于增加详细 Profile 的批次补充说明，不能替换内置的 6 个维度、权重和 32 个检查项；ArtifactsBench Profile 禁止传该参数。
+详细 Profile 的页面美观度默认使用评分 Skill 内置的 `web-aesthetic-v2`（2.0.0）六维四档标准，并在 task contract 中记录版本、来源和 `joint_screenshot_set` 判定方式。`--aesthetic-rubric` 仅用于增加详细 Profile 的批次补充说明，不得覆盖六维档位、权重或评审 Prompt。ArtifactsBench 与 3D 不使用该参数。
 
 验收 `batch_manifest.json`、`skills-build-manifest.json`、`skills-manifest.json`、批次报告配置、每个 Harness staging 根、每 Harness 两个 ZIP、批次级 run/execute/score/orchestrate/report 五个版本化 Skill ZIP 及其内容/ZIP SHA-256。统一构建清单必须通过依赖闭包与归档复核；batch manifest 必须分别记录 `run_skill_archive`、`execute_skill_archive`、`score_skill_archive`、`orchestrate_skill_archive`、`report_skill_archive`、`required_skills`、`skill_build_manifest`、`skills_manifest`、批次无关 Skill set SHA、`report_config`、`scoring_skill` 名称/版本/Profile 能力和配置就绪状态。execution ZIP 不得含私有评分材料，scoring ZIP 不得含候选 Workspace、报告配置或 Skill 副本。

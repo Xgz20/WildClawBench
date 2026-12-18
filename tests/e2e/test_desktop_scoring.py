@@ -871,10 +871,11 @@ class DesktopScoringTests(unittest.TestCase):
             verify.assert_not_called()
 
     def test_web_round_recomputes_score_and_exports_a_standard_return(self):
-        from tests.test_score_web_e2e import artifactsbench_fixtures, fixtures
+        from tests.test_score_web_e2e import artifactsbench_fixtures, fixtures, graded_fixtures
 
         for profile, factory, expected in [
             ("web-e2e-detailed-v1", fixtures, 70),
+            ("web-e2e-detailed-v1", graded_fixtures, 70),
             ("artifactsbench-web-v1", artifactsbench_fixtures, 82),
         ]:
             with self.subTest(profile=profile):
@@ -915,7 +916,7 @@ class DesktopScoringTests(unittest.TestCase):
                 target = returned / "private-scoring" / image["path"]
                 viewport = image.get("viewport", {"width": 1280, "height": 800})
                 target.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
-                                   + struct.pack(">II", viewport["width"], viewport["height"]) + b"a" * 9)
+                                   + struct.pack(">II", viewport["width"], viewport["height"]) + bytes([index]) * 9)
                 receipt = {"sha256": file_sha256(target), "bytes": target.stat().st_size}
                 atomic_json(target.with_suffix(".png.receipt.json"), {
                     **receipt, "path": "private-scoring/" + image["path"], "format": "png", "content_type": "image/png",
@@ -927,6 +928,30 @@ class DesktopScoringTests(unittest.TestCase):
                     {"content": [{"type": "text", "text": json.dumps(capture)}]}))
                 binding["events"].append(browser_event("acode_apps", "image_understanding", f"read-{index}",
                     {"structuredContent": {"text": "页面标题可见"}}, {"image": ntpath.join(guest, "evidence", filename)}))
+            review = score_input.get("aesthetic", {})
+            if review.get("status") == "scored":
+                skill = repo / "tools/report/skills/web-e2e/score-web-e2e"
+                template = (skill / "references/aesthetic-review-prompt.txt").read_text(encoding="utf-8")
+                labels = "\n".join("- " + image["label"] for image in review["screenshots"])
+                prompt = template.replace("${screenshots}", labels).replace("${prompt}", contract["prompt"])
+                paths = [ntpath.join(guest, image["path"]) for image in review["screenshots"]]
+                answer = {key: value for key, value in review.items() if key != "screenshots"}
+                result = {"structuredContent": {"finish_reason": "stop", "content": json.dumps(answer)}}
+                for requested, question in [(paths[::-1], prompt), (paths, "仅给分")]:
+                    call = browser_event("acode_apps", "understand_image", "wrong", result,
+                                         {"images": requested, "prompt": question})
+                    with self.assertRaisesRegex(E2EError, "JOINT_REVIEW_MISSING"):
+                        scoring.verify_joint_review({"events": [*binding["events"], call]}, private, score_input, skill)
+                joint = browser_event("acode_apps", "understand_image", "joint", result,
+                                      {"images": paths, "prompt": prompt})
+                with self.assertRaisesRegex(E2EError, "JOINT_REVIEW_MISSING"):
+                    scoring.verify_joint_review({"events": [joint, *binding["events"]]}, private, score_input, skill)
+                binding["events"].append(joint)
+                changed = {**score_input, "aesthetic": {**review, "defects": []}}
+                with self.assertRaisesRegex(E2EError, "JOINT_REVIEW_MISSING"):
+                    scoring.verify_joint_review(binding, private, changed, skill)
+                incomplete = {**score_input, "aesthetic": {**review, "screenshots": review["screenshots"][:2]}}
+                self.assertIsNone(scoring.verify_joint_review(binding, private, incomplete, skill))
             atomic_json(returned / "private-scoring/score_input.json", score_input)
             returned_evidence = returned / "private-scoring/evidence"
             returned_evidence.chmod(0o555)
@@ -958,6 +983,9 @@ class DesktopScoringTests(unittest.TestCase):
             with zipfile.ZipFile(artifacts["evidence"]) as evidence:
                 audit = json.loads(evidence.read("native-visual-verification.json"))
             self.assertEqual(len(audit["screenshots"]), len(images))
+            if review.get("status") == "scored":
+                self.assertEqual(audit["aesthetic_review"]["call_id"], "joint")
+                self.assertEqual(json.loads(score.read_text())["metrics"]["aesthetic"]["score"], 70.3)
 
 
 def test_general_return_diagnoses_an_unbound_replacement_attempt(tmp_path):

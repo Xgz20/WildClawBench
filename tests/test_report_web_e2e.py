@@ -133,6 +133,39 @@ def report_config():
 
 
 class ReportWebE2ETest(unittest.TestCase):
+    def test_new_graded_standalone_report_uses_only_scored_and_rejects_mixed_scales(self):
+        from tests.test_score_web_e2e import graded_fixtures, run_finalize
+
+        item = submission("m1", "codex", [70, 50])
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, task_item in enumerate(item["tasks"]):
+                values = graded_fixtures()
+                if i:
+                    values[3]["aesthetic"].update(status="not_scored", not_scored_reason="仅有加载框",
+                                                  dimensions=[], defects=[], strengths=[])
+                result = run_finalize(Path(tmp), values)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                score = json.loads((Path(tmp) / "private-scoring/task_score.json").read_text(encoding="utf-8"))
+                task_item["metrics"]["aesthetic"] = score["metrics"]["aesthetic"]
+        data = report_module.build_report_data([item])
+        unit = data["units"][0]
+        self.assertEqual(unit["aesthetic_score"], 70.3)
+        self.assertEqual(unit["aesthetic_sample_count"], 1)
+        self.assertEqual(unit["aesthetic_hard_issue_count"], 1)
+        self.assertEqual(unit["aesthetic_not_scored_count"], 1)
+        self.assertEqual(unit["total_average_score"], 60)
+        self.assertEqual(data["labels"]["aesthetic_secondary"], {})
+        self.assertIsNone(unit["aesthetic_primary_dimensions"]["A-3"])
+        markdown = report_module.render_markdown(data)
+        for text in ["字体排印", "差", "主图破图", "仅有加载框", "70.3"]:
+            self.assertIn(text, markdown)
+        self.assertNotIn("美观度二级维度", markdown)
+        with self.assertRaisesRegex(ValueError, "RUBRIC_MIXED"):
+            report_module.build_report_data([item, submission("m2", "codex", [60, 40], [60, 40])])
+        item["tasks"][0]["metrics"]["aesthetic"]["score"] = 100
+        with self.assertRaisesRegex(ValueError, "SCORE_INVALID"):
+            report_module.build_report_data([item])
+
     def test_3d_reports_show_taxonomy_and_native_timing_with_incomplete_scoring(self) -> None:
         data = submission("model", "codex", [59, 100])
         data["tasks"].extend([task("task-3", 0, "L3"), task("task-4", 0, "L3")])

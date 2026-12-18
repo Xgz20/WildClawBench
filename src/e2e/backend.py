@@ -21,6 +21,7 @@ import zipfile
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate_chatgpt_gateway
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
+from .io_limits import bulk_io, io_task, scheduler
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .scenarios import is_wf50, workflow_warmup
 from .batch_sql import StateDatabaseError
@@ -29,13 +30,13 @@ from .trace import astudio_title_rollout, normalize_rollout, windows_equal
 from .prompt_transport import PromptVerificationError
 from .windows_runtime import scoring_runtime_options
 from . import acode_witness, custom_models, execution_templates, preprocessing, windows_preprocess
+from .controller_catalog import valid_effort
 from src.wildclawbench_workspace import WINDOWS_ROOT
 
 
 WGUI = "/opt/wgui-venv/bin/python -m controller.cli.main"
 GUEST_WORKSPACE = WINDOWS_ROOT
 NATIVE_ROOT = r"C:\Users\Docker\AppData\Local\Programs\AStudio Data\acode-home-overlay\sessions"
-ASTUDIO_CATALOG_MODELS = {"spark-x2.6-preview", "glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash"}
 
 
 class SessionStateWriteError(PlatformError):
@@ -245,10 +246,14 @@ $proof.phase='completed';foreach($entry in @{after=$after;late_process_detected=
         script = script.replace(r"*\Programs\AStudio\*", package)
         script = script.replace(r" -or $_.ExecutablePath -like '*\Programs\AStudio Data\*'", "")
     elif product != "astudio": raise E2EError("UNSUPPORTED_PROCESS_CLEANUP_PRODUCT")
-    return script.replace("__OWNED_EXIT_GRACE_MS__", "15000" if product in {"chatgpt-desktop", "qwenwork", "doubaowork"} else "0")
+    # WorkBuddy child processes can outlive Stop-Process in CIM. Only the
+    # original PID + creation time may settle, then require a full quiet period.
+    settle_owned = product in {"chatgpt-desktop", "qwenwork", "doubaowork", "workbuddy"}
+    return script.replace("__OWNED_EXIT_GRACE_MS__", "15000" if settle_owned else "0")
 
 
 
+@io_task("verify-collection")
 def validate_collect(root: Path, *, allow_symlinks=False) -> dict:
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     if manifest.get("schema_version") != 2 or not isinstance(manifest.get("files"), list):
@@ -274,6 +279,7 @@ def validate_execution_runtime(row, runtime):
 
 
 class AStudioSandboxDriver:
+    harness_display_name = "AStudio"
     product = "astudio"
     uses_scoring_runtime = False
     accept_background_title_rollouts = True
@@ -284,6 +290,7 @@ class AStudioSandboxDriver:
         self.batch = batch_root
         unit = execution_templates.effective_unit(unit, item)
         self.store, self.key, self.task, self.unit = store, item["key"], task, unit
+        self.native_builtin_model = item.get("native_builtin_model")
         self.config = replace(
             config,
             template=unit["template"],
@@ -512,25 +519,31 @@ try {
         prompt, _ = self._prompt_input(freeze=True)
         self.client.upload(sid, "/run/wgui/instruction.txt", prompt)
         ui = {"permission": "full access"}
-        if self.product == "astudio" and not self.unit.get("custom_model") and self.unit.get("reasoning_effort") is not None:
-            ui["reasoning"] = {"none": "None", "high": "High", "max": "Max"}[self.unit["reasoning_effort"].casefold()]
+        effort = None if self.unit.get("custom_model") else self.unit.get("reasoning_effort")
+        if self.product == "astudio" and effort is not None:
+            ui["reasoning"] = effort.capitalize()
         if self.product=="workbuddy":
-            # The 5.12.2 template opens a regular composer without mode pills.
-            regular_composer = custom_models.desktop_runtime(self.unit).get(
-                "workbuddy_regular_composer",
-                self.unit["template"] == custom_models.TEMPLATE or custom_models.uses_reasoning_template(self.unit),
-            )
-            proposed = {"mode": "日常办公" if regular_composer else "代码开发",
-                        "max_mode": self.unit.get("max_mode", False), "permission": "full access"}
-            if not regular_composer:
+            mode = custom_models.execution_mode(self.unit)
+            proposed = {"max_mode": self.unit.get("max_mode", False), "permission": "full access"}
+            if mode:
+                if "mode" not in getattr(self, "ui_fields", {"mode"}):
+                    raise E2EError("WORKBUDDY_CONTROLLER_MODE_UNSUPPORTED")
+                proposed["mode"] = mode
+            if effort not in (None, "none"):
+                if "reasoning" not in self.ui_fields:
+                    raise E2EError("WORKBUDDY_CONTROLLER_REASONING_UNSUPPORTED")
+                proposed["reasoning"] = effort
+            if mode == "代码开发":
                 proposed.update(plan_mode=False, ask_mode=False)
             ui={key:value for key,value in proposed.items() if key in getattr(self,"ui_fields",set(proposed))}
         product_config = {"model": self.unit["model"], "ui": ui}
         if self.product in {"qwenwork", "doubaowork"}:
-            # These drivers expose model tiers, not a reasoning-strength control.
-            product_config = {"model": self.unit["model"], "ui": {"permission": "full_access", "mode": "通用"}}
-            if self.product == "doubaowork" and self.unit.get("reasoning_effort"):
-                product_config["ui"]["reasoning"] = self.unit["reasoning_effort"]
+            product_config = {"model": self.unit["model"], "ui": {"permission": "full_access"}}
+            mode = custom_models.execution_mode(self.unit)
+            if mode:
+                product_config["ui"]["mode"] = mode
+            if effort and effort != "none":
+                product_config["ui"]["reasoning"] = effort
         if self.product == "chatgpt-desktop":
             product_config = self._desktop_product_config()
         if self.unit.get("custom_model"):
@@ -556,12 +569,6 @@ try {
                 f"Set-Location -LiteralPath '{GUEST_WORKSPACE}';"
                 "& $python -I -X utf8 prepare.py; exit $LASTEXITCODE"
             ), timeout=300)
-        if self.product == "astudio" and not self.unit.get("custom_model") and self.unit["model"].casefold() in ASTUDIO_CATALOG_MODELS:
-            mapping = read_astudio_native_model(self.client, sid, self.unit["model"])
-            previous = self.store.get(self.key).get("native_builtin_model")
-            if previous and previous["slug"] != mapping["slug"]:
-                raise E2EError("ASTUDIO_NATIVE_MODEL_CATALOG_DRIFT")
-            self._phase("PREPARING", native_builtin_model=mapping)
 
     def _prompt_input(self, *, freeze=False):
         base = (inside(self.batch, self.task["input_root"]) / "execution/PROMPT.md").read_bytes()
@@ -608,14 +615,17 @@ try {
             metadata if metadata["changed"] or path.exists() or lock.exists() else None)
         return payload, metadata
 
-    def _download_tree(self, sid, remote: str, name: str):
+    def _download_tree(self, sid, remote: str, name: str, *, checkpoint=None):
+        # Stop an observer waiting for admission. Failure salvage also uses
+        # this path after the observer has stopped and must still collect.
         target = self.staging / name
         transport = self.staging / "metadata" / (name + "-transport.json")
         if target.is_dir() and transport.exists():
-            expected_files = set(read_json(transport)["files"])
-            _protect(target, allow_symlinks=True)
-            quarantine_local_metadata(target, expected_files,
-                                      self.staging / "metadata/local-metadata" / (name + "-" + uuid.uuid4().hex), allow_symlinks=True)
+            with bulk_io("collect-resume", checkpoint=checkpoint):
+                expected_files = set(read_json(transport)["files"])
+                _protect(target, allow_symlinks=True)
+                quarantine_local_metadata(target, expected_files,
+                                          self.staging / "metadata/local-metadata" / (name + "-" + uuid.uuid4().hex), allow_symlinks=True)
             return target
         remote_zip = "/tmp/wcb-" + name + ".zip"
         script = ("import pathlib,zipfile;root=pathlib.Path(" + repr(remote) + ");"
@@ -623,8 +633,13 @@ try {
                   "z=zipfile.ZipFile(" + repr(remote_zip) + ",'w',zipfile.ZIP_DEFLATED,strict_timestamps=False);"
                   "[z.write(p,p.relative_to(root).as_posix()) for p in paths];z.close()")
         self._checked_job("archive-" + name + "-" + digest(script)[:10], "python3 -c " + shlex.quote(script), timeout=600)
+        with bulk_io("collect-download", checkpoint=checkpoint):
+            return self._receive_tree(sid, remote, name, remote_zip, target, transport)
+
+    def _receive_tree(self, sid, remote, name, remote_zip, target, transport):
         archive_path = self.staging / ("." + name + ".download.zip")
         self.client.download_to(sid, remote_zip, archive_path)
+        scheduler().record_size("download_bytes", archive_path)
         temporary = target.with_name("." + name + ".extract-" + uuid.uuid4().hex)
         temporary.mkdir(parents=True)
         try:
@@ -669,7 +684,25 @@ try {
             script = process_cleanup_script(proof_path, GUEST_WORKSPACE, product=self.product)
             # The shared cleanup script can exceed cmd.exe's command-line limit.
             command = ["powershell.exe", *_powershell_arguments(script)]
-            proof = _decode_output(self.client.windows_execute(sid, command, timeout=120))
+            try:
+                proof = _decode_output(self.client.windows_execute(sid, command, timeout=120))
+            except PlatformError as error:
+                if (self.product != "workbuddy" or str(error) != "AGENTCUBE_REQUEST_TIMEOUT"
+                        or row.get("session_id") != sid):
+                    raise
+                # The command may already have stopped the owned process tree.
+                # Observe its attempt-specific receipt once, never resend it on timeout.
+                try:
+                    raw = self.client.windows_download(sid, proof_path, timeout=15)
+                    proof = json.loads(raw.decode("utf-8-sig"))
+                except (OSError, PlatformError, ValueError):
+                    raise error from None
+                if (not isinstance(proof, dict) or proof.get("phase") != "completed"
+                        or proof.get("platform") != "win32" or not isinstance(proof.get("after"), list)
+                        or type(proof.get("quiet_observed_milliseconds")) is not int):
+                    raise error
+                atomic_json(self.staging / "metadata/cleanup-receipt-readback.json",
+                            {"attempt_id": row["attempt_id"], "reason": str(error)})
             if proof.get("phase") == "completed":
                 atomic_json(path, proof)
         if (proof.get("schema") != "wildclawbench.agentcube-process-cleanup/v1" or proof.get("phase") != "completed"
@@ -681,11 +714,31 @@ try {
 
     def _native_model(self):
         model = self.unit["model"]
-        if self.product == "astudio" and not self.unit.get("custom_model") and model.casefold() in ASTUDIO_CATALOG_MODELS:
-            mapping = self.store.get(self.key).get("native_builtin_model")
-            if mapping:
-                return mapping["slug"]
+        mapping = getattr(self, "native_builtin_model", None)
+        if mapping and self.product == "astudio" and not self.unit.get("custom_model"):
+            if mapping["name"] != model:
+                raise E2EError("ASTUDIO_NATIVE_MODEL_CATALOG_DRIFT")
+            return mapping["slug"]
         return model
+
+    def _normalize_native_turn(self, sid, local, identity, prompt, report):
+        args = dict(identity=identity, prompt=prompt, guest_cwd=GUEST_WORKSPACE,
+                    requested_effort=self.unit.get("reasoning_effort"), report=report,
+                    custom_model=bool(self.unit.get("custom_model")), desktop=self.product == "chatgpt-desktop")
+        try:
+            return normalize_rollout(local, requested_model=self._native_model(), **args)
+        except E2EError as error:
+            if (str(error) != "TESTED_MODEL_MISMATCH" or self.product != "astudio" or self.uses_scoring_runtime
+                    or args["custom_model"] or self.unit["model"].casefold() == "auto"
+                    or getattr(self, "native_builtin_model", None)):
+                raise
+        # AStudio can record a provider slug instead of its menu name. Only
+        # accept a unique catalog mapping and verify the same turn again.
+        mapping = read_astudio_native_model(self.client, sid, self.unit["model"])
+        binding = normalize_rollout(local, requested_model=mapping["slug"], **args)
+        self._phase(self.store.get(self.key)["phase"], native_builtin_model=mapping)
+        self.native_builtin_model = mapping
+        return binding
 
     def _bound_native(self, sid, before, report, identity, prompt, stage):
         after = self._inventory_native(sid)
@@ -736,10 +789,7 @@ try {
                     # Bind its membership after matching the root turn.
                     continue
             try:
-                binding = normalize_rollout(local, identity=identity, prompt=prompt, guest_cwd=GUEST_WORKSPACE,
-                                            requested_model=self._native_model(), requested_effort=self.unit.get("reasoning_effort"), report=report,
-                                            custom_model=bool(self.unit.get("custom_model")),
-                                            desktop=self.product == "chatgpt-desktop")
+                binding = self._normalize_native_turn(sid, local, identity, prompt, report)
                 bound.append((local, binding))
             except E2EError as error:
                 if accept_background_titles and str(error) in {
@@ -747,7 +797,8 @@ try {
                 }:
                     background = astudio_title_rollout(
                         data, GUEST_WORKSPACE, interrupted_only=str(error) == "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS",
-                        scoring_prompt=prompt, scoring_skill=title_skill,
+                        execution_prompt=None if self.uses_scoring_runtime else prompt,
+                        scoring_prompt=prompt if self.uses_scoring_runtime else None, scoring_skill=title_skill,
                     )
                     if background:
                         background_titles.append({
@@ -865,7 +916,7 @@ try {
             self._upload(sid)
             windows_preprocess.verify_remote_plugins(self, sid, self.preprocess_recipe, powershell)
             windows_preprocess.verify_prompt_plugins(self, sid, WGUI, powershell)
-            workspace_environment.prepare(self, sid, powershell)
+            workspace_environment.prepare(self, sid, powershell, recheck=True)
             from .client_identity import observe_advisory
             identity = observe_advisory(self, sid, powershell, 'before')
             if identity:
@@ -897,12 +948,13 @@ try {
             self._phase('COLLECTING', client_identity=identity)
         windows_preprocess.verify_remote_plugins(self, sid, self.preprocess_recipe, powershell)
         windows_preprocess.verify_prompt_plugins(self, sid, WGUI, powershell, after_execution=True)
-        self._download_tree(sid, "/logs/artifacts/run", "run")
+        self._download_tree(sid, "/logs/artifacts/run", "run", checkpoint=self.checkpoint)
         identity = {"batch_id": self.batch.name + f"-r{row['run_index']:04d}", "unit_id": row["unit_id"], "task_id": row["task_id"],
                     "attempt_id": row["attempt_id"]}
         prompt = prompt_bytes.decode("utf-8")
         before = self.store.get(self.key).get("native_before", {})
-        before_close, before_binding = self._bound_native(sid, before, report, identity, prompt, "before-cleanup")
+        with bulk_io("collect-native", checkpoint=self.checkpoint):
+            before_close, before_binding = self._bound_native(sid, before, report, identity, prompt, "before-cleanup")
         identity_error = None
         try:
             witness = windows_preprocess.bind_running_acode(self, sid, powershell)
@@ -916,10 +968,11 @@ try {
         cleanup = self._cleanup_processes(sid)
         windows_workspace.prepare_collection(self, sid, powershell)
         self._checked_job("task-collect", WGUI + " task collect --request /run/wgui/collect-request.json --output /logs/artifacts/collect", timeout=600)
-        collected = self._download_tree(sid, "/logs/artifacts/collect", "collect")
+        collected = self._download_tree(sid, "/logs/artifacts/collect", "collect", checkpoint=self.checkpoint)
         validate_collect(collected, allow_symlinks=True)
         windows_workspace.restore_collection(self, collected)
-        native_path, binding = self._bound_native(sid, before, report, identity, prompt, "after-cleanup")
+        with bulk_io("collect-native", checkpoint=self.checkpoint):
+            native_path, binding = self._bound_native(sid, before, report, identity, prompt, "after-cleanup")
         if self.product == "astudio":
             _verify_astudio_turn(collected / "evidence/diagnostics.json", binding["session"])
         if (before_binding["session"] != binding["session"]
@@ -985,6 +1038,30 @@ finally{$g.Dispose();$b.Dispose()}
             except Exception as error:
                 atomic_json(metadata, {"status": "unavailable", "error": str(redact(str(error), self.config.auth_token))[:1000]})
 
+    def _failure_collect_command(self, sid, row, job_name, collect_name):
+        """On uncertain export, ask even older native guests for their staged copy."""
+        def command(name):
+            return WGUI + f" task collect --request /run/wgui/{name}.json --output /logs/artifacts/{collect_name}"
+
+        original = command("collect-request")
+        recovery = command("failure-collect-request")
+        jobs = row.get("jobs") or {}
+        if job_name in jobs:
+            # The observer verifies command_sha256. Never replace an armed job
+            # or change its frozen request when restoring a historical batch.
+            return recovery if jobs[job_name].get("command_sha256") == digest(recovery) else original
+        process = (jobs.get("task-run") or {}).get("result") or {}
+        native = (row.get("report") or {}).get("trajectory") or {}
+        if (not row.get("dispatch_armed_at") or row.get("wgui_profile") != "native"
+                or (process.get("exit_code") == 0 and native.get("status") == "native_found")):
+            return original
+        request = read_json(self.staging / "metadata/collect-request.json")
+        # Preserve the actual workspace selected by windows_workspace.prepare_collection.
+        request.update(native="always", evidence=True)
+        self.client.upload(sid, "/run/wgui/failure-collect-request.json", json.dumps(request).encode())
+        atomic_json(self.staging / "metadata/failure-collect-request.json", request)
+        return recovery
+
     def salvage(self, *, include_workspace=True):
         row = self.store.get(self.key)
         sid = row.get("session_id")
@@ -1005,24 +1082,25 @@ finally{$g.Dispose();$b.Dispose()}
                 return {"complete": False, "components": {"process_cleanup": False}, "captured_at": utc_now()}
         try:
             observed = self._inventory_native(sid)
-            before = row.get("native_before", {})
-            raw = self.staging / ("native/failure-quiesced" if quiesced else "native/failure")
-            raw.mkdir(parents=True, exist_ok=True)
-            candidates = []
-            for path, info in observed.items():
-                if before.get(path) == info:
-                    continue
-                if not path.casefold().startswith(self.native_root.casefold() + "\\"):
-                    raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
-                name = identifier(path.replace("\\", "/").rsplit("/", 1)[-1], "native_filename")
-                data = self.client.windows_download(sid, path)
-                if len(data) != info["Length"] or hashlib.sha256(data).hexdigest() != info["Sha256"]:
-                    raise E2EError("NATIVE_TRANSFER_MISMATCH")
-                (raw / name).write_bytes(data)
-                candidates.append(raw / name)
-            observation = "failure-quiesced-native-observation.json" if quiesced else "failure-native-observation.json"
-            atomic_json(self.staging / "metadata" / observation, {
-                "coverage": "partial_unverified_terminal", "session_id": sid, "files": observed, "captured_at": utc_now()})
+            with bulk_io("salvage-native"):
+                before = row.get("native_before", {})
+                raw = self.staging / ("native/failure-quiesced" if quiesced else "native/failure")
+                raw.mkdir(parents=True, exist_ok=True)
+                candidates = []
+                for path, info in observed.items():
+                    if before.get(path) == info:
+                        continue
+                    if not path.casefold().startswith(self.native_root.casefold() + "\\"):
+                        raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
+                    name = identifier(path.replace("\\", "/").rsplit("/", 1)[-1], "native_filename")
+                    data = self.client.windows_download(sid, path)
+                    if len(data) != info["Length"] or hashlib.sha256(data).hexdigest() != info["Sha256"]:
+                        raise E2EError("NATIVE_TRANSFER_MISMATCH")
+                    (raw / name).write_bytes(data)
+                    candidates.append(raw / name)
+                observation = "failure-quiesced-native-observation.json" if quiesced else "failure-native-observation.json"
+                atomic_json(self.staging / "metadata" / observation, {
+                    "coverage": "partial_unverified_terminal", "session_id": sid, "files": observed, "captured_at": utc_now()})
             results["native"] = True
         except Exception as error:
             results["native"] = False
@@ -1047,7 +1125,8 @@ finally{$g.Dispose();$b.Dispose()}
             job_name = "failure-quiesced-task-collect" if quiesced else "failure-task-collect"
             from . import windows_workspace
             windows_workspace.prepare_collection(self, sid, powershell, job_name=job_name)
-            self._checked_job(job_name, WGUI + " task collect --request /run/wgui/collect-request.json --output /logs/artifacts/" + collect_name, timeout=600)
+            command = self._failure_collect_command(sid, row, job_name, collect_name)
+            self._checked_job(job_name, command, timeout=600)
             results["collect_command"] = True
         except Exception as error:
             results["collect_command"] = False
@@ -1068,10 +1147,8 @@ finally{$g.Dispose();$b.Dispose()}
         return result
 
 
-DRIVERS = {("agentcube", "astronstudio"): AStudioSandboxDriver}
-
-
 class WorkBuddySandboxDriver(AStudioSandboxDriver):
+    harness_display_name = "WorkBuddy"
     product='workbuddy'
     native_root=r'C:\Users\Docker\.workbuddy\projects'
     native_pattern='*.jsonl'
@@ -1081,14 +1158,22 @@ class WorkBuddySandboxDriver(AStudioSandboxDriver):
         script = """import ast, importlib.util, json, pathlib, typing
 from controller.contracts.models import ProductUIConfig, RunRequestV2
 
-def loads_permission(node):
+def loads_option(node, name):
     return any(
-        (isinstance(part, ast.Attribute) and part.attr in {'permission', '_permission'})
-        or (isinstance(part, ast.Constant) and part.value == 'permission')
+        (isinstance(part, ast.Attribute) and part.attr in {name, '_' + name})
+        or (isinstance(part, ast.Constant) and part.value == name)
         for part in ast.walk(node)
     )
 
-permission_forwarded = False
+def forwarded(configure, run, name):
+    return bool(configure and run and loads_option(configure, name) and any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == 'run'
+        and any(keyword.arg == name and loads_option(keyword.value, name) for keyword in node.keywords)
+        for node in ast.walk(run)
+    ))
+
+permission_forwarded = reasoning_forwarded = False
 spec = importlib.util.find_spec('guest.products.workbuddy.ui_driver')
 if spec is not None and spec.origin:
     tree = ast.parse(pathlib.Path(spec.origin).read_text(encoding='utf-8'))
@@ -1098,17 +1183,13 @@ if spec is not None and spec.origin:
         methods = {node.name: node for node in klass.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
         configure = methods.get('configure')
         run = methods.get('_do_automation')
-        if configure and run and loads_permission(configure):
-            permission_forwarded = any(
-                isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == 'run'
-                and any(keyword.arg == 'permission' and loads_permission(keyword.value) for keyword in node.keywords)
-                for node in ast.walk(run)
-            )
+        permission_forwarded = forwarded(configure, run, 'permission')
+        reasoning_forwarded = forwarded(configure, run, 'reasoning')
 print(json.dumps({
     'ui_fields': list(ProductUIConfig.model_fields),
     'products': list(typing.get_args(RunRequestV2.model_fields['product'].annotation)),
     'workbuddy_permission_forwarded': permission_forwarded,
+    'workbuddy_reasoning_forwarded': reasoning_forwarded,
 }))"""
         value=json.loads(self.client.checked(sid,"/opt/wgui-venv/bin/python -c "+shlex.quote(script),timeout=30))
         reviewed_permission_drivers = {
@@ -1137,6 +1218,9 @@ print(json.dumps({
         atomic_json(self.staging/"metadata/controller-capabilities.json",value)
         if 'workbuddy' not in value.get('products',[]):raise E2EError('DEPLOYED_CONTROLLER_WORKBUDDY_UNSUPPORTED')
         self.ui_fields=set(value.get('ui_fields',[]))
+        if (not self.unit.get("custom_model") and self.unit.get("reasoning_effort") not in (None, "none")
+                and ("reasoning" not in self.ui_fields or not value.get("workbuddy_reasoning_forwarded"))):
+            raise E2EError("WORKBUDDY_CONTROLLER_REASONING_UNSUPPORTED")
         if self.unit.get('max_mode') and 'max_mode' not in self.ui_fields:raise E2EError('DEPLOYED_CONTROLLER_MAX_MODE_UNSUPPORTED')
         if self.unit.get("workbuddy_full_access") is False:
             raise E2EError("GENERAL_E2E_FULL_ACCESS_REQUIRED: sandbox unit requests default permissions")
@@ -1144,16 +1228,27 @@ print(json.dumps({
         if not explicit and not value.get("workbuddy_full_access_pinned"):
             raise E2EError("WORKBUDDY_PERMISSION_NOT_SUPPORTED: 正式评测要求控制器显式传递并核验完全访问")
 
+    def _read_evidence(self, read, *args):
+        """Only retry read-only operations. Never retry a dispatch or a cleanup command."""
+        try:
+            return read(*args)
+        except PlatformError as error:
+            if str(error) != "AGENTCUBE_REQUEST_TIMEOUT":
+                raise
+        self.stop.wait(1)
+        self.checkpoint()
+        return read(*args)
+
     def _bound_native(self,sid,before,report,identity,prompt,stage):
         from .workbuddy_trace import normalize_workbuddy
-        after=self._inventory_native(sid)
+        after=self._read_evidence(self._inventory_native,sid)
         atomic_json(self.staging/'metadata'/('native-'+stage+'.json'),after)
         changed=[path for path in after if before.get(path)!=after[path]]
         native_dir=self.staging/'native'/stage;native_dir.mkdir(parents=True,exist_ok=True)
         product_path='/logs/agent/native-trajectory/workbuddy-trajectory/report.json'
-        product=json.loads(self.client.download(sid,product_path))
+        product=json.loads(self._read_evidence(self.client.download,sid,product_path))
         # The WGUI guest retains model/Max/workspace observations under its artifact root.
-        diagnostics=self._read_workbuddy_diagnostics(sid)
+        diagnostics=self._read_evidence(self._read_workbuddy_diagnostics,sid)
         atomic_json(self.staging/'metadata/workbuddy-product-report.json',product)
         atomic_json(self.staging/'metadata/workbuddy-diagnostics.json',diagnostics)
         bound=[]
@@ -1162,13 +1257,16 @@ print(json.dumps({
         child_paths = []
         for path in changed:
             if not path.casefold().startswith(self.native_root.casefold()+'\\'):raise E2EError('NATIVE_PATH_OUTSIDE_ROOT')
-            data=self.client.windows_download(sid,path)
+            data=self._read_evidence(self.client.windows_download,sid,path)
             if len(data)!=after[path]['Length'] or hashlib.sha256(data).hexdigest()!=after[path]['Sha256']:raise E2EError('NATIVE_TRANSFER_MISMATCH')
             name=path.replace('\\','/').rsplit('/',1)[-1];identifier(name,'native_filename');local=native_dir/name;local.write_bytes(data)
             (child_paths if name.startswith("agent-") else primary_paths).append(local)
         for local in primary_paths:
             try:
-                binding=normalize_workbuddy(local,identity=identity,prompt=prompt,guest_cwd=GUEST_WORKSPACE,requested_model=self.unit['model'],requested_max_mode=self.unit.get('max_mode',False),report=report,product_report=product,diagnostics=diagnostics,child_paths=child_paths)
+                binding=normalize_workbuddy(local,identity=identity,prompt=prompt,guest_cwd=GUEST_WORKSPACE,
+                    requested_model=self.unit['model'],requested_max_mode=self.unit.get('max_mode',False),
+                    requested_effort=None if self.unit.get("custom_model") else self.unit.get("reasoning_effort"),
+                    report=report,product_report=product,diagnostics=diagnostics,child_paths=child_paths)
                 bound.append((local,binding))
             except E2EError as error:
                 atomic_json(self.staging/'metadata'/(stage+'-'+local.name+'.binding-error.json'),{'error':str(error)})
@@ -1190,17 +1288,16 @@ print(json.dumps({
         return diagnostics
 
 
-DRIVERS[('agentcube','workbuddy')]=WorkBuddySandboxDriver
-
-
 class ChatGPTDesktopSandboxDriver(AStudioSandboxDriver):
+    harness_display_name = "ChatGPT"
     product = "chatgpt-desktop"
     native_root = r"C:\Users\Docker\.codex\sessions"
     _credential_path = "/run/wgui/.chatgpt-gateway-key"
 
     def preflight(self):
         super().preflight()
-        if not re.fullmatch(r"gpt-[0-9]+(?:\.[0-9]+)?-(?:astra|sol|terra|luna)", self.unit["model"]) or self.unit["reasoning_effort"] not in {"low", "high"}:
+        if (not self.unit["model"].strip() or "/" in self.unit["model"]
+                or not valid_effort(self.unit.get("reasoning_effort"))):
             raise E2EError("CHATGPT_DESKTOP_MODEL_OR_REASONING_UNSUPPORTED")
         if self._uses_gateway():
             validate_chatgpt_gateway(self.config.chatgpt_gateway_url or "")
@@ -1227,7 +1324,7 @@ class ChatGPTDesktopSandboxDriver(AStudioSandboxDriver):
     def _desktop_product_config(self) -> dict:
         config = {
             "model": self.unit["model"],
-            "ui": {"mode": "codex", "reasoning": self.unit["reasoning_effort"],
+            "ui": {"mode": custom_models.execution_mode(self.unit) or "codex", "reasoning": self.unit["reasoning_effort"],
                    "permission": self.unit.get("chatgpt_permission", "ask for approval")},
         }
         if self._uses_gateway():
@@ -1251,19 +1348,19 @@ class ChatGPTDesktopSandboxDriver(AStudioSandboxDriver):
         )
 
 
-DRIVERS[("agentcube", "chatgpt-desktop")] = ChatGPTDesktopSandboxDriver
-
 # Import after the shared lifecycle class has been defined.
 from .product_driver import ProductSandboxMixin
 
 
 class QwenWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
+    harness_display_name = "QwenWork"
     product = "qwenwork"
     native_root = r"C:\Users\Docker\.qwenworkcn\projects"
     native_pattern = "*.jsonl"
 
 
 class DoubaoWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
+    harness_display_name = "DoubaoWork"
     product = "doubaowork"
     # The installed client uses a Chromium profile (Profile 2 on the current
     # template). The controller may choose any profile; bind its exact session.
@@ -1276,5 +1373,33 @@ class DoubaoWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
             raise E2EError("DOUBAOWORK_SERIAL_RESERVATION_REQUIRED")
         return super().execute()
 
-DRIVERS[("agentcube", "qwenwork")] = QwenWorkSandboxDriver
-DRIVERS[("agentcube", "doubaowork")] = DoubaoWorkSandboxDriver
+# This is the dispatch table and the sole source of advertised execution
+# adapters. A capabilities file can supply a template but cannot install a driver.
+DRIVERS = {
+    ("agentcube", "astronstudio"): AStudioSandboxDriver,
+    ("agentcube", "workbuddy"): WorkBuddySandboxDriver,
+    ("agentcube", "chatgpt-desktop"): ChatGPTDesktopSandboxDriver,
+    ("agentcube", "qwenwork"): QwenWorkSandboxDriver,
+    ("agentcube", "doubaowork"): DoubaoWorkSandboxDriver,
+}
+
+
+def driver_for(unit):
+    harness = unit.get("harness")
+    if unit.get("backend") == "agentcube" and isinstance(harness, str):
+        driver = DRIVERS.get(("agentcube", harness))
+        if driver is not None:
+            return driver
+    raise E2EError("SANDBOX_DRIVER_UNAVAILABLE: " + str(harness))
+
+
+def execution_harnesses():
+    result = []
+    for (backend, harness), driver in DRIVERS.items():
+        if backend != "agentcube" or driver is None:
+            continue
+        # Inheriting the sandbox lifecycle must not inherit another client's identity.
+        result.append({"backend": backend, "harness": harness,
+                       "display_name": vars(driver).get("harness_display_name", harness),
+                       "product": vars(driver).get("product", harness)})
+    return result

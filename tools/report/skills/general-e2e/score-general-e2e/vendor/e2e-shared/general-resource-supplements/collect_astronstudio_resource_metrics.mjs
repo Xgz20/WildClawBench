@@ -652,11 +652,11 @@ export async function collectAstronStudioResourceMetrics(options) {
     { ...rawSource.artifact, path: `trace/${rawSource.artifact.path}` },
   ];
   const replayLegacy=options.legacyProviderOnly&&!['0.2.0','0.3.0'].includes(indexSource.value.adapter.version);
-  const rollout=hasRollout?await analyzeIndexedRollout(indexSource.absolute,stateSource.value,{profileVersion:replayLegacy?1:2}):null;
+  const rollout=hasRollout?await analyzeIndexedRollout(indexSource.absolute,stateSource.value,replayLegacy?{profileVersion:1}:{}):null;
   if(rollout)sources.push({...rollout.source,path:`trace/${ROLLOUT_PATH}`});
   sources.push(...await readIndexedBindingSources(indexSource.absolute, indexSource.value));
   let document;
-  if(rollout?.profile_version===2){
+  if(rollout?.profile_version>=2){
     const flowSubtotals={},flowCoverage={},flowSources={};
     const timing=parseTimingMetrics(rawSource.rows,stateSource.value,flowSubtotals,flowCoverage,flowSources);
     const metrics=structuredClone(rollout.metrics);
@@ -672,7 +672,8 @@ export async function collectAstronStudioResourceMetrics(options) {
       collection:{collector:"astronstudio-rollout-resource-metrics",version:"0.2.0",status:complete?"complete":"partial",
         collected_at:at,sources,warnings:[...rollout.collection.warnings],
         excluded_scope:["judge_usage","control_usage","client_background_services","unobserved_http_retries","cache_creation_input_tokens","request_attempt_count"],
-        coverage,known_subtotals:{...rollout.collection.known_subtotals},metric_sources:metricSources}};
+        coverage,known_subtotals:{...rollout.collection.known_subtotals},metric_sources:metricSources,
+        native_usage_reconciliation:rollout.usage_reconciliation}};
   }else{
   document = buildAstronStudioResourceMetrics({
     state: stateSource.value,

@@ -42,13 +42,17 @@ def envelope(kind: str, data: dict) -> dict:
 def profiles() -> list[dict]:
     """Operators may publish template/model metadata with the executor release."""
     source = os.environ.get("WCB_E2E_CAPABILITIES_FILE")
-    from .controller_catalog import default_profiles
+    from .controller_catalog import default_profiles, validate_model_options
     values = read_json(Path(source))["profiles"] if source else default_profiles()
-    from .backend import DRIVERS
+    from .backend import execution_harnesses
+    registered = {entry["harness"] for entry in execution_harnesses()}
 
     result = []
     for value in values:
         row = dict(value)
+        validate_model_options(row)
+        if "desktop_runtime" in row:
+            custom_models.validate_desktop_runtime(row["desktop_runtime"], row.get("harness"))
         if not all(
             row.get(key)
             for key in (
@@ -68,20 +72,23 @@ def profiles() -> list[dict]:
             raise E2EError("CHATGPT_SCORING_AUTH_PROFILE_INVALID")
         row["enabled"] = bool(
             row.get("enabled", True)
-            and (row.get("backend", "agentcube"), row["harness"]) in DRIVERS
+            and row.get("backend", "agentcube") == "agentcube" and row["harness"] in registered
         )
         result.append(row)
     return result
 
 
 def describe(repo: Path) -> dict:
+    from .backend import execution_harnesses
     from .legal_policy import snapshot as legal_policy
     from .backup_recovery import CAPABILITY as backup_capability
     return {
         "legal_acceptance_policy": legal_policy(),
         "supported_api_versions": [API_VERSION],
         "engine_revision": _revision(repo),
+        "execution_harnesses": execution_harnesses(),
         "capabilities": [
+            "execution-harness-registry-v1",
             "catalog",
             "legal-business-acceptance-v1",
             "case-library-v1",
@@ -107,10 +114,12 @@ def describe(repo: Path) -> dict:
             "windows-preprocess-validation",
             "managed-preprocess-validation-template-v1",
             "execution",
+            "qwenwork-reasoning-v1",
             doubao_serial.CAPABILITY,
             custom_models.CAPABILITY,
             custom_models.REASONING_CAPABILITY,
             custom_models.RUNTIME_PROFILE_CAPABILITY,
+            custom_models.RUNTIME_OPTIONS_CAPABILITY,
             "case-round-rerun-v1",
             "execution-selection-rerun-v1",
             custom_models.WORKBUDDY_REPAIR_CAPABILITY,
@@ -130,6 +139,7 @@ def describe(repo: Path) -> dict:
             "dispatch-controls-v1",
             "failed-sandbox-retention-v1",
             "execution-version-history-v1",
+            "execution-version-history-batch-v1",
             backup_capability,
             "versioned-result-export-v1",
             "events",
@@ -334,27 +344,24 @@ def resolve(
     return plan, selected, members, manifest, web
 
 
-def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_runtime: bool = False) -> dict:
-    plan, tasks, members, _, _ = resolve(repo, raw)
-    preprocess_selection = preprocessing.selection(plan["units"], tasks)
+def check_unit_profiles(units, tasks):
+    from .controller_catalog import matching_profiles, model_options
     issues = []
     warnings = []
     published = profiles()
-    for unit in plan["units"]:
+    for unit in units:
         binding = unit.get("template_binding")
-        matches = [
-            profile
-            for profile in published
-            if profile["harness"] == unit["harness"]
-            and (profile["id"] == binding["profile_id"] if binding else profile["template"] == unit["template"])
-            and profile["enabled"]
-        ]
+        matches = matching_profiles(published, unit)
         if len(matches) != 1:
             issues.append(
                 {"code": "EXECUTOR_PROFILE_UNAVAILABLE", "unit_id": unit["unit_id"]}
             )
             continue
         profile = matches[0]
+        if profile.get("template_binding") and (
+                binding != profile["template_binding"] or profile["template"] != unit["template"]):
+            issues.append({"code": "EXECUTOR_TEMPLATE_RUNTIME_BINDING_MISMATCH", "unit_id": unit["unit_id"]})
+            continue
         if binding and "desktop_runtime" in binding and (
             profile["template"] != unit["template"]
             or profile.get("template_namespace") != binding["namespace"]
@@ -378,14 +385,13 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
         if unit.get("custom_model"):
             allowed_efforts = custom_models.allowed_efforts(unit)
         else:
-            selected_model = next((model for model in profile["models"] if model["id"] == unit["model"]), {})
-            allowed_efforts = selected_model.get("reasoning_efforts") or profile["reasoning_efforts"]
+            allowed_efforts, _ = model_options(profile, unit["model"])
         if unit.get("max_mode") and not profile.get("max_mode_supported",False):
             issues.append({"code":"WORKBUDDY_MAX_MODE_NOT_PUBLISHED","unit_id":unit["unit_id"]})
-        if (
-            unit.get("reasoning_effort") is not None
-            and unit["reasoning_effort"] not in allowed_efforts
-        ):
+        effort = unit.get("reasoning_effort")
+        if not unit.get("custom_model") and effort is None:
+            effort = "none"
+        if effort is not None and effort not in allowed_efforts:
             issues.append(
                 {"code": "REASONING_NOT_PUBLISHED", "unit_id": unit["unit_id"]}
             )
@@ -394,6 +400,13 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
             issues.append(
                 {"code": "SCENARIO_NOT_PUBLISHED", "unit_id": unit["unit_id"]}
             )
+    return issues, warnings
+
+
+def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_runtime: bool = False) -> dict:
+    plan, tasks, members, _, _ = resolve(repo, raw)
+    preprocess_selection = preprocessing.selection(plan["units"], tasks)
+    issues, warnings = check_unit_profiles(plan["units"], tasks)
     for task in tasks:
         if task["scene"] == "general":
             try:
@@ -544,6 +557,7 @@ def events(batch: Path, after: int) -> dict:
 
 
 def snapshot(batch: Path, *, execution_rows=None) -> dict:
+    from .attention import reconciled_dispatch
     from .engine import load_batch
     from .store import BatchStore
     from .retention import retained
@@ -590,8 +604,14 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
         for collected in ("collect", "failure-quiesced-collect"):
             diagnostics = source / collected / "evidence/diagnostics.json"
             if diagnostics.is_file():
-                failure = read_json(diagnostics).get("failure")
+                detail = read_json(diagnostics)
+                failure = detail.get("failure")
                 if failure:
+                    if isinstance(failure, dict) and failure.get("stage") == "wait_task_completion":
+                        pending = detail.get("background_pending_count")
+                        if type(pending) is int and pending >= 0:
+                            failure = {**failure, "background_pending_count": pending,
+                                       "awaiting_parent_final": detail.get("awaiting_parent_final") is True}
                     error = {**(error or {}), "product_failure": failure}
         trace_status = ready.get("trace_status")
         if not trace_status:
@@ -600,6 +620,16 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
             else:
                 trace_status = "missing" if source.exists() else "unavailable"
         references = []
+        dispatch = reconciled_dispatch(execution, row)
+        review = row.get("delivery_review")
+        if review and row["phase"] == "FAILED":
+            review_path = inside(batch, review["review_root"])
+            if review_path.parent != execution.parent or not review_path.name.startswith(row["attempt_id"] + "-review-"):
+                raise E2EError("WORKBUDDY_DELIVERY_DRIFT")
+            for kind, name in (("diagnostic_response", "final-response.md"), ("delivery_receipt", "review.json")):
+                path = inside(review_path, name)
+                if path.is_file():
+                    references.append({"kind": kind, "path": path.relative_to(batch).as_posix(), "is_dir": False})
         for kind, path in (
             *screenshots(source).items(),
             ("original_backup", execution / "backups/execution-original.zip"),
@@ -665,6 +695,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                     for key in ("status", "sandbox_disposition", "checked_at")
                 }} if (row.get("attention_reconciliation") or {}).get("status") == "not_dispatched" else {}),
                 "error": error,
+                **({"reconciled_dispatch": dispatch} if dispatch else {}),
                 **({"preprocessing": row["preprocess_receipt"]} if row.get("preprocess_receipt") else {}),
                 **({"prompt_verification": {key: prompt_check[key] for key in (
                     "status", "reason", "transforms", "native_message_sha256",
@@ -691,6 +722,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "scene": tasks[row["task_id"]].get("scene", "general"),
                 "trace_completeness": trace_status,
                 "backup_status": "verified" if backup.exists() else "pending",
+                **({"delivery_review": row["delivery_review"]} if row.get("delivery_review") else {}),
                 **({"recovered_from_backup_sha256": row["backup_recovery"]["archive_sha256"],
                     "backup_sha256": ready.get("backup_sha256")}
                    if row.get("backup_recovery") and row["phase"] == "COMPLETED" else {}),
@@ -781,6 +813,21 @@ def execution_history(batch: Path, execution_key: str) -> dict:
     return {"execution_key": execution_key,
             "versions": sorted(snapshot(batch, execution_rows=versions)["executions"],
                                key=lambda row: row["execution_version"], reverse=True)}
+
+
+def execution_histories(batch: Path, execution_keys: list[str]) -> dict:
+    """Project several immutable version chains from one execution-store read."""
+    from .store import BatchStore
+    grouped = {key: [] for key in execution_keys}
+    if not grouped or len(grouped) != len(execution_keys):
+        raise E2EError("EXECUTION_KEYS_INVALID")
+    rows = [row for row in BatchStore(batch).versions() if row["key"] in grouped]
+    if {r["key"] for r in rows if r["is_final"]} != grouped.keys():
+        raise E2EError("EXECUTION_KEY_UNKNOWN")
+    for entry in snapshot(batch, execution_rows=rows)["executions"]:
+        grouped[entry["execution_key"]].append(entry)
+    return {"histories": {key: sorted(entries, key=lambda row: row["execution_version"], reverse=True)
+                          for key, entries in grouped.items()}}
 
 
 def artifacts(batch: Path, path: str = "", content: bool = False) -> dict:

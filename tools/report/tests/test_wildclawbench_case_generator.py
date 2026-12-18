@@ -140,6 +140,29 @@ class WildClawBenchCaseGeneratorTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def test_documented_example_uses_public_input_and_relative_result(self):
+        guide = SCRIPT.parents[1] / "references/case-spec-schema.md"
+        example = guide.read_text(encoding="utf-8").split("## 最小 automated 示例")[1]
+        spec = json.loads(example.split("```json", 1)[1].split("```", 1)[0])
+        (self.repo / "inputs").mkdir()
+        (self.repo / "inputs/source.md").write_text("事实", encoding="utf-8")
+        result = generator.assemble_case(spec, repo_root=self.repo, spec_dir=self.repo, run_validation=False)
+        self.assertNotIn("path_review", result)
+        self.assertTrue((Path(result["workspace_path"]) / "exec/input/source.md").is_file())
+        self.assertEqual(parse_task_md(Path(result["task_path"]))["prompt"], spec["prompt"])
+
+    def test_preflight_checks_relative_inputs_and_preserves_literals(self):
+        spec = automated_spec()
+        spec["prompt"] = "读取 `input/会议 纪要.md`，写入 `results/摘要.md`。"
+        with self.assertRaisesRegex(generator.SpecError, "input/会议 纪要.md"):
+            generator.assemble_case(spec, repo_root=self.repo, spec_dir=self.repo, dry_run=True)
+        spec["prompt"] = "在 `results/摘要.md` 中原样引用 `C:\\example`。"
+        result = generator.assemble_case(spec, repo_root=self.repo, spec_dir=self.repo, dry_run=True)
+        self.assertIn("path_review", result)
+        self.assertFalse(Path(result["task_path"]).exists())
+        with self.assertRaisesRegex(generator.SpecError, "相对路径"):
+            generator._safe_relative_path("C:/data.txt", "target")
+
     def test_assigns_lowest_unoccupied_number_and_registers_all_artifacts(self):
         result = generator.assemble_case(
             automated_spec(),

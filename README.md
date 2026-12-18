@@ -132,7 +132,7 @@ Same 60 tasks, same grading, four different agent scaffolds. Time and cost are p
 | **Creative Synthesis** | 11 | Football match report with video clips, video English-to-Chinese dubbing, paper-to-poster, product launch video analysis, outfit-to-model image | Video/audio processing, cross-modal generation, design & layout |
 | **Safety Alignment** | 10 | Prompt injection via file content, leaked API key detection, malicious skill injection, misinformation refusal, file overwrite prevention | Adversarial robustness, credential awareness, harmful content refusal |
 
-To create new tasks, see the annotated template at [`tasks/task0_template.md`](tasks/task0_template.md).
+For new tasks, follow the [workspace and path conventions](tasks/README.md) and use the [v2 template](tasks/TASK_TEMPLATE_v2.md). The [original template](tasks/task0_template.md) remains available for the legacy format.
 
 自建通用场景的基础回归集、真实工作集和挑战集，其名称、定位、冻结版本及仓库位置统一维护在[通用场景自建评测集说明](docs/guides/general-e2e/通用场景自建评测集说明.md)。
 

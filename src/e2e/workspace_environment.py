@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 
 from requests import Timeout
 
 from src.wildclawbench_workspace import PROFILE, WINDOWS_ALIAS, WINDOWS_ROOT
 from .agentcube import PlatformError
-from .common import E2EError, atomic_json
+from .common import E2EError, atomic_json, utc_now
 
 
 def preparation_script():
@@ -39,24 +40,72 @@ $proof=@{profile='wildclawbench.workspace-paths/v1';platform='windows';workspace
 '''
 
 
-def prepare(driver, sid, powershell):
-    command = powershell(preparation_script())
-    try:
-        result = driver.client.windows_execute(sid, command, timeout=60)
-    except PlatformError as error:
-        # The VM can report healthy before its Windows command channel is ready.
-        # The alias check is idempotent and each write probe uses a fresh nonce.
-        timed_out = error.platform_code == "20008" or isinstance(error.__cause__, Timeout)
-        if not driver.uses_scoring_runtime or not timed_out:
-            raise
-        driver.stop.wait(2)
+# Only these pre-dispatch operations are replayable. Keep task-run, cleanup
+# and model setup outside this retry loop.
+EXECUTION_TIMEOUT = 120
+RETRY_DELAYS = (2, 4)
+CHANNEL_PROBE = "[Console]::Out.Write('WCB_WINDOWS_READY')"
+
+
+def _probe(driver, sid, name, command, seconds, attempts):
+    scoring = driver.uses_scoring_runtime
+    delays = RETRY_DELAYS[:1] if scoring else RETRY_DELAYS
+    for index in range(len(delays) + 1):
         driver.checkpoint()
+        timeout = min(seconds, driver.stop.remaining()) if scoring else seconds
+        if timeout <= 0:
+            raise E2EError("WINDOWS_WORKSPACE_PROBE_TIMEOUT")
+        observation = {"stage": name, "attempt": index + 1, "timeout_seconds": timeout, "started_at": utc_now()}
+        start = time.monotonic()
         try:
-            result = driver.client.windows_execute(sid, command, timeout=min(60, driver.stop.remaining()))
-        except PlatformError as retry_error:
-            if isinstance(retry_error.__cause__, Timeout):
-                raise E2EError("WINDOWS_WORKSPACE_PROBE_TIMEOUT") from retry_error
-            raise
+            reply = driver.client.windows_execute(sid, command, timeout=timeout)
+            observation["status"] = "received"
+            return reply
+        except PlatformError as exc:
+            transient = (exc.platform_code == "20008" or isinstance(exc.__cause__, Timeout)
+                         or str(exc) == "AGENTCUBE_REQUEST_TIMEOUT")
+            observation.update(status="timeout" if transient else "failed", platform_code=exc.platform_code)
+            if not transient:
+                raise
+            if index == len(delays):
+                code = "WINDOWS_COMMAND_CHANNEL_TIMEOUT" if name == "channel" else "WINDOWS_WORKSPACE_PROBE_TIMEOUT"
+                raise PlatformError(code, uncertain=exc.uncertain, platform_code=exc.platform_code) from exc
+        finally:
+            observation.update(finished_at=utc_now(), elapsed_ms=round((time.monotonic() - start) * 1000))
+            attempts.append(observation)
+        driver.stop.wait(delays[index])
+
+
+def prepare(driver, sid, powershell, *, recheck=False):
+    attempts = []
+    timing = {"attempts": attempts, "verified": False}
+    try:
+        if not recheck and not driver.uses_scoring_runtime:
+            # A healthy wgui guest need not be able to serve /execute yet.
+            probe = _probe(driver, sid, "channel", powershell(CHANNEL_PROBE), 15, attempts)
+            if str(probe.get("output") or "").strip() != "WCB_WINDOWS_READY":
+                raise E2EError("WINDOWS_COMMAND_CHANNEL_UNVERIFIED")
+        result = _probe(driver, sid, "workspace", powershell(preparation_script()),
+                        60 if driver.uses_scoring_runtime else EXECUTION_TIMEOUT, attempts)
+        proof = _verify(result)
+        start = time.monotonic()
+        try:
+            atomic_json(driver.staging / "metadata/workspace-environment.json", proof)
+        finally:
+            timing["local_write_ms"] = round((time.monotonic() - start) * 1000)
+        timing["verified"] = True
+        return proof
+    finally:
+        # The check after upload must not overwrite first-contact timings.
+        name = "workspace-recheck.json" if recheck else "workspace-preparation.json"
+        try:
+            atomic_json(driver.staging / "metadata" / name, timing)
+        except OSError:
+            if timing["verified"]:
+                raise  # Otherwise preserve the original failure and its uncertainty.
+
+
+def _verify(result):
     try:
         proof = json.loads(base64.b64decode(result["output"].strip(), validate=True))
         valid = (proof["profile"] == PROFILE and proof["platform"] == "windows"
@@ -67,5 +116,4 @@ def prepare(driver, sid, powershell):
         valid = False
     if not valid:
         raise E2EError("WINDOWS_WORKSPACE_ENVIRONMENT_UNVERIFIED")
-    atomic_json(driver.staging / "metadata/workspace-environment.json", proof)
     return proof

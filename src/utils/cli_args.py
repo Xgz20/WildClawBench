@@ -190,7 +190,7 @@ def build_run_batch_parser(default_model: str, default_parallel: int) -> argpars
     parser.add_argument(
         "--thinking",
         default=None,
-        help="Thinking/reasoning level for the model (default: high)",
+        help="Thinking/reasoning level for the model (omitted: keep the configured Harness default)",
     )
     parser.add_argument(
         "--openclaw-image-model",

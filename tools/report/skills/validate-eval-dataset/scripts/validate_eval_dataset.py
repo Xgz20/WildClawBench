@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[5]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.wildclawbench_workspace import relative_prompt_paths
 from tools.report.lib.eval_dataset.contracts import FAIL, PASS, REVIEW, Issue, Report, exit_code, status_for_issues
 from tools.report.lib.eval_dataset.reporting import write_report
 from tools.report.lib.eval_dataset.security import env_evidence, is_env_name, path_within
@@ -31,6 +32,7 @@ from tools.report.lib.eval_dataset.task_files import (
     extract_env_names,
     extract_skill_names,
     parse_task_document,
+    prompt_needs_path_review,
     rubric_info,
     strip_codeblock,
     warmup_info,
@@ -48,8 +50,8 @@ def _issue(code: str, message: str, doc: TaskDocument, *, severity: str = FAIL, 
     return Issue(severity, code, message, task_id=doc.task_id, location=str(doc.path), evidence=evidence or {})
 
 
-def _workspace_refs(doc: TaskDocument, workspace: Path) -> list[Path]:
-    values: set[str] = set()
+def _workspace_refs(doc: TaskDocument, workspace: Path, *, check_relative_paths: bool = False) -> list[Path]:
+    values = set(relative_prompt_paths(doc.section("Prompt"))) if check_relative_paths else set()
     prefix = re.compile(r"^(?:exec|gt|attachments?|fixtures?|inputs?)/")
     prose = re.sub(r"```[^\n]*\n.*?```", "", doc.raw, flags=re.S)
     for match in re.finditer(r"`([^`\n]+)`", prose):
@@ -108,7 +110,8 @@ def _workspace_refs(doc: TaskDocument, workspace: Path) -> list[Path]:
     return sorted(refs)
 
 
-def validate_document(doc: TaskDocument, repo_root: Path, *, smoke: bool = False, warmup_image: str | None = None) -> list[Issue]:
+def validate_document(doc: TaskDocument, repo_root: Path, *, smoke: bool = False,
+                      warmup_image: str | None = None, check_relative_paths: bool = False) -> list[Issue]:
     issues: list[Issue] = []
     if doc.frontmatter_error:
         return [_issue("FRONTMATTER_INVALID", doc.frontmatter_error, doc)]
@@ -192,7 +195,9 @@ def validate_document(doc: TaskDocument, repo_root: Path, *, smoke: bool = False
         issues.append(_issue("EXPECTED_MISSING_INPUT_CONTRACT_INVALID", "设计缺失输入须显式声明安全的input/相对路径", doc))
         expected_missing = []
     excluded = {(workspace / "exec" / p).resolve() for p in expected_missing}
-    for ref in _workspace_refs(doc, workspace):
+    if check_relative_paths and prompt_needs_path_review(doc.section("Prompt")):
+        issues.append(_issue("PROMPT_PATH_REVIEW", "请核对题面中的绝对路径、反斜杠或父目录引用", doc, severity=REVIEW))
+    for ref in _workspace_refs(doc, workspace, check_relative_paths=check_relative_paths):
         if not path_within(ref, workspace):
             issues.append(_issue("WORKSPACE_RESOURCE_ESCAPE", f"Workspace引用越界: {ref}", doc))
         elif ref in excluded:
@@ -479,6 +484,7 @@ _ISSUE_ACTIONS = {
     "WORKSPACE_OUTSIDE_REPO": "将 Workspace Path 收敛到允许的仓库/运行时范围",
     "WORKSPACE_NOT_FOUND": "创建 Workspace 或修正 Workspace Path",
     "WORKSPACE_RESOURCE_MISSING": "补齐任务引用的 exec、gt、附件或输入文件",
+    "PROMPT_PATH_REVIEW": "文件位置按当前工作区写相对路径，用 / 分隔。保留题意要求的命令和字面量",
     "SKILL_NOT_FOUND": "补齐声明的 Skill/SKILL.md 或修正 Skill 名称",
     "ENV_NAME_INVALID": "使用合法的 POSIX 环境变量名",
     "ENV_DUPLICATE": "删除重复 Env 声明",
@@ -496,7 +502,7 @@ _ISSUE_ACTIONS = {
     "WEBSITE_RUBRIC_FORMAT_INVALID": "修正 Criterion 编号、标题和 1.0/0.0 评分档",
     "WEBSITE_RUBRIC_WEIGHT_INVALID": "将 Web Rubric 权重设为正数并确保总和为 1",
     "WEBSITE_SUB_CATEGORY_INVALID": "将 sub_category 改为网站生成场景下登记的二级场景",
-    "WEBSITE_STARTUP_CONTRACT_MISSING": "在 Prompt 中说明项目创建在 /tmp_workspace，并在端口冲突时选择其他可用端口",
+    "WEBSITE_STARTUP_CONTRACT_MISSING": "在 Prompt 中说明项目创建在当前工作区根目录，并在端口冲突时选择其他可用端口",
     "WEBSITE_WORKSPACE_LAYOUT_INVALID": "使用规定的 Web workspace 路径并补齐 exec/ 目录",
     "WEBSITE_EVAL_FIXTURE_MISSING": "为 /tmp_workspace_eval 引用补齐 workspace/eval 评测素材",
 }
@@ -553,6 +559,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dataset-id")
     parser.add_argument("--release-id")
     parser.add_argument("--include-doc-copies", action="store_true", help="显式包含 tasks/cn 等仅供阅读的中文副本")
+    parser.add_argument("--check-relative-paths", action="store_true", help="新题验收时核对相对输入路径，提示复核可能与平台绑定的写法")
     parser.add_argument("--output-dir")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--warmup-image")
@@ -639,7 +646,8 @@ def validate(args, repo_root: Path, *, report_root: Path | None = None, frozen=N
             task_ids.append(document.task_id)
             if is_website_task(document):
                 website_task_ids.append(document.task_id)
-            issues.extend(validate_document(document, repo_root, smoke=args.smoke, warmup_image=args.warmup_image))
+            issues.extend(validate_document(document, repo_root, smoke=args.smoke, warmup_image=args.warmup_image,
+                                            check_relative_paths=args.check_relative_paths))
         except (OSError, UnicodeError) as exc:
             issues.append(Issue(FAIL, "TASK_READ_ERROR", str(exc), location=str(path)))
     issues.extend(validate_extension_registry(repo_root, selection.files))
@@ -660,7 +668,14 @@ def validate(args, repo_root: Path, *, report_root: Path | None = None, frozen=N
     if report_root:
         issues = [replace(issue, location=report_path(issue.location), message=report_path(issue.message))
                   for issue in issues]
-    report = Report(1, status, {"repo": str(report_root or repo_root), "tasks": [report_path(path) for path in selection.files], "selectors": [report_path(s) for s in selection.selectors], "include_doc_copies": args.include_doc_copies, "dataset_id": frozen_id or args.dataset_id, "release_id": None if frozen else args.release_id, "smoke": args.smoke}, {"task_count": len(selection.files), "website_task_count": len(website_task_ids), "issue_count": len(issues), "action_summary": build_action_summary(task_ids, issues)}, issues)
+    scope = {
+        "repo": str(report_root or repo_root), "tasks": [report_path(path) for path in selection.files],
+        "selectors": [report_path(s) for s in selection.selectors], "include_doc_copies": args.include_doc_copies,
+        "dataset_id": frozen_id or args.dataset_id, "release_id": None if frozen else args.release_id, "smoke": args.smoke,
+    }
+    if args.check_relative_paths:
+        scope["check_relative_paths"] = True
+    report = Report(1, status, scope, {"task_count": len(selection.files), "website_task_count": len(website_task_ids), "issue_count": len(issues), "action_summary": build_action_summary(task_ids, issues)}, issues)
     target = write_report(report, repo_root=report_root or repo_root, kind="static", output_dir=args.output_dir)
     print(target)
     return exit_code(status, fail_on_review=args.fail_on == "review")

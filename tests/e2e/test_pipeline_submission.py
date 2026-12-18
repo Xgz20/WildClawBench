@@ -64,6 +64,10 @@ class WebSubmissionTests(unittest.TestCase):
         self.admit({'status': 'completed', 'aesthetic': {'status': 'evaluation_error'}})
         self.assertEqual(self.store.scoring_rows()[0]['phase'], 'FAILED')
 
+    def test_not_scored_aesthetic_preserves_completed_functional_score(self):
+        self.admit({'status': 'completed', 'aesthetic': {'status': 'not_scored', 'not_scored_reason': '主内容空白'}})
+        self.assertEqual(self.store.scoring_rows()[0]['phase'], 'SCORED')
+
     def test_completed_web_score_still_admits_normally(self):
         self.admit({'status': 'completed', 'aesthetic': {'status': 'completed'}})
         self.assertEqual(self.store.scoring_rows()[0]['phase'], 'SCORED')

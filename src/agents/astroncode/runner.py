@@ -62,7 +62,6 @@ DEFAULT_ASTRONCODE_MAAS_MAX_TOKENS_MODE = "native"
 VALID_ASTRONCODE_MAAS_MAX_TOKENS_MODES = ("native", "proxy")
 OPENCLAW_TRANSCRIPT_DIR = "/root/.openclaw/agents/main/sessions"
 OPENCLAW_TRANSCRIPT_PATH = f"{OPENCLAW_TRANSCRIPT_DIR}/chat.jsonl"
-DEFAULT_REASONING_EFFORT = "medium" #"high"
 ASTRONCODE_LOG_NOISE_MARKERS = (
     "ReasoningRawContentDelta without active item",
 )
@@ -263,7 +262,7 @@ class AstronCodeAgent(BaseAgent):
         image: str | None = None,
         openrouter_api_key: str = "",
         openrouter_base_url: str = "",
-        reasoning_effort_default: str = DEFAULT_REASONING_EFFORT,
+        reasoning_effort_default: str | None = None,
         cli_command: str | None = None,
     ) -> None:
         resolved_image = (
@@ -849,7 +848,7 @@ class AstronCodeAgent(BaseAgent):
             "fi; "
             "done; "
             f"rm -f {shlex.quote(ASTRONCODE_TRACE_ARCHIVE_CONTAINER_PATH)}; "
-            f"tar -C {shlex.quote(str(trace_root.parent))} -czf "
+            f"COPYFILE_DISABLE=1 tar -C {shlex.quote(str(trace_root.parent))} -czf "
             f"{shlex.quote(ASTRONCODE_TRACE_ARCHIVE_CONTAINER_PATH)} "
             f"{shlex.quote(trace_root.name)}; "
             'printf "%s" "$trace_count"'
@@ -1135,9 +1134,7 @@ class AstronCodeAgent(BaseAgent):
         controlled experiments or emergency rollouts.
         """
         override = os.environ.get("ASTRONCODE_REASONING_EFFORT", "").strip().lower()
-        if override:
-            return override
-        return None
+        return self.reasoning_effort_default or override or None
 
     def _default_wire_api_for_model(self, model: str) -> str | None:
         """Return an explicit wire API override.

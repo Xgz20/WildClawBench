@@ -3,11 +3,13 @@
 The motherplate and external source checkout are untouched. Only the owned VM's
 copy of the shared guest sources is adapted, before any candidate is dispatched.
 """
+import ast
 import hashlib
 import time
 
 from .backend import powershell
 from .common import E2EError, atomic_json
+from .controller_catalog import valid_effort
 
 PROFILE = "wildclawbench.doubaowork-runtime/v1"
 DRIVER_SHA = "b51d7a360b9bcd0b5e71f18a06e4b76ec61d3de6e228336be67ba19517987a30"
@@ -197,7 +199,7 @@ DoubaoWorkUiAutomation.wait_for_answer_stable = _wcb_wait
 
 
 def adapt_sources(driver: bytes, ui: bytes, effort: str | None):
-    if effort not in {None, "none", "low", "medium", "high"}:
+    if effort is not None and not valid_effort(effort):
         raise E2EError("DOUBAOWORK_REASONING_UNSUPPORTED")
     fingerprints = hashlib.sha256(driver).hexdigest(), hashlib.sha256(ui).hexdigest()
     if fingerprints not in {(DRIVER_SHA, UI_SHA), (DRIVER_20261203_SHA, UI_20261203_SHA),
@@ -271,6 +273,47 @@ DoubaoWorkUiDriver._native_sessions = _wcb_native_sessions
     return {"ui_driver.py": source.encode(), "ui_automation.py": ui_source.encode()}
 
 
+def native_selection_v1(driver_source: bytes, ui_source: bytes) -> bool:
+    """Detect the guest protocol without running or modifying guest code.
+
+    The Linux CLI and the SMB guest may have different versions. Only trust
+    the guest's explicit version declaration plus its native readback contract.
+    The collected turn is verified independently by the replay adapter.
+    """
+    try:
+        tree = ast.parse(driver_source)
+        ui = ast.parse(ui_source)
+    except (SyntaxError, ValueError):
+        return False
+    versions = [node.value for node in tree.body if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "NATIVE_MODEL_SELECTION_VERSION"
+                        for t in node.targets)]
+    if (len(versions) != 1 or not isinstance(versions[0], ast.Constant)
+            or type(versions[0].value) is not int or versions[0].value != 1):
+        return False
+
+    def methods(module, name):
+        return {func.name: func for cls in module.body if isinstance(cls, ast.ClassDef) and cls.name == name
+                for func in cls.body if isinstance(func, ast.FunctionDef)}
+
+    driver = methods(tree, "DoubaoWorkUiDriver")
+    automation = methods(ui, "DoubaoWorkUiAutomation")
+    selectors = {"select_model", "select_reasoning", "set_permission", "set_prompt", "send_task"}
+    if not selectors.issubset(automation) or not {"_workflow_details", "_do_automation"}.issubset(driver):
+        return False
+    keys = {key.value for node in ast.walk(driver["_workflow_details"]) if isinstance(node, ast.Dict)
+            for key in node.keys if isinstance(key, ast.Constant)}
+    calls = [node for node in ast.walk(driver["_do_automation"]) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+             and node.func.value.id == "automation"]
+    prompts = [node for node in calls if node.func.attr == "set_prompt"]
+    return ({"model_selection_version", "selected_workspace", "selected_permission",
+             "selected_model", "selected_reasoning"}.issubset(keys)
+            and selectors.issubset({node.func.attr for node in calls})
+            and len(prompts) == 1 and len(prompts[0].args) == 1
+            and isinstance(prompts[0].args[0], ast.Name) and prompts[0].args[0].id == "instruction")
+
+
 def prepare(driver, sid):
     receipt_path = driver.staging / "metadata/doubaowork-runtime.json"
     if receipt_path.exists():
@@ -280,6 +323,16 @@ def prepare(driver, sid):
     # independent /wgui copy. Updating only /wgui leaves the old guest active.
     remote = "/shared/wgui/guest/products/doubaowork/"
     sources = {name: driver.client.download(sid, remote + name) for name in ("ui_driver.py", "ui_automation.py")}
+    if native_selection_v1(sources["ui_driver.py"], sources["ui_automation.py"]):
+        atomic_json(receipt_path, {
+            "schema": "wildclawbench.doubaowork-native-selection/v1",
+            "session_id": sid, "reasoning_effort": driver.unit.get("reasoning_effort"),
+            "prompt_transport": "unchanged",
+            "files": {name: {"original_sha256": hashlib.sha256(data).hexdigest()}
+                      for name, data in sources.items()},
+        })
+        return
+    # The legacy patch requires exact known bytes and both historical call sites.
     changed = adapt_sources(sources["ui_driver.py"], sources["ui_automation.py"], driver.unit.get("reasoning_effort"))
     evidence = driver.staging / "metadata/doubaowork-runtime"
     evidence.mkdir(parents=True, exist_ok=True)

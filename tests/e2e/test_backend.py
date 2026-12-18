@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig
+from src.e2e.agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from src.e2e.backend import (
     AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver,
     GUEST_WORKSPACE, NATIVE_ROOT, powershell, process_cleanup_script,
@@ -61,6 +61,23 @@ def interrupted_title_rows():
     rows.append({"type": "event_msg", "payload": {"type": "turn_aborted", "reason": "interrupted",
                                                   "turn_id": "title-turn"}})
     return rows
+
+
+def stream_error_title_rows(prompt="prompt"):
+    rows = empty_title_rows()[:-1]
+    rows[0]["payload"]["base_instructions"] = {"text": _ASTUDIO_BACKGROUND_METADATA_PROMPT}
+    request = "You generate concise chat thread titles.\nReturn JSON.\n\nUser message:\n" + prompt
+    rows[4]["payload"]["content"][0]["text"] = request
+    rows[5]["payload"]["message"] = request
+    rows[3:3] = [
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "<environment_context>\nWindows\n</environment_context>"}]}},
+        {"type": "world_state", "payload": {}},
+    ]
+    return rows + [
+        {"type": "event_msg", "payload": {"type": "token_count"}},
+        {"type": "event_msg", "payload": {"type": "stream_error", "message": "reconnecting"}},
+    ]
 
 
 def denied_title_rows(prompt, package="score-general-e2e"):
@@ -157,12 +174,24 @@ class BackendTests(unittest.TestCase):
                 driver._prepare_runtime("sid")
 
             capabilities["workbuddy_permission_forwarded"] = True
+            driver.unit["reasoning_effort"] = "adaptive-v2"
+            capabilities["ui_fields"].append("reasoning")
+            driver.client.checked.return_value = json.dumps(capabilities)
+            with self.assertRaisesRegex(E2EError, "WORKBUDDY_CONTROLLER_REASONING_UNSUPPORTED"):
+                driver._prepare_runtime("sid")
+            capabilities["workbuddy_reasoning_forwarded"] = True
+            driver.client.checked.return_value = json.dumps(capabilities)
+            driver._prepare_runtime("sid")
+            driver._upload("sid")
+            request = json.loads((driver.staging / "metadata/run-request.json").read_text())
+            self.assertEqual(request["product_config"]["ui"]["reasoning"], "adaptive-v2")
+            del driver.unit["reasoning_effort"]
             driver.client.checked.return_value = json.dumps(capabilities)
             driver._prepare_runtime("sid")
             driver._upload("sid")
             request = json.loads((driver.staging / "metadata/run-request.json").read_text())
             self.assertEqual(request["product_config"]["ui"]["permission"], "full access")
-            self.assertEqual(request["product_config"]["ui"]["mode"], "代码开发")
+            self.assertNotIn("mode", request["product_config"]["ui"])
             driver.ui_fields.update({"plan_mode", "ask_mode"})
             driver.unit["template"] = "winarena-pc-20261203-a"
             driver._upload("sid")
@@ -207,19 +236,17 @@ class BackendTests(unittest.TestCase):
         )
         self.assertLess(script.index("if($remaining){throw}"), script.index("while($quiet.ElapsedMilliseconds -lt 5000)"))
 
-    def test_chatgpt_cleanup_waits_for_the_original_process_to_disappear(self):
-        script = process_cleanup_script(
-            r"C:\Windows\Temp\wcb-cleanup-attempt.json",
-            GUEST_WORKSPACE,
-            product="chatgpt-desktop",
-        )
-        self.assertIn("$ownedExitGraceMs=15000", script)
-        self.assertIn("$_.pid -eq $sample.pid -and $_.created -eq $sample.created", script)
-        self.assertIn("if($unexpected.Count -eq 0){$quiet.Reset();continue}", script)
-        self.assertIn("if(-not $quiet.IsRunning){$quiet.Start()}", script)
-        self.assertIn("quiet_observed_milliseconds=$quiet.ElapsedMilliseconds", script)
-        for product in ("astudio", "workbuddy"):
-            self.assertIn("$ownedExitGraceMs=0", process_cleanup_script("proof.json", GUEST_WORKSPACE, product=product))
+    def test_cleanup_waits_only_for_original_processes_then_requires_quiescence(self):
+        for product in ("chatgpt-desktop", "workbuddy", "qwenwork", "doubaowork"):
+            with self.subTest(product=product):
+                script = process_cleanup_script("proof.json", GUEST_WORKSPACE, product=product)
+                self.assertIn("$ownedExitGraceMs=15000", script)
+                self.assertIn("$_.pid -eq $sample.pid -and $_.created -eq $sample.created", script)
+                self.assertIn("if($unexpected.Count -eq 0){$quiet.Reset();continue}", script)
+                self.assertIn("if(-not $quiet.IsRunning){$quiet.Start()}", script)
+                self.assertIn("quiet_observed_milliseconds=$quiet.ElapsedMilliseconds", script)
+                self.assertIn("$quiet.ElapsedMilliseconds -ge 5000", script)
+        self.assertIn("$ownedExitGraceMs=0", process_cleanup_script("proof.json", GUEST_WORKSPACE, product="astudio"))
 
     def test_windows_execute_preserves_explicit_argument_arrays(self):
         client = AgentCubeClient(AgentCubeConfig(user_id="test", auth_token="test"))
@@ -330,6 +357,7 @@ class BackendTests(unittest.TestCase):
     def test_background_title_rollout_defaults_to_astudio(self):
         title = rollout_bytes(title_rollout_rows())
         aborted = rollout_bytes(interrupted_title_rows())
+        stream_error = rollout_bytes(stream_error_title_rows())
         fenced_title = rollout_bytes(title_rollout_rows('```json\n{"title":"Example"}\n```'))
         flag = "WCB_PUBLIC_ACCEPT_ASTUDIO_TITLE_ROLLOUTS"
         for driver_type, setting, raw, accepted in (
@@ -337,6 +365,8 @@ class BackendTests(unittest.TestCase):
             (AStudioSandboxDriver, None, fenced_title, True),
             (AStudioSandboxDriver, "0", title, False),
             (AStudioSandboxDriver, "1", title, True),
+            (AStudioSandboxDriver, "0", stream_error, False),
+            (ScoringDriver, None, stream_error, False),
             (ScoringDriver, None, title, True),
             (ScoringDriver, None, rollout_bytes(empty_title_rows()), True),
             (ScoringDriver, None, aborted, True),
@@ -368,7 +398,8 @@ class BackendTests(unittest.TestCase):
                 driver.client.windows_download.side_effect = lambda sid, path: inputs[path]
                 primary = {"session": {"session_id": "main-session", "turn_id": "main-turn"},
                            "events": [{"type": "assistant_message"}]}
-                error = "NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS" if raw == aborted else "NATIVE_PROMPT_MISMATCH"
+                error = ("NATIVE_SINGLE_TASK_BINDING_AMBIGUOUS" if raw in (aborted, stream_error)
+                         else "NATIVE_PROMPT_MISMATCH")
                 with patch("src.e2e.backend.normalize_rollout", side_effect=[primary, E2EError(error)]):
                     if not accepted:
                         with self.assertRaisesRegex(E2EError, "ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING"):
@@ -471,6 +502,48 @@ class BackendTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertIsNone(astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE))
 
+    def test_title_stream_error_must_end_an_identifiable_output_free_title_request(self):
+        def bind(rows):
+            return astudio_title_rollout(rollout_bytes(rows), GUEST_WORKSPACE,
+                                         interrupted_only=True, execution_prompt="prompt")
+
+        rows = stream_error_title_rows()
+        self.assertEqual(bind(rows[:3] + rows[5:])["stream_error_line"], 8)
+        rows.extend(rows[-2:])  # An additional retry, still no reply or terminal.
+        self.assertEqual(bind(rows), {"session_id": "title-session", "turn_id": "title-turn",
+                                      "interruption": "stream_error", "stream_error_line": 12})
+        title = title_rollout_rows()
+        for extra in (title[6], title[7], title[8], interrupted_title_rows()[-1],
+                      {"type": "response_item", "payload": {"type": "function_call"}},
+                      {"type": "response_item", "payload": {"type": "reasoning"}},
+                      {"type": "event_msg", "payload": {"type": "agent_reasoning"}},
+                      {"type": "event_msg", "payload": {"type": "error"}}):
+            with self.subTest(extra=extra):
+                rows = stream_error_title_rows()
+                rows.insert(-1, extra)
+                self.assertIsNone(bind(rows))
+        for index, fields in (
+            (0, {"base_instructions": {"text": "other"}}), (0, {"originator": "other"}),
+            (1, {"turn_id": "other"}),
+            (2, {"content": []}), (3, {"content": [{"type": "input_text", "text": "another task"}]}),
+            (5, {"cwd": r"C:\other"}), (6, {"content": []}), (7, {"turn_id": "other"}),
+            (-1, {"turn_id": "other"}), (-1, {"session_id": "other"}), (-1, {"message": ""}),
+            (-1, {"last_agent_message": "partial output"}),
+        ):
+            with self.subTest(index=index, fields=fields):
+                rows = stream_error_title_rows()
+                rows[index]["payload"].update(fields)
+                self.assertIsNone(bind(rows))
+        rows = stream_error_title_rows()
+        self.assertIsNone(bind(stream_error_title_rows("different task")))
+        self.assertIsNone(bind(rows[:-1]))
+        self.assertIsNone(bind(rows + [rows[-2]]))
+        self.assertIsNone(bind(rows[:7] + [rows[-1]] + rows[7:]))
+        self.assertIsNone(bind(rows[:7] + [rows[6]] + rows[7:]))
+        unquoted = "You generate concise chat thread titles.\nprompt"
+        rows[6]["payload"]["content"][0]["text"] = rows[7]["payload"]["message"] = unquoted
+        self.assertIsNone(bind(rows))
+
     def test_scoring_title_wrapped_or_interrupted_after_reply_is_strictly_bound(self):
         prompt = "Read desktop-scoring-tooling/score-general-e2e/SKILL.md for attempt A."
         for interrupted in (False, True):
@@ -548,6 +621,43 @@ class BackendTests(unittest.TestCase):
             with self.subTest(response=response):
                 self.assertIsNone(astudio_title_rollout(rollout_bytes(title_rollout_rows(response)), GUEST_WORKSPACE))
 
+    def test_workbuddy_read_timeout_retries_once_and_only_for_transport_timeouts(self):
+        driver = object.__new__(WorkBuddySandboxDriver)
+        driver.stop, driver.checkpoint = Mock(), Mock()
+        timeout = PlatformError("AGENTCUBE_REQUEST_TIMEOUT", uncertain=True)
+        read = Mock(side_effect=[timeout, b"verified"])
+        self.assertEqual(driver._read_evidence(read, 'sid'), b"verified")
+        driver.checkpoint.assert_called_once()
+        for error, count in [(timeout, 2), (PlatformError("ACCESS_DENIED"), 1)]:
+            read = Mock(side_effect=error)
+            with self.assertRaises(PlatformError):
+                driver._read_evidence(read, 'sid')
+            self.assertEqual(read.call_count, count)
+
+    def test_workbuddy_lost_cleanup_reply_reads_same_attempt_without_repeating_command(self):
+        proof = {"schema": "wildclawbench.agentcube-process-cleanup/v1", "phase": "completed",
+                 "supported": True, "success": True, "platform": "win32", "after": [], "before": [],
+                 "quiet_observed_milliseconds": 5000, "workspace": GUEST_WORKSPACE}
+        for change in ({}, {"phase":"started"}, {"workspace":"other"}, {"quiet_observed_milliseconds":4999},
+                       {"success":False}, {"after":[{"pid":8}]}, {"after":None}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                driver = object.__new__(WorkBuddySandboxDriver)
+                driver.staging, driver.key = Path(directory), "key"
+                driver.store, driver.client = Mock(), Mock()
+                driver.store.get.return_value = {"attempt_id":"attempt1", "session_id":"sid",
+                                                 "process_cleanup_intent": {"at":"earlier"}}
+                driver.client.windows_execute.side_effect = PlatformError("AGENTCUBE_REQUEST_TIMEOUT", uncertain=True)
+                driver.client.windows_download.return_value = json.dumps({**proof, **change}).encode()
+                if change:
+                    with self.assertRaises(E2EError):
+                        driver._cleanup_processes("sid")
+                else:
+                    self.assertEqual(driver._cleanup_processes("sid"), proof)
+                    self.assertEqual(driver._cleanup_processes("sid"), proof)
+                driver.client.windows_execute.assert_called_once()
+                driver.client.windows_download.assert_called_once_with(
+                    "sid", r"C:\Windows\Temp\wcb-cleanup-attempt1.json", timeout=15)
+
     def test_cleanup_discovery_can_resume_when_no_mutation_proof_exists(self):
         for driver_type in (AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, WorkBuddySandboxDriver):
             with self.subTest(driver=driver_type), tempfile.TemporaryDirectory() as directory:
@@ -608,6 +718,36 @@ class BackendTests(unittest.TestCase):
             self.assertEqual((driver.staging / "native/failure-quiesced/rollout-timeout.jsonl").read_bytes(), raw)
             self.assertEqual(driver._checked_job.call_args.args[0], "failure-quiesced-task-collect")
             self.assertIn("/logs/artifacts/failure-quiesced-collect", driver._checked_job.call_args.args[1])
+
+    def test_uncertain_native_export_forces_a_separate_salvage_request_and_pins_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            driver = object.__new__(AStudioSandboxDriver)
+            driver.staging = Path(directory)
+            driver.client = Mock()
+            original = {"schema_version": 2, "workspace": {"guest": "snapshot"}}
+            metadata = driver.staging / "metadata"
+            metadata.mkdir()
+            path = metadata / "collect-request.json"
+            path.write_text(json.dumps(original))
+            job = "failure-quiesced-task-collect"
+            row = {"dispatch_armed_at": "earlier", "wgui_profile": "native"}
+
+            def command(**fields):
+                return driver._failure_collect_command("sid", {**row, **fields}, job, "failure-quiesced-collect")
+
+            legacy = command(wgui_profile="harbor")
+            self.assertIn("/run/wgui/collect-request.json", legacy)
+            result = {"task-run": {"result": {"exit_code": 0}}}
+            self.assertEqual(command(jobs=result, report={"trajectory": {"status": "native_found"}}), legacy)
+            driver.client.upload.assert_not_called()
+            forced = command()
+            self.assertIn("/run/wgui/failure-collect-request.json", forced)
+            self.assertEqual(json.loads(driver.client.upload.call_args.args[-1]),
+                             {**original, "native": "always", "evidence": True})
+            self.assertEqual(json.loads(path.read_text()), original)
+            for expected in (legacy, forced):
+                self.assertEqual(command(jobs={job: {"command_sha256": digest(expected)}}), expected)
+            driver.client.upload.assert_called_once()
 
     def test_salvage_keeps_vm_when_owned_process_cleanup_is_unverified(self):
         with tempfile.TemporaryDirectory() as directory:

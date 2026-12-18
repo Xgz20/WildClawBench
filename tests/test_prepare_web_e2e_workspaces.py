@@ -159,6 +159,25 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
         self.assertGreater(len(task["criteria"]), 0)
         self.assertAlmostEqual(sum(item["weight"] for item in task["criteria"]), 1.0, places=3)
 
+    def test_relative_web_prompt_keeps_body_and_locates_desktop_workspace(self) -> None:
+        source = prepare_module.resolve_task_file(REPO_ROOT, self.TASK_ID)
+        text = source.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            path = repo / source.relative_to(REPO_ROOT)
+            path.parent.mkdir(parents=True)
+            rel = prepare_module.parse_task(REPO_ROOT, self.TASK_ID)["workspace"].relative_to(REPO_ROOT)
+            (repo / rel / "exec").mkdir(parents=True)
+            path.write_text(text.replace("`/tmp_workspace` 下", "当前工作区根目录"), encoding="utf-8")
+            task = prepare_module.parse_task(repo, self.TASK_ID)
+            self.assertNotIn("/tmp_workspace", task["prompt"])
+            sent, mapping = prepare_module.rewrite_execution_text(task["prompt"])
+            self.assertEqual(mapping, {})
+            self.assertIn("./workspace", sent)
+            self.assertTrue(sent.endswith("\n\n" + task["prompt"]))
+            contract = prepare_module.task_contract("batch", "revision", "codex", "Codex", task)
+            self.assertEqual(contract["prompt"], sent)
+
     def test_freezes_source_core_keys_and_weights_for_desktop_3d(self) -> None:
         task = prepare_module.parse_task(REPO_ROOT, "07_Website_Generation_task_051_rainy_corner_store")
         contract = prepare_module.task_contract("batch", "revision", "codex", "Codex", task)
@@ -277,7 +296,9 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
             self.assertIn("score-web-e2e/skill-metadata.json", score_skill_names)
             self.assertIn("score-web-e2e/bundled-components.json", score_skill_names)
             self.assertTrue(any(name.startswith("score-web-e2e/scripts/") for name in score_skill_names))
-            self.assertIn("score-web-e2e/references/aesthetic-rubric.json", score_skill_names)
+            for name in ("references/aesthetic-rubric.json", "references/aesthetic-rubric-v1.json",
+                         "references/aesthetic-review-prompt.txt", "scripts/aesthetic_review.mjs"):
+                self.assertIn("score-web-e2e/" + name, score_skill_names)
             self.assertIn("score-web-e2e/references/browser-interaction-scoring.md", score_skill_names)
             self.assertIn("score-web-e2e/scripts/workspace-integrity.mjs", score_skill_names)
             self.assertIn(
@@ -448,8 +469,10 @@ class PrepareWebE2EWorkspacesTest(unittest.TestCase):
             self.assertEqual(contract["identity"]["harness"]["id"], "codex")
             self.assertNotIn("model", contract["identity"])
             self.assertEqual(contract["aesthetic_metric"]["status"], "defined")
-            self.assertEqual(contract["aesthetic_metric"]["rubric_id"], "web-aesthetic-v1")
-            self.assertEqual(contract["aesthetic_metric"]["rubric_version"], "1.1.0")
+            self.assertEqual(contract["aesthetic_metric"]["rubric_id"], "web-aesthetic-v2")
+            self.assertEqual(contract["aesthetic_metric"]["rubric_version"], "2.0.0")
+            self.assertEqual(contract["aesthetic_metric"]["source_url"],
+                             "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrzC3gqyPbpHYLaCrDncrP3Me")
             self.assertEqual(contract["aesthetic_metric"]["scoring_mode"], "joint_screenshot_set")
             self.assertEqual(contract["metric_profile"], prepare_module.DETAILED_PROFILE)
             self.assertEqual(contract["schema_version"], "wildclawbench.web-e2e-task-contract/v3")

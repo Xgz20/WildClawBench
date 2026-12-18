@@ -13,7 +13,7 @@ from src.e2e.custom_models import REASONING_TEMPLATE, WORKBUDDY_REPAIR_BINDING
 from src.e2e.backend import WorkBuddySandboxDriver
 from src.e2e.engine import run_batch
 from src.e2e.packages import export_package
-from src.e2e.protocol import execution_history, snapshot
+from src.e2e.protocol import execution_histories, execution_history, snapshot
 from src.e2e.store import BatchStore
 from tests.e2e import test_scheduler
 
@@ -184,6 +184,27 @@ class CaseRerunTests(unittest.TestCase):
         self.assertEqual({row["task_id"] for row in changed}, {"t1"})
         self.assertEqual({row["unit_id"] for row in changed}, {"unit"})
         self.assertEqual(snapshot(self.root)["total"], 12)
+
+    def test_batch_version_read_matches_single_reads_and_validates_keys(self):
+        from src.e2e import cli
+        self.execute({"unit_id": "unit", "task_id": "t1", "request_id": "history-batch"})
+        keys = ["unit/run-0002/t1", "other/run-0003/t0"]
+        expected = {key: execution_history(self.root, key)["versions"] for key in keys}
+        self.assertEqual(execution_histories(self.root, keys), {"histories": expected})
+        for requested in [keys[:1], keys]:
+            output = io.StringIO()
+            with patch.object(cli, "_batch_root", return_value=self.root), contextlib.redirect_stdout(output):
+                cli.main(["--api-version", "1", "execution-history", "--workspace-root", str(self.root),
+                          "--batch-id", self.root.name, *(arg for k in requested for arg in ("--execution-key", k))])
+            data = json.loads(output.getvalue().splitlines()[-1])["data"]
+            if len(requested) == 1:
+                self.assertEqual(data, {"execution_key": keys[0], "versions": expected[keys[0]]})
+            else:
+                self.assertEqual(data, {"histories": expected})
+        with self.assertRaisesRegex(E2EError, "EXECUTION_KEYS_INVALID"):
+            execution_histories(self.root, keys * 2)
+        with self.assertRaisesRegex(E2EError, "EXECUTION_KEY_UNKNOWN"):
+            execution_histories(self.root, [keys[0], "unknown"])
 
     def test_selected_cases_and_rounds_are_atomic_versioned_and_idempotent(self):
         before = {row['key']: row for row in self.store.rows()}

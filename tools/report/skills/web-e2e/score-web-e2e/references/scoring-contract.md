@@ -50,8 +50,8 @@ ArtifactsBench 输入示例：
     }
   ],
   "aesthetic": {
-    "status": "completed",
-    "error": null,
+    "status": "scored",
+    "not_scored_reason": null,
     "screenshots": [
       {
         "label": "desktop-main",
@@ -75,8 +75,14 @@ ArtifactsBench 输入示例：
         "description": "移动端重排和可读性"
       }
     ],
-    "dimensions": [],
-    "checklist": [],
+    "dimensions": [
+      {"id": "A-1", "evidence": ["desktop-main"], "rationale": "首屏标题与主图对齐，焦点清晰", "grade": "好"},
+      {"id": "A-2", "evidence": ["desktop-state"], "rationale": "图标混用线性与面性", "grade": "平庸"},
+      {"id": "A-3", "evidence": ["mobile-main"], "rationale": "窄屏标题按语义断行，间距稳定", "grade": "好"},
+      {"id": "A-4", "evidence": ["desktop-main", "mobile-main"], "rationale": "桌面和窄屏均使用默认等距卡片", "grade": "平庸"},
+      {"id": "A-5", "evidence": ["desktop-main"], "rationale": "强调色一致且指向焦点", "grade": "好"},
+      {"id": "A-6", "evidence": ["desktop-main"], "rationale": "换掉品牌仍适合同类网站", "grade": "平庸"}
+    ],
     "strengths": [],
     "defects": []
   },
@@ -88,12 +94,7 @@ ArtifactsBench 输入示例：
 
 功能检查点的交互与证据要求见 [浏览器交互评分与误判防护](browser-interaction-scoring.md)。0 分理由必须描述按正确控件方式复核后，候选页面仍与 Rubric 不符的可观察事实；“浏览器工具无法输入、拖动、捕获或验证”属于评测异常，不是候选失败。原生对话框、下载事件、瞬时状态和控件回读等非截图事实可以写入 `evidence/` 下的 Markdown 或 JSON 观察记录并由 criterion 引用。
 
-仅详细 Profile 中，`init_score.mjs` 会按内置标准自动生成全部 6 个 `aesthetic.dimensions` 和 32 个 `aesthetic.checklist` 项，不得调整 ID 或顺序。评分 Agent 填写检查点状态、理由和证据，以及一级维度的汇总理由和证据；`aesthetic.dimensions[].score` 必须保持 `null`，由脚本推导。`aesthetic.status` 允许 `completed` 或 `evaluation_error`：
-
-- `completed`：硬门禁仍是至少 2 张桌面截图和 1 张不大于 480px 的窄屏截图；每张填写唯一标签、`evidence/` 相对路径、数值视口、状态和说明。常规推荐 4–6 张不重复截图，覆盖桌面主状态、桌面交互状态、适用的空/错误/加载/选中/禁用状态、窄屏主状态和窄屏交互状态；简单页面可只满足最低 3 张，复杂页面按需增加。每个维度与检查项必须引用已有截图标签。
-- `evaluation_error`：填写 `error`，美观度总分和维度保持空；不影响功能总分。
-
-美观度对整个截图集合统一判断，不对单张截图分别计算总分。检查点状态为 `MET/PARTIAL/UNMET/NA`，脚本分别固化为 `100/50/0/null`。`NA` 不参与分子和分母；护栏项与加分项等权进入所属一级维度，一级维度分数允许两位小数并由脚本自动计算。`defects.severity` 为 `blocking/major/minor`，`where` 必须是截图标签。正式标准见 [aesthetic-scoring.md](aesthetic-scoring.md) 和 [aesthetic-rubric.json](aesthetic-rubric.json)。
+仅常规 Web 执行[美观度整组评审](aesthetic-scoring.md)。示例只展示数据结构。新版 `scored` 的六项维度必须按序填写证据、理由、档位，不得提供分数。缺陷填写 `dim`、`severity`（normal 或 hard）、`where`（截图标识）、`description`。无有效宽窄屏组合、全空白或主内容缺失填 `not_scored`，注明 `not_scored_reason` 并清空维度。工具异常填 `evaluation_error` 和 `error`。旧版契约 `web-aesthetic-v1` 仍以 `completed` 和 32 项检查表回传。
 
 若站点无法启动、浏览器不可用或评分流程异常，将 `evaluation_status` 设为 `evaluation_error` 并填写 `evaluation_error`。此时允许保留初始化后的 `score: null`、空动作和空证据；`finalize_score.mjs` 会保留“未判断”事实，并将总分及维度强制记为 0。若异常前已填写某个 criterion 分数，该项仍必须带理由、动作和证据。
 

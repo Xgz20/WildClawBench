@@ -2,12 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { rubricFor, legacy, current } from "./aesthetic_review.mjs";
 
 import { assertManagedScoringOutput, verifyManagedScoringTask } from "./workspace-integrity.mjs";
 
-const AESTHETIC_RUBRIC_PATH = fileURLToPath(
-  new URL("../references/aesthetic-rubric.json", import.meta.url),
-);
 const DETAILED_PROFILE = "web-e2e-detailed-v1";
 const ARTIFACTSBENCH_PROFILE = "artifactsbench-web-v1";
 const WEB_3D_PROFILE = "web-3d-modeling-v1";
@@ -33,8 +31,6 @@ function loadJson(filename) {
   return value;
 }
 
-const AESTHETIC_RUBRIC = loadJson(AESTHETIC_RUBRIC_PATH);
-
 function metricProfile(contract) {
   const profile = String(contract.metric_profile ?? DETAILED_PROFILE);
   if (![DETAILED_PROFILE, ARTIFACTSBENCH_PROFILE, WEB_3D_PROFILE].includes(profile)) {
@@ -59,17 +55,24 @@ export function buildScoreInput(contract) {
     scorer: { agent: "", model: "", session_id: "" },
   };
   if (profile === DETAILED_PROFILE) {
-    result.aesthetic = {
+    result.aesthetic = rubricFor(contract) === current ? {
+      status: "scored",
+      not_scored_reason: null,
+      screenshots: [],
+      dimensions: current.dimensions.map(({ id }) => ({ id, evidence: [], rationale: "", grade: null })),
+      strengths: [],
+      defects: [],
+    } : {
       status: "completed",
       error: null,
       screenshots: [],
-      dimensions: AESTHETIC_RUBRIC.dimensions.map((item) => ({
+      dimensions: legacy.dimensions.map((item) => ({
         id: item.id,
         score: null,
         rationale: "",
         evidence: [],
       })),
-      checklist: AESTHETIC_RUBRIC.checklist.map((item) => ({
+      checklist: legacy.checklist.map((item) => ({
         id: item.id,
         status: null,
         rationale: "",

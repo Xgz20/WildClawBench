@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from src.wildclawbench_workspace import (rewrite_root, relative_workspace_path, environment_note,
+from src.wildclawbench_workspace import (rewrite_root, relative_workspace_path, relative_prompt_paths, environment_note,
                                          PROFILE, WINDOWS_ROOT, WINDOWS_ALIAS)
 from src.wildclawbench_workspace.rules import canonical_field, rule_path_aliases, PARSERS
 from src.e2e.workspace_environment import prepare
@@ -30,6 +30,12 @@ def load(path):
 
 
 class WorkspacePathsTests(unittest.TestCase):
+    def test_relative_paths_keep_quoted_names_and_stop_at_prose(self):
+        prompt = ('读取 input/数据.xlsx并统计，保留 `input/名称.md原文` 和 "./input/销售 明细.csv"。'
+                  '输出至 `results/`。链接 https://example.org/input/x.txt 和 /tmp_workspace/input/a.txt 是引文。')
+        self.assertEqual(relative_prompt_paths(prompt), ['input/数据.xlsx', 'input/名称.md原文', 'input/销售 明细.csv'])
+        self.assertEqual(relative_prompt_paths(prompt, outputs=True), ['results/'])
+
     def test_chinese_boundaries_and_literal_windows_replacement(self):
         for suffix in ('的材料', '绝对路径', '为根', '/input/a.csv', ' 下'):
             value, mapping = rewrite_root('/tmp_workspace' + suffix, r'C:\tmp\1')
@@ -65,12 +71,21 @@ class WorkspacePathsTests(unittest.TestCase):
         self.assertEqual(web.rewrite_scoring_text('/tmp_workspace_eval的材料 /tmp_workspace_eval/input /tmp_workspace/input'),
                          './private-scoring/fixtures的材料 ./private-scoring/fixtures/input ./workspace/input')
 
-    def test_environment_note_preserves_task_command_examples(self):
-        self.assertIn('Linux', environment_note('linux'))
-        self.assertIn('PowerShell', environment_note('windows'))
-        self.assertIn('明确指定的命令/解释器', environment_note('windows'))
-        self.assertNotIn('命令是示例', environment_note('windows'))
-        self.assertNotIn('优先采用工作区相对路径', environment_note('windows'))
+    def test_windows_note_maps_workspace_without_assuming_a_shell(self):
+        for workspace in (None, r'D:\评测 空间\project'):
+            with self.subTest(workspace=workspace):
+                note = environment_note('windows', workspace=workspace)
+                self.assertIn('操作系统：Windows。', note)
+                self.assertIn(f'本题工作区：{workspace or WINDOWS_ROOT}。', note)
+                self.assertIn('/tmp_workspace 映射至上述目录', note)
+                self.assertNotRegex(note, r'(?i)默认终端|powershell|bash')
+                self.assertIn('明确指定的命令/解释器', note)
+                self.assertNotIn('命令是示例', note)
+                self.assertNotIn('优先采用工作区相对路径', note)
+
+    def test_linux_note_keeps_container_context(self):
+        self.assertIn('操作系统：Linux；默认终端：容器配置的默认终端。本题工作区：/tmp_workspace。',
+                      environment_note('linux'))
 
     def test_frozen_h040_parser_normalizes_native_paths_and_restores_hook(self):
         source = REPO / 'workspace/general/challenge/04_File_Operations/04_File_Operations_task_006_visual_file_mapping/gt/check_visual_mapping.py'

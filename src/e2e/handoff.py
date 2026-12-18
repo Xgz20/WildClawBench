@@ -10,6 +10,7 @@ import uuid
 import zipfile
 
 from .artifacts import _protect, copy_stream_readonly, extract_zip, inventory, quarantine_local_metadata, remove_temporary_tree, restore_execution
+from .io_limits import io_task
 from .common import E2EError, atomic_json, digest, file_sha256, inside, load_script, read_json, utc_now
 from .compatibility import verify_installed
 from .engine import load_batch, verify_ready
@@ -394,7 +395,7 @@ def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task:
     scoring_prepare = load_script(installed / "prepare-web-e2e-workspaces/scripts/prepare_scoring_workspace.py", "sandbox_frozen_web_scoring_prepare")
     source = read_json(inside(batch, task["input_root"]) / "private-scoring/web-task-source.json")
     harness_name = {"astronstudio": "AstronStudio", "workbuddy": "WorkBuddy", "qwenwork": "QwenWork", "doubaowork": "DoubaoWork",
-                    "chatgpt-desktop": "ChatGPT 桌面端"}.get(unit["harness"], unit["harness"])
+                    "chatgpt-desktop": "ChatGPT 桌面端"}.get(unit["harness"], unit.get("harness_display_name") or unit["harness"])
     identity = ready["identity"]
     package = temporary / "unit"
     execution_task = package / "execution/tasks" / task["task_id"]
@@ -538,6 +539,7 @@ def export_scoring_context(batch: Path, key: str, destination: Path, *, verifica
                                 installed_verified=installed_verified, scoring_target=scoring_target)
 
 
+@io_task("score-context", group="prepare")
 def _materialize_context(batch, manifest, item, task, unit, ready, destination, claim_id, *, verification_skill=None,
                          verified_source=None, installed_verified=False, scoring_target=None):
     execution = inside(batch, item["execution_root"])

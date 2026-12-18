@@ -17,6 +17,8 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from src.wildclawbench_workspace import LOGICAL_ROOT, relative_prompt_paths
+
 from .bundle import (
     DEFAULT_DEFINITION,
     _canonical_sha256,
@@ -668,10 +670,13 @@ def _task_audit(
                    "discovery_domains": declared_network.get("allowed_discovery_domains", []),
                    "evidence": "Frozen release source registry declares the retrieval contract"}
     commands = _command_blocks(prompt)
-    declared_paths = _dedupe(WORKSPACE_PATH_RE.findall(prompt))
-    result_paths = [
-        path for path in declared_paths if path.startswith("/tmp_workspace/results")
-    ]
+    if LOGICAL_ROOT in prompt:
+        # Frozen tasks can also mention relative paths as examples or citations.
+        declared_paths = _dedupe(WORKSPACE_PATH_RE.findall(prompt))
+        result_paths = [path for path in declared_paths if path.startswith("/tmp_workspace/results")]
+    else:
+        result_paths = relative_prompt_paths(prompt, outputs=True)
+        declared_paths = _dedupe(relative_prompt_paths(prompt) + result_paths)
     result_directories = [path for path in result_paths if path.endswith("/")]
     for directory in result_directories:
         for filename in re.findall(

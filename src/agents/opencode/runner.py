@@ -498,6 +498,14 @@ class OpenCodeAgent(BaseAgent):
             model_config["limit"] = {
                 "context": limits["context_window"], "output": maas_max_tokens,
             }
+        api = os.environ.get("WCB_OPENCODE_API_FORMAT", "openai_chat")
+        modules = {
+            "openai_chat": "@ai-sdk/openai-compatible",
+            "openai_response": "@ai-sdk/openai",
+            "anthropic": "@ai-sdk/anthropic",
+        }
+        if api not in modules:
+            raise ValueError("Unsupported OpenCode provider API")
         config = {
             "$schema": "https://opencode.ai/config.json",
             "permission": {
@@ -509,7 +517,7 @@ class OpenCodeAgent(BaseAgent):
             },
             "provider": {
                 OPENCODE_PROVIDER_ID: {
-                    "npm": "@ai-sdk/openai-compatible",
+                    "npm": modules[api],
                     "name": "OpenRouter",
                     "options": {
                         "baseURL": self.openrouter_base_url,

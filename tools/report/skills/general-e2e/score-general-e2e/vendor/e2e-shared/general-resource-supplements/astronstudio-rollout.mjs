@@ -11,7 +11,7 @@ import { nativeDurationSeconds } from '../resource-metrics/flow-timing.mjs';
 
 export const ROLLOUT_PATH = 'raw/astronstudio-rollout.jsonl';
 export const SUPPLEMENT_SCHEMA = 'wildclawbench.astronstudio-rollout-supplement/v1';
-export const ROLLOUT_METRICS_PROFILE = 2;
+export const ROLLOUT_METRICS_PROFILE = 3;
 const ensure = (ok, code) => { if (!ok) throw Error(code); };
 const hash = b => createHash('sha256').update(b).digest('hex');
 const json = v => Buffer.from(JSON.stringify(v, null, 2) + '\n');
@@ -35,13 +35,18 @@ export async function readRolloutFile(path, expected) {
 }
 
 export function analyzeRollout(bytes, state, {profileVersion=ROLLOUT_METRICS_PROFILE}={}) {
-  ensure([1,2].includes(profileVersion),'ROLLOUT_PROFILE_UNSUPPORTED');
+  ensure([1,2,3].includes(profileVersion),'ROLLOUT_PROFILE_UNSUPPORTED');
   ensure(state.session?.verified!==false&&state.prompt?.send_status==='sent'
     && ['COMPLETED','FAILED'].includes(state.phase),'ROLLOUT_EXECUTION_UNBOUND');
   const session=state.session, target=session.turn_id;
   ensure(target&&session.session_id&&session.cwd&&state.prompt.sha256,'ROLLOUT_BINDING_MISSING');
   let metaCount=0,current=null,starts=0,ended=false,promptMatches=0,usageEvents=0,repeated=0,requests=0;
   let previous=zero(),usageComplete=true;
+  // Before the first response ACode can emit an empty counter immediately
+  // before a reconnect. It is not a zero-token response. Require an actual
+  // advance in the same turn before accepting the recovered stream.
+  let pendingEmpty=null,awaitingAdvance=false;
+  const reconnectLines=[],emptyReconnectLines=[];
   const calls=new Map(),sums=zero(),usageLines=[],warnings=[],terminals=[],interactionSeries=[];
   const lines=bytes.toString('utf8').split('\n');
   for(let i=0;i<lines.length;i++) {
@@ -63,10 +68,23 @@ export function analyzeRollout(bytes, state, {profileVersion=ROLLOUT_METRICS_PRO
     const explicit=p.internal_chat_message_metadata_passthrough?.turn_id;
     if(explicit&&current)ensure(explicit===current,'ROLLOUT_ITEM_TURN_MISMATCH');
     const bound=(explicit||current)===target;
+    const active=bound&&starts===1&&!ended&&(p.turn_id==null||p.turn_id===target);
+    const reconnect=active&&e.type==='event_msg'&&p.type==='stream_error'
+      &&typeof p.message==='string'&&/^Reconnecting\.\.\.(?:\s|$)/.test(p.message);
+    if(reconnect)reconnectLines.push(line);
+    if(pendingEmpty!==null){
+      if(reconnect){
+        emptyReconnectLines.push(pendingEmpty);
+        awaitingAdvance=true;
+      }else usageComplete=false;
+      pendingEmpty=null;
+    }
+    if(awaitingAdvance&&!active)usageComplete=false;
     if(e.type==='event_msg'&&p.type==='token_count'){
       const total=p.info?.total_token_usage,last=p.info?.last_token_usage;
       if(!validUsage(total)||!validUsage(last)){
-        if(bound)usageComplete=false;
+        if(profileVersion>=3&&active&&p.info===null)pendingEmpty=line;
+        else if(bound)usageComplete=false;
         continue;
       }
       if(bound){
@@ -74,6 +92,7 @@ export function analyzeRollout(bytes, state, {profileVersion=ROLLOUT_METRICS_PRO
         if(same(total,previous)){repeated++;continue;}
         ensure(FIELDS.every(k=>total[k]>=previous[k]),'ROLLOUT_USAGE_RESET');
         if(!FIELDS.every(k=>total[k]===previous[k]+last[k]))usageComplete=false;
+        awaitingAdvance=false;
         requests++;usageLines.push(line);
         for(const k of FIELDS)sums[k]+=last[k];
         interactionSeries.push({
@@ -101,7 +120,7 @@ export function analyzeRollout(bytes, state, {profileVersion=ROLLOUT_METRICS_PRO
     }
     if(e.type==='event_msg'&&['task_complete','turn_aborted'].includes(p.type)){
       ensure(p.turn_id===target,'ROLLOUT_TERMINAL_MISMATCH');ended=true;
-      if(profileVersion===2){
+      if(profileVersion>=2){
         ensure(state.phase!=='COMPLETED'||p.type==='task_complete','ROLLOUT_TERMINAL_STATUS_MISMATCH');
         if(p.duration_ms!==undefined&&p.duration_ms!==null)ensure(Number.isSafeInteger(p.duration_ms)&&p.duration_ms>=0,'ROLLOUT_DURATION_INVALID');
         terminals.push({line,type:p.type,duration_ms:p.duration_ms??null});
@@ -127,7 +146,7 @@ export function analyzeRollout(bytes, state, {profileVersion=ROLLOUT_METRICS_PRO
   for(const c of catalog)byTool[c.tool_name]=(byTool[c.tool_name]||0)+1;
   const toolCounts={status:'complete',total:catalog.length,by_tool:byTool,catalog,
     basis:'Bound rollout response_item tool calls, unique call_id; exact function/custom name; native tool_search_call = tool_search; outputs excluded; not tool success count'};
-  const requestKnown=usageComplete&&requests>0;
+  const requestKnown=usageComplete&&pendingEmpty===null&&!awaitingAdvance&&requests>0;
   if(!requestKnown)warnings.push('ROLLOUT_USAGE_UNRECONCILED_OR_ABSENT');
   const requestMetric={value:requestKnown?requests:null,status:requestKnown?'inferred':requests?'partial':'unavailable',
     basis:'Bound rollout advancing token_count total_token_usage reconciled with last_token_usage; repeated cumulative snapshots excluded; observed model responses, not HTTP attempts'};
@@ -141,6 +160,10 @@ export function analyzeRollout(bytes, state, {profileVersion=ROLLOUT_METRICS_PRO
     usage_reconciliation:{usage_events:usageEvents,advancing_updates:requests,repeated_snapshots:repeated,
       reconciled:requestKnown,summed_usage:sums,source_lines:usageLines,interaction_series:interactionSeries}};
   if(profileVersion===1)return result; // Frozen v9 receipts retain their exact projection.
+  if(profileVersion>=3){
+    result.usage_reconciliation.reconnect_lines=reconnectLines;
+    result.usage_reconciliation.empty_reconnect_lines=emptyReconnectLines;
+  }
   const coverage=result.collection.coverage,subtotals=result.collection.known_subtotals;
   const sources=result.collection.metric_sources={};
   const usage={};

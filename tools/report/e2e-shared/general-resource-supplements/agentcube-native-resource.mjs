@@ -80,7 +80,8 @@ async function compute(unitRoot, record, directory) {
   metrics.collection.native_usage_reconciliation = analysis.usage_reconciliation;
   metrics.collection.warnings = [...new Set([...(original.collection.warnings || []), ...analysis.collection.warnings])];
   if (analysis.usage_reconciliation.reconciled) metrics.collection.warnings = metrics.collection.warnings
-    .filter(warning => warning !== 'report-usage-native-reconciliation-unavailable');
+    .filter(warning => !['report-usage-native-reconciliation-unavailable', 'bound-native-usage-unavailable',
+      'ROLLOUT_USAGE_UNRECONCILED_OR_ABSENT'].includes(warning));
   metrics.collection.native_parser = {profile:'agentcube-bound-general-rollout/v1',
     entry_sha256:sha(await bytes(fileURLToPath(new URL('./astronstudio-rollout.mjs', import.meta.url)))),
     timing_helper_sha256:sha(await bytes(fileURLToPath(new URL('../resource-metrics/flow-timing.mjs', import.meta.url))))};

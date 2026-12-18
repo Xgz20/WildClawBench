@@ -18,7 +18,7 @@ CODEX_PROMPT_PATH = "/tmp/codex_prompt.txt"
 CODEX_LAST_MESSAGE_PATH = "/tmp/codex_last_message.txt"
 CONTAINER_CODEX_HOME = "/root/.codex"
 DEFAULT_CODEX_NPM_PACKAGE = os.environ.get("CODEX_NPM_PACKAGE", "@openai/codex")
-DEFAULT_CODEX_NPM_VERSION = os.environ.get("CODEX_NPM_VERSION", "0.117.0")
+DEFAULT_CODEX_NPM_VERSION = os.environ.get("CODEX_NPM_VERSION", "")
 CODEX_BOOTSTRAP_RETRIES = int(os.environ.get("CODEX_BOOTSTRAP_RETRIES", "2"))
 CODEX_BOOTSTRAP_RETRY_BASE_DELAY = float(os.environ.get("CODEX_BOOTSTRAP_RETRY_BASE_DELAY", "3"))
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -140,7 +140,9 @@ def build_codex_bootstrap_command(
     package: str = DEFAULT_CODEX_NPM_PACKAGE,
     version: str | None = DEFAULT_CODEX_NPM_VERSION,
 ) -> str:
-    package_spec = package if not version else f"{package}@{version}"
+    if not version:
+        return "command -v codex >/dev/null 2>&1"
+    package_spec = f"{package}@{version}"
     return (
         "if ! command -v codex >/dev/null 2>&1; then "
         f"npm install -g {shlex.quote(package_spec)}; "

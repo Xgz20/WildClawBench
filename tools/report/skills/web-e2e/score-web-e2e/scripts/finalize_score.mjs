@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { rubricFor, legacy, finalizeReview, verifyReviewImages } from "./aesthetic_review.mjs";
 
 import {
   assertManagedScoringOutput,
@@ -16,9 +17,6 @@ const WEB_3D_PROFILE = "web-3d-modeling-v1";
 const EXECUTION_STATUSES = new Set(["completed", "execution_error", "timeout", "pending", "not_recorded"]);
 const EVALUATION_STATUSES = new Set(["completed", "evaluation_error"]);
 const AESTHETIC_EVALUATION_STATUSES = new Set(["completed", "evaluation_error"]);
-const AESTHETIC_RUBRIC_PATH = fileURLToPath(
-  new URL("../references/aesthetic-rubric.json", import.meta.url),
-);
 const SKILL_METADATA_PATH = fileURLToPath(
   new URL("../skill-metadata.json", import.meta.url),
 );
@@ -75,7 +73,6 @@ const SKILL_VERSION = String(SKILL_METADATA.version);
 if (SKILL_METADATA.task_score_schema !== SCHEMA_VERSION) {
   throw new Error(`评分 Skill 元数据 task_score_schema 不一致: ${SKILL_METADATA.task_score_schema}`);
 }
-const AESTHETIC_RUBRIC = loadJson(AESTHETIC_RUBRIC_PATH);
 
 function number(value, label, minimum, maximum) {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${label} 必须是数字`);
@@ -216,12 +213,12 @@ function aestheticErrorResult(message) {
     },
     metrics: {
       score: null,
-      max_score: AESTHETIC_RUBRIC.max_score,
+      max_score: legacy.max_score,
       included_in_total: false,
       status: "evaluation_error",
-      rubric_id: AESTHETIC_RUBRIC.rubric_id,
-      rubric_version: AESTHETIC_RUBRIC.rubric_version,
-      scoring_mode: AESTHETIC_RUBRIC.scoring_mode,
+      rubric_id: legacy.rubric_id,
+      rubric_version: legacy.rubric_version,
+      scoring_mode: legacy.scoring_mode,
       primary_dimensions: {},
       secondary_dimensions: {},
       secondary_dimension_scores: {},
@@ -244,7 +241,12 @@ function aestheticNotApplicable() {
   };
 }
 
-function finalizeAesthetic(scoreInput, successfulEvaluation) {
+function finalizeAesthetic(contract, scoreInput, successfulEvaluation) {
+  if (rubricFor(contract) !== legacy) {
+    if (scoreInput.aesthetic_score != null) throw new Error("不接受手填 aesthetic_score");
+    return finalizeReview(scoreInput.aesthetic, successfulEvaluation ? null
+      : scoreInput.evaluation_error || "主评分未正常完成，且没有完成美观度取证");
+  }
   const raw = scoreInput.aesthetic;
   if (!raw || Array.isArray(raw) || typeof raw !== "object") {
     throw new Error("必须按当前美观度标准完整填写 aesthetic；不再接受单一 aesthetic_score");
@@ -289,19 +291,19 @@ function finalizeAesthetic(scoreInput, successfulEvaluation) {
     throw new Error("美观度截图必须覆盖至少 2 个桌面状态和 1 个不大于 480px 的窄屏状态");
   }
 
-  const expectedDimensionIds = AESTHETIC_RUBRIC.dimensions.map((item) => item.id);
+  const expectedDimensionIds = legacy.dimensions.map((item) => item.id);
   const actualDimensionIds = Array.isArray(raw.dimensions) ? raw.dimensions.map((item) => item?.id) : [];
   if (JSON.stringify(expectedDimensionIds) !== JSON.stringify(actualDimensionIds)) {
     throw new Error("aesthetic.dimensions 必须按标准顺序完整填写 6 个维度");
   }
 
-  const expectedChecklistIds = AESTHETIC_RUBRIC.checklist.map((item) => item.id);
+  const expectedChecklistIds = legacy.checklist.map((item) => item.id);
   const actualChecklistIds = Array.isArray(raw.checklist) ? raw.checklist.map((item) => item?.id) : [];
   if (JSON.stringify(expectedChecklistIds) !== JSON.stringify(actualChecklistIds)) {
     throw new Error("aesthetic.checklist 必须按标准顺序完整填写 22 个护栏项和 10 个加分项");
   }
-  const allowedChecklistStatuses = new Set(AESTHETIC_RUBRIC.checklist_statuses);
-  const checklist = AESTHETIC_RUBRIC.checklist.map((definition, index) => {
+  const allowedChecklistStatuses = new Set(legacy.checklist_statuses);
+  const checklist = legacy.checklist.map((definition, index) => {
     const item = raw.checklist[index];
     const status = String(item.status ?? "");
     const rationale = String(item.rationale ?? "").trim();
@@ -315,13 +317,13 @@ function finalizeAesthetic(scoreInput, successfulEvaluation) {
       dimension: definition.dimension,
       label: definition.label,
       status,
-      score: AESTHETIC_RUBRIC.checklist_score_values[status],
+      score: legacy.checklist_score_values[status],
       rationale,
       evidence: evidenceLabels(item.evidence, screenshotLabels, `aesthetic.checklist.${definition.id}.evidence`),
     };
   });
 
-  const dimensions = AESTHETIC_RUBRIC.dimensions.map((definition, index) => {
+  const dimensions = legacy.dimensions.map((definition, index) => {
     const item = raw.dimensions[index];
     if (item.score !== null && item.score !== undefined) {
       throw new Error(`aesthetic.dimensions.${definition.id}.score 由二级检查点自动计算，输入必须为 null`);
@@ -352,7 +354,7 @@ function finalizeAesthetic(scoreInput, successfulEvaluation) {
   if (!Array.isArray(raw.strengths) || raw.strengths.some((item) => !String(item ?? "").trim())) {
     throw new Error("aesthetic.strengths 必须是非空字符串数组或空数组");
   }
-  const defectSeverities = new Set(AESTHETIC_RUBRIC.defect_severities);
+  const defectSeverities = new Set(legacy.defect_severities);
   if (!Array.isArray(raw.defects)) throw new Error("aesthetic.defects 必须是数组");
   const defects = raw.defects.map((item, index) => {
     const severity = String(item?.severity ?? "");
@@ -379,12 +381,12 @@ function finalizeAesthetic(scoreInput, successfulEvaluation) {
     },
     metrics: {
       score,
-      max_score: AESTHETIC_RUBRIC.max_score,
+      max_score: legacy.max_score,
       included_in_total: false,
       status: "completed",
-      rubric_id: AESTHETIC_RUBRIC.rubric_id,
-      rubric_version: AESTHETIC_RUBRIC.rubric_version,
-      scoring_mode: AESTHETIC_RUBRIC.scoring_mode,
+      rubric_id: legacy.rubric_id,
+      rubric_version: legacy.rubric_version,
+      scoring_mode: legacy.scoring_mode,
       primary_dimensions: Object.fromEntries(dimensions.map((item) => [item.id, item.score])),
       secondary_dimensions: Object.fromEntries(checklist.map((item) => [item.id, item.status])),
       secondary_dimension_scores: Object.fromEntries(checklist.map((item) => [item.id, item.score])),
@@ -495,7 +497,7 @@ export function finalize(manifest, contract, execution, scoreInput, candidateMod
   const secondary = weightedDimensions(criteria, calculationByKey, "secondary");
   const zeroed = (value) => Object.fromEntries(Object.keys(value).map((key) => [key, 0]));
   const aesthetic = profile === DETAILED_PROFILE
-    ? finalizeAesthetic(scoreInput, successfulEvaluation)
+    ? finalizeAesthetic(contract, scoreInput, successfulEvaluation)
     : aestheticNotApplicable();
   return {
     schema_version: SCHEMA_VERSION,
@@ -574,6 +576,9 @@ function main() {
     loadJson(args["score-input"]),
     candidateModel,
   );
+  if (result.evaluation.aesthetic.status === "scored") {
+    verifyReviewImages(path.dirname(path.resolve(args["task-contract"])), result.evaluation.aesthetic.screenshots);
+  }
   if (candidateCheck) result.provenance.candidate_workspace_sha256 = candidateCheck.sha256;
   fs.mkdirSync(path.dirname(path.resolve(args.output)), { recursive: true });
   fs.writeFileSync(args.output, `${JSON.stringify(result, null, 2)}\n`, "utf8");

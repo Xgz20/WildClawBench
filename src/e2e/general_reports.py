@@ -154,8 +154,21 @@ def _native_resource_projection(core, row, record, target, *, custom_model=False
         raise E2EError('REPORT_NATIVE_RESOURCE_DRIFT')
     task = record['identity']['task_id']
     prompt = (unit / 'execution/tasks' / task / 'PROMPT.md').read_text(encoding='utf-8')
+    requested_model = record['model']['requested_id']
+    if not custom_model:
+        for evidence in index.get("binding_evidence", []):
+            if evidence["path"] != "bindings/execution-proof.json":
+                continue
+            proof_path = inside(index_file.parent, evidence["path"])
+            if file_sha256(proof_path) != evidence["sha256"]:
+                raise E2EError("REPORT_NATIVE_MODEL_BINDING_DRIFT")
+            mapping = read_json(proof_path).get("native_builtin_model")
+            if mapping:
+                if mapping["name"] != requested_model or mapping["slug"].casefold() != record["model"]["actual_id"].casefold():
+                    raise E2EError("REPORT_NATIVE_MODEL_BINDING_DRIFT")
+                requested_model = mapping["slug"]
     binding = normalize_rollout(raw, identity=record['identity'], prompt=prompt,
-        guest_cwd=record['session']['cwd'], requested_model=record['model']['requested_id'],
+        guest_cwd=record['session']['cwd'], requested_model=requested_model,
         requested_effort=custom_effort if custom_model else record['model'].get('reasoning_effort'),
         report=read_json(original.parent / 'metadata/report.json'), custom_model=custom_model)
     for key in ('session_id', 'turn_id', 'cwd'):
@@ -610,7 +623,10 @@ def xlsx(data, destination):
                 for note in matrix.get('notes', []):
                     sheet.cell(offset, 1, note);sheet.cell(offset, 1).alignment = Alignment(wrap_text=True);sheet.row_dimensions[offset].height = 48;offset += 1
         for c in range(1, max_columns + 1): sheet.column_dimensions[sheet.cell(1, c).column_letter].width = 34 if c == 1 else 24
-        for note in view.get('notes', []):
+        notes = list(view.get('notes', []))
+        if name == data['presentation']['sheet_order'][0] and data.get('evaluation_goal'):
+            notes.insert(0, '评测目标　' + data['evaluation_goal'])
+        for note in notes:
             sheet.cell(offset, 1, note);sheet.merge_cells(start_row=offset, start_column=1, end_row=offset, end_column=max(2, max_columns));sheet.cell(offset, 1).alignment = Alignment(wrap_text=True, vertical='top');sheet.row_dimensions[offset].height = 48;offset += 1
     book.save(destination)
 

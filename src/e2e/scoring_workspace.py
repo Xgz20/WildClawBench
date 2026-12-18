@@ -7,6 +7,7 @@ import tempfile
 import zipfile
 
 from .agentcube import PlatformError, WindowsCommandError
+from .io_limits import bulk_io, scheduler
 from .common import E2EError, atomic_json, file_sha256, identifier, redact, utc_now
 from .windows_preprocess import CHUNK_BYTES, CHUNKS_PER_UPLOAD, PYTHON
 
@@ -44,6 +45,12 @@ def _pack(source, archive_path):
     return count
 
 
+def read_part(driver, stream, size):
+    # Release the disk reservation before the network upload and guest job.
+    with bulk_io("score-workspace-read", group="prepare", checkpoint=driver.checkpoint):
+        return stream.read(size)
+
+
 def upload(driver, sid, source, guest_workspace, wgui, encode, *, purpose="scoring-workspace"):
     if purpose not in {"scoring-workspace", "wf50-public"}:
         raise E2EError("WORKSPACE_TRANSFER_PURPOSE_INVALID")
@@ -51,8 +58,10 @@ def upload(driver, sid, source, guest_workspace, wgui, encode, *, purpose="scori
     attempt = identifier(driver.store.get(driver.key)["attempt_id"], "attempt_id")
     with tempfile.TemporaryDirectory(prefix="wcb-scoring-transfer-") as temporary:
         archive = Path(temporary) / "workspace.zip"
-        entries = _pack(source, archive)
-        sha256 = file_sha256(archive)
+        with bulk_io("score-workspace-zip", group="prepare", checkpoint=driver.checkpoint):
+            entries = _pack(source, archive)
+            sha256 = file_sha256(archive)
+            scheduler().record_size("package_bytes", archive)
         transfer = attempt + "-" + sha256[:16]
         remote = "/tmp/wcb-score-workspace-" + transfer
         guest = PureWindowsPath(r"C:\ProgramData\WGUI\scoring-transfer") / transfer
@@ -84,7 +93,7 @@ def upload(driver, sid, source, guest_workspace, wgui, encode, *, purpose="scori
         driver.client.upload(sid, remote + "/control/restore.py", worker.read_bytes())
         deliver("control")
         with archive.open("rb") as stream:
-            part = stream.read(CHUNK_BYTES)
+            part = read_part(driver, stream, CHUNK_BYTES)
             while part:
                 label = f"group-{progress['parts'] // CHUNKS_PER_UPLOAD:05d}"
                 prepare(remote + "/" + label)
@@ -92,7 +101,7 @@ def upload(driver, sid, source, guest_workspace, wgui, encode, *, purpose="scori
                     driver.checkpoint()
                     driver.client.upload(sid, f"{remote}/{label}/part-{progress['parts']:05d}", part, timeout=120)
                     progress["parts"] += 1
-                    part = stream.read(CHUNK_BYTES)
+                    part = read_part(driver, stream, CHUNK_BYTES)
                     if not part:
                         break
                 deliver(label)

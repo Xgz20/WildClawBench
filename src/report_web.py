@@ -51,8 +51,10 @@ def measurement(receipt,kind):
         if not isinstance(aesthetic,dict):raise ValueError('REPORT_WEB_SCORE_INVALID')
         if aesthetic:
             status=aesthetic.get('status')
-            if status not in {'completed','evaluation_error','not_applicable'}:raise ValueError('REPORT_WEB_SCORE_INVALID')
-            if status=='completed':
+            graded = reader().uses_grade_rubric([aesthetic])
+            if graded and profile != DETAILED:raise ValueError('REPORT_WEB_SCORE_INVALID')
+            if status not in {'completed','evaluation_error','not_applicable','scored','not_scored'}:raise ValueError('REPORT_WEB_SCORE_INVALID')
+            if status in {'completed','scored'}:
                 if profile!=DETAILED or not number(aesthetic.get('score')) or not 0<=aesthetic['score']<=100:
                     raise ValueError('REPORT_WEB_SCORE_INVALID')
                 for field in ('primary_dimensions','secondary_dimension_scores'):
@@ -131,6 +133,10 @@ def build(data):
     if len(profiles)!=1 or not profiles.issubset(PROFILES):raise ValueError('REPORT_WEB_PROFILE_UNSUPPORTED')
     profile=next(iter(profiles));detailed=profile==DETAILED
     three_d=profile==WEB_3D
+    graded = detailed and core.uses_grade_rubric(
+        row.get('web_metrics', {}).get('aesthetic') for row in data['rounds'] if row['score_status']=='valid')
+    aesthetic_labels = core.GRADE_LABELS if graded else core.AESTHETIC_PRIMARY_LABELS
+    checklist_labels = {} if graded else core.AESTHETIC_SECONDARY_LABELS
     table=lambda headers,rows,formats=None,notes=None:{'headers':headers,'rows':rows,'formats':formats or {},'notes':notes or []}
     from .e2e.general_reports import report_module
     canonical,_=report_module();reference=report_layouts.general(data,canonical)
@@ -156,9 +162,9 @@ def build(data):
                     record=row.get('web_metrics',{})
                     if group=='aesthetic':
                         aesthetic=record.get('aesthetic',{})
-                        value=aesthetic.get('score') if aesthetic.get('status')=='completed' else None
+                        value=aesthetic.get('score') if aesthetic.get('status') in ('completed','scored') else None
                     elif group=='aesthetic_primary':
-                        aesthetic=record.get('aesthetic',{});value=aesthetic.get('primary_dimensions',{}).get(key) if aesthetic.get('status')=='completed' else None
+                        aesthetic=record.get('aesthetic',{});value=aesthetic.get('primary_dimensions',{}).get(key) if aesthetic.get('status') in ('completed','scored') else None
                     elif group=='aesthetic_secondary':
                         aesthetic=record.get('aesthetic',{});item=aesthetic.get('secondary_dimensions',{}).get(key)
                         value=item.get('average_score') if isinstance(item,dict) else {'MET':100,'PARTIAL':50,'UNMET':0}.get(item)
@@ -169,8 +175,8 @@ def build(data):
             return mean(values)
         units.append({'unit':unit,'cases':cases,'rounds':observations,'label':labels[unit['unit_id']],
             'primary':{key:metrics('primary',key) for key in primary_labels},
-            'aesthetic':metrics('aesthetic'),'aesthetic_primary':{key:metrics('aesthetic_primary',key) for key in core.AESTHETIC_PRIMARY_LABELS},
-            'aesthetic_secondary':{key:metrics('aesthetic_secondary',key) for key in core.AESTHETIC_SECONDARY_LABELS},'metric':metrics})
+            'aesthetic':metrics('aesthetic'),'aesthetic_primary':{key:metrics('aesthetic_primary',key) for key in aesthetic_labels},
+            'aesthetic_secondary':{key:metrics('aesthetic_secondary',key) for key in checklist_labels},'metric':metrics})
     declared={criterion.get('secondary') for row in data['rounds'] for criterion in row.get('web_metrics',{}).get('criteria',[])}
     secondary=list(dict.fromkeys([key for key in all_secondary if key in declared or any(key in r.get('web_metrics',{}).get('secondary',{}) for r in data['rounds'])]+
         sorted({key for r in data['rounds'] for key in r.get('web_metrics',{}).get('secondary',{}) if key not in all_secondary})))
@@ -242,8 +248,18 @@ def build(data):
         dimension('站点评测一级维度汇总',list(primary_labels),primary_headers,lambda item,key:item['primary'][key])
         dimension('站点评测二级维度汇总',secondary,secondary_labels,lambda item,key:item['metric']('secondary',key),secondary_parents,primary_labels)
         if detailed:
-            dimension('美观度一级维度汇总',list(core.AESTHETIC_PRIMARY_LABELS),core.AESTHETIC_PRIMARY_LABELS,lambda item,key:item['aesthetic_primary'][key])
-            dimension('美观度二级维度汇总',list(core.AESTHETIC_SECONDARY_LABELS),core.AESTHETIC_SECONDARY_LABELS,lambda item,key:item['aesthetic_secondary'][key],core.AESTHETIC_SECONDARY_PRIMARY,core.AESTHETIC_PRIMARY_LABELS)
+            dimension('美观度六维汇总（web-aesthetic-v2）' if graded else '美观度一级维度汇总',
+                      list(aesthetic_labels),aesthetic_labels,lambda item,key:item['aesthetic_primary'][key])
+            if graded:
+                def grade_counts(item):
+                    samples=[r.get('web_metrics',{}).get('aesthetic',{}) for r in item['rounds'] if r['score_status']=='valid']
+                    return [item['label'],sum(a.get('status')=='scored' for a in samples),
+                            sum(a.get('status')=='not_scored' for a in samples),sum(bool(a.get('hard_issues')) for a in samples)]
+                main_blocks.append({'title':'美观度取证与硬伤','view':table(
+                    ['模型@Harness','已评轮次','未评分轮次','有硬伤轮次'],[grade_counts(item) for item in units],
+                    notes=['仅计有效评分轮次。未评分不补零，硬伤不额外扣分。六维档位、硬伤和未评分原因见用例对比明细。'])})
+            else:
+                dimension('美观度二级维度汇总',list(core.AESTHETIC_SECONDARY_LABELS),core.AESTHETIC_SECONDARY_LABELS,lambda item,key:item['aesthetic_secondary'][key],core.AESTHETIC_SECONDARY_PRIMARY,core.AESTHETIC_PRIMARY_LABELS)
         if three_d:
             applicable_counts={}
             for item in units:
@@ -278,7 +294,7 @@ def build(data):
         main_blocks.append({'title':'功能二级维度交叉对比','view':matrix})
     cover=table(['模型@Harness','有效评分','冻结用例']+(['美观度样本'] if detailed else []),[
         [item['label'],item['unit']['score']['valid_score_count'],len(item['cases']),
-         *([sum(any(r['score_status']=='valid' and r.get('web_metrics',{}).get('aesthetic',{}).get('status')=='completed'
+         *([sum(any(r['score_status']=='valid' and r.get('web_metrics',{}).get('aesthetic',{}).get('status') in ('completed','scored')
                  for r in case.get('rounds',[case])) for case in item['cases'])] if detailed else [])] for item in units],
         notes=['无像素或美观度回执的来源保持未知，不根据功能总分推算美观度；逐指标缺失不补零。'] if detailed else ['缺失指标保持未知，不补零。'])
     main_blocks.append({'title':'有效评分与美观度覆盖' if detailed else '有效评分覆盖','view':cover})
@@ -334,24 +350,30 @@ def build(data):
     detail_headers=[*base_headers,*(['美观度总分'] if detailed else []),
         *(['加权原分','封顶核心项'] if three_d else []),*resource_headers,
         *[primary_labels[key] for key in primary],*[secondary_labels[key] for key in secondary],
+        *([*aesthetic_labels.values(),'美观度硬伤','美观度未评分原因'] if graded else []),
         '用例轮次','执行版本','评分版本']
     detail_rows=[]
     for row in data['rounds']:
         field=lambda key:row['resource'][key]['value']
         aesthetic=row.get('web_metrics',{}).get('aesthetic',{})
+        grade_cells = []
+        if graded:
+            detail=core.grade_detail(aesthetic if row['score_status']=='valid' else {})
+            grade_cells=[*[detail['aesthetic_grades'].get(key) for key in aesthetic_labels],
+                         detail['aesthetic_hard_issue_text'] or None, detail['aesthetic_reason']]
         cap=row.get('web_metrics',{}).get('core_zero_cap',{})
         detail_rows.append([row['task_id'],row['task_name'],row.get('difficulty'),model_names[row['unit_id']],
             row['harness']['id'],row['model'].get('reasoning_effort'),labels[row['unit_id']],row['execution_status'],row['score_status'],
             row['total_score']*100 if row['total_score'] is not None else None,
-            *([aesthetic.get('score') if aesthetic.get('status')=='completed' else None] if detailed else []),
+            *([aesthetic.get('score') if aesthetic.get('status') in ('completed','scored') else None] if detailed else []),
             *([cap.get('weighted_score'),', '.join(cap.get('zero_keys',[])) or None] if three_d else []),
             field('agent_duration_seconds'),field('duration_seconds'),field('total_tokens'),field('request_count'),row.get('execution_cost_usd'),
             field('call_count'),row.get('execution_format_accuracy'),field('input_tokens'),field('output_tokens'),
             field('cache_read_input_tokens'),field('cache_creation_input_tokens'),row.get('web_metrics',{}).get('evidence_mode') or row['resource_collection_status'],
             *[row.get('web_metrics',{}).get('primary',{}).get(key) for key in primary],
             *[row.get('web_metrics',{}).get('secondary',{}).get(key) for key in secondary],
-            row['run_index'],row.get('execution_version'),row.get('score_version')])
-    details=table(detail_headers,detail_rows)
+            *grade_cells,row['run_index'],row.get('execution_version'),row.get('score_version')])
+    details=table(detail_headers,detail_rows,{'10':'0.0'} if graded else {})
     tables={'站点评测指标':main,'效率对比':efficiency,'难度对比':difficulty,'用例对比明细':details}
     def checklist(item,key):
         counts={state.lower()+'_count':sum(row['score_status']=='valid' and row.get('web_metrics',{}).get('aesthetic',{}).get('status')=='completed' and
@@ -365,7 +387,9 @@ def build(data):
         **({'applicable_secondary':applicable_counts[item['unit']['unit_id']]} if three_d else {}),
         'aesthetic_score':item['aesthetic'],'aesthetic_primary_dimensions':item['aesthetic_primary'],
         'aesthetic_secondary_dimensions':{key:checklist(item,key)
-            for key in core.AESTHETIC_SECONDARY_LABELS} if detailed else {}} for item in units}}
+            for key in checklist_labels} if detailed else {}} for item in units}}
+    if graded:
+        data['web_summary'].update(aesthetic_rubric_id=core.AESTHETIC_V2, aesthetic_rubric_version='2.0.0')
     for view in tables.values():view.setdefault('render_blocks',report_layouts.blocks(view))
     return {'schema_version':report_layouts.SCHEMA,'scenario':'web','metric_profile':profile,
         'sheet_order':list(tables),'tables':tables,'unit_labels':labels,'unit_metadata':reference['unit_metadata'],

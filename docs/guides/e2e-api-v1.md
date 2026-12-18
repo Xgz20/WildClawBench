@@ -2,6 +2,8 @@
 
 平台、Python 脚本与执行 Skill 共用 eval/run_e2e.py。平台在子命令前传入 --api-version 1。响应包含 schema、api_version、type 和 data，type 为 result、event 或 error。
 
+执行器与平台的同机磁盘并发控制采用[共享文件锁](shared-io.md)。限流及统计均由部署环境配置，保持 v1 消息、批次清单和评分契约不变。
+
 支持 `runtime-preflight` 能力的发行可使用 `preflight --plan PLAN --check-runtime`，额外验证执行进程的 AgentCube Token、User-ID、TTL 和端点域名解析。失败返回 `valid=false` 及具体 issues，不创建沙箱。默认 preflight 仍可离线检查选题和参数；带 `--agentcube-config` 的原调用规则保持兼容。该检查不验证远端账号权限或 VM 可用性，实际执行仍需可访问的公司网络。
 
 `--agentcube-config` 指向非密钥 JSON 配置；平台通过 `WCB_E2E_AGENTCUBE_CONFIG` 引用同一文件。`namespace` 未填写时为 `agentcube-windows`，同时用于会话创建请求和 PicoD/Windows 路由。以下为相关字段示例，其余身份、地址和运行时字段按部署配置保留：
@@ -31,6 +33,28 @@ python eval/run_e2e.py import --workspace-root /absolute/local --archive /absolu
 ```
 
 describe 返回 Git revision、能力、场景、模板、模型和参数元数据。模板目录可由执行器 WCB_E2E_CAPABILITIES_FILE 配置，未注册驱动的条目为 enabled=false。
+
+### 执行驱动注册
+
+支持 `execution-harness-registry-v1` 的执行器还会返回 `execution_harnesses` 数组。
+每一项都对应 `src/e2e/backend.py` 的 `DRIVERS` 中可派发的 AgentCube 驱动。
+
+```json
+{"backend":"agentcube","harness":"example-client","product":"example-office","display_name":"Example Office"}
+```
+
+新增驱动时在驱动类上定义 `product` 和 `harness_display_name`，并将驱动类绑定到
+`DRIVERS[("agentcube", "example-client")]`。省略的名称和产品目录标识使用 Harness ID。
+Harness ID 与产品目录标识各自唯一，使用 1 至 32 个小写字母、数字、点、短横线或下划线，
+首字符为字母或数字。产品目录不能占用 `execution`、`score`、`platform`。
+
+驱动注册只表达执行器已适配该客户端，允许暂时没有内置模板。登记首个模板并发布后，
+平台把生效配置作为独立的 `profiles` 传给执行器。模板声明不能注册驱动。
+执行器在准备、派发和恢复时按同一注册表查找驱动，批次单元保存 `harness_display_name`。
+客户端适配仍需实现权限、模型和推理强度验证、运行、原生证据、恢复与资源回收。
+桌面评分和专用预处理使用各自的能力检查。
+
+### 用例目录和预检
 
 catalog 复用数据集锁和 Web parser，preflight 与 prepare 共享范围解析器。预检返回 selection_sha256、实际题目和执行数量，并检查已声明运行要求。传入身份配置时还检查配置及 TTL。预检只读取材料。
 
@@ -67,6 +91,11 @@ python eval/run_e2e.py --api-version 1 rerun-selected \
 轮次、旧原件、备份与评分历史保持原绑定。新执行版本需要重新评分。
 `--cancel-before-dispatch` 仍创建可审计的新版本，但取消其派发。
 原 `rerun-case`、单轮重跑、执行历史和版本化导出接口保持兼容。
+
+执行器发布 `execution-version-history-batch-v1` 能力后，`execution-history`
+支持重复传入 `--execution-key`。单键仍返回 `execution_key` 与 `versions`。
+多键时 `histories` 按执行键映射到版本数组，各数组按版本号降序排列。
+请求包含重复或未知的执行键时，整次查询失败。此命令仅查询，不重跑或提交标注。
 
 支持 `execution-rerun-select-template-v1` 的执行器接受可选的 `--template-overrides`。
 该 JSON 由平台按选中的实际执行单元生成，以 `unit_id` 为键，值包含模板登记 ID、客户端、
@@ -110,7 +139,7 @@ session 不存在，才释放本地资源占位。存活、超时、鉴权错误
 
 ## 批量核验执行结果
 
-平台在端到端执行明细中提供「批量核验执行结果」。勾选后，待核验轮次沿用原沙箱检查，已释放沙箱且存在可恢复证据的失败轮次走离线备份核验。确认窗口按两种方式分别计数。核验不会创建新沙箱、重新发题或自动重跑。「从备份恢复副本」仍用于单独提取备份副本。
+平台在端到端执行明细中提供「批量核验执行结果」。平台先核验仍占用资源的原沙箱。原沙箱已释放的轮次如果有可恢复的证据，可在同一入口离线核验。确认窗口按两种方式分别计数。核验不会创建新沙箱、重新发题或自动重跑。「从备份恢复副本」仍用于单独提取备份副本。
 
 发布 `execution-backup-recovery-v1` 的框架提供两条命令。
 
@@ -123,9 +152,20 @@ python eval/run_e2e.py --api-version 1 recover-execution-backup \
   --expected-backup-sha256 "$ARCHIVE_SHA256"
 ```
 
-预检只读取当前执行记录和备份回执，返回 `wildclawbench.execution-backup-preview/v1`。每个候选项包含执行键、预期执行版本、预期沙箱 ID 和源备份 SHA-256。预检通过仍须完整核验。恢复命令从冻结的配置单元识别客户端，使用对应适配器核对身份、归档、原生终态、轨迹和评分条件。通过后在原执行版本下保存独立的可评分结果及来源摘要。已有成功结果、正在占用资源或已有评分的失败轮次不进入候选。原备份保持不变。
+预检核对当前执行记录、备份回执和可用的原始材料，返回 `wildclawbench.execution-backup-preview/v1`。每个候选项包含执行键、预期执行版本、预期沙箱 ID 和源备份 SHA-256。预检通过仍须完整核验。恢复命令从冻结的配置单元识别客户端，使用对应适配器核对身份、归档、原生终态、轨迹和评分条件。通过后在原执行版本下保存独立的可评分结果及来源摘要。已有成功结果、正在占用资源或已有评分的失败轮次不进入候选。原备份保持不变。
 
 当前提供 QwenWork、WorkBuddy 适配器。旧命令 `recover-qwenwork-backup` 和 `recover-workbuddy-backup` 兼容原脚本，并继续校验客户端类型。新增适配器在 `src/e2e/backup_recovery.py` 注册，复用通用命令、批量接口和页面。
+
+### WorkBuddy 原始结果恢复
+
+- 原沙箱核验后，快照用 `reconciled_dispatch` 区分未发题（`not_sent`）、已有完成回执（`completed`）和证据不足（`unknown`）。释放沙箱不会自动改成执行成功。
+- 有完成回执且取证中断时，预检用执行版本、沙箱 ID 和暂存文件清单计算来源摘要。恢复时核对发题与采集回执、进程清理、冻结输入、模型、时限、交付物和原生终态。只有全部通过才发布同一版本的可评分副本。原暂存目录保留。缺少清理后清单的情况会在恢复记录中注明。
+- 原任务超时或控制器报告工具回执缺失时，若有明确的终稿和限时内同一请求的 `end_turn`，且缺失项仅为跨上下文压缩的 `ToolSearch` 回执，可提取原始交付供人工核验。回执为 `wildclawbench.workbuddy-delivery-review/v1`，快照带 `delivery_review`。执行仍为 `FAILED`，不生成可评分记录。未确认的写入、后台任务或其他缺口不得按此路径恢复。
+- 可通过 `diagnostic_response`、`delivery_receipt` 和 `failure_workspace` 查看未核验终稿、核验清单与原工作区。请按实际执行版本核验，避免重复发题。
+
+### Windows 执行准备
+
+执行前先以 15 秒超时探测命令通道，再以 120 秒超时校验工作区。每个步骤只在超时后重试，最多两次，分别等待 2 秒和 4 秒。重试复用原沙箱，不重发题目。评分继续使用原有的短超时和剩余时限。首次准备和上传后复检的耗时与错误码分别写入 `metadata/workspace-preparation.json` 和 `metadata/workspace-recheck.json`。
 
 ## 本地接续与覆盖
 
@@ -143,9 +183,29 @@ Windows 沙箱回收 `modality=pure-text` 的被测用例时，如果工作区�
 
 端到端被测端执行、重跑和环境预处理验证使用所选执行模板里的客户端。执行器忽略旧执行连接文件里的 `astudio_runtime`，所选模板和实际观测到的客户端版本随执行记录保留。历史轮次在派发后仍可沿原任务恢复取证。旧版执行器若已启动安装但尚未派发，需要让原轮次收口后重跑，以使用模板原装客户端。
 
+#### 单轮做题时限
+
+批次、配置单元和执行重跑的 `timeout_override` 均按秒传递给 WGUI。采用提交计时的桌面驱动从首次点击发送或按回车提交开始计时，直到本轮任务结束。等待发送确认、模型生成、工具调用和同一轮内的重试共享这段时间。重连不会重置计时。
+
+排队、沙箱创建、环境预处理、工作区投递、客户端启动、选目录和选模型均不占用做题时限。新控制器为桌面准备单独预留 900 秒，另为收尾预留 120 秒。准备阶段超时不得继续发题。最终截图、轨迹采集、归档和回收单独执行。因此从平台派发到收口的流程耗时可能超过做题时限。原有沙箱 TTL、传输和回收保护仍然适用。
+
+可在 `collect/evidence/diagnostics.json` 中核对 `task_timing.scope=submission_to_terminal`、`submitted_at`、`preparation_ms` 和 `timeout_sec`。没有实际提交时 `submitted_at` 为空。旧模板可能从控制器接收任务时开始计时，不能用新口径回算历史超时或用进程开始时间填补缺失的提交时间。更换控制器需要更新沙箱模板。
+
+#### AStudio 取证
+
+客户端身份探针对执行前后分别采样。每个阶段只启动一次后台哈希计算，短请求轮询同一份原子回执。探针受独立时限约束，元数据文件 `client-identity-{before,after}-timing.json` 记录请求往返、轮询次数和来宾端各步骤耗时。请求时间包含等待，不能与来宾端哈希耗时相加。未取得成对证据时保留告警，不用模板登记信息替代二进制观测。
+
+新控制器的 `runtime_signals` 只记录该次启动后可读取的模型目录和网关事件摘要。重点对照目录来源、缓存命中、模型数、后台刷新及网关不可用事件。日志缺失或轮转不能推断客户端正常。仅出现 Auto 时先在原菜单等待，仍需按目标模型和推理强度回读确认。不得为加速选模而改写客户端缓存。只在已绑定的前台轮次持续静止、界面出现新的网关错误和明确任务失败信号时提前结束等待，不能据此自动判零或重发。
+
 AStudio 桌面评分直接运行所选评分模板预装的客户端。支持 `windows-astudio-scoring-environment-v1` 的发行允许专用 AgentCube 评分连接在 `astudio_runtime` 中设置 `session_file` 和 `sync_clock`。旧评分配置中的安装包字段会被忽略。登录快照须来自用户授权的账号，文件权限为 0600，保存在评分输入包、日志和导出之外。AgentCube Token 仍经环境注入。
 
 配置评分准备后，执行器记录模板客户端的实际版本，按配置校准时钟，并用当前评分账号预热模型目录，然后将客户端交给控制器。启动回执不明时继续观察已有准备任务。Windows 执行工作区单独准备 `C:\tmp_workspace` Junction，以保留原题 `/tmp_workspace` 语义。
+
+AStudio 执行和预处理验证只在生效方案含 `astudio_login` 时预热模型目录。沿用模板账号、仅替换 ACode 或 libexec 的执行不触发预热。AStudio 桌面评分配置了 `astudio_runtime` 时也会预热，即使未提供登录快照。
+
+预热前、预热重试前及交给控制器前，执行器连续两次检查客户端进程和 `state.sqlite.lifecycle-lock`。每次等待最多 30 秒，计入原准备超时。进程已退出，或同一 PID 对应的进程启动时间晚于锁创建时间超过 2 秒时，判定为残留锁。两次检查必须指向同一代锁，且确认 AStudio 已退出，才允许继续。保留锁目录供 AStudio 自行回收。仍被占用、时间无效或进程身份无法核实时停止派题。执行换号和桌面评分均遵守此规则。
+
+排查时查看 `metadata/astudio-runtime-failure.json` 的 `phase`、`databaseLockState`、`lockOwnerPid`、`lockCreatedUtc`、`lockProcessStartedUtc`、`lockProcessFamily`、`lockReason` 和 `idleWaitMs`。仅在得到相应证据时记录这些字段。`quiescing` 表示尚未覆盖客户端账号文件，`stopping-warmup` 表示正在等待预热进程退出。成功时在 `metadata/astudio-runtime.json` 的 `details.initialIdle` 查看切换前的判断。不要手工删除数据库、WAL 或锁目录。
 
 新版 AStudio 的长粘贴可能在原生 user_message 中保存为单个 `<pasted_text>` JSON 块。绑定仅允许一个仅含 `text` 字段的条目，解码正文必须完整匹配冻结 PROMPT；额外正文、多附件或未知字段均拒绝。原始消息不改写，绑定证据同时记录传输类型及原文、解码正文 SHA-256。恢复继续复用原 session 和 task-run job，不重复发送题目。
 
@@ -213,3 +273,18 @@ ZIP 校验仍覆盖全部条目，打包时忽略 `__MACOSX` 目录、`.DS_Store
 单轮及批量核验原沙箱时，只有原执行身份匹配、原 task-run 退出码为 0 且控制器报告完成才尝试补收。补收沿用原任务，保留已有评分和其他轮次。核验返回 `identity_unverified` 表示产物已封存但版本证据不足，仍不具备评分资格。启用失败现场保留时，普通 AStudio 执行还会尝试在启动阶段截取一帧，仅在失败时下载供排查。自定义模型和登录预处理场景不做此截取。
 
 ACode 取证诊断保存在执行版本的 `metadata/acode-observation.json`（封存后位于 `original/metadata`）。诊断按观察进程启动、签名文件读取和实时探测记录。可查看候选进程、app-server、归属 AStudio 的进程数及读取超时次数。文件是否存在以最近一次成功读取的时间为准；读取失败时状态仍可能未知。只有签名回执或实际运行进程的摘要校验通过，才能生成 ACode 运行证明。
+
+## 桌面客户端运行选项
+
+执行器在 describe 中发布 `desktop-execution-options-v1`。平台把运行选项放进与模板、镜像摘要和控制器修订绑定的 `desktop_runtime`。首跑和换模板重跑都校验该绑定。历史记录沿用该轮的实际请求和回执，不能把新版默认值补写成历史实测值。
+
+| 字段 | 行为 |
+| --- | --- |
+| `execution_mode` | 客户端明确支持且需要选择的模式。普通千问和豆包任务省略。豆包没有模式菜单，拒绝配置该字段。ChatGPT 桌面适配器只支持 Codex Local。 |
+| `workbuddy_regular_composer` | 兼容已有模板。显式 true 表示日常办公，false 表示代码开发。未知模板缺失字段时由客户端决定，不强制选择代码开发或更改计划和问答开关。 |
+| `custom_model_api_formats` | 模板已验证的协议。范围受客户端适配器限制，AStudio 支持 openai_response，WorkBuddy 支持 openai_chat。 |
+| `custom_model_default_effort` | 模板三方模型默认推理档位，须属于同一清单的 `custom_model_reasoning_efforts`。优先使用用户的显式选择。 |
+
+千问任务只在模板明确指定模式时才操作模式控件。新版回执没有旧版指令摘要时，校验提交时间、模型和原生用户消息。豆包先检查实际共享目录的驱动协议。原生选模协议 v1 不修改或重启 Guest，必须核对实际目录、权限、模型、推理档位、会话与原始轨迹。主轨迹缺用户行时需要控制器归档的当轮 assignment 和题面原文。只有界面计时、没有原生终稿时不能判成功。旧版补丁仅限已审核的源码组合。
+
+升级时先部署执行器，再更新平台和模板能力。保留旧版本的执行和回放文件。验证普通任务、显式模式、错误回读、错误题面和未闭合工具调用。千问先验证独立实例登录，确认账号可复用后再小并发试跑。豆包保持串行。

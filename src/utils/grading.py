@@ -793,7 +793,8 @@ def _build_grading_env_args(
         "WILDCLAW_JUDGE_TIMEOUT_SECONDS",
         "WCB_JUDGE_CHANNEL",
     ):
-        value = os.environ.get(key, "").strip()
+        judge_key = "WCB_JUDGE_" + key if key.startswith("OPENROUTER_") else key
+        value = os.environ.get(judge_key, os.environ.get(key, "")).strip()
         if key == "WILDCLAW_JUDGE_TIMEOUT_SECONDS" and scoring_deadline.get() is not None:
             value = str(limit_scoring_timeout(_judge_timeout_seconds()))
         if value:

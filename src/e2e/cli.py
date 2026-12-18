@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import uuid
 
+from .io_limits import scheduler
 from .common import E2EError, atomic_json, identifier, inside, read_json
 
 
@@ -85,7 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--modality", choices=("pure-text", "multimodal"))
     run.add_argument("--harness")
     run.add_argument("--model")
-    run.add_argument("--reasoning-effort", type=str.lower, choices=("none", "high", "max"))
+    run.add_argument("--reasoning-effort", type=str.lower, help="Use a reasoning tier published for the selected model")
     run.add_argument("--template")
     run.add_argument("--workbuddy-full-access", action=argparse.BooleanOptionalAction, default=None,
                      help="为 WorkBuddy 明确启用或关闭完全访问权限")
@@ -149,9 +150,9 @@ def build_parser() -> argparse.ArgumentParser:
     template_choice.add_argument("--workbuddy-repair-template", action="store_true")
     template_choice.add_argument("--template-overrides", type=Path)
     selected_rerun.add_argument("--jsonl", action="store_true")
-    history = commands.add_parser("execution-history", help="只读查询一个用例轮次的历史版本")
+    history = commands.add_parser("execution-history", help="只读查询用例轮次的历史版本，可重复指定执行键")
     _batch(history)
-    history.add_argument("--execution-key", required=True)
+    history.add_argument("--execution-key", required=True, action="append")
     recovery = commands.add_parser("recover-native-terminal", help="从同次原生完成证据恢复采集；不重发题目或生成 WGUI 回执")
     _batch(recovery)
     recovery.add_argument("--execution-key", required=True)
@@ -365,8 +366,10 @@ def _rerun_case(args):
 
 
 def _execution_history(args):
-    from .protocol import execution_history
-    return execution_history(_batch_root(args), args.execution_key)
+    from .protocol import execution_histories, execution_history
+    if len(args.execution_key) == 1:
+        return execution_history(_batch_root(args), args.execution_key[0])
+    return execution_histories(_batch_root(args), args.execution_key)
 
 
 def _confirmed_execution_keys(path):
@@ -689,7 +692,9 @@ def main(argv=None) -> int:
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score,
                 "desktop-score": _desktop_score, "reimport-desktop-score": _reimport_desktop_score, "general-report": _general_report,
                 **{name: _public_command for name in ("describe", "catalog", "preflight", "events", "artifacts", "environment-status", "inspect-preprocess-asset", "recovery-check")}}
+    io = None
     try:
+        io = scheduler()
         result = handlers[args.command](args)
         if args.api_version:
             from .protocol import envelope, snapshot
@@ -717,3 +722,6 @@ def main(argv=None) -> int:
             value = envelope("error", {"code": type(error).__name__, "message": str(error)})
         print(json.dumps(value, ensure_ascii=False))
         return 2
+    finally:
+        if io is not None:
+            io.report(final=True)

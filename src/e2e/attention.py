@@ -164,13 +164,29 @@ def _inspect_session(frozen, sid, client_factory):
     return "unconfirmed", None
 
 
-def _inspect_creation(execution, row, frozen, client_factory):
-    """Check the durable pre-dispatch boundary for a round without a bound session."""
-    if (any(row.get(field) for field in ("dispatch_armed_at", "jobs", "report", "observed_terminal_at",
+def _dispatch_evidence(execution, row):
+    return (any(row.get(field) for field in ("dispatch_armed_at", "jobs", "report", "observed_terminal_at",
                                         "preservation_error"))
             or any((execution / path).exists() for path in (
                 "execution-ready.json", "backups/backup-receipt.json", "original",
-                "staging/metadata/report.json", "staging/metadata/task-run-process.json"))):
+                "staging/metadata/report.json", "staging/metadata/task-run-process.json")))
+
+
+def reconciled_dispatch(execution, row):
+    """Show the dispatch evidence without granting rerun or recovery permissions."""
+    proof = row.get("attention_reconciliation") or {}
+    if row["phase"] != "NEEDS_ATTENTION" or row["resource_held"] or proof.get("status") != "reconciled":
+        return None
+    if proof.get("attempt_id") != row["attempt_id"] or proof.get("session_id") != row.get("session_id"):
+        return "unknown"
+    if (row.get("report") or {}).get("status") == "completed":
+        return "completed"
+    return "unknown" if _dispatch_evidence(execution, row) else "not_sent"
+
+
+def _inspect_creation(execution, row, frozen, client_factory):
+    """Check the durable pre-dispatch boundary for a round without a bound session."""
+    if _dispatch_evidence(execution, row):
         return {"status": "unconfirmed", "reason": "dispatch_cannot_be_ruled_out"}
     try:
         created = read_created_session(execution, row)

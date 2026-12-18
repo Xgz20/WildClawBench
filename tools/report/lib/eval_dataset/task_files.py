@@ -13,6 +13,15 @@ import yaml
 from .security import dangerous_warmup
 
 
+def prompt_needs_path_review(prompt: str) -> bool:
+    """Flag common machine-specific paths for author review, never rewrite them."""
+    return bool(re.search(
+        r"(?<![A-Za-z0-9_./:\\-])(?:/(?:tmp_workspace|workspace|Users|home|tmp|mnt|opt|root|input|results)(?![A-Za-z0-9_-])"
+        r"|[A-Za-z]:[\\/]|\\\\|\.\\|(?:inputs?|results?|outputs?|fixtures?|attachments?)\\|\.\.[\\/]|~/)",
+        prompt,
+    ))
+
+
 class DuplicateKeyLoader(yaml.SafeLoader):
     pass
 

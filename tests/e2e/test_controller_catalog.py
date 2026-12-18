@@ -1,6 +1,8 @@
 from pathlib import Path
 import json
 from unittest.mock import patch
+import pytest
+from src.e2e.common import E2EError
 from src.e2e import (
     DEFAULT_AGENTCUBE_TEMPLATE,
     DEFAULT_ASTUDIO_EXECUTION_TEMPLATE,
@@ -12,6 +14,36 @@ from src.e2e.controller_catalog import (
 )
 from src.e2e.environment import runtime_status
 from src.e2e.preparation import normalize_plan
+
+
+@pytest.mark.parametrize("harness", ["astronstudio", "workbuddy", "qwenwork", "doubaowork", "chatgpt-desktop"])
+def test_published_model_defaults_and_tiers_apply_to_all_clients(tmp_path, monkeypatch, harness):
+    from src.e2e.protocol import check_unit_profiles
+    from src.e2e.cli import build_parser
+
+    profile = {"id": "current", "harness": harness, "template": "release-x", "scenarios": ["general", "web"],
+               "models": [{"id": "new-model", "reasoning_efforts": ["high", "adaptive-v2"],
+                           "default_effort": "adaptive-v2"},
+                          {"id": "other", "reasoning_efforts": ["none"]}]}
+    file = tmp_path / "published.json"
+    file.write_text(json.dumps({"profiles": [profile]}))
+    monkeypatch.setenv("WCB_E2E_CAPABILITIES_FILE", str(file))
+    raw = {"selection": {"scenario": "web"}, "units": [{"harness": harness, "model": "new-model"}]}
+    unit = normalize_plan(raw)["units"][0]
+    assert unit["reasoning_effort"] == "adaptive-v2" and unit["template"] == "release-x"
+    assert check_unit_profiles([unit], [{"scene": "web"}]) == ([], [])
+    args = build_parser().parse_args(["run", "--workspace-root", str(tmp_path),
+                                      "--harness", harness, "--reasoning-effort", "adaptive-v2"])
+    assert args.reasoning_effort == "adaptive-v2"
+    for change, code in [({"model": "other"}, "REASONING_NOT_PUBLISHED"),
+                         ({"model": "unknown"}, "MODEL_NOT_PUBLISHED"),
+                         ({"reasoning_effort": "none"}, "REASONING_NOT_PUBLISHED")]:
+        issues, _ = check_unit_profiles([{**unit, **change}], [])
+        assert code in {issue["code"] for issue in issues}
+    profile["models"][0]["default_effort"] = "none"
+    file.write_text(json.dumps({"profiles": [profile]}))
+    with pytest.raises(E2EError, match="EXECUTOR_PROFILE_REASONING_INVALID"):
+        normalize_plan(raw)
 
 
 def test_builtin_catalog_covers_controller_defaults_and_never_publishes_connections():

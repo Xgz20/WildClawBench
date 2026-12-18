@@ -17,7 +17,7 @@ description: 将真实用户 Query 和可选本地素材转换、登记为 WildC
 ## 工作流
 
 1. 读取 [references/category-guide.md](references/category-guide.md)；注册数据集以其`dataset.yaml`分类为准。根据业务成功条件选择主类，不仅按交付文件类型分类。
-2. 读取 [references/generic-v2-contract.md](references/generic-v2-contract.md)，把 Query 收敛为可复现 Prompt、可观察交付物和独立评分点。核对 Query 引用的本地文件、Skill、Env 与 Warmup 是否真实可用。
+2. 读取 [references/generic-v2-contract.md](references/generic-v2-contract.md) 和[新题路径规范](../../../../tasks/README.md#新题的跨平台路径规范)，把 Query 收敛为可复现 Prompt、可观察交付物和独立评分点。用当前工作区相对路径描述输入和交付物，核对 `workspace.exec`、评分读取位置、Skill、Env 与 Warmup。
 3. 读取 [references/case-spec-schema.md](references/case-spec-schema.md)，在 `report-workspace/case-generator/` 下创建临时 `case-spec.json`。不得把密钥值写入 spec；Env 只写变量名。
 4. 先预检并查看计划分配的 ID：
 

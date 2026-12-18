@@ -152,7 +152,8 @@ _ASTUDIO_BACKGROUND_METADATA_PROMPT = (
     "Return only the final JSON value required by the provided output schema."
 )
 _ASTUDIO_TITLE_EVENTS = {
-    "task_started", "user_message", "agent_reasoning", "agent_message", "token_count", "task_complete", "turn_aborted",
+    "task_started", "user_message", "agent_reasoning", "agent_message", "token_count",
+    "task_complete", "turn_aborted", "stream_error",
 }
 _ASTUDIO_TITLE_JSON_FENCE = re.compile(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", re.IGNORECASE | re.DOTALL)
 
@@ -170,6 +171,26 @@ def _quotes_scoring_prompt(message, prompt, skill):
         return False
     _, separator, quoted = message.replace("\r\n", "\n").partition("\n\nUser message:\n")
     return bool(separator) and quoted.strip() == prompt.replace("\r\n", "\n").strip()
+
+
+def _quotes_execution_prompt(users, developer_line, context_line, message, prompt):
+    """Require one title request, optionally preceded by AStudio's environment card."""
+    if len(users) == 2:
+        (line, parts), request = users
+        if (not developer_line < line < context_line or len(parts) != 1
+                or not parts[0].startswith("<environment_context>\n")
+                or not parts[0].endswith("\n</environment_context>")):
+            return False
+    elif len(users) == 1:
+        request = users[0]
+    else:
+        return False
+    line, parts = request
+    _, separator, quoted = message.replace("\r\n", "\n").partition("\n\nUser message:\n")
+    if not separator or line <= context_line or parts != [message]:
+        return False
+    verify_astudio_prompt(quoted, prompt)
+    return True
 
 
 def _rejected_title_skill_read(calls, message, prompt, skill, user_line, reply_line):
@@ -191,16 +212,20 @@ def _rejected_title_skill_read(calls, message, prompt, skill, user_line, reply_l
 
 
 def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool = False,
+                          execution_prompt: str | None = None,
                           scoring_prompt: str | None = None, scoring_skill: str | None = None) -> dict | None:
     """Identify AStudio title metadata without admitting unbound tool activity."""
     records = {}
     messages = {"developer": [], "user": [], "assistant": []}
     calls = []
+    stream_errors = []
+    has_reasoning = False
     try:
         for number, row in _rollout_rows(raw):
             kind, payload = row.get("type"), row["payload"]
             if kind == "response_item":
                 if payload.get("type") == "reasoning":
+                    has_reasoning = True
                     continue
                 if payload.get("type") in ("function_call", "function_call_output"):
                     if not scoring_skill or len(calls) >= 2:
@@ -220,7 +245,13 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
                 kind = payload.get("type")
                 if kind not in _ASTUDIO_TITLE_EVENTS:
                     return None
-                if kind in {"agent_reasoning", "token_count"}:
+                if kind == "stream_error":
+                    stream_errors.append((number, payload))
+                    continue
+                if kind == "agent_reasoning":
+                    has_reasoning = True
+                    continue
+                if kind == "token_count":
                     continue
             elif kind == "world_state":
                 continue
@@ -233,10 +264,6 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
         start_line, start = records["task_started"]
         context_line, context = records["turn_context"]
         user_line, user = records["user_message"]
-        aborted = "turn_aborted" in records
-        if interrupted_only and not aborted:
-            return None
-        terminal_line, terminal = records["turn_aborted" if aborted else "task_complete"]
         (developer_line, developer), = messages["developer"]
         session_id, turn_id = header.get("id"), context.get("turn_id")
         message = user.get("message")
@@ -244,10 +271,10 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
             header.get("originator") != "astudio_desktop" or header.get("source") != "vscode"
             or not isinstance(session_id, str) or not session_id or header.get("session_id") != session_id
             or not isinstance(turn_id, str) or not turn_id
-            or start.get("turn_id") != turn_id or terminal.get("turn_id") != turn_id
+            or start.get("turn_id") != turn_id
             or any(not isinstance(item.get("cwd"), str) or not windows_equal(item["cwd"], guest_cwd)
                    for item in (header, context))
-            or not header_line < start_line < developer_line < context_line < user_line < terminal_line
+            or not header_line < start_line < developer_line < context_line < user_line
             or _ASTUDIO_BACKGROUND_METADATA_PROMPT not in developer
             or not isinstance(message, str) or not message.startswith("You generate concise chat thread titles.\n")
             or any(user.get(key) for key in ("images", "local_images", "text_elements"))
@@ -255,6 +282,33 @@ def astudio_title_rollout(raw: bytes, guest_cwd: str, *, interrupted_only: bool 
         ):
             return None
         binding = {"session_id": session_id, "turn_id": turn_id}
+        if stream_errors:
+            # A retry notification is not a terminal. Only isolate an output-free
+            # background request that quotes this execution's verified input.
+            instructions = header.get("base_instructions")
+            if (not execution_prompt or calls or has_reasoning or messages["assistant"]
+                    or "task_complete" in records or "turn_aborted" in records or "agent_message" in records
+                    or stream_errors[0][0] <= user_line or stream_errors[-1][0] != number
+                    or user.get("turn_id", turn_id) != turn_id
+                    or not isinstance(instructions, dict)
+                    or instructions.get("text") != _ASTUDIO_BACKGROUND_METADATA_PROMPT):
+                return None
+            for _, error in stream_errors:
+                if (not isinstance(error.get("message"), str) or not error["message"].strip()
+                        or error.get("last_agent_message") is not None
+                        or error.get("turn_id", turn_id) != turn_id
+                        or error.get("session_id", session_id) != session_id
+                        or error.get("thread_id", session_id) != session_id):
+                    return None
+            if not _quotes_execution_prompt(messages["user"], developer_line, context_line, message, execution_prompt):
+                return None
+            return {**binding, "interruption": "stream_error", "stream_error_line": number}
+        aborted = "turn_aborted" in records
+        if interrupted_only and not aborted:
+            return None
+        terminal_line, terminal = records["turn_aborted" if aborted else "task_complete"]
+        if terminal.get("turn_id") != turn_id or terminal_line <= user_line:
+            return None
         if calls:
             if (aborted or "agent_message" not in records or len(messages["assistant"]) != 1
                     or [parts for line, parts in messages["user"] if line > context_line] != [[message]]):

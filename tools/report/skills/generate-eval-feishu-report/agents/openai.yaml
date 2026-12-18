@@ -1,0 +1,4 @@
+interface:
+  display_name: "飞书评测报告"
+  short_description: "在本地从完整离线包或标准报告 JSON 制作飞书审阅稿，支持配置与版本对比"
+  default_prompt: "使用 $generate-eval-feishu-report 在本地读取统一报告完整离线包，沿用评测目标，对比任务效果与用户体验，先提供审阅稿，确认后再发布。"

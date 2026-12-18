@@ -1,9 +1,17 @@
 ---
 name: cross-eval-analysis
-description: 对 WildClawBench 中不同模型同一 Harness，或同一模型不同 Harness 做控制变量下的逐用例差异分析；读取 score.json、任务定义、execution_status、chat_openclaw.jsonl 以及 AstronCode 的 agent_interaction.jsonl，输出有完整用例 ID、用例名称、题目考察点、分差机制和原始证据的结构化分析与 Markdown 报告。用于回答“哪个模型/Harness在哪些任务上更好、差异为什么出现、给出典型案例”，不替代低分任务根因分析。
+description: 比较 WildClawBench 模型、Harness、系统提示词、客户端版本和组件配置的同题效果、体验、Token 和耗时差异。支持从标准报告提取配对证据，或结合原始轨迹分析差异原因，不替代单元低分根因分析。
 ---
 
 # WildClawBench 跨单元分析 Skill
+
+## 已有标准报告时
+
+`REPORT` 优先使用平台统一报告的「完整离线包 ZIP」，也可用同版标准报告 JSON。先用 `generate-eval-feishu-report` 的 `units --with-goal` 获取评测目标和单元 ID，在本地按[对比与发布配置](../generate-eval-feishu-report/references/brief.md)编写含 `pairs` 的 `options.json`。
+
+在本 Skill 目录执行 `python3 scripts/compare_report_units.py --source REPORT --options OPTIONS --output RESULT`。使用绝对路径，`OPTIONS` 指向本地配置，`RESULT` 指向新的 `comparison.json`。按任务 ID 配对，保留共同有效题数、资源覆盖、提升持平下降题数、各项均值与变化、完整逐题差值以及来源摘要。需要飞书稿时，将同一份原包和配置交给本地 `generate-eval-feishu-report`，核对两边 `source_sha256` 一致。`comparison.json` 仅供复核，不能代替原包。本步骤不写入飞书。
+
+系统提示词、组件、版本或多因素组合均由调用方按实际配置指定基线和目标。先核对二者的模型、客户端、账号、模板、素材和执行时段。存在多个变量时只描述组合差异。若需确认具体原因，再用对应的执行和评分证据核验个例。原有模型与 Harness 工作区分析入口保持不变。
 
 ## 适用范围
 

@@ -92,8 +92,15 @@ print(json.dumps({'products': list(typing.get_args(RunRequestV2.model_fields['pr
 """.replace("PRODUCT", repr(self.product))
         value = json.loads(self.client.checked(sid, "/opt/wgui-venv/bin/python -c " + shlex.quote(script), timeout=30))
         atomic_json(self.staging / "metadata/controller-capabilities.json", value)
-        if self.product not in value.get("products", []) or not {"model", "permission", "mode"} <= {"model", *value.get("ui_fields", [])}:
+        from .custom_models import execution_mode
+        required = {"permission"}
+        if execution_mode(self.unit):
+            required.add("mode")
+        if self.product not in value.get("products", []) or not required.issubset(value.get("ui_fields", [])):
             raise E2EError("DEPLOYED_CONTROLLER_PRODUCT_UNSUPPORTED: " + self.product)
+        if (self.unit.get("reasoning_effort") not in (None, "none")
+                and "reasoning" not in value.get("ui_fields", [])):
+            raise E2EError(self.product.upper() + "_CONTROLLER_REASONING_UNSUPPORTED")
         display_name = "千问办公" if self.product == "qwenwork" else "豆包工作"
         script = r"""$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';
 $rows=@(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue|Where-Object {$_.DisplayName -eq '__NAME__'}|Select-Object DisplayName,DisplayVersion);
@@ -181,6 +188,15 @@ $out=ConvertTo-Json -InputObject $rows -Depth 70 -Compress;[Console]::Out.Write(
             session_id = windows_path.stem if self.product == "qwenwork" else windows_path.parents[3].name
             ownership = {"source_path": path, "session_id": session_id, "fresh": path not in before,
                          "changed_count": len(changed), "raw_sha256": hashlib.sha256(data).hexdigest()}
+            if self.product == "doubaowork" and "model_selection_version" in (product.get("workflow") or {}):
+                # Bind to the controller's captured main trace, even on clients
+                # whose local history omits the original user message.
+                archived = "/logs/agent/native-trajectory/doubaowork-trajectory/native/"
+                if self.client.download(sid, archived + "trajectory.jsonl") != data:
+                    raise E2EError("DOUBAOWORK_CONTROLLER_TRACE_MISMATCH")
+                if product.get("ownership") == "assignment":
+                    assignment = self.client.download(sid, archived + "assignment.md")
+                    ownership["assignment"] = assignment.decode("utf-8-sig")
             try:
                 binding = normalize_product(local, product=self.product, identity=identity, prompt=prompt,
                     guest_cwd=GUEST_WORKSPACE, requested_model=self.unit["model"], requested_effort=self.unit.get("reasoning_effort"), report=report,

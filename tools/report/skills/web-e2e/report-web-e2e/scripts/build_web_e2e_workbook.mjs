@@ -437,27 +437,34 @@ function buildWebsiteSheet(workbook, data) {
   lastRow = writeTable(sheet, sectionRow + 1, aestheticPrimaryHeaders, aestheticPrimaryRows, { scoreStartColumn: 2 });
 
   sectionRow = lastRow + 2;
-  const aestheticSecondaryHeaders = [
-    "模型@Harness", "美观度总分", ...aestheticSecondaryEntries.map(([, label]) => `${label} 平均分`),
-  ];
-  styleSection(sheet, sectionRow, aestheticSecondaryHeaders.length, "美观度二级维度汇总（MET=100、PARTIAL=50、UNMET=0，NA 不计入分母）");
-  const aestheticSecondaryRows = data.units.map(unit => [
-    unit.unit, unit.aesthetic_score,
-    ...aestheticSecondaryEntries.map(([key]) => unit.aesthetic_secondary_dimensions[key]?.average_score),
-  ]);
-  const aestheticSecondaryGroups = groupedColumns(
-    aestheticSecondaryEntries,
-    data.labels.aesthetic_secondary_primary ?? {},
-    data.labels.aesthetic_primary ?? {},
-  );
-  const finalDimensionRow = writeGroupedTable(
-    sheet,
-    sectionRow + 1,
-    aestheticSecondaryHeaders,
-    aestheticSecondaryRows,
-    aestheticSecondaryGroups,
-    { scoreStartColumn: 2, headerRowHeight: 58 },
-  );
+  let finalDimensionRow;
+  if (data.aesthetic_rubric_id === "web-aesthetic-v2") {
+    styleSection(sheet, sectionRow, 6, "美观度 v2 · 未评分不补零，硬伤不额外扣分，逐题诊断见用例对比明细");
+    finalDimensionRow = writeTable(sheet, sectionRow + 1, ["模型@Harness", "已评", "未评分", "有硬伤的用例"],
+      data.units.map(unit => [unit.unit, unit.aesthetic_sample_count, unit.aesthetic_not_scored_count, unit.aesthetic_hard_issue_count]));
+  } else {
+    const aestheticSecondaryHeaders = [
+      "模型@Harness", "美观度总分", ...aestheticSecondaryEntries.map(([, label]) => `${label} 平均分`),
+    ];
+    styleSection(sheet, sectionRow, aestheticSecondaryHeaders.length, "美观度二级维度汇总（MET=100、PARTIAL=50、UNMET=0，NA 不计入分母）");
+    const aestheticSecondaryRows = data.units.map(unit => [
+      unit.unit, unit.aesthetic_score,
+      ...aestheticSecondaryEntries.map(([key]) => unit.aesthetic_secondary_dimensions[key]?.average_score),
+    ]);
+    const aestheticSecondaryGroups = groupedColumns(
+      aestheticSecondaryEntries,
+      data.labels.aesthetic_secondary_primary ?? {},
+      data.labels.aesthetic_primary ?? {},
+    );
+    finalDimensionRow = writeGroupedTable(
+      sheet,
+      sectionRow + 1,
+      aestheticSecondaryHeaders,
+      aestheticSecondaryRows,
+      aestheticSecondaryGroups,
+      { scoreStartColumn: 2, headerRowHeight: 58 },
+    );
+  }
   if (data.scope && data.source_reports) {
     styleSection(sheet, finalDimensionRow + 2, 5, '客户端验收配置与题目范围');
     writeTable(sheet, finalDimensionRow + 3, ['Harness', '客户端版本', '被测模型/档位', '题数', '用例编号'], data.units.map(unit => [
@@ -536,8 +543,11 @@ function buildDetailSheet(workbook, data) {
     "总分",
   ];
   const resourceHeaders = ["任务耗时(s)", "流程耗时(s)", "总tokens", "请求数", "成本(USD)", "工具调用数", "格式准确率", "输入tokens", "输出tokens", "缓存读取Token", "缓存写入Token", "采集说明"];
+  const graded = data.aesthetic_rubric_id === "web-aesthetic-v2";
+  const gradeLabels = Object.entries(data.labels.aesthetic_primary ?? {});
+  const gradeHeaders = graded ? [...gradeLabels.map(([, name]) => name), "美观度硬伤", "美观度未评分原因"] : [];
   const detailExtras = threeD ? ["加权原分", "封顶核心项"] : detailed ? ["美观度总分"] : [];
-  const headers = [...baseHeaders, ...detailExtras, ...resourceHeaders,
+  const headers = [...baseHeaders, ...detailExtras, ...gradeHeaders, ...resourceHeaders,
     ...primaryEntries.map(([, label]) => label), ...secondaryEntries.map(([, label]) => label)];
   styleTitle(sheet, 1, headers.length, "Web 站点用例对比明细");
   const rows = data.detail_rows.map(row => {
@@ -558,14 +568,17 @@ function buildDetailSheet(workbook, data) {
     ];
     const extras = threeD ? [row.core_zero_cap?.weighted_score, row.core_zero_cap?.zero_keys?.join("、")]
       : detailed ? [row.aesthetic_score] : [];
-    return [...base, ...extras, ...resources,
+    const gradeCells = graded ? [...gradeLabels.map(([key]) => row.aesthetic_grades[key]),
+      row.aesthetic_hard_issue_text || null, row.aesthetic_reason] : [];
+    return [...base, ...extras, ...gradeCells, ...resources,
       ...primaryEntries.map(([key]) => row.primary_dimensions[key]), ...secondaryEntries.map(([key]) => row.secondary_dimensions[key])];
   });
   writeTable(sheet, 3, headers, rows);
+  const offset = detailExtras.length + gradeHeaders.length;
   if (rows.length) {
     const end = 3 + rows.length;
     sheet.getRange(`J4:${detailed ? "K" : "J"}${end}`).format.numberFormat = "0.00";
-    const offset = detailExtras.length;
+    if (graded) sheet.getRange(`K4:K${end}`).format.numberFormat = "0.0";
     sheet.getRange(`${columnName(11 + offset)}4:${columnName(12 + offset)}${end}`).format.numberFormat = "0.000";
     sheet.getRange(`${columnName(13 + offset)}4:${columnName(14 + offset)}${end}`).format.numberFormat = "#,##0";
     sheet.getRange(`${columnName(15 + offset)}4:${columnName(15 + offset)}${end}`).format.numberFormat = "$0.000000";
@@ -578,15 +591,27 @@ function buildDetailSheet(workbook, data) {
     }
   }
   applyWidths(sheet, { A: 70, B: 30, C: 10, D: 18, E: 18, F: 14, G: 30, H: 16, I: 16, J: 12, K: 14, L: 12, M: 14, N: 12, O: 14, P: 14, Q: 14, R: 14, S: 14 });
-  for (let column = 19 + detailExtras.length; column <= headers.length; column += 1) {
+  for (let column = 19 + offset; column <= headers.length; column += 1) {
     const name = columnName(column);
     sheet.getRange(`${name}:${name}`).format.columnWidth = 13;
   }
-  const noteColumn = columnName(22 + detailExtras.length);
+  if (graded) {
+    sheet.getRange("R:S").format.columnWidth = 52;
+    sheet.getRange("T:AD").format.columnWidth = 15;
+    if (rows.length) sheet.getRange(`L4:Q${3 + rows.length}`).format.horizontalAlignment = "center";
+    if (rows.length) sheet.getRange(`R4:S${3 + rows.length}`).format.wrapText = true;
+  }
+  const noteColumn = columnName(22 + offset);
   sheet.getRange(`${noteColumn}:${noteColumn}`).format.columnWidth = 44;
   if (rows.length) {
     sheet.getRange(`${noteColumn}4:${noteColumn}${3 + rows.length}`).format.wrapText = true;
     sheet.getRange(`A4:${columnName(headers.length)}${3 + rows.length}`).format.rowHeight = 42;
+    if (graded) {
+      for (const [index, item] of data.detail_rows.entries()) {
+        const length = Math.max(item.aesthetic_hard_issue_text?.length || 0, item.aesthetic_reason?.length || 0);
+        if (length > 46) sheet.getRange(`R${index + 4}:S${index + 4}`).format.rowHeight = Math.min(400, Math.ceil(length / 23) * 18);
+      }
+    }
   }
   sheet.freezePanes.freezeRows(3);
   sheet.freezePanes.freezeColumns(2);
@@ -641,7 +666,7 @@ async function main() {
       : `A1:${columnName(Math.max(19, 2 + Object.keys(data.labels.secondary).length, 2 + Object.keys(data.labels.aesthetic_secondary ?? {}).length))}${18 + 5 * data.units.length}`],
     ["效率对比", `A1:I${16 + 2 * data.units.length}`],
     ["难度对比", `A1:${columnName(2 + data.difficulty_values.length)}${3 + data.difficulty_rows.length}`],
-    ["用例对比明细", `A1:${columnName((data.metric_profile === ARTIFACTSBENCH_PROFILE ? 22 : data.metric_profile === WEB_3D_PROFILE ? 24 : 23) + Object.keys(data.labels.primary).length + Object.keys(data.labels.secondary).length)}${3 + data.detail_rows.length}`],
+    ["用例对比明细", `A1:${columnName((data.metric_profile === ARTIFACTSBENCH_PROFILE ? 22 : data.metric_profile === WEB_3D_PROFILE ? 24 : data.aesthetic_rubric_id === "web-aesthetic-v2" ? 31 : 23) + Object.keys(data.labels.primary).length + Object.keys(data.labels.secondary).length)}${3 + data.detail_rows.length}`],
   ];
   const tableChecks = [];
   for (const [sheetId, range] of keyRanges) {

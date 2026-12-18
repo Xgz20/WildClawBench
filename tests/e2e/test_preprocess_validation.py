@@ -64,7 +64,7 @@ class ValidationTests(unittest.TestCase):
         binding = {"id": 1, "namespace": "managed-windows", "image_digest": "sha256:" + "f" * 64,
                    "profile_id": PROFILE["id"], "waa_revision": "a" * 40}
         for efforts, expected in ((["low", "medium", "high", "xhigh", "max"], "passed"),
-                                  (["unsupported"], "failed")):
+                                  (["adaptive-v2"], "passed"), (["bad/effort"], "failed")):
             with self.subTest(efforts=efforts):
                 driver = Mock()
                 driver.client.create_session.return_value = "fixture-session"

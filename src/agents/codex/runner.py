@@ -32,11 +32,10 @@ CODEX_HOME = "/root/.codex"
 CODEX_SESSIONS_DIR = f"{CODEX_HOME}/sessions"
 CODEX_CONFIG_PATH = f"{CODEX_HOME}/config.toml"
 CODEX_MODEL_CATALOG_PATH = f"{CODEX_HOME}/wcb-model-catalog.json"
-CODEX_FALLBACK_PROMPT = Path(__file__).with_name("upstream_v0171") / "prompt.md"
+CATALOG_PROFILES = Path(__file__).with_name("catalog_profiles.json")
 CODEX_SKILLS_DIR = f"{CODEX_HOME}/skills"
 OPENCLAW_TRANSCRIPT_DIR = "/root/.openclaw/agents/main/sessions"
 OPENCLAW_TRANSCRIPT_PATH = f"{OPENCLAW_TRANSCRIPT_DIR}/chat.jsonl"
-DEFAULT_REASONING_EFFORT = "medium" #"high"
 CODEX_LOG_NOISE_MARKERS = (
     "ReasoningRawContentDelta without active item",
 )
@@ -130,7 +129,7 @@ class CodexAgent(BaseAgent):
         image: str | None = None,
         openrouter_api_key: str = "",
         openrouter_base_url: str = "",
-        reasoning_effort_default: str = DEFAULT_REASONING_EFFORT,
+        reasoning_effort_default: str | None = None,
     ) -> None:
         # v0.2 = 官方底座 v0.0 + Codex CLI 0.171.0（docker/codex/v2/Dockerfile）。
         # 需先 bash docker/codex/build.sh 构建；未构建时用 DOCKER_IMAGE_CODEX 显式指定可用历史 tag。
@@ -172,13 +171,12 @@ class CodexAgent(BaseAgent):
             try:
                 write_execution_status(spec.output_dir, status="starting_container")
                 self._start_container(task_id, spec.workspace_path, spec.task, spec.lobster)
-                # Record harness identity/version for traceability (which
-                # Codex build produced these scores).
+                observed_version = self._probe_harness_version(task_id)
                 write_execution_status(
                     spec.output_dir,
                     status="container_started",
                     harness="codex",
-                    harness_version=self._probe_harness_version(task_id),
+                    harness_version=observed_version,
                     image=self.image,
                 )
                 write_execution_status(spec.output_dir, status="preparing_workspace")
@@ -203,6 +201,7 @@ class CodexAgent(BaseAgent):
                 )
                 self._write_codex_config(
                     task_id=task_id,
+                    observed_version=observed_version,
                     model=spec.model,
                     reasoning_effort=spec.thinking
                     or self._default_reasoning_effort_for_model(spec.model),
@@ -496,9 +495,7 @@ class CodexAgent(BaseAgent):
         controlled experiments or emergency rollouts.
         """
         override = os.environ.get("CODEX_REASONING_EFFORT", "").strip().lower()
-        if override:
-            return override
-        return None
+        return self.reasoning_effort_default or override or None
 
     def _default_wire_api_for_model(self, model: str) -> str | None:
         """Return an explicit wire API override.
@@ -526,6 +523,7 @@ class CodexAgent(BaseAgent):
         reasoning_effort: str | None,
         wire_api: str | None,
         output_dir: Path,
+        observed_version: str = "",
     ) -> None:
         bare_model = model.split("/", 1)[1] if model.startswith("openrouter/") else model
         context_window = resolve_codex_context_window(model, self.openrouter_base_url)
@@ -537,26 +535,29 @@ class CodexAgent(BaseAgent):
                 upstream_base_url=self.openrouter_base_url,
                 max_tokens=maas_max_tokens,
             )
+        # Bind upstream instructions to their exact CLI release, even on reruns
+        # using a different image. Other builds keep their own instructions.
+        profile = (json.loads(CATALOG_PROFILES.read_text(encoding="utf-8")).get(observed_version)
+                   if context_window else None)
         config_toml = self._render_codex_config(
             model=model,
             reasoning_effort=reasoning_effort,
             wire_api=wire_api,
             request_base_url=request_base_url,
-            model_catalog_path=CODEX_MODEL_CATALOG_PATH if context_window else None,
+            model_catalog_path=CODEX_MODEL_CATALOG_PATH if profile else None,
+            native_window=context_window if not profile else None,
         )
 
         # Mirror the rendered config host-side so future debugging is trivial.
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "config.toml").write_text(config_toml, encoding="utf-8")
         catalog_command = ""
-        if context_window:
-            # Preserve the synthetic model defaults and base prompt from upstream
-            # rust-v0.171.0 (ccf9be8), changing only its declared capacity.
+        if profile:
             catalog = {"models": [{
                 "slug": bare_model, "display_name": bare_model,
                 "supported_reasoning_levels": [], "shell_type": "unified_exec",
                 "visibility": "none", "supported_in_api": True, "priority": 99,
-                "base_instructions": CODEX_FALLBACK_PROMPT.read_text(encoding="utf-8"),
+                "base_instructions": (CATALOG_PROFILES.parent / profile).read_text(encoding="utf-8"),
                 "include_apps_usage_instructions": False,
                 "support_verbosity": False,
                 "truncation_policy": {"mode": "bytes", "limit": 10_000},
@@ -599,6 +600,7 @@ class CodexAgent(BaseAgent):
         wire_api: str | None,
         request_base_url: str | None = None,
         model_catalog_path: str | None = None,
+        native_window: int | None = None,
     ) -> str:
         bare_model = model.split("/", 1)[1] if model.startswith("openrouter/") else model
         safe_base_url = (request_base_url or self.openrouter_base_url).replace('"', '\\"')
@@ -609,10 +611,12 @@ class CodexAgent(BaseAgent):
         )
         provider_wire_api_line = f'wire_api = "{wire_api}"\n' if wire_api else ""
         catalog_line = f'model_catalog_json = "{model_catalog_path}"\n' if model_catalog_path else ""
+        window_line = f"model_context_window = {native_window}\n" if native_window else ""
         return (
             f'model_provider = "openrouter"\n'
             f"{reasoning_line}"
             f"{catalog_line}"
+            f"{window_line}"
             f'model_reasoning_summary = "none"\n'
             f'model_supports_reasoning_summaries = false\n'
             f'hide_agent_reasoning = true\n'

@@ -158,3 +158,19 @@ def test_published_runtime_metadata_applies_to_new_units_and_template_overrides(
     stale = {**override, "desktop_runtime": {"custom_model_reasoning_efforts": ["high"]}}
     with pytest.raises(E2EError, match="CUSTOM_MODEL_REASONING_UNSUPPORTED"):
         execution_templates.effective_unit(old_unit, {"sandbox_template_override": stale})
+
+
+def test_declared_model_defaults_and_protocol_validation():
+    import pytest
+    from src.e2e import custom_models as custom
+    from src.e2e.common import E2EError
+    runtime = {"custom_model_reasoning_efforts": ["high", "low"],
+               "custom_model_api_formats": ["openai_response"], "custom_model_default_effort": "low"}
+    unit = {"harness": "astronstudio", "template": "new", "template_binding": {"desktop_runtime": runtime}}
+    custom.validate_desktop_runtime(runtime, unit["harness"])
+    assert custom.reasoning_effort(unit) == "low"
+    assert custom.reasoning_effort({**unit, "reasoning_effort": "high"}) == "high"
+    for invalid in ({"custom_model_default_effort": "unlisted"}, {"custom_model_api_formats": ["wrong"]},
+                    {"execution_mode": "通用"}):
+        with pytest.raises(E2EError):
+            custom.validate_desktop_runtime({**runtime, **invalid}, unit["harness"])
