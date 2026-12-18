@@ -546,7 +546,9 @@ try {
         self._upload_workspace(sid, public)
         from . import windows_workspace
         windows_workspace.install(self, sid, powershell)
-        if workflow_warmup(self.task, self.task.get("requirements", {}).get("warmup", "")):
+        from . import workflow_bundle
+        if (workflow_warmup(self.task, self.task.get("requirements", {}).get("warmup", ""))
+                and not workflow_bundle.prepare_execution(self, sid, public / "workspace")):
             self.client.windows_execute(sid, powershell(
                 "$ErrorActionPreference='Stop';"
                 f"$python={windows_preprocess.PYTHON};"

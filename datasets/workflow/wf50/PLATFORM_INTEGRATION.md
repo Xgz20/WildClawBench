@@ -18,9 +18,39 @@
 
 两条执行链路共用题目冻结的测试。端到端复用通用评分 Skill 的验分流程，CLI 将候选产物和私有测试交给同一种独立 Windows 评分沙箱。平台选择 AStudio 沙箱及 DeepSeek-V4.1-Flash，规则测试完成即收口，模型不参与质量分。其他场景继续走各自的评分入口。
 
-部署时，先按 [题库说明](README.md) 在评分模板准备题目锁定的 Python 与依赖，确认 `%LOCALAPPDATA%\AStudioEval\windows-runtime-registry.json` 或 `ASTUDIO_WINDOWS_RUNTIME_REGISTRY` 指定的注册表在评分账户下可读。NL2Repo 和 LoopsBench 要求 Python 3.11.18，WorkflowArena 的两道代码题要求 3.12.7。业务题使用沙箱已有的 Python 标准库。评分时逐题核对已安装的版本。依赖缺失、校验失败、超时和测试驱动异常记为评分异常。
+NL2Repo 和 LoopsBench 的 23 题锁定 Python 3.11.18，WorkflowArena 的两道代码题锁定 3.12.7。25 道业务题继续使用沙箱已有的 Python 标准库。评分时逐题核对解释器和各依赖版本。依赖缺失、校验失败、超时和测试驱动异常记为评分异常。
 
 固定测试和分母随题库冻结。第 12–16 题按模块测试通过率加权并记录原始验收，第 39 题沿用明细 45 分、汇总 45 分、一致性 10 分。
+
+### 部署离线评分资源
+
+在运行评分读取器的服务器上，从框架根目录执行以下命令。平台、CLI 评分和端到端评分进程应能读到同一资源目录。配置自定义路径时需要将环境变量传给进程。
+
+```sh
+export WCB_WF50_RUNTIME_DIR=/data/wildclawbench/wf50-windows-v1
+python tools/build_wf50_runtime.py
+python tools/build_wf50_runtime.py --check-only
+```
+
+首次构建从锁定地址下载两份 Windows x64 独立 Python 和 124 个 wheel，按 [文件清单](../../../src/e2e/wf50-windows.lock.json) 逐个核验 SHA-256。资源总量约 178 MiB。也可在可联网的构建机执行，再将整个目录复制到评分服务器做离线校验。仅准备抽样题可追加 `--cases 5 13 17 18 25`。默认目录为 `~/.cache/wildclawbench/wf50-windows-v1`。
+
+平台只检查本次选中的代码题。显式配置目录或默认目录存在时，离线包缺失、摘要不符会在派发评分沙箱前报错。未配置目录且默认目录不存在时保留[原题已有的预装注册表路径](README.md)，平台无法在宿主机核验这种模板的安装情况。
+
+Windows 执行端也能复用这些二进制文件。启用离线目录后，执行器以[公开依赖摘要](../../../src/e2e/wf50-execution.lock.json)和题目公开的 `exec/requirements-windows.txt` 选包，在发题前创建工作区 `.venv`。预热脚本使用 `.venv/Scripts/python.exe`，预热进程的 PATH 优先使用本题 Scripts 目录。执行端没有评分脚本、GT、参考工程或评分专用的启动文件。回收时只跳过本次在工作区根目录准备的 `.venv`，保留模型放在 `results/project` 中的所有交付文件。业务题继续沿用原来的预热逻辑。
+
+每次评分只传所需解释器和依赖。沙箱内仍需有用于启动工作进程的系统 Python 3.12，部分测试还要求 Git for Windows Bash。程序在临时目录离线构建环境，原题的运行时附加文件仅写入本题虚拟环境。先用独立环境执行私有参考答案，按原有检查点和分母验证满分。通过后删除该环境，再用同一批固定依赖创建干净环境安装和检查候选工程。整个过程计入单题评分超时。原题第 17、18 题含较长的测试组，设置预算时需同时考虑沙箱创建、传输、参考测试和候选测试。
+
+### 仅验证评分器
+
+使用已配置 AgentCube 认证的本地调试环境。下列命令会为每道题创建一台真实的临时 Windows 评分沙箱，结束后回收。能力清单应指向一份已登记的 AStudio 评分模板。
+
+```sh
+python tools/verify_wf50_runtime.py --cases 5 13 17 18 25 --concurrency 3 \
+  --agentcube-config "$WCB_E2E_SCORING_AGENTCUBE_CONFIG" \
+  --capabilities "$ASTUDIO_SCORE_CAPABILITIES" --output "$NEW_CONTROL_DIRECTORY"
+```
+
+验证使用原题私有参考工程，直接运行原始测试。每道题在输出子目录保存 `control.json`，在 `judge-calls/wf50.request/` 下保存 `workflow-result.json` 和 `control/state.json`。参考回执状态为 `reference_passed`，正式评分只接受 `graded`。核验过程不调用模型。控制目录包含 GT，仅允许评分维护人员访问，不作为候选结果发布。重试请先核验原会话已释放，只选失败的题并指定新的输出目录。
 
 ## 对照试验
 
@@ -56,6 +86,20 @@ ClaudeCode 从原生回执或 `stream-json` 中配对主会话的 Workflow 工�
 [WF50 指标与计分方案](https://yf2ljykclb.xfchat.iflytek.com/docx/doxrzdiWtACdEPSf8OvaXQN1Zye?from=from_copylink)
 
 ## 本地验收样本
+
+2026 年 12 月 18 日使用 `winarena-pc-20261214-astudio-score-a` 验证离线投递。五个独立沙箱均运行原始参考工程，原始验收通过、参考分 100，均已复查释放。下表记录单次实测，未包含创建沙箱和传输耗时。
+
+| 题号 | Python | 依赖数 | 解包及安装（秒） | 参考测试（秒） |
+| --- | --- | ---: | ---: | ---: |
+| 05 | 3.11.18 | 30 | 37.88 | 32.65 |
+| 13 | 3.11.18 | 11 | 119.27 | 40.37 |
+| 17 | 3.12.7 | 39 | 21.13 | 56.00 |
+| 18 | 3.12.7 | 20 | 82.09 | 361.75 |
+| 25 | 3.11.18 | 30 | 36.81 | 13.20 |
+
+第 5、25 题分别核对了 564 和 607 个适用测试，保留冻结分母。第 25 题还在独立的 `winarena-pc-20261215-astudio-exec-a` 执行沙箱中核验了公开环境、预热及回收快照，读回 Python 3.11.18 和 pytest 8.4.1。该探针未派发模型任务。
+
+### 前期样本
 
 每个执行单元选第 25 题（仓库构建）、第 26 题（企业运营）、第 39 题（财务加权），各一轮，共六轮。已通过静态预检与端到端执行包准备，覆盖 CLI 规则评分协议与两类单元的合成报告导出。
 

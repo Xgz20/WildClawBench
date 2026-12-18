@@ -467,6 +467,25 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
                     runtime_checks["dns"] = "failed"
                     issues.append({"code": "AGENTCUBE_ENDPOINT_UNRESOLVABLE", "field": field,
                                    "message": "沙箱平台地址无法解析，请检查地址及公司内网或 VPN 连接"})
+    if check_runtime and plan["selection"].get("library_dataset") == "wf50":
+        from . import workflow_bundle
+        if workflow_bundle.enabled():
+            files = {}
+            public = read_json(workflow_bundle.PUBLIC_LOCK)
+            try:
+                for task in tasks:
+                    task_id = task["task_id"]
+                    if task_id in public:
+                        path = f"tasks/{task_id}/execution/exec/requirements-windows.txt"
+                        if path not in members or members[path].kind != "file":
+                            raise E2EError("WF50_PUBLIC_REQUIREMENTS_MISSING")
+                        files.update(workflow_bundle.public_spec(task_id, members[path].data)["files"])
+                workflow_bundle.check_files(files)
+                runtime_checks["workflow_execution"] = "passed" if files else "stdlib"
+            except E2EError as error:
+                runtime_checks["workflow_execution"] = "failed"
+                issues.append({"code": str(error).split(":")[0],
+                               "message": "Workflow 公开执行环境校验失败，请检查离线依赖包和题库版本"})
     groups = {(task["scene"], task["metric_profile"]) for task in tasks}
     return {
         "valid": not issues,

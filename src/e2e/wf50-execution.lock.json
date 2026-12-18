@@ -1,0 +1,102 @@
+{
+  "wf50_iterative_development_task_012_gem5_architecture_simulation": {
+    "python": "3.11.18",
+    "requirements_sha256": "a697f7aa26ef66700eac16aad8273174efeab6d824a783d4e030eee3a1d04233"
+  },
+  "wf50_iterative_development_task_013_afl_fuzzing": {
+    "python": "3.11.18",
+    "requirements_sha256": "473eff3428872c90029c9dae91a24e44db7fa2c26d16e6aa9034f42e505d6a13"
+  },
+  "wf50_iterative_development_task_014_evosuite_test_generation": {
+    "python": "3.11.18",
+    "requirements_sha256": "a697f7aa26ef66700eac16aad8273174efeab6d824a783d4e030eee3a1d04233"
+  },
+  "wf50_iterative_development_task_015_mininet_network_simulation": {
+    "python": "3.11.18",
+    "requirements_sha256": "473eff3428872c90029c9dae91a24e44db7fa2c26d16e6aa9034f42e505d6a13"
+  },
+  "wf50_iterative_development_task_016_mlp_numpy_coursework": {
+    "python": "3.11.18",
+    "requirements_sha256": "511b2e18abc00c837b954ee533de601668b5177b6a8c656b17872322345cff9c"
+  },
+  "wf50_iterative_development_task_017_wfa_swe_014": {
+    "python": "3.12.7",
+    "requirements_sha256": "154ceecc521e8f79c8d9b7bf5b67b06751230fc856df13bc3bc36e0b97f62140"
+  },
+  "wf50_iterative_development_task_018_wfa_swe_015": {
+    "python": "3.12.7",
+    "requirements_sha256": "fd2a686c449d9a9d41b6af8301e41af5bd075738f0f8fdef505d0ae9debf4ede"
+  },
+  "wf50_repository_generation_task_001_asteval": {
+    "python": "3.11.18",
+    "requirements_sha256": "06677b464ce6743d4e1efca209cbaae607f4420d1efa66c605024ddc8c83e999"
+  },
+  "wf50_repository_generation_task_002_bleach": {
+    "python": "3.11.18",
+    "requirements_sha256": "229e59e378e35e44faacf7587cb9e8f11e85ee03eaa47af67249ddd33a7548f2"
+  },
+  "wf50_repository_generation_task_003_cerberus": {
+    "python": "3.11.18",
+    "requirements_sha256": "57a47b693216e76dc7ed17d858bf14d0782a89cc939ad46f5732ef7969b4b8d1"
+  },
+  "wf50_repository_generation_task_004_cookiecutter": {
+    "python": "3.11.18",
+    "requirements_sha256": "7089fa45cdcf3541938ec8c72dd388e552b694b8442768b48d4d545054d15da6"
+  },
+  "wf50_repository_generation_task_005_autopep8": {
+    "python": "3.11.18",
+    "requirements_sha256": "2acdfc0dbf4606b4b69f65d0c8ed69fc6aa24212a537a382a5c1b668b2d6c4b7"
+  },
+  "wf50_repository_generation_task_006_ftfy": {
+    "python": "3.11.18",
+    "requirements_sha256": "ab969971a86eb3faa36377dfec4690dbf59cdf6b3a750edcba433d21b1025dcc"
+  },
+  "wf50_repository_generation_task_007_jinja": {
+    "python": "3.11.18",
+    "requirements_sha256": "2eed9193a548e25f8ede14d6b7fae1f85d200b3befec0b98141c29f07fbe0faa"
+  },
+  "wf50_repository_generation_task_008_markdownify": {
+    "python": "3.11.18",
+    "requirements_sha256": "4c974dbec7b7e508ea8701441e413e2946a76dbcc47ea7dcdc56c6ffb8ec0288"
+  },
+  "wf50_repository_generation_task_009_more_itertools": {
+    "python": "3.11.18",
+    "requirements_sha256": "491c2142994073e239fbed0e8e66ffca2a9fc8e5a04828f42d7d9f4afa3ac2b3"
+  },
+  "wf50_repository_generation_task_010_pyjwt": {
+    "python": "3.11.18",
+    "requirements_sha256": "804467ee7a33e563d0aee031d708e30037fdbb8e9a9d662a477576aaca808215"
+  },
+  "wf50_repository_generation_task_011_tinydb": {
+    "python": "3.11.18",
+    "requirements_sha256": "753e4e9f01694ac3cf2e0358dafa652ff7ba74b04011892ba80d37d75659d730"
+  },
+  "wf50_repository_generation_task_019_sqlparse": {
+    "python": "3.11.18",
+    "requirements_sha256": "8a9a99ec9580b23fe9633cf334209ba619f65d96e897547c74e69fbeec313bda"
+  },
+  "wf50_repository_generation_task_020_frontmatter": {
+    "python": "3.11.18",
+    "requirements_sha256": "2a2ae060cbcc4b1cc84ac4f1381494f282914a0e120505edaec59fceba27c3ce"
+  },
+  "wf50_repository_generation_task_021_sortedcontainers": {
+    "python": "3.11.18",
+    "requirements_sha256": "143fcf72af69774af284d125f04d3fa803906ddf0f548e3ea1a1f41ec515b4aa"
+  },
+  "wf50_repository_generation_task_022_flask_restful": {
+    "python": "3.11.18",
+    "requirements_sha256": "20faccc32868b9f1a004f584cc3017a3cc59cbef524f0b70392df2dad19f8c8c"
+  },
+  "wf50_repository_generation_task_023_tenacity": {
+    "python": "3.11.18",
+    "requirements_sha256": "a1e8ebc3d5062060d3411647bf32e97fb32029b888ff766cb65889e12aac5012"
+  },
+  "wf50_repository_generation_task_024_funcy": {
+    "python": "3.11.18",
+    "requirements_sha256": "c60f01009bfacc542f39e687cc3b4137d6403db0ec32eaccfbbb78f0f937f469"
+  },
+  "wf50_repository_generation_task_025_humanize": {
+    "python": "3.11.18",
+    "requirements_sha256": "8502281f971b096d1f756e7e394f0b8144731c5d895c0197f0effbc0e89b59ca"
+  }
+}

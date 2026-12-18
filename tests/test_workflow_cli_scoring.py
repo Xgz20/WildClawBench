@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from src import workflow_cli_scoring
-from src.e2e.agentcube import AgentCubeConfig
+from src.e2e.agentcube import AgentCubeConfig, PlatformError
 
 
 @pytest.mark.parametrize("receipt", [
@@ -18,7 +18,9 @@ def test_workflow_cli_scoring_uses_windows_result_and_releases_vm(monkeypatch, t
     private.mkdir(parents=True)
     (private / "run_tests.py").write_text("# fixture")
     client = Mock()
-    client.windows_execute.return_value = {"output": "completed"}
+    client.windows_execute.side_effect = [PlatformError("AGENTCUBE_REQUEST_TIMEOUT", uncertain=True),
+                                          {"output": "completed"}]
+    monkeypatch.setattr(workflow_cli_scoring.Stop, "wait", lambda self, seconds: False)
     downloaded = {"code": 0, "msg": "", "data": receipt} if enveloped else receipt
     client.windows_download.return_value = json.dumps(downloaded).encode()
     client.delete_session.return_value = {"confirmed": True}
@@ -46,5 +48,7 @@ def test_workflow_cli_scoring_uses_windows_result_and_releases_vm(monkeypatch, t
             workflow_cli_scoring.score(source, output, config, runtime, {})
         assert not (output / "result.json").exists()
     upload.assert_called_once()
+    first, second = client.windows_execute.call_args_list
+    assert first.args == second.args
     client.delete_session.assert_called_once_with("sandbox-1")
     client.close.assert_called_once()

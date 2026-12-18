@@ -13,9 +13,10 @@ from .e2e.common import atomic_json, digest, read_json, E2EError
 from .e2e.desktop_scoring import JobState, Stop
 from .e2e.scoring_workspace import upload
 from .e2e.windows_preprocess import PYTHON
+from .e2e import workflow_bundle
 
 
-def read_windows_scores(path):
+def read_windows_scores(path, *, reference_only=False):
     receipt = read_json(path)
     # Windows /file may return a JSON attachment inline in its control envelope.
     if isinstance(receipt, dict) and set(receipt) == {"code", "msg", "data"}:
@@ -24,7 +25,7 @@ def read_windows_scores(path):
         receipt = receipt["data"]
     if not isinstance(receipt, dict):
         raise ValueError("WF50_WINDOWS_SCORE_RECEIPT_INVALID")
-    if receipt.get("status") != "graded":
+    if receipt.get("status") != ("reference_passed" if reference_only else "graded"):
         error = receipt.get("error", "")
         raise ValueError(error if isinstance(error, str) and error.startswith("WF50_") and error.replace("_", "").isalnum()
                          else "WF50_WINDOWS_RULES_FAILED")
@@ -36,12 +37,13 @@ def read_windows_scores(path):
     return scores
 
 
-def score(source, output, config, agentcube_config, manifest):
+def score(source, output, config, agentcube_config, manifest, *, reference_only=False):
     from .cli_scoring import copy_workspace, limit_scoring_timeout, mark_scoring_stage
 
     if config["transport"] != "agentcube-desktop" or config["harness"] != "astudio":
         raise ValueError("WF50_WINDOWS_ASTUDIO_SCORER_REQUIRED")
-    if not (source / "workspace/gt/run_tests.py").is_file():
+    workspace = source if reference_only else source / "workspace"
+    if not (workspace / "gt/run_tests.py").is_file():
         raise ValueError("WF50_FROZEN_PRIVATE_RULES_MISSING")
     work = output / "judge-calls/wf50.request"
     payload = work / "input"
@@ -50,10 +52,20 @@ def score(source, output, config, agentcube_config, manifest):
         with tempfile.TemporaryDirectory(dir=work) as temporary:
             staged = Path(temporary) / "input"
             staged.mkdir()
-            copy_workspace(source / "workspace", staged / "candidate")
-            for name in ("workflow_rule_worker.py", "workflow_windows_runtime.py"):
+            if reference_only:
+                copy_workspace(workspace / "gt", staged / "candidate/gt")
+            else:
+                copy_workspace(workspace, staged / "candidate")
+            for name in ("workflow_rule_worker.py", "workflow_windows_runtime.py", "workflow_python.py"):
                 shutil.copyfile(Path(__file__).with_name("e2e") / name, staged / name)
+            staged_runtime = workflow_bundle.stage(staged, private=staged / "candidate/gt")
+            if reference_only:
+                if not staged_runtime:
+                    raise ValueError("WF50_OFFLINE_RUNTIME_REQUIRED")
+                (staged / "reference-only").touch()
             staged.rename(payload)
+    if reference_only != (payload / "reference-only").is_file():
+        raise ValueError("WF50_CONTROL_SCOPE_MISMATCH")
     state_path = work / "control/state.json"
     state = JobState(state_path)
     item = {**state.data, "key": "wf50", "task_id": "wf50", "unit_id": "wf50", "run_index": 1,
@@ -89,16 +101,27 @@ def score(source, output, config, agentcube_config, manifest):
             f"Start-Process -FilePath $python -ArgumentList ('-I -X utf8 '+[char]34+$entry+[char]34+' '+[char]34+$root+[char]34+' {stop.remaining()}') -WindowStyle Hidden;}}"
             "if(Test-Path -LiteralPath (Join-Path $root 'workflow-result.json')){'completed'}else{'running'}"
         )
+        uncertain_polls = 0
         while True:
             limit_scoring_timeout()
             driver.checkpoint()
-            reply = driver.client.windows_execute(sid, powershell(script), timeout=min(30, stop.remaining()))
+            try:
+                reply = driver.client.windows_execute(sid, powershell(script), timeout=min(30, stop.remaining()))
+                uncertain_polls = 0
+            except PlatformError as error:
+                # VM unpacking and large test suites can temporarily starve
+                # the Windows endpoint. The exclusive claim guards re-entry.
+                uncertain_polls += 1
+                if not error.uncertain or uncertain_polls > 3:
+                    raise
+                stop.wait(2)
+                continue
             if reply.get("output", "").strip() == "completed":
                 break
             stop.wait(2)
         destination = work / "workflow-result.json"
         destination.write_bytes(driver.client.windows_download(sid, GUEST_WORKSPACE + r"\workflow-result.json"))
-        scores = read_windows_scores(destination)
+        scores = read_windows_scores(destination, reference_only=reference_only)
     finally:
         try:
             current = state.data.get("session_id")
@@ -108,6 +131,8 @@ def score(source, output, config, agentcube_config, manifest):
                 state.update(None, state.data["phase"], resource_held=False)
         finally:
             driver.client.close()
+    if reference_only:
+        return scores
     mark_scoring_stage("publish")
     atomic_json(output / "result.json", {
         "schema": "wildclawbench.cli-score/v1",

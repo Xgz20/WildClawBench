@@ -26,6 +26,8 @@ def _run(driver, sid, action, powershell, *, exclude_node_modules=False):
     spec = {'identity': identity, 'links': specs(driver)}
     if exclude_node_modules:
         spec['exclude_node_modules'] = True
+    if action == 'snapshot' and (driver.staging / 'metadata/wf50-public-intent.json').is_file():
+        spec['exclude_wf50_venv'] = True
     worker = Path(workspace_links.__file__).read_bytes()
     payload = json.dumps(spec, ensure_ascii=False, sort_keys=True).encode('utf-8')
     driver.client.checked(sid, 'mkdir -p ' + shlex.quote(linux))
@@ -94,7 +96,7 @@ def prepare_collection(driver, sid, powershell, *, job_name='task-collect'):
     if exclude and job_name in driver.store.get(driver.key).get('jobs', {}):
         # An already submitted collect job owns its original request and manifest.
         return None
-    if not complete and not specs(driver):
+    if not complete and not specs(driver) and not (driver.staging / 'metadata/wf50-public-intent.json').is_file():
         if not exclude:
             return None
         previous = driver.staging / 'metadata/workspace-links-snapshot.json'

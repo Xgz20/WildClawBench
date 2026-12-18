@@ -44,7 +44,10 @@ def _pack(source, archive_path):
     return count
 
 
-def upload(driver, sid, source, guest_workspace, wgui, encode):
+def upload(driver, sid, source, guest_workspace, wgui, encode, *, purpose="scoring-workspace"):
+    if purpose not in {"scoring-workspace", "wf50-public"}:
+        raise E2EError("WORKSPACE_TRANSFER_PURPOSE_INVALID")
+    scoring = purpose == "scoring-workspace"
     attempt = identifier(driver.store.get(driver.key)["attempt_id"], "attempt_id")
     with tempfile.TemporaryDirectory(prefix="wcb-scoring-transfer-") as temporary:
         archive = Path(temporary) / "workspace.zip"
@@ -53,7 +56,7 @@ def upload(driver, sid, source, guest_workspace, wgui, encode):
         transfer = attempt + "-" + sha256[:16]
         remote = "/tmp/wcb-score-workspace-" + transfer
         guest = PureWindowsPath(r"C:\ProgramData\WGUI\scoring-transfer") / transfer
-        metadata = driver.staging / "metadata/scoring-workspace-transfer.json"
+        metadata = driver.staging / "metadata" / (purpose + "-transfer.json")
         progress = {"archive_sha256": sha256, "archive_bytes": archive.stat().st_size,
                     "entries": entries, "parts": 0, "status": "transferring"}
         atomic_json(metadata, progress)
@@ -69,7 +72,7 @@ def upload(driver, sid, source, guest_workspace, wgui, encode):
                        + " --guest " + shlex.quote(str(destination)))
             # Retry only a confirmed failure, before the judge is dispatched.
             for number in range(2):
-                receipt = driver._job(f"scoring-workspace-{sha256[:12]}-{label}-{number}", command, timeout=180)
+                receipt = driver._job(f"{purpose}-{sha256[:12]}-{label}-{number}", command, timeout=180)
                 if receipt["exit_code"] == 0:
                     return
                 progress.update(failed_group=label, exit_code=receipt["exit_code"])
@@ -99,7 +102,7 @@ def upload(driver, sid, source, guest_workspace, wgui, encode):
         atomic_json(metadata, {**progress, "status": "restoring"})
         try:
             result = driver.client.windows_execute(sid, encode(
-                "$ErrorActionPreference='Stop';" + _ENABLE_LONG_PATHS + "$p=" + PYTHON
+                "$ErrorActionPreference='Stop';" + (_ENABLE_LONG_PATHS if scoring else "") + "$p=" + PYTHON
                 + ";if(!(Test-Path -LiteralPath $p)){throw 'SCORING_WORKSPACE_PYTHON_UNAVAILABLE'};"
                 + " & $p -I -X utf8 " + quoted + ";exit $LASTEXITCODE"
             ), timeout=600)
@@ -125,4 +128,4 @@ def upload(driver, sid, source, guest_workspace, wgui, encode):
             raise
         progress.pop("failed_group", None)
         progress.pop("exit_code", None)
-        atomic_json(metadata, {**progress, "status": "verified", "long_paths_enabled": True})
+        atomic_json(metadata, {**progress, "status": "verified", **({"long_paths_enabled": True} if scoring else {})})
