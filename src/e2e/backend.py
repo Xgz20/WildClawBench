@@ -998,6 +998,30 @@ finally{$g.Dispose();$b.Dispose()}
             except Exception as error:
                 atomic_json(metadata, {"status": "unavailable", "error": str(redact(str(error), self.config.auth_token))[:1000]})
 
+    def _failure_collect_command(self, sid, row, job_name, collect_name):
+        """On uncertain export, ask even older native guests for their staged copy."""
+        def command(name):
+            return WGUI + f" task collect --request /run/wgui/{name}.json --output /logs/artifacts/{collect_name}"
+
+        original = command("collect-request")
+        recovery = command("failure-collect-request")
+        jobs = row.get("jobs") or {}
+        if job_name in jobs:
+            # The observer verifies command_sha256. Never replace an armed job
+            # or change its frozen request when restoring a historical batch.
+            return recovery if jobs[job_name].get("command_sha256") == digest(recovery) else original
+        process = (jobs.get("task-run") or {}).get("result") or {}
+        native = (row.get("report") or {}).get("trajectory") or {}
+        if (not row.get("dispatch_armed_at") or row.get("wgui_profile") != "native"
+                or (process.get("exit_code") == 0 and native.get("status") == "native_found")):
+            return original
+        request = read_json(self.staging / "metadata/collect-request.json")
+        # Preserve the actual workspace selected by windows_workspace.prepare_collection.
+        request.update(native="always", evidence=True)
+        self.client.upload(sid, "/run/wgui/failure-collect-request.json", json.dumps(request).encode())
+        atomic_json(self.staging / "metadata/failure-collect-request.json", request)
+        return recovery
+
     def salvage(self, *, include_workspace=True):
         row = self.store.get(self.key)
         sid = row.get("session_id")
@@ -1047,7 +1071,8 @@ finally{$g.Dispose();$b.Dispose()}
             job_name = "failure-quiesced-task-collect" if quiesced else "failure-task-collect"
             from . import windows_workspace
             windows_workspace.prepare_collection(self, sid, powershell, job_name=job_name)
-            self._checked_job(job_name, WGUI + " task collect --request /run/wgui/collect-request.json --output /logs/artifacts/" + collect_name, timeout=600)
+            command = self._failure_collect_command(sid, row, job_name, collect_name)
+            self._checked_job(job_name, command, timeout=600)
             results["collect_command"] = True
         except Exception as error:
             results["collect_command"] = False

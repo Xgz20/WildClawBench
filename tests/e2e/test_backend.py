@@ -673,6 +673,36 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(driver._checked_job.call_args.args[0], "failure-quiesced-task-collect")
             self.assertIn("/logs/artifacts/failure-quiesced-collect", driver._checked_job.call_args.args[1])
 
+    def test_uncertain_native_export_forces_a_separate_salvage_request_and_pins_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            driver = object.__new__(AStudioSandboxDriver)
+            driver.staging = Path(directory)
+            driver.client = Mock()
+            original = {"schema_version": 2, "workspace": {"guest": "snapshot"}}
+            metadata = driver.staging / "metadata"
+            metadata.mkdir()
+            path = metadata / "collect-request.json"
+            path.write_text(json.dumps(original))
+            job = "failure-quiesced-task-collect"
+            row = {"dispatch_armed_at": "earlier", "wgui_profile": "native"}
+
+            def command(**fields):
+                return driver._failure_collect_command("sid", {**row, **fields}, job, "failure-quiesced-collect")
+
+            legacy = command(wgui_profile="harbor")
+            self.assertIn("/run/wgui/collect-request.json", legacy)
+            result = {"task-run": {"result": {"exit_code": 0}}}
+            self.assertEqual(command(jobs=result, report={"trajectory": {"status": "native_found"}}), legacy)
+            driver.client.upload.assert_not_called()
+            forced = command()
+            self.assertIn("/run/wgui/failure-collect-request.json", forced)
+            self.assertEqual(json.loads(driver.client.upload.call_args.args[-1]),
+                             {**original, "native": "always", "evidence": True})
+            self.assertEqual(json.loads(path.read_text()), original)
+            for expected in (legacy, forced):
+                self.assertEqual(command(jobs={job: {"command_sha256": digest(expected)}}), expected)
+            driver.client.upload.assert_called_once()
+
     def test_salvage_keeps_vm_when_owned_process_cleanup_is_unverified(self):
         with tempfile.TemporaryDirectory() as directory:
             driver = object.__new__(AStudioSandboxDriver)
