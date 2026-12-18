@@ -18,6 +18,7 @@ def normalize_workbuddy(
     diagnostics=None,
     requested_max_mode=False,
     child_paths=(),
+    delivery_review=False,
 ):
     module = (
         Path(__file__).resolve().parents[2]
@@ -25,6 +26,7 @@ def normalize_workbuddy(
     )
     value = {
         "identity": identity,
+        "delivery_review": delivery_review,
         "prompt": prompt,
         "guest_cwd": guest_cwd,
         "requested_model": requested_model,
@@ -42,7 +44,8 @@ import {pathToFileURL} from 'node:url';
 const m = await import(pathToFileURL(process.argv[1]).href);
 const request = JSON.parse(readFileSync(0, 'utf8'));
 const primary = readFileSync(process.argv[2]);
-const binding = m.analyzeWorkBuddy(primary, request);
+const binding = request.delivery_review
+  ? m.reviewWorkBuddyDelivery(primary, request) : m.analyzeWorkBuddy(primary, request);
 if (request.child_paths.length) {
   const sources = request.child_paths.map(path => ({name: basename(path), bytes: readFileSync(path)}));
   binding.linked_children = m.bindAgentCubeWorkBuddyChildren(primary, binding, sources);

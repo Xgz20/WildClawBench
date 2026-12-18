@@ -528,6 +528,7 @@ def events(batch: Path, after: int) -> dict:
 
 
 def snapshot(batch: Path, *, execution_rows=None) -> dict:
+    from .attention import reconciled_dispatch
     from .engine import load_batch
     from .store import BatchStore
     from .retention import retained
@@ -574,8 +575,14 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
         for collected in ("collect", "failure-quiesced-collect"):
             diagnostics = source / collected / "evidence/diagnostics.json"
             if diagnostics.is_file():
-                failure = read_json(diagnostics).get("failure")
+                detail = read_json(diagnostics)
+                failure = detail.get("failure")
                 if failure:
+                    if isinstance(failure, dict) and failure.get("stage") == "wait_task_completion":
+                        pending = detail.get("background_pending_count")
+                        if type(pending) is int and pending >= 0:
+                            failure = {**failure, "background_pending_count": pending,
+                                       "awaiting_parent_final": detail.get("awaiting_parent_final") is True}
                     error = {**(error or {}), "product_failure": failure}
         trace_status = ready.get("trace_status")
         if not trace_status:
@@ -584,6 +591,16 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
             else:
                 trace_status = "missing" if source.exists() else "unavailable"
         references = []
+        dispatch = reconciled_dispatch(execution, row)
+        review = row.get("delivery_review")
+        if review and row["phase"] == "FAILED":
+            review_path = inside(batch, review["review_root"])
+            if review_path.parent != execution.parent or not review_path.name.startswith(row["attempt_id"] + "-review-"):
+                raise E2EError("WORKBUDDY_DELIVERY_DRIFT")
+            for kind, name in (("diagnostic_response", "final-response.md"), ("delivery_receipt", "review.json")):
+                path = inside(review_path, name)
+                if path.is_file():
+                    references.append({"kind": kind, "path": path.relative_to(batch).as_posix(), "is_dir": False})
         for kind, path in (
             *screenshots(source).items(),
             ("original_backup", execution / "backups/execution-original.zip"),
@@ -649,6 +666,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                     for key in ("status", "sandbox_disposition", "checked_at")
                 }} if (row.get("attention_reconciliation") or {}).get("status") == "not_dispatched" else {}),
                 "error": error,
+                **({"reconciled_dispatch": dispatch} if dispatch else {}),
                 **({"preprocessing": row["preprocess_receipt"]} if row.get("preprocess_receipt") else {}),
                 **({"prompt_verification": {key: prompt_check[key] for key in (
                     "status", "reason", "transforms", "native_message_sha256",
@@ -675,6 +693,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                 "scene": tasks[row["task_id"]].get("scene", "general"),
                 "trace_completeness": trace_status,
                 "backup_status": "verified" if backup.exists() else "pending",
+                **({"delivery_review": row["delivery_review"]} if row.get("delivery_review") else {}),
                 **({"recovered_from_backup_sha256": row["backup_recovery"]["archive_sha256"],
                     "backup_sha256": ready.get("backup_sha256")}
                    if row.get("backup_recovery") and row["phase"] == "COMPLETED" else {}),

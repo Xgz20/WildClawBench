@@ -220,3 +220,42 @@ test('WorkBuddy 5.12.2 binds multiline tasks and reads custom-provider counters'
   f.rows[0].content[0].text = f.rows[0].content[0].text.replace('Second line', 'Different');
   assert.throws(() => analyzeWorkBuddy(f.bytes(), f.options), /WORKBUDDY_PROMPT_MISMATCH/);
 });
+
+test('background Agent requires scoped TaskOutput and a later parent answer', () => {
+  const f = fixture();
+  const ctx = {sessionId:'session-123456', cwd:f.options.guest_cwd, providerData:{conversationRequestId:'r1'}};
+  const args = {run_in_background:true,subagent_type:'sheet-agent',prompt:'do work'};
+  const descriptor = {version:1, mode:'background', parentToolCallId:'call1',
+    sessionId:'agent-one',parentSessionId:ctx.sessionId,rootSessionId:ctx.sessionId,
+    rootRequestId:'r1',agentNickname:'sheet-agent-1',role:'sheet-agent'};
+  Object.assign(f.rows[1], {name:'Agent',arguments:JSON.stringify(args)});
+  Object.assign(f.rows[2], {name:'Agent',status:'completed',providerData:{...ctx.providerData,toolResult:{
+    subAgent:{sessionId:'agent-one',descriptor},renderer:{type:'text',value:'<persisted-output>\nexternal\n</persisted-output>'}
+  }}});
+  const check = () => analyzeWorkBuddy(f.bytes(), f.options);
+  assert.throws(check,/BACKGROUND_PENDING/);
+  const query = {...ctx,type:'function_call',name:'TaskOutput',callId:'poll',arguments:'{"task_id":"agent-one"}'};
+  const result = {...ctx,type:'function_call_result',name:'TaskOutput',callId:'poll',status:'completed',
+    output:{text:'Task ID: agent-one\nStatus: running'}};
+  const last = f.rows.pop();
+  f.rows.push(query,result,last);
+  assert.throws(check,/BACKGROUND_PENDING/);
+  result.output.text = 'Task ID: agent-other\nStatus: completed';
+  assert.throws(check,/BACKGROUND_PENDING/);
+  result.output.text = 'Task ID: agent-one\nStatus: completed';
+  const binding = check();
+  result.name = 'Read';
+  assert.throws(check,/BACKGROUND_UNBOUND/);
+  result.name = 'TaskOutput';
+  delete f.rows[2].providerData.conversationRequestId;
+  assert.throws(check,/BACKGROUND_UNBOUND/);
+  f.rows[2].providerData.conversationRequestId = 'r1';
+  const first = {...ctx,sessionId:'inner',type:'message',role:'user',
+    content:'<teammate-message teammate_id="team-lead" summary="Initial task assignment for sheet-agent-1">\ndo work\n</teammate-message>',
+    providerData:{rootRequestId:'r1',conversationRequestId:'other',agent:'sheet-agent-1'}};
+  const child = {name:'agent-one.jsonl',bytes:Buffer.from(JSON.stringify(first))};
+  assert.equal(bindAgentCubeWorkBuddyChildren(f.bytes(), binding, [child])[0].parent_call_id,'call1');
+  descriptor.rootRequestId = 'foreign';
+  assert.throws(check,/BACKGROUND_UNBOUND/);
+  assert.throws(() => bindAgentCubeWorkBuddyChildren(f.bytes(), binding, [child]),/PARENT_CALL_UNBOUND/);
+});

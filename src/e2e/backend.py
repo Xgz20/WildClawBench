@@ -888,7 +888,7 @@ try {
             self._upload(sid)
             windows_preprocess.verify_remote_plugins(self, sid, self.preprocess_recipe, powershell)
             windows_preprocess.verify_prompt_plugins(self, sid, WGUI, powershell)
-            workspace_environment.prepare(self, sid, powershell)
+            workspace_environment.prepare(self, sid, powershell, recheck=True)
             from .client_identity import observe_advisory
             identity = observe_advisory(self, sid, powershell, 'before')
             if identity:

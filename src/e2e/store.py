@@ -549,15 +549,45 @@ class BatchStore:
             db.insert("scoring", (key, source_sha, 'READY', json.dumps(ready)))
             db.insert("events", (utc_now(), "SCORING_READY", key, json.dumps({"backup_sha256": source_sha})))
 
+    def record_delivery_review(self, item, summary):
+        """A delivery with incomplete trace remains failed and unscored."""
+        with self.transaction() as db:
+            key = item["key"]
+            raw = db.one("executions", "`key`=?", (key,))
+            row = self._row(raw)
+            if (row["phase"] != "FAILED" or row["resource_held"] or row["attempt_id"] != item["attempt_id"]
+                    or row["execution_root"] != item["execution_root"] or row.get("session_id") != item.get("session_id")
+                    or db.one("scoring", "`key`=?", (key,), fields="1")):
+                raise E2EError("EXECUTION_BACKUP_RECOVERY_STATE_CHANGED")
+            marker = {"source_backup_sha256": summary["source_backup_sha256"],
+                      "review_root": summary["review_root"], "delivery_count": len(summary["files"]),
+                      "trace_status": "partial", "scoring_allowed": False}
+            if row.get("delivery_review") == marker:
+                return
+            if row.get("delivery_review"):
+                raise E2EError("WORKBUDDY_DELIVERY_DRIFT")
+            data = json.loads(raw["data"])
+            data.update(delivery_review=marker, updated_at=utc_now())
+            db.update("executions", "data=?", "`key`=?", (json.dumps(data), key))
+            db.insert("events", (utc_now(), "EXECUTION_DELIVERY_REVIEW", key, json.dumps(marker)))
+
     def publish_backup_recovery(self, item, ready, recovery):
         with self.transaction() as db:
             raw = db.one("executions", "`key`=?", (item["key"],))
             row = self._row(raw)
-            if (row["phase"] != "FAILED" or row["resource_held"] or row["attempt_id"] != item["attempt_id"]
-                    or row["execution_root"] != item["execution_root"]
+            staged = recovery.get("source_kind") == "reconciled_staging"
+            if staged:
+                from .workbuddy_backup_recovery import reconciled_staging
+                if (not reconciled_staging(row) or recovery.get("session_id") != row.get("session_id")
+                        or row.get("report") != item.get("report")):
+                    raise E2EError("EXECUTION_BACKUP_RECOVERY_STATE_CHANGED")
+            if (row["phase"] != ("NEEDS_ATTENTION" if staged else "FAILED") or row["resource_held"]
+                    or row["attempt_id"] != item["attempt_id"] or row["execution_root"] != item["execution_root"]
                     or db.one("scoring", "`key`=?", (item["key"],), fields="1")):
                 raise E2EError("EXECUTION_BACKUP_RECOVERY_STATE_CHANGED")
             data = json.loads(raw["data"])
+            if staged:
+                data.update(finished_at=row.get("observed_terminal_at") or row["report"]["finished_at"], observer_paused=False)
             data.update(execution_root=ready["execution_root"], error=None, backup_recovery=recovery, updated_at=utc_now())
             db.update("executions", "phase='COMPLETED',data=?", "`key`=?", (json.dumps(data), item["key"]))
             db.insert("scoring", (item["key"], ready["backup_sha256"], 'READY', json.dumps(ready)))
