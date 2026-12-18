@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "source_id": "jinja",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/jinja@sha256:4143726f46dd7cd8a24f9894d665b4f4fbc7233787713fb5696810a60a8efe8c",
+  "declared_test_count": 911,
+  "official_test_commands": [
+    "echo 'This is sample license text.' >> LICENSE.txt",
+    "echo 'This is sample README text.' >> README.md",
+    "pip install  -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:4143726f46dd7cd8a24f9894d665b4f4fbc7233787713fb5696810a60a8efe8c",
+  "runtime_contract_sha256": "3faabd9585b5d84be04b1cd1f1302a1dd472dc0e235b1cd2239275d659d4993f"
+}

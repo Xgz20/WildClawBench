@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "source_id": "task_mlp_numpy_coursework",
+  "family": "LoopsBench",
+  "score_family": "L1",
+  "score_keys": [
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "unit_ids": [
+    "errors",
+    "layers_batch_conv",
+    "layers_core",
+    "learning_rules",
+    "models",
+    "selu",
+    "optimisers"
+  ],
+  "runtime_contract_sha256": "37abf82ef145cf33bed0ca0981dbb2574ba2e553092ab29d98d8df844a7b9244",
+  "image": "astudio-dynamic-workflow:044-37abf82ef145cf33",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

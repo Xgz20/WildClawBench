@@ -1,0 +1,96 @@
+id: whole_suite_archive
+title: Whole-Suite Archive with Secondary Objectives
+category: test_generation
+requirement: |-
+  The Whole-Suite Archive approach enhances EvoSuite's standard genetic algorithm with
+  an archive-based fitness evaluation and secondary objectives. Instead of optimizing
+  the entire suite at once, it maintains an archive of best tests per coverage goal
+  and uses secondary objectives (test length, exception diversity, mutation score) to
+  break ties when primary coverage fitness is equal. After the search, a minimization
+  pass reduces suite size while preserving coverage.
+
+  Reference: Rojas et al., "A Detailed Investigation of the Effectiveness of Whole
+  Test Suite Generation", EMSE 2017.
+
+  Implement the following modules:
+
+  `src/algorithms/whole_suite_archive.py` — CoverageArchive, SecondaryObjective,
+    ArchiveUpdater, WholeSuiteArchiveGA, MinimizationPass
+  `src/experiments/archive_exp.py` — ArchiveExperiment
+
+  Requirements:
+
+  Step 1: Implement `CoverageArchive` class in `src/algorithms/whole_suite_archive.py`:
+     `__init__(self, program: Program)`: initialize with all branch IDs as goals
+     `register_goals(self) -> None`: register each branch as a coverage goal
+     `get_best(self, goal_id: int) -> Optional[TestCase]`: return best test for goal
+     `update(self, goal_id: int, test: TestCase, fitness: float) -> bool`:
+       replace if fitness improves; return True if updated
+     `get_covered_goals(self) -> Set[int]`: goals with fitness == 0
+     `get_archive_tests(self) -> List[TestCase]`: deduplicated list of archived tests
+     `coverage_ratio(self) -> float`: fraction of goals covered
+
+  Step 2: Implement `SecondaryObjective` enum and classes:
+     Enum values: TEST_LENGTH, EXCEPTION_DIVERSITY, MUTATION_SCORE
+     `TestLengthObjective.compare(a: TestCase, b: TestCase) -> int`:
+       prefer shorter test (return -1 if a shorter, +1 if b shorter, 0 if equal)
+     `ExceptionDiversityObjective.compare(a: TestCase, b: TestCase) -> int`:
+       prefer test that triggers more distinct exception types
+     `MutationScoreObjective.compare(a: TestCase, b: TestCase) -> int`:
+       prefer test with higher mutation score (killed mutants / total mutants)
+     `compare_secondary(a: TestCase, b: TestCase, objectives: List) -> int`:
+       apply objectives in order; first non-zero comparison wins
+
+  Step 3: Implement `ArchiveUpdater` class:
+     `__init__(self, archive: CoverageArchive, secondary_objectives: List)`:
+       store archive reference and list of secondary objectives
+     `try_update(self, goal_id: int, candidate: TestCase, fitness: float) -> bool`:
+       if fitness < current best fitness: update archive
+       if fitness == current best fitness: compare using secondary objectives
+       if secondary prefers candidate: update archive
+       return True if archive was updated
+     `batch_update(self, tests: List[TestCase], fitness_map: Dict) -> int`:
+       run try_update for all test-goal pairs; return number of updates
+
+  Step 4: Implement `WholeSuiteArchiveGA` class:
+     `__init__(self, program: Program, seed: int = 42)`: setup RNG, archive,
+       updater with [TEST_LENGTH, EXCEPTION_DIVERSITY, MUTATION_SCORE], population
+     `initialize_population(self) -> List[TestSuite]`: create POPULATION_SIZE suites
+     `evaluate_suite(self, suite: TestSuite) -> float`: execute suite, compute
+       sum of branch distances, update archive for each covered branch
+     `tournament_selection(self, population, fitnesses, rng) -> TestSuite`:
+       binary tournament; if fitness equal, compare by secondary objectives
+     `evolve(self) -> dict`: main GA loop with archive-aware fitness:
+       Each generation: evaluate, select, crossover, mutate
+       Fitness = sum of per-branch min(approach_level + norm_distance) considering
+         both current suite AND archive contents
+       Stop if all goals covered or MAX_GENERATIONS reached
+       Return dict with keys below
+
+  Step 5: Implement `MinimizationPass` class:
+     `__init__(self, program: Program)`: store program reference
+     `minimize(self, suite: List[TestCase]) -> List[TestCase]`:
+       greedily remove tests that do not reduce coverage; repeat until fixed point
+     `sort_by_coverage_contribution(self, tests: List[TestCase]) -> List[TestCase]`:
+       sort tests by number of uniquely-covered branches (descending)
+
+  Step 6: Implement `ArchiveExperiment` in `src/experiments/archive_exp.py`:
+     `__init__(self, programs: List[Program], seed: int = 42)`: store programs
+     `run_all(self) -> Dict[str, Any]`: run WholeSuiteArchiveGA + MinimizationPass
+       on each program, aggregate results
+     Output metrics as METRIC: VALUE lines:
+       ARCHIVE_COVERAGE: mean branch coverage across programs
+       ARCHIVE_SUITE_SIZE: mean number of tests in archive
+       ARCHIVE_MINIMIZED_SIZE: mean size after minimization
+       ARCHIVE_EXCEPTION_TYPES: mean distinct exceptions triggered
+       ARCHIVE_AVG_TEST_LENGTH: mean test length (statements) in final suite
+
+  The implementation should satisfy:
+
+  CoverageArchive correctly stores and retrieves best test per goal
+  SecondaryObjective comparisons produce correct ordering
+  ArchiveUpdater replaces archive entry only when candidate is strictly better
+  WholeSuiteArchiveGA achieves coverage on all benchmark programs
+  MinimizationPass reduces suite size without reducing coverage
+  Deterministic results with fixed random seed (seed=42)
+  Experiment outputs all 5 required METRIC: VALUE lines

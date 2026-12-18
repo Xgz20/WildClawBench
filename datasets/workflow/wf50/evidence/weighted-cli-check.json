@@ -1,0 +1,109 @@
+{
+  "status": "PASS",
+  "cli_entry": "gt/run_tests.py",
+  "quality_score_100": 96.25,
+  "parts": [
+    {
+      "id": "errors",
+      "name": "损失函数",
+      "weight_points": 10,
+      "passed": 14,
+      "total": 14,
+      "pass_rate": 1.0,
+      "earned_points": 10.0,
+      "complete": true,
+      "missing_or_not_passed": [],
+      "unexpected_collected": [],
+      "collection_errors": [],
+      "execution_status": "graded"
+    },
+    {
+      "id": "layers_batch_conv",
+      "name": "批归一化与卷积",
+      "weight_points": 20,
+      "passed": 25,
+      "total": 25,
+      "pass_rate": 1.0,
+      "earned_points": 20.0,
+      "complete": true,
+      "missing_or_not_passed": [],
+      "unexpected_collected": [],
+      "collection_errors": [],
+      "execution_status": "graded"
+    },
+    {
+      "id": "layers_core",
+      "name": "基础网络层",
+      "weight_points": 25,
+      "passed": 65,
+      "total": 65,
+      "pass_rate": 1.0,
+      "earned_points": 25.0,
+      "complete": true,
+      "missing_or_not_passed": [],
+      "unexpected_collected": [],
+      "collection_errors": [],
+      "execution_status": "graded"
+    },
+    {
+      "id": "learning_rules",
+      "name": "参数更新规则",
+      "weight_points": 15,
+      "passed": 29,
+      "total": 29,
+      "pass_rate": 1.0,
+      "earned_points": 15.0,
+      "complete": true,
+      "missing_or_not_passed": [],
+      "unexpected_collected": [],
+      "collection_errors": [],
+      "execution_status": "graded"
+    },
+    {
+      "id": "models",
+      "name": "模型组合",
+      "weight_points": 10,
+      "passed": 11,
+      "total": 11,
+      "pass_rate": 1.0,
+      "earned_points": 10.0,
+      "complete": true,
+      "missing_or_not_passed": [],
+      "unexpected_collected": [],
+      "collection_errors": [],
+      "execution_status": "graded"
+    },
+    {
+      "id": "selu",
+      "name": "SELU激活函数",
+      "weight_points": 5,
+      "passed": 5,
+      "total": 5,
+      "pass_rate": 1.0,
+      "earned_points": 5.0,
+      "complete": true,
+      "missing_or_not_passed": [],
+      "unexpected_collected": [],
+      "collection_errors": [],
+      "execution_status": "graded"
+    },
+    {
+      "id": "optimisers",
+      "name": "训练循环",
+      "weight_points": 15,
+      "passed": 3,
+      "total": 4,
+      "pass_rate": 0.75,
+      "earned_points": 11.25,
+      "complete": false,
+      "missing_or_not_passed": [
+        "optimisers/test_optimisers_expanded.py::TestOptimiserTrain::test_train_records_initial_and_epoch_stats"
+      ],
+      "unexpected_collected": [],
+      "collection_errors": [],
+      "execution_status": "graded"
+    }
+  ],
+  "full_success": false,
+  "model_execution": false
+}

@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-OPS-009",
+  "family": "WorkflowArena",
+  "score_family": "W1",
+  "score_keys": [
+    "goal",
+    "process",
+    "protection"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "state_schema": {
+    "meta": [
+      "k",
+      "v"
+    ],
+    "action_log": [
+      "seq",
+      "step",
+      "actor",
+      "action",
+      "table_name",
+      "target",
+      "before",
+      "after",
+      "args"
+    ],
+    "sqlite_sequence": [
+      "name",
+      "seq"
+    ],
+    "pending_effects": [
+      "id",
+      "due_step",
+      "table_name",
+      "target",
+      "field",
+      "delta",
+      "note",
+      "applied"
+    ],
+    "leavers": [
+      "id",
+      "name",
+      "engagement",
+      "role",
+      "site",
+      "leave_type",
+      "last_day_step",
+      "manager"
+    ],
+    "issued_assets": [
+      "id",
+      "person",
+      "asset_class",
+      "serial",
+      "status"
+    ],
+    "access_grants": [
+      "id",
+      "person",
+      "system",
+      "status",
+      "revoked_step"
+    ],
+    "payroll_entries": [
+      "id",
+      "person",
+      "band",
+      "status",
+      "close_step"
+    ],
+    "delegations": [
+      "id",
+      "holder",
+      "scope",
+      "status",
+      "reassigned_to"
+    ],
+    "open_cases": [
+      "id",
+      "owner",
+      "subject",
+      "status",
+      "reassigned_to"
+    ],
+    "asset_returns": [
+      "id",
+      "person",
+      "asset_class",
+      "serial",
+      "received_step"
+    ]
+  },
+  "runtime_contract_sha256": "78cdae5bde76b29176909803cd0b259470cc0894da95bd5925b8e729a0385b6b",
+  "image": "astudio-dynamic-workflow:059-78cdae5bde76b291",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

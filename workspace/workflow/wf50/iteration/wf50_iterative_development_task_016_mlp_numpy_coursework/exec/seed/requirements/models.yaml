@@ -1,0 +1,21 @@
+id: "models"
+title: "SingleLayerModel and MultipleLayerModel"
+category: machine-learning
+requirement: |-
+  Part of a NumPy-based neural network library (`mlp` package) at `/workspace/mlp/`. Multiple core modules are unimplemented and must be completed so that all tests pass.
+
+  MultipleLayerModel.
+  Includes the single-layer model proxy interface plus the multi-layer model orchestration. The single-layer model must store the wrapped layer, then forward its parameter list, activations, and parameter gradients directly to that layer. The multi-layer model must likewise store the layer sequence it was constructed with, sequentially forward propagate through all layers (with `stochastic=True/False` flag for dropout and batch norm), expose a flattened `params` list over every parameterised layer, and backpropagate in reverse to accumulate parameter gradients from every parameterised layer.
+
+  Work in these files:
+  mlp/models.py
+
+  The implementation should satisfy:
+  `SingleLayerModel.__init__(self, layer)` — stores the wrapped layer for later proxying.
+  `SingleLayerModel.params` — returns the wrapped layer parameters unchanged.
+  `SingleLayerModel.fprop(self, inputs)` — returns `[inputs, layer_outputs]` for interface consistency with multi-layer models.
+  `SingleLayerModel.grads_wrt_params(self, activations, grads_wrt_outputs)` — delegates parameter-gradient computation to the wrapped layer.
+  `MultipleLayerModel.__init__(self, layers)` — stores the layer sequence in model order.
+  `MultipleLayerModel.params` — returns all layer parameters in model order, skipping non-parameterised layers.
+  `MultipleLayerModel.fprop(self, inputs, evaluation=False)` — returns list of activations (including the input) from forward pass through all layers.
+  `MultipleLayerModel.grads_wrt_params(self, activations, grads_wrt_outputs)` — backpropagates through layers in reverse, returning list of parameter gradients.

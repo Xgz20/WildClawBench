@@ -1,0 +1,22 @@
+[
+  {
+    "unit": "afl",
+    "sha256": "cdc79a81f73443f3a8bb4a1d448b86416ce53625f701cf8c22aaf324e4c90fec"
+  },
+  {
+    "unit": "aflfast",
+    "sha256": "b95734783e9dc1973d68d9436dafc4cba551a48f953b4feaab692ba693af758d"
+  },
+  {
+    "unit": "aflgo",
+    "sha256": "821445349f59f9572c715941b08726b1b2c3d6fa9492b021771c7042aaf3b35c"
+  },
+  {
+    "unit": "fairfuzz",
+    "sha256": "7fc94c2dadea19dcb2eb51c9ca5536ba74bea2ccf7a6f372020adf8fa06b33af"
+  },
+  {
+    "unit": "aflpp",
+    "sha256": "423cc93d0f83fcab38011e121c5509607944d4fa9f16e811f80dc908e9792ecd"
+  }
+]

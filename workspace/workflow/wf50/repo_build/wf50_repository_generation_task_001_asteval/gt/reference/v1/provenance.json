@@ -1,0 +1,5 @@
+{
+  "kind": "original_pinned_image_source",
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/asteval@sha256:7c9fd70a06c18ab0d5d3f806bbef2edd8484e7f6c01375033caecdb03d29468d",
+  "layer": "sha256:c01a42275f4725e9664e7732bfbde9febbbd49a47813d2a8ebe5a93048ce787f"
+}

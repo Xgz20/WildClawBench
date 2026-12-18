@@ -1,0 +1,116 @@
+id: "p4_switch"
+title: "P4-Programmable Data Plane Simulation"
+category: network_simulation
+requirement: |-
+  You are extending the netsim library with a P4-programmable switch model. P4 is a
+  domain-specific language for programming protocol-independent packet processors.
+  This module simulates P4 pipeline stages (parser, match-action tables, deparser)
+  on top of the existing Mininet switch infrastructure.
+
+  P4 Programmable Data Plane.
+
+  Implement a P4 switch simulation with programmable match-action pipeline stages.
+  The key contribution is enabling flexible packet processing through user-defined
+  tables, counters, and multi-stage pipelines.
+
+  Match-Action Table (netsim/p4_switch.py):
+  `P4MatchActionTable`: A named table with configurable match fields and actions
+    `__init__(self, name, match_fields, max_size=1024)`: Initialize table
+    `add_rule(self, match_dict, action_name, action_params=None, priority=0)`: Add rule
+    `lookup(self, packet_headers)`: Find best-matching rule (highest priority wins)
+    `delete_rule(self, match_dict)`: Remove a rule by match fields
+    `size()`: Return current number of rules
+    `clear()`: Remove all rules
+
+  P4 Parser (netsim/p4_switch.py):
+  `P4Parser`: Extracts header fields from raw packet data
+    `__init__(self, header_defs)`: header_defs is dict of {field_name: (offset, length)}
+    `parse(self, packet_data)`: Return dict of extracted header fields
+    `is_valid(self, packet_data)`: Check if packet has minimum required length
+
+  P4 Deparser (netsim/p4_switch.py):
+  `P4Deparser`: Reassembles packets from modified header fields
+    `__init__(self, header_defs)`: Same format as parser
+    `deparse(self, headers, payload)`: Rebuild packet bytes from headers + payload
+
+  P4 Counter (netsim/p4_switch.py):
+  `P4Counter`: Per-flow packet and byte counting
+    `__init__(self, name, size)`: Initialize counter array
+    `increment(self, index, packet_bytes)`: Increment packet count and byte count
+    `read(self, index)`: Return (packets, bytes) tuple
+    `reset(self, index=None)`: Reset one or all counters
+    `total_packets()`: Sum of all packet counts
+    `total_bytes()`: Sum of all byte counts
+
+  P4 Switch (netsim/p4_switch.py):
+  `P4Switch(Switch)`: Switch with programmable pipeline
+    `__init__(self, name, program=None, **params)`: Initialize with P4 program name
+    `add_table(self, table)`: Register a P4MatchActionTable
+    `add_counter(self, counter)`: Register a P4Counter
+    `set_parser(self, parser)`: Set the parser stage
+    `set_deparser(self, deparser)`: Set the deparser stage
+    `process_packet(self, packet_data)`: Run full pipeline (parse -> tables -> deparse)
+    `get_table(self, name)`: Get table by name
+    `get_counter(self, name)`: Get counter by name
+    `pipeline_latency_us`: Property, 0.5us per table in pipeline
+
+  P4 Topology (netsim/p4_switch.py):
+  `P4Topology(Topo)`: Topology builder using P4 switches
+    `__init__(self, num_switches, num_hosts_per_switch, **link_params)`
+    Builds a linear chain of P4 switches, each with connected hosts
+    `addP4Switch(self, name, **params)`: Wrapper that records switch as P4-capable
+
+  P4 Multicast Group (netsim/p4_switch.py):
+  `P4MulticastGroup`: Manages multicast replication
+    `__init__(self, group_id, ports)`: group ID and list of output ports
+    `replicate(self, packet_data)`: Return list of (port, packet_data) tuples
+    `add_port(self, port)`, `remove_port(self, port)`
+
+  Experiment (netsim/experiments/p4_exp.py):
+  Run these experiments:
+  Step 1: P4_TABLE_ENTRIES: Total entries across all tables after populating a 4-switch topology
+     with forwarding rules (expected: number of rules installed)
+  Step 2: P4_FORWARDING_RATE: Effective forwarding rate (Mbps) through 4 P4 switches
+     with 1000Mbps links, accounting for pipeline overhead
+  Step 3: P4_COUNTER_ACCURACY: Verify counter correctness by processing N packets and
+     comparing counted vs expected (ratio, should be 1.0)
+  Step 4: P4_PIPELINE_LATENCY: Total pipeline latency (us) for a switch with 3 tables
+  Step 5: P4_MULTICAST_GROUPS: Total replicated copies across 2 multicast groups
+
+  Run the following experiments:
+  Experiment 1: P4_TABLE_ENTRIES:
+  What to measure: Total flow table entries in a 4-switch P4 topology
+  Expected output format: P4_TABLE_ENTRIES: VALUE
+
+  Experiment 2: P4_FORWARDING_RATE:
+  What to measure: Effective bandwidth (Mbps) through P4 pipeline
+  Expected output format: P4_FORWARDING_RATE: VALUE
+
+  Experiment 3: P4_COUNTER_ACCURACY:
+  What to measure: Ratio of counted packets to sent packets
+  Expected output format: P4_COUNTER_ACCURACY: VALUE
+
+  Experiment 4: P4_PIPELINE_LATENCY:
+  What to measure: Pipeline processing latency in microseconds
+  Expected output format: P4_PIPELINE_LATENCY: VALUE
+
+  Experiment 5: P4_MULTICAST_GROUPS:
+  What to measure: Total replicated packet copies
+  Expected output format: P4_MULTICAST_GROUPS: VALUE
+
+  Implementation notes:
+  Implement the classes and methods described above
+  Create netsim/experiments/p4_exp.py with a run_p4_experiments() function
+  Update run.sh to execute: python3 -m netsim.experiments.p4_exp
+  Each result line: EXPERIMENT_NAME: VALUE (one per line)
+
+  Work in these files:
+  run.sh
+  Files to create:
+  netsim/p4_switch.py
+  netsim/experiments/p4_exp.py
+
+  The implementation should satisfy:
+  P4MatchActionTable, P4Parser, P4Deparser, P4Switch, P4Counter classes exist
+  P4Switch.process_packet runs full pipeline
+  All 5 experiment values printed to stdout

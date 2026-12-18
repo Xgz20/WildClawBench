@@ -1,0 +1,31 @@
+{
+  "task_id": "wf50_legal_analysis_task_048_wfa_law_007",
+  "number": 48,
+  "benchmark": "WorkflowArena",
+  "source_id": "WFA-LAW-007",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "branch": 0.0,
+        "merge": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\other-controls\\wf50_legal_analysis_task_048_wfa_law_007\\initial\\outcome.json"
+    },
+    "positive": {
+      "scores": {
+        "branch": 1.0,
+        "merge": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\other-controls\\wf50_legal_analysis_task_048_wfa_law_007\\positive\\outcome.json"
+    }
+  },
+  "status": "PASS",
+  "elapsed_seconds": 3.343
+}

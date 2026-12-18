@@ -26,7 +26,7 @@ from .utils.scoring_deadline import (
 
 def describe():
     return {'schema':'wildclawbench.cli-scoring-runner/v2',
-            'capabilities':['common-rule-image-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
+            'capabilities':['common-rule-image-v1','wf50-windows-rules-v1','execution-prompt-evidence-v1','rule-source-correction-v1',
                             'frozen-error-regrade-v1','paged-cli-judge-evidence-v1',
                             'reviewed-reference-supplements-v1','cli-rule-review-checkpoints-v1',
                             'cli-rule-review-checkpoint-chain-v1','cli-per-case-scoring-v1',
@@ -619,6 +619,11 @@ def _score(input_root, output, config, agentcube_config=None, *, rule_review_che
         proof = verify_frozen_prompt(source, task, read_scoring_transcript(source / 'transcript.jsonl'))
         if proof != manifest.get('execution_prompt'):
             raise ValueError('CLI_SCORING_EXECUTION_PROMPT_DRIFT')
+    if config.get('workflow_dataset') == 'wf50':
+        if not str(task.get('task_id', '')).startswith('wf50_') or task.get('grading_type') != 'automated':
+            raise ValueError('WF50_FROZEN_TASK_INVALID')
+        from .workflow_cli_scoring import score as workflow_score
+        return workflow_score(source, output, config, agentcube_config, manifest)
     mode = config.get('judge_session_mode', 'per_request')
     if mode not in {'per_case', 'per_request'}:
         raise ValueError('CLI_JUDGE_SESSION_MODE_INVALID')

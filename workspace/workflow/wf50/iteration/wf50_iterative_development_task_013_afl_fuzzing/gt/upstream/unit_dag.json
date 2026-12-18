@@ -1,0 +1,18 @@
+{
+  "repo_id": "afl_fuzzing",
+  "total_units": 5,
+  "num_layers": 2,
+  "nodes": [
+    {"id": "afl", "layer": 0, "has_tests": true},
+    {"id": "aflfast", "layer": 1, "has_tests": true},
+    {"id": "aflgo", "layer": 1, "has_tests": true},
+    {"id": "fairfuzz", "layer": 1, "has_tests": true},
+    {"id": "aflpp", "layer": 1, "has_tests": true}
+  ],
+  "edges": [
+    {"from": "afl", "to": "aflfast", "type": "module_dependency", "label": "AFLFast extends AFL with power schedules"},
+    {"from": "afl", "to": "aflgo", "type": "module_dependency", "label": "AFLGo extends AFL with directed fuzzing"},
+    {"from": "afl", "to": "fairfuzz", "type": "module_dependency", "label": "FairFuzz extends AFL with rare branch targeting"},
+    {"from": "afl", "to": "aflpp", "type": "module_dependency", "label": "AFL++ extends AFL with modular framework"}
+  ]
+}

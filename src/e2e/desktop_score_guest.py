@@ -79,12 +79,24 @@ def prepare_general(work, target, tooling, request):
         shutil.rmtree(preparation)
     run("verify", "--attempt-root", attempt)
     contract = json.loads((attempt / "private/contract.json").read_text(encoding="utf-8"))
+    workflow = request.get("workflow_rules_only")
+    if workflow and contract["grading_type"] != "automated":
+        raise ValueError("WF50_RULES_ONLY_REQUIRED")
     general_runtime = prepare_runtime(target, tooling, request["timeout_seconds"], contract=contract)
     if contract["grading_type"] != "automated":
         return False, general_runtime
     if not (attempt / "score.json").is_file():
         if not (attempt / "rule-component.json").is_file():
-            run("run-rules", "--attempt-root", attempt, "--runtime-python", general_runtime["python"])
+            args = ("run-rules", "--attempt-root", attempt, "--runtime-python", general_runtime["python"])
+            if workflow:
+                from workflow_windows_runtime import scoring_python
+                record_stage(tooling, "prepare-wf50-runtime")
+                diagnostics = {}
+                with scoring_python(attempt / "private/gt", request["timeout_seconds"], diagnostics) as python:
+                    run(*args, "--workflow-test-python", python, "--timeout-seconds", request["timeout_seconds"])
+                general_runtime["workflow_runtime"] = diagnostics
+            else:
+                run(*args)
         if not (attempt / "semantic").exists():
             # The frozen Skill records "not-required" for automated cases.
             # finalize/verify-score still require that standard audit receipt.
@@ -114,7 +126,7 @@ def install(work):
     node = shutil.which("node")
     if request["scene"] == "web" and not node:
         raise ValueError("DESKTOP_SCORING_NODE_UNAVAILABLE")
-    if request.get("harness") == "chatgpt-desktop":
+    if request.get("workflow_rules_only") or request.get("harness") == "chatgpt-desktop":
         # The frozen workspace copy is directly readable in the scoring turn.
         # This does not depend on global Skill registration or another account.
         return describe_installation(work, tooling, request, source, node, "workspace-verified")

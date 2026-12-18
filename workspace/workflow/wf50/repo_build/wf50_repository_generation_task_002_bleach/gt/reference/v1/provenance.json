@@ -1,0 +1,5 @@
+{
+  "kind": "original_pinned_image_source",
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/bleach@sha256:87cabcf36717c72b75f2b2bedef2fee3f70db75864e09bb6c3a950a4fcc34941",
+  "layer": "sha256:5424d5cdc861d5c0ff190eec7115f5a41138011da0504f21b041877c490df561"
+}

@@ -15,6 +15,8 @@ from dotenv import load_dotenv
 
 from src.agents.base import AgentExecution, AgentTaskSpec, BaseAgent
 from src.agents.claudecode.transcript import convert_claudecode_chat_to_openclaw_jsonl
+from src.agents.claudecode.workflow import native_receipt
+from src.execution_evidence import is_wf50_task
 from src.utils.docker_utils import container_resource_args, run_warmup, setup_skills, snapshot_workspace_state
 from src.utils.endpoint_utils import normalize_openrouter_base_url_for_claudecode
 from src.utils.model_limits import resolve_maas_max_tokens
@@ -224,10 +226,14 @@ class ClaudeCodeAgent(BaseAgent):
             timeout_seconds=spec.timeout_seconds,
             image=self.image,
         )
+        workflow = is_wf50_task(spec.task)
+        workflow_options = {"workflow": True} if workflow else {}
+        if workflow:
+            write_execution_status(spec.output_dir, workflow_dataset="wf50")
 
         try:
             write_execution_status(spec.output_dir, status="starting_container")
-            self._start_container(task_id, spec.workspace_path, spec.model)
+            self._start_container(task_id, spec.workspace_path, spec.model, **workflow_options)
             write_execution_status(
                 spec.output_dir,
                 status="container_started",
@@ -244,7 +250,10 @@ class ClaudeCodeAgent(BaseAgent):
                 container_skills_root=CLAUDECODE_SKILLS_DIR,
             )
             write_execution_status(spec.output_dir, status="preparing_warmup")
-            run_warmup(task_id, spec.task.get("warmup", ""))
+            warmup = spec.task.get("warmup", "")
+            if workflow and warmup.strip() == "python -X utf8 prepare.py":
+                warmup = "cd /tmp_workspace && python3 -I -X utf8 prepare.py"
+            run_warmup(task_id, warmup)
             write_execution_status(spec.output_dir, status="snapshotting_workspace")
             snapshot_workspace_state(task_id)
             write_execution_status(spec.output_dir, status="preparing_harness_input")
@@ -256,6 +265,7 @@ class ClaudeCodeAgent(BaseAgent):
                 spec.timeout_seconds,
                 spec.output_dir,
                 thinking=spec.thinking,
+                **workflow_options,
             )
             elapsed_time = time.perf_counter() - start_time
             write_execution_status(
@@ -335,6 +345,7 @@ class ClaudeCodeAgent(BaseAgent):
         log_dest.mkdir(parents=True, exist_ok=True)
         self._copy_file_from_container(task_id, "/claude_code/log/chat.json", log_dest / "chat.json")
         self._copy_dir_from_container(task_id, "/claude_code/log/.", log_dest)
+        self._collect_workflow_receipt(output_dir, log_dest)
         self._sync_agent_log_from_claude_logs(task_id, output_dir, log_dest)
 
         # Keep the native JSONL log under claude_code_log and expose the
@@ -618,7 +629,7 @@ class ClaudeCodeAgent(BaseAgent):
         if r.returncode != 0:
             logger.warning("[%s] ClaudeCode log dir copy failed: %s", task_id, r.stderr.strip())
 
-    def _start_container(self, task_id: str, workspace_path: str, model: str = "") -> None:
+    def _start_container(self, task_id: str, workspace_path: str, model: str = "", *, workflow=False) -> None:
         proxy_http = os.environ.get("HTTP_PROXY_INNER", "")
         proxy_https = os.environ.get("HTTPS_PROXY_INNER", "")
         env_map = {
@@ -640,6 +651,9 @@ class ClaudeCodeAgent(BaseAgent):
             "HTTP_PROXY": proxy_http,
             "HTTPS_PROXY": proxy_https,
         }
+        if workflow:
+            for tier in ("HAIKU", "SONNET", "OPUS"):
+                env_map[f"ANTHROPIC_DEFAULT_{tier}_MODEL"] = model
         maas_max_tokens = resolve_maas_max_tokens(model, self.api_base_url)
         if maas_max_tokens is not None:
             # Claude Code exposes this setting for the Anthropic Messages
@@ -742,6 +756,8 @@ PY"""
         prompt: str,
         model: str,
         thinking: str | None = None,
+        *,
+        workflow=False,
     ) -> str:
         normalized_thinking = thinking.strip() if thinking else ""
         effort_arg = (
@@ -759,6 +775,7 @@ PY"""
             },
             ensure_ascii=False,
         )
+        workflow_settings = " --settings " + shlex.quote('{"enableWorkflows":true,"ultracode":true}') if workflow else ""
         official_command = (
             "mkdir -p /claude_code/log && "
             "cd /tmp_workspace && "
@@ -770,7 +787,7 @@ PY"""
             "--no-session-persistence --no-chrome "
             "--add-dir /tmp_workspace "
             f"--model {shlex.quote(model)}"
-            f"{effort_arg} "
+            f"{effort_arg}{workflow_settings} "
             f"-- {shlex.quote(prompt)}; }} "
             "| tee /claude_code/log/chat.json"
         )
@@ -782,6 +799,8 @@ PY"""
             f"{effort_arg} "
             f"-p {shlex.quote(prompt)}"
         )
+        if workflow:
+            return official_command
         return (
             "if command -v claude >/dev/null 2>&1; then "
             f"{official_command}; "
@@ -798,9 +817,11 @@ PY"""
         timeout_seconds: int,
         output_dir: Path,
         thinking: str | None = None,
+        *,
+        workflow=False,
     ) -> None:
         output_dir.mkdir(parents=True, exist_ok=True)
-        cmd = self._build_prompt_command(prompt, model, thinking=thinking)
+        cmd = self._build_prompt_command(prompt, model, thinking=thinking, workflow=workflow)
         full_cmd = ["docker", "exec", task_id, "/bin/bash", "-c", cmd]
         log_path = output_dir / "agent.log"
         progress_interval = self._progress_log_interval_seconds()
@@ -865,6 +886,8 @@ PY"""
 
         elapsed = time.perf_counter() - start_time
         if returncode == 0:
+            if workflow:
+                write_execution_status(output_dir, workflow_process_duration_seconds=round(elapsed, 3))
             logger.info(
                 "[%s] ClaudeCode finished successfully, elapsed: %.2f seconds",
                 task_id,
@@ -964,6 +987,49 @@ PY"""
         )
         totals["cost_usd"] = round(self._estimate_cost(totals), 6)
         return totals
+
+    @staticmethod
+    def _collect_workflow_receipt(output_dir: Path, log_dest: Path):
+        # Only native structured outcomes are copied. Text/tool messages and
+        # unrelated files inside the candidate repository cannot define counts.
+        status = output_dir / "execution_status.json"
+        try:
+            execution = json.loads(status.read_text(encoding="utf-8"))
+            if execution.get("workflow_dataset") != "wf50":
+                return
+            native = log_dest / "execution-result.json"
+            if native.is_file():
+                if native.stat().st_size > 32 * 1024 * 1024:
+                    return
+                receipt = json.loads(native.read_text(encoding="utf-8-sig"))
+            else:
+                chat = log_dest / "chat.json"
+                if not chat.is_file() or chat.stat().st_size > 64 * 1024 * 1024:
+                    return
+                outputs = []
+                with chat.open(encoding="utf-8-sig") as stream:
+                    for line in stream:
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            continue
+                        if isinstance(event, dict) and event.get("type") == "result" and "native_workflow_runs" in event:
+                            outputs.append(event)
+                    receipt = outputs[0] if len(outputs) == 1 else None
+                    if not outputs:
+                        stream.seek(0)
+                        receipt = native_receipt(stream)
+            if isinstance(receipt, dict) and isinstance(receipt.get("native_workflow_runs"), list):
+                frozen = {
+                    key: receipt[key] for key in ("native_workflow_runs", "workflow_token_usage", "session_id",
+                                                  "workflow_call_count", "workflow_rejected_count", "workflow_trace_complete")
+                    if key in receipt
+                }
+                if "workflow_process_duration_seconds" in execution:
+                    frozen["workflow_process_duration_seconds"] = execution["workflow_process_duration_seconds"]
+                (output_dir / "execution-result.json").write_text(json.dumps(frozen, ensure_ascii=False), encoding="utf-8")
+        except (OSError, UnicodeError, ValueError):
+            return
 
     def _extract_usage_from_usage_json(self, usage_path: Path) -> dict[str, Any]:
         totals = {

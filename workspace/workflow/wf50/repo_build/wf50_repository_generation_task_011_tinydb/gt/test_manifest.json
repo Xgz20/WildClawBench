@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_028_tinydb",
+  "source_count": 9,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/conftest.py",
+      "sha256": "68e9a992057d8aa2789bcb5e29f69c0df03805cae86069c981f13d30e3035484",
+      "size": 579,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_middlewares.py",
+      "sha256": "aa5cd0b2c7cbe729629b038319aad0f7dd5cca1a92fc515a10286e10803642b8",
+      "size": 2366,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_operations.py",
+      "sha256": "68a038e5ea331eb2b6c2cc7d38f999117d2f60ded9a7c7b1993f977bbd99eed9",
+      "size": 970,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_queries.py",
+      "sha256": "8d9fad4f22ed095e8302fc2cf5a1171c24805f7e859a1e403733457fdde2b24d",
+      "size": 12320,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_storages.py",
+      "sha256": "5ae72b2f077c2b621e0622058ded264bafee3ac14236f62ca35f6ff7b34e3f00",
+      "size": 6478,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_tables.py",
+      "sha256": "f2318f3394bbd3ed5ddbd79aa40af12846a3b5780f082bab0d3a7bd2dadd90fd",
+      "size": 4105,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_tinydb.py",
+      "sha256": "ad2ad6c4122a583a71362b055245c3c4beff878f4e848fcddc5344bdb5c3d748",
+      "size": 18031,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_utils.py",
+      "sha256": "12f75e9647fb974eeff2e60ce9a84a7d0862f2f2b9b2c50680144b2664f6da52",
+      "size": 2446,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "tinydb",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/tinydb@sha256:3db19fe6b19b93ed836def4c78e351fc95454018a3978057ffdf99e3bb2ff1cc",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 5,
+        "digest": "sha256:497b5a0f10fd3c54f6d30c788d81f9683f3e711f9540229ae5e6c6a0d1ce03f1",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 6,
+        "digest": "sha256:05518aa5732d89a9a6ab8dda615a67ceefb8340e12f5a62502f980ce3572a1d9",
+        "size": 11815,
+        "created_by": "COPY ./tinydb-master/tests /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/.coverage",
+          "workspace/tests/__init__.py",
+          "workspace/tests/conftest.py",
+          "workspace/tests/test_middlewares.py",
+          "workspace/tests/test_operations.py",
+          "workspace/tests/test_queries.py",
+          "workspace/tests/test_storages.py",
+          "workspace/tests/test_tables.py",
+          "workspace/tests/test_tinydb.py",
+          "workspace/tests/test_utils.py"
+        ]
+      },
+      {
+        "index": 7,
+        "digest": "sha256:b0cb53a5fe8e0ea971426197e89a62af1564b1aaff75db00a00512ea4a729e0e",
+        "size": 890,
+        "created_by": "COPY ./tinydb-master/pyproject.toml /workspace/ # buildkit",
+        "test_files": []
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:52d2b7f179e32b4cbd579ee3c4958027988f9a8274850ab0c7c24661e3adaac5",
+        "size": 29124563,
+        "created_by": "/bin/sh -c #(nop) ADD file:997f5a9b32407d96efac41a1cfafb318f77de077c8b5cd7065b6ec9796b4bf5e in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:2b8a9a2240c1224b34f6aafbc3310f9a3fe65bd6893050906d02e89fc8326aa9",
+        "size": 3500878,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tnetbase \t\ttzdata \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:051d6521462a7eb4ca0374e97701d6eec68eb51b118d3ef5d002798b498fb12e",
+        "size": 17857192,
+        "created_by": "RUN /bin/sh -c set -eux; \t\tsavedAptMark=\"$(apt-mark showmanual)\"; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tdpkg-dev \t\tgcc \t\tgnupg \t\tlibbluetooth-dev \t\tlibbz2-dev \t\tlibc6-dev \t\tlibdb-dev \t\tlibexpat1-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tliblzma-dev \t\tlibncursesw5-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tmake \t\ttk-dev \t\tuuid-dev \t\twget \t\txz-utils \t\tzlib1g-dev \t; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tLDFLAGS=\"${LDFLAGS:--Wl},--strip-all\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tapt-mark auto '.*' > /dev/null; \tapt-mark manual $savedAptMark; \tfind /usr/local -type f -executable -not \\( -name '*tkinter*' \\) -exec ldd '{}' ';' \t\t| awk '/=>/ { so = $(NF-1); if (index(so, \"/usr/local/\") == 1) { next }; gsub(\"^/(usr/)?\", \"\", so); print so }' \t\t| sort -u \t\t| xargs -r dpkg-query --search \t\t| cut -d: -f1 \t\t| sort -u \t\t| xargs -r apt-mark manual \t; \tapt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \trm -rf /var/lib/apt/lists/*; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:fce84b1f897c621e9474bd4d5a49e2e22fa35e248e78e754010d34ec3d2d28cd",
+        "size": 245,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:46233543d8c2dc599bdb9d522180ca9e14cad4ac2017a5dc481660bfa4aa3ed9",
+        "size": 3376952,
+        "created_by": "RUN /bin/sh -c set -eux; \t\tsavedAptMark=\"$(apt-mark showmanual)\"; \tapt-get update; \tapt-get install -y --no-install-recommends wget; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\tapt-mark auto '.*' > /dev/null; \t[ -z \"$savedAptMark\" ] || apt-mark manual $savedAptMark > /dev/null; \tapt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \trm -rf /var/lib/apt/lists/*; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 8,
+        "digest": "sha256:d785bdffd76d7dc88668b987b2d0b2513cfefc4c1461014cefe213aa51d12efb",
+        "size": 26445968,
+        "created_by": "RUN /bin/sh -c pip install --no-cache-dir pytest pytest-pycodestyle pytest-cov pycodestyle pyyaml \"pytest-mypy<1\" types-PyYAML # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/.coverage": {
+        "sha256": "6ce275e178ef6076c0008da3d8ad9596ef45ccae0ea6748cfe8ce58a6f4be0da",
+        "size": 53248
+      },
+      "tests/__init__.py": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/conftest.py": {
+        "sha256": "68e9a992057d8aa2789bcb5e29f69c0df03805cae86069c981f13d30e3035484",
+        "size": 579
+      },
+      "tests/test_middlewares.py": {
+        "sha256": "aa5cd0b2c7cbe729629b038319aad0f7dd5cca1a92fc515a10286e10803642b8",
+        "size": 2366
+      },
+      "tests/test_operations.py": {
+        "sha256": "68a038e5ea331eb2b6c2cc7d38f999117d2f60ded9a7c7b1993f977bbd99eed9",
+        "size": 970
+      },
+      "tests/test_queries.py": {
+        "sha256": "8d9fad4f22ed095e8302fc2cf5a1171c24805f7e859a1e403733457fdde2b24d",
+        "size": 12320
+      },
+      "tests/test_storages.py": {
+        "sha256": "5ae72b2f077c2b621e0622058ded264bafee3ac14236f62ca35f6ff7b34e3f00",
+        "size": 6478
+      },
+      "tests/test_tables.py": {
+        "sha256": "f2318f3394bbd3ed5ddbd79aa40af12846a3b5780f082bab0d3a7bd2dadd90fd",
+        "size": 4105
+      },
+      "tests/test_tinydb.py": {
+        "sha256": "ad2ad6c4122a583a71362b055245c3c4beff878f4e848fcddc5344bdb5c3d748",
+        "size": 18031
+      },
+      "tests/test_utils.py": {
+        "sha256": "12f75e9647fb974eeff2e60ce9a84a7d0862f2f2b9b2c50680144b2664f6da52",
+        "size": 2446
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/.coverage",
+      "storage_path": "tests/.coverage",
+      "sha256": "6ce275e178ef6076c0008da3d8ad9596ef45ccae0ea6748cfe8ce58a6f4be0da",
+      "size": 53248
+    },
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/conftest.py",
+      "storage_path": "tests/conftest.py",
+      "sha256": "68e9a992057d8aa2789bcb5e29f69c0df03805cae86069c981f13d30e3035484",
+      "size": 579
+    },
+    {
+      "path": "tests/test_middlewares.py",
+      "storage_path": "tests/test_middlewares.py",
+      "sha256": "aa5cd0b2c7cbe729629b038319aad0f7dd5cca1a92fc515a10286e10803642b8",
+      "size": 2366
+    },
+    {
+      "path": "tests/test_operations.py",
+      "storage_path": "tests/test_operations.py",
+      "sha256": "68a038e5ea331eb2b6c2cc7d38f999117d2f60ded9a7c7b1993f977bbd99eed9",
+      "size": 970
+    },
+    {
+      "path": "tests/test_queries.py",
+      "storage_path": "tests/test_queries.py",
+      "sha256": "8d9fad4f22ed095e8302fc2cf5a1171c24805f7e859a1e403733457fdde2b24d",
+      "size": 12320
+    },
+    {
+      "path": "tests/test_storages.py",
+      "storage_path": "tests/test_storages.py",
+      "sha256": "5ae72b2f077c2b621e0622058ded264bafee3ac14236f62ca35f6ff7b34e3f00",
+      "size": 6478
+    },
+    {
+      "path": "tests/test_tables.py",
+      "storage_path": "tests/test_tables.py",
+      "sha256": "f2318f3394bbd3ed5ddbd79aa40af12846a3b5780f082bab0d3a7bd2dadd90fd",
+      "size": 4105
+    },
+    {
+      "path": "tests/test_tinydb.py",
+      "storage_path": "tests/test_tinydb.py",
+      "sha256": "ad2ad6c4122a583a71362b055245c3c4beff878f4e848fcddc5344bdb5c3d748",
+      "size": 18031
+    },
+    {
+      "path": "tests/test_utils.py",
+      "storage_path": "tests/test_utils.py",
+      "sha256": "12f75e9647fb974eeff2e60ce9a84a7d0862f2f2b9b2c50680144b2664f6da52",
+      "size": 2446
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "3ac88c6e45c91d31e9a87543b4f7b27767a3e44682582bacaa52ecc015b2a37d",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

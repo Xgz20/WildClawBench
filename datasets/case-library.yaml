@@ -1,9 +1,17 @@
 scenarios:
+  workflow: Workflow
   legal: 晓法法律
   general: 通用场景
   web: Web 站点
   ppt: PPT
 datasets:
+  wf50:
+    name: Workflow · 精选 50 题
+    scene: workflow
+    task_root: tasks/workflow/wf50
+    release_series: wf50
+    capability_map: datasets/workflow/wf50/checkpoint_capability_map7.yaml
+    modes: [cli, e2e]
   xiaofa-legal:
     name: 晓法法律 30 题
     scene: legal

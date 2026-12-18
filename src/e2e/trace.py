@@ -539,6 +539,14 @@ def normalize_rollout(path: Path, *, identity: dict, prompt: str, guest_cwd: str
                 "result": result, "status": "unknown"}, content=result if isinstance(result, str) else None)
         elif outer == "event_msg" and kind == "token_count":
             emit(number, item, "usage", usage=payload.get("info"))
+        elif (outer == "event_msg" and not desktop and str(identity.get("task_id", "")).startswith("wf50_")
+              and kind in {"workflow_started", "workflow_completed", "workflow_stopped", "workflow_failed",
+                           "workflow_cancelled", "workflow_run_started", "workflow_run_completed",
+                           "workflow_run_failed", "workflow_run_stopped", "workflow_run_cancelled",
+                           "workflow_progress", "workflow_run_progress", "task_updated", "task_completed", "task_notification",
+                           "collab_agent_spawn_begin", "collab_agent_spawn_end",
+                           "collab_waiting_begin", "collab_waiting_end", "collab_close_begin", "collab_close_end"}):
+            emit(number, item, "status", content=kind, native_status=payload)
         elif outer == "event_msg" and kind in {"task_started", "task_complete", "error", "warning", "stream_error"}:
             emit(number, item, "error" if kind == "error" else "status", content=kind,
                  native_status=payload)

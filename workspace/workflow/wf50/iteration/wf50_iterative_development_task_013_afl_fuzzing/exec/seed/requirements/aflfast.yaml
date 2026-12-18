@@ -1,0 +1,41 @@
+slug: aflfast
+title: "AFLFast: Power Schedules via Markov Chain Model"
+description: |
+  Implement AFLFast's power schedules based on modeling fuzzing as a Markov chain.
+  Each unique execution path is a state; mutations cause transitions between states.
+  The key insight is that AFL's constant energy wastes effort on high-frequency paths.
+  AFLFast assigns energy inversely proportional to path frequency f(i) and exponentially
+  in selection count s(i). Includes: EXPLOIT schedule (p(i)=alpha, same as AFL),
+  EXPLORE schedule (p(i)=alpha/beta, normalized), COE schedule (cut-off exponential:
+  skip seeds with f(i)>mu, otherwise min(alpha/beta * 2^s(i), M)), FAST schedule
+  (recommended: min(alpha/beta * 2^s(i) / f(i), M)), LINEAR schedule (min(alpha/beta *
+  s(i)/f(i), M)), QUAD schedule (min(alpha/beta * s(i)^2/f(i), M)). Also implements
+  PathFrequencyTracker (Markov state identification, transition counting, rare path
+  detection), seed prioritization strategies (prioritize_small_s for FAST/COE,
+  prioritize_small_f for explore/linear/quad), EnergyComputer with Gini coefficient
+  analysis, and schedule comparison utilities.
+depends_on:
+  - afl
+files_to_create:
+  - fuzzsim/aflfast_schedules.py
+  - fuzzsim/aflfast_search.py
+  - fuzzsim/experiments/aflfast_experiment.py
+files_to_modify:
+  - run.sh
+concepts:
+  - Markov chain path model
+  - path frequency tracking (f(i) = inputs exercising path i)
+  - selection count tracking (s(i) = times seed i was chosen)
+  - power schedule variants (FAST, COE, explore, exploit, linear, quad)
+  - energy assignment formulas (exponential, linear, quadratic)
+  - cut-off mechanism (skip over-fuzzed seeds)
+  - upper bound M on energy (prevent explosion)
+  - seed prioritization by s(i) and f(i)
+  - Markov state transitions and probability estimation
+  - rare path identification and bonus
+  - energy distribution analysis (Gini coefficient)
+expected_outputs:
+  AFLFAST_PATHS_FAST: 10
+  AFLFAST_PATHS_COE: 10
+  AFLFAST_SPEEDUP: 1.00
+  AFLFAST_MEAN_ENERGY: 198.5

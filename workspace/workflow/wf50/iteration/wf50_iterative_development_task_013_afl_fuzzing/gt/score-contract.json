@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "source_id": "task_afl_fuzzing",
+  "family": "LoopsBench",
+  "score_family": "loops-weighted-v2",
+  "score_keys": [
+    "part_afl",
+    "part_aflfast",
+    "part_aflgo",
+    "part_fairfuzz",
+    "part_aflpp",
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "unit_ids": [
+    "afl",
+    "aflfast",
+    "aflgo",
+    "fairfuzz",
+    "aflpp"
+  ],
+  "runtime_contract_sha256": "f4e8fc6120e7e55ea674b9b767d68ac7788ade3d52e200bfe27c60bb7245ade2",
+  "image": "astudio-dynamic-workflow:032-f4e8fc6120e7e55e",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "loops-weighted-v2",
+  "weighted_parts": [
+    {
+      "id": "afl",
+      "name": "基础覆盖率引导模糊测试",
+      "weight_points": 30,
+      "expected_nodeids": [
+        "afl/test_outputs.py::test_afl_deterministic",
+        "afl/test_outputs.py::test_afl_fuzzer_class",
+        "afl/test_outputs.py::test_afl_outputs"
+      ]
+    },
+    {
+      "id": "aflfast",
+      "name": "路径频率与能量调度",
+      "weight_points": 20,
+      "expected_nodeids": [
+        "aflfast/test_outputs.py::test_aflfast_outputs",
+        "aflfast/test_outputs.py::test_aflfast_schedules",
+        "aflfast/test_outputs.py::test_aflfast_search"
+      ]
+    },
+    {
+      "id": "aflgo",
+      "name": "距离引导与退火",
+      "weight_points": 20,
+      "expected_nodeids": [
+        "aflgo/test_outputs.py::test_aflgo_annealing",
+        "aflgo/test_outputs.py::test_aflgo_distance",
+        "aflgo/test_outputs.py::test_aflgo_outputs"
+      ]
+    },
+    {
+      "id": "fairfuzz",
+      "name": "稀有分支与变异掩码",
+      "weight_points": 15,
+      "expected_nodeids": [
+        "fairfuzz/test_outputs.py::test_fairfuzz_mask",
+        "fairfuzz/test_outputs.py::test_fairfuzz_outputs",
+        "fairfuzz/test_outputs.py::test_fairfuzz_rare_identification"
+      ]
+    },
+    {
+      "id": "aflpp",
+      "name": "可扩展变异与调度",
+      "weight_points": 15,
+      "expected_nodeids": [
+        "aflpp/test_outputs.py::test_aflpp_custom_mutator",
+        "aflpp/test_outputs.py::test_aflpp_mopt",
+        "aflpp/test_outputs.py::test_aflpp_outputs"
+      ]
+    }
+  ]
+}

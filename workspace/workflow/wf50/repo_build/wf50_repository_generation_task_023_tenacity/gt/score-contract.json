@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source_id": "tenacity",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/tenacity@sha256:d8de6dbe1756b785974c57baf2a033767a6fd0324ff2fd70c861940e6372cd2e",
+  "declared_test_count": 124,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:d8de6dbe1756b785974c57baf2a033767a6fd0324ff2fd70c861940e6372cd2e",
+  "runtime_contract_sha256": "0c225540d1d2d9966fa5fced7856d96fad52ab10518c4bad37fef5094cd20457",
+  "runtime_backend": "windows-native"
+}

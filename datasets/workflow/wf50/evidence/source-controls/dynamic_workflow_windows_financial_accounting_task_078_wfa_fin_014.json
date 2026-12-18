@@ -1,0 +1,33 @@
+{
+  "task_id": "dynamic_workflow_windows_financial_accounting_task_078_wfa_fin_014",
+  "number": 78,
+  "benchmark": "WorkflowArena",
+  "source_id": "WFA-FIN-014",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "branch": 0.0,
+        "merge": 0.0,
+        "hard_constraints": 0.4,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\final-controls\\dynamic_workflow_windows_financial_accounting_task_078_wfa_fin_014\\initial\\outcome.json"
+    },
+    "positive": {
+      "scores": {
+        "branch": 1.0,
+        "merge": 1.0,
+        "hard_constraints": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\final-controls\\dynamic_workflow_windows_financial_accounting_task_078_wfa_fin_014\\positive\\outcome.json"
+    }
+  },
+  "status": "PASS",
+  "elapsed_seconds": 2.656
+}

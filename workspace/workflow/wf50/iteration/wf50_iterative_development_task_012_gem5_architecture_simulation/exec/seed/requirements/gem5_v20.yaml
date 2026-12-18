@@ -1,0 +1,79 @@
+id: "gem5_v20"
+title: "The gem5 Simulator: Version 20.0+"
+category: architecture-simulation
+requirement: |-
+  The base gem5 CPU models and classic memory system are implemented. Now implement the
+  version 20+ improvements: a component-based stdlib API, multi-level cache hierarchy,
+  and branch prediction.
+
+  gem5 Version 20.0+ Improvements.
+
+  Stdlib Components API:
+  Implement a component-based configuration API:
+  Board: Top-level container that wires Processor + CacheHierarchy + MemorySystem
+  Processor: Wraps a CPU model with ISA-neutral interface
+  CacheHierarchy: Abstract base with concrete PrivateL1SharedL2CacheHierarchy
+  MemorySystem: Wraps DRAM controller with standard interface
+
+  Multi-level Cache Hierarchy:
+  Implement PrivateL1SharedL2CacheHierarchy:
+  L1 Instruction Cache: 8 cache lines, 2-way associative, 64B line size
+  L1 Data Cache: 4 cache lines, 2-way associative, 64B line size
+  L2 Unified Cache: 64 cache lines, 4-way associative, 64B line size
+  Access path: CPU → L1I/L1D → L2 → DRAM
+  On L1 miss, check L2; on L2 miss, go to DRAM (100 cycles)
+  L1 hit = 1 cycle, L2 hit = 10 cycles
+
+  TAGE Branch Predictor:
+  Implement a TAGE-like predictor with:
+  4 tagged history tables with history lengths [4, 8, 16, 32]
+  Each table has 256 entries, each entry: {tag, counter(3-bit), useful(2-bit)}
+  Base predictor: 2-bit bimodal with 1024 entries
+  Prediction: use longest matching tagged history; if no match, use bimodal
+  Update: on resolve, update provider table counter; manage useful bits
+
+  Run the following experiments:
+  Experiment 1: l1d_hit_rate:
+  What to measure: L1 Data cache hit rate (percentage) running matrix_multiply_trace
+  Expected output format: l1d_hit_rate: VALUE
+
+  Experiment 2: l1i_hit_rate:
+  What to measure: L1 Instruction cache hit rate (percentage)
+  Expected output format: l1i_hit_rate: VALUE
+
+  Experiment 3: l2_hit_rate:
+  What to measure: L2 cache hit rate for L1 misses (percentage)
+  Expected output format: l2_hit_rate: VALUE
+
+  Experiment 4: branch_pred_accuracy:
+  What to measure: Branch prediction accuracy (percentage)
+  Expected output format: branch_pred_accuracy: VALUE
+
+  Experiment 5: ipc:
+  What to measure: Instructions per cycle with full cache hierarchy
+  Expected output format: ipc: VALUE
+
+  Implementation notes:
+  Implement stdlib_components.py with Board, Processor, CacheHierarchy, MemorySystem,
+    HBM2Controller (pseudo-channels, bank groups, tCCD_L/tCCD_S timing, bandwidth),
+    NVMController (read/write asymmetry, wear leveling, write buffer coalescing),
+    StatSystem (hierarchical StatGroup, scalar/vector/formula/histogram stats, periodic dump),
+    CheckpointManager (serialize/restore with version checking),
+    FullSystemSupport (device tree generation, bootloader stub, GIC interrupt controller)
+  Implement cache_hierarchy.py with PrivateL1SharedL2CacheHierarchy
+  Implement branch_predictor.py with TAGEPredictor (LoopPredictor, StatisticalCorrector,
+    IndirectPredictor components) and PerceptronPredictor
+  Modify run.sh to run v20 experiments using matrix_multiply_trace
+  Use TimingSimpleCPU with the multi-level cache hierarchy and branch predictor
+
+  Work in these files:
+  stdlib_components.py (new)
+  cache_hierarchy.py (new)
+  branch_predictor.py (new)
+  run.sh (modify)
+
+  The implementation should satisfy:
+  Board.run(workload) executes simulation and returns stats
+  CacheHierarchy has L1I, L1D, L2 caches with hit/miss tracking
+  TAGEPredictor.predict(pc, history) returns (taken, provider_index)
+  run.sh outputs 5 experiment results

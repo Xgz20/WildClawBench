@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source_id": "flask-restful",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/flask-restful@sha256:79d845aef38ea77517f3d4e6f7b38440d06c717d1cce2c1869bedaabe3856237",
+  "declared_test_count": 362,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:79d845aef38ea77517f3d4e6f7b38440d06c717d1cce2c1869bedaabe3856237",
+  "runtime_contract_sha256": "7df99a76c7de14a6d039b6c216a9701e14030c98ac7e5e89d999843ebe0a7a73",
+  "runtime_backend": "windows-native"
+}

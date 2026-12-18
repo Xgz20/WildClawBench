@@ -5,7 +5,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from src.execution_evidence import cli_execution_instructions, freeze_prompt, verify_frozen_prompt, verify_prompt_bytes
+from src.execution_evidence import (
+    cli_execution_instructions, freeze_prompt, render_cli_execution_prompt, verify_frozen_prompt, verify_prompt_bytes,
+)
 from src.wildclawbench_workspace import render_execution_prompt, PROMPT_PROFILE
 
 
@@ -88,6 +90,28 @@ class ExecutionPromptEvidenceTests(unittest.TestCase):
             public.symlink_to('../private')
             with self.assertRaisesRegex(ValueError, 'NOT_REGULAR_FILE'):
                 cli_execution_instructions(task)
+
+    def test_workflow_medium_prefix_is_bound_only_for_wf50_claudecode(self):
+        task = {'task_id': 'wf50_example', 'prompt': '题目正文。\r\n保留换行。',
+                'dataset_selection': {'series_id': 'wf50'}}
+        plain, plain_metadata = render_cli_execution_prompt(task, workspace='/tmp_workspace')
+        prefix = '请使用动态工作流模式完成以下任务。工作流规模采用medium。\n\n'
+        effective, metadata = render_cli_execution_prompt(task, workspace='/tmp_workspace', claudecode=True)
+        self.assertEqual(effective, prefix + plain)
+        self.assertEqual(metadata['adaptation'], plain_metadata['adaptation'])
+        rows = [{'role': 'user', 'content': effective}]
+        self.assertEqual(verify_prompt_bytes(effective.encode(), metadata, task, rows)['workflow_prompt_profile'],
+                         'wf50-claudecode-workflow-medium/v1')
+        with self.assertRaisesRegex(ValueError, 'UNBOUND'):
+            verify_prompt_bytes(effective.encode(), metadata, task, [{'role': 'user', 'content': plain}])
+        other_dataset = {**task, 'dataset_selection': {'series_id': 'different-dataset'}}
+        other_path = {**task, 'dataset_selection': None, 'file_path': '/repo/tasks/general/other/case.md'}
+        for other in (other_dataset, other_path):
+            self.assertEqual(render_cli_execution_prompt(other, workspace='/tmp_workspace', claudecode=True),
+                             (plain, plain_metadata))
+        current_task = {**other_path, 'file_path': '/repo/tasks/workflow/wf50/operations/case.md'}
+        self.assertEqual(render_cli_execution_prompt(current_task, workspace='/tmp_workspace', claudecode=True),
+                         (effective, metadata))
 
 
 if __name__ == '__main__':unittest.main()

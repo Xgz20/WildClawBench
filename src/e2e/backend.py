@@ -23,6 +23,7 @@ from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
 from .io_limits import bulk_io, io_task, scheduler
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
+from .scenarios import is_wf50, workflow_warmup
 from .batch_sql import StateDatabaseError
 from .session_receipts import read_created_session, write_created_session
 from .trace import astudio_title_rollout, normalize_rollout, windows_equal
@@ -328,6 +329,8 @@ class AStudioSandboxDriver:
                 self.unit["timeout_override"], preprocessing.budget(bound), self.failure_retention_seconds) > self.config.expire_ttl:
             raise E2EError("PLATFORM_TTL_TOO_SHORT_FOR_TIMEOUT: increase expire_ttl in AgentCube configuration")
         for name, value in self.task.get("requirements", {}).items():
+            if name == "warmup" and workflow_warmup(self.task, value):
+                continue
             if str(value).strip().casefold() not in {"", "none", "null", "n/a", "无", "{}", "[]"}:
                 raise E2EError("TASK_RUNTIME_REQUIREMENT_NEEDS_ADAPTER: " + name)
         definition = inside(self.batch, self.task["input_root"])
@@ -556,6 +559,16 @@ try {
         self._upload_workspace(sid, public)
         from . import windows_workspace
         windows_workspace.install(self, sid, powershell)
+        from . import workflow_bundle
+        if (workflow_warmup(self.task, self.task.get("requirements", {}).get("warmup", ""))
+                and not workflow_bundle.prepare_execution(self, sid, public / "workspace")):
+            self.client.windows_execute(sid, powershell(
+                "$ErrorActionPreference='Stop';"
+                f"$python={windows_preprocess.PYTHON};"
+                "if(!(Test-Path -LiteralPath $python)){throw 'WF50_WINDOWS_PYTHON_UNAVAILABLE'};"
+                f"Set-Location -LiteralPath '{GUEST_WORKSPACE}';"
+                "& $python -I -X utf8 prepare.py; exit $LASTEXITCODE"
+            ), timeout=300)
 
     def _prompt_input(self, *, freeze=False):
         base = (inside(self.batch, self.task["input_root"]) / "execution/PROMPT.md").read_bytes()
@@ -574,7 +587,7 @@ try {
             recorded = row.get("prompt") or {}
             legacy_lock = saved is not None and "prompt_transport" not in saved
             legacy_dispatch = saved is None and row.get("dispatch_armed_at") and not recorded.get("prompt_transport")
-            if not legacy_lock and not legacy_dispatch:
+            if not legacy_lock and not legacy_dispatch and not metadata.get("prefix"):
                 from .prompt_transport import astudio_environment_card
                 prompt, metadata = astudio_environment_card(prompt, metadata)
             if row.get("dispatch_armed_at") and recorded and recorded != metadata:
@@ -750,12 +763,15 @@ try {
         background_titles = []
         rejected_prompts = []
         filenames = set()
+        workflow_task = (self.product == "astudio" and not self.uses_scoring_runtime
+                         and is_wf50(getattr(self, "task", {})))
+        candidates = []
         for path in changed:
             if not path.casefold().startswith(self.native_root.casefold() + "\\"):
                 raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
             name = path.replace("\\", "/").rsplit("/", 1)[-1]
             identifier(name, "native_filename")
-            if accept_background_titles:
+            if accept_background_titles or workflow_task:
                 if name.casefold() in filenames:
                     raise E2EError("NATIVE_ROLLOUT_FILENAME_COLLISION")
                 filenames.add(name.casefold())
@@ -764,6 +780,14 @@ try {
                 raise E2EError("NATIVE_TRANSFER_MISMATCH")
             local = native_dir / name
             local.write_bytes(data)
+            if workflow_task:
+                from .workflow_trace import header
+                candidates.append(local)
+                session = header(local)
+                if session and session[1]:
+                    # A child can have the same user prompt as its parent.
+                    # Bind its membership after matching the root turn.
+                    continue
             try:
                 binding = self._normalize_native_turn(sid, local, identity, prompt, report)
                 bound.append((local, binding))
@@ -794,7 +818,11 @@ try {
             raise rejection
         _check_native_binding(self.staging, stage, changed, bound, failures)
         local, binding = bound[0]
-        if len(changed) != 1:
+        if workflow_task:
+            from .workflow_trace import capture
+            if observation := capture(local, candidates, {row["file"] for row in background_titles}):
+                binding["workflow_capture"] = observation
+        elif len(changed) != 1:
             if not accept_background_titles:
                 raise E2EError("ADDITIONAL_NATIVE_ROLLOUTS_NEED_BINDING")
             session = binding["session"]
@@ -1058,6 +1086,7 @@ finally{$g.Dispose();$b.Dispose()}
                 before = row.get("native_before", {})
                 raw = self.staging / ("native/failure-quiesced" if quiesced else "native/failure")
                 raw.mkdir(parents=True, exist_ok=True)
+                candidates = []
                 for path, info in observed.items():
                     if before.get(path) == info:
                         continue
@@ -1068,6 +1097,7 @@ finally{$g.Dispose();$b.Dispose()}
                     if len(data) != info["Length"] or hashlib.sha256(data).hexdigest() != info["Sha256"]:
                         raise E2EError("NATIVE_TRANSFER_MISMATCH")
                     (raw / name).write_bytes(data)
+                    candidates.append(raw / name)
                 observation = "failure-quiesced-native-observation.json" if quiesced else "failure-native-observation.json"
                 atomic_json(self.staging / "metadata" / observation, {
                     "coverage": "partial_unverified_terminal", "session_id": sid, "files": observed, "captured_at": utc_now()})
@@ -1075,6 +1105,17 @@ finally{$g.Dispose();$b.Dispose()}
         except Exception as error:
             results["native"] = False
             atomic_json(self.staging / "metadata/native-salvage-error.json", {"error": str(error)})
+        if (quiesced and results["native"] and self.product == "astudio" and not self.uses_scoring_runtime
+                and is_wf50(getattr(self, "task", {})) and len({p.name.casefold() for p in candidates}) == len(candidates)):
+            from .workflow_trace import archive, interrupted_capture
+            try:
+                prompt_bytes, _ = self._prompt_input()
+                observation = interrupted_capture(candidates, prompt_bytes.decode("utf-8"), GUEST_WORKSPACE)
+                if observation:
+                    archive(self.staging, raw.relative_to(self.staging), observation, row["attempt_id"])
+            except (E2EError, OSError, ValueError) as error:
+                # A missing observation must not prevent sealing the original failure.
+                atomic_json(self.staging / "metadata/workflow-observation-error.json", {"error": type(error).__name__})
         if not include_workspace:
             result = {"complete": all(results.values()), "components": results, "captured_at": utc_now()}
             atomic_json(self.staging / "metadata/failure-salvage.json", result)

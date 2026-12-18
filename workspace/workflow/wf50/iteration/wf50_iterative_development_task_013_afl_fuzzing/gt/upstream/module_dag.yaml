@@ -1,0 +1,94 @@
+project: "AFL Fuzzing Series"
+description: >
+  A chain of 5 papers advancing coverage-based greybox fuzzing. AFL establishes the core
+  coverage-guided fuzzing algorithm. AFLFast models fuzzing as a Markov chain and introduces
+  power schedules to bias exploration towards low-frequency paths. AFLGo adds directed fuzzing
+  via distance computation and simulated annealing. FairFuzz targets rare branches through
+  mutation masking. AFL++ combines these advances into a modular extensible framework with
+  custom mutator API and MOpt mutation scheduling.
+
+nodes:
+  - id: afl
+    label: "AFL / American Fuzzy Lop"
+    path: "fuzzsim/afl_fuzzer.py"
+    description: >
+      Core coverage-based greybox fuzzer with 64KB edge coverage bitmap, hit count
+      bucketing, fork server simulation, queue management with calibration, corpus
+      culling via greedy set cover, full deterministic stages (bitflip 1/2/4, byte
+      flip 8/16/32, arithmetic 8/16/32, interesting values, dictionary), havoc stage
+      with random stacked mutations, splice, trimming, and crash deduplication via
+      coverage hashing.
+    files_count: 2
+    loc: 1100
+    impl_order: 1
+
+  - id: aflfast
+    label: "AFLFast: Coverage-based Greybox Fuzzing as Markov Chain"
+    path: "fuzzsim/aflfast_schedules.py"
+    description: >
+      Markov chain model of fuzzing with path frequency tracking and state
+      transitions. Power schedules (EXPLOIT, EXPLORE, COE, FAST, LINEAR, QUAD)
+      that assign energy inversely proportional to path frequency f(i) and
+      exponentially in selection count s(i). PathFrequencyTracker for Markov
+      state identification, transition probability estimation, and rare path
+      detection. Seed prioritization strategies and energy distribution analysis.
+    files_count: 3
+    loc: 780
+    impl_order: 2
+
+  - id: aflgo
+    label: "AFLGo: Directed Greybox Fuzzing"
+    path: "fuzzsim/aflgo_distance.py"
+    description: >
+      Directed fuzzing with two-level distance computation: function-level BFS
+      on call graph and basic-block level via harmonic mean. CallGraph and
+      CFGDistance classes for graph construction. Distance normalization to [0,1].
+      Simulated annealing with multiple cooling schedules (exponential, linear,
+      logarithmic, adaptive). Temperature-based exploration/exploitation transition,
+      distance-aware energy assignment, and seed skipping during exploitation.
+    files_count: 3
+    loc: 960
+    impl_order: 3
+
+  - id: fairfuzz
+    label: "FairFuzz: Targeted Mutation for Rare Branches"
+    path: "fuzzsim/fairfuzz_rare.py"
+    description: >
+      Rare branch identification via edge frequency tracking with both fixed and
+      dynamic (percentile-based) thresholds. RareBranchTracker with incremental
+      updates. Probe-based influence detection (differential mutation analysis)
+      to determine which input bytes control target branches. InfluenceDetector
+      with caching. Mutation masking that preserves influential bytes during
+      targeted havoc mutations.
+    files_count: 3
+    loc: 800
+    impl_order: 4
+
+  - id: aflpp
+    label: "AFL++: Combining Incremental Steps of Fuzzing Research"
+    path: "fuzzsim/aflpp_custom_mutator.py"
+    description: >
+      Full custom mutator API (init/fuzz/fuzz_count/havoc_mutation/post_process/
+      trim/queue_new_entry/describe). MutatorRegistry with dynamic weight
+      adjustment. GrammarMutator (template-based structured inputs).
+      CmpLogMutator (RedQueen comparison operand replacement). MOpt PSO-based
+      mutation scheduling with pilot/core phases, velocity/position updates,
+      multi-swarm support, and convergence tracking. PowerScheduleEnsemble
+      for rotating through schedule strategies.
+    files_count: 3
+    loc: 1080
+    impl_order: 5
+
+edges:
+  - from: afl
+    to: aflfast
+    label: "AFLFast replaces AFL's constant power schedule"
+  - from: afl
+    to: aflgo
+    label: "AFLGo adds distance-based directed energy"
+  - from: afl
+    to: fairfuzz
+    label: "FairFuzz adds rare branch targeted mutation"
+  - from: afl
+    to: aflpp
+    label: "AFL++ adds modular mutator framework"

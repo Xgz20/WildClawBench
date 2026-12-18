@@ -1,0 +1,5 @@
+{
+  "kind": "original_pinned_image_source",
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/jinja@sha256:4143726f46dd7cd8a24f9894d665b4f4fbc7233787713fb5696810a60a8efe8c",
+  "layer": "sha256:689d7b7e1e645677289b6303379755904020c1682446d8cdf28bc1e94de9e6cb"
+}

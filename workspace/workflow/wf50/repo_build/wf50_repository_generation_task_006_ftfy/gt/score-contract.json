@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "source_id": "ftfy",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/ftfy@sha256:7b81cb54efc741a160aac403bdb672d6a724f0726cd9376d321d26efd4367afb",
+  "declared_test_count": 336,
+  "official_test_commands": [
+    "pip install  -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:7b81cb54efc741a160aac403bdb672d6a724f0726cd9376d321d26efd4367afb",
+  "runtime_contract_sha256": "a6df0f4af8d63cbd03b367cf96278faee4d1de2c72780aeb05c588737a8171b6",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

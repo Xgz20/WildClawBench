@@ -164,6 +164,9 @@ def _publish_trace(staging: Path, outcome: dict, proof: dict):
         evidence.append(_artifact(child_proof, staging / "trace"))
     write_trace(staging / "trace", staging / outcome["native_path"], binding,
                 binding_artifacts=evidence)
+    if workflow_capture := binding.get("workflow_capture"):
+        from .workflow_trace import archive
+        archive(staging, Path(outcome["native_path"]).parent, workflow_capture, outcome["identity"]["attempt_id"])
     (staging / "final-response.md").write_text(binding["final_response"], encoding="utf-8")
     sources = [_artifact(staging / "metadata/report.json", staging), _artifact(staging / "trace/trace-index.json", staging),
                _artifact(staging / "trace/raw" / Path(outcome["native_path"]).name, staging)]

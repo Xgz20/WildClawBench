@@ -1,0 +1,5 @@
+{
+  "kind": "original_pinned_image_source",
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/more-itertools@sha256:a63479c4938b00cc4bc2ec636eed5c392325ac98dc11ce2f4212f9213b57dfde",
+  "layer": "sha256:ce691fa283d03e00ca577c4fc27fb149c85463dceec4b817f5df15d1c3550833"
+}

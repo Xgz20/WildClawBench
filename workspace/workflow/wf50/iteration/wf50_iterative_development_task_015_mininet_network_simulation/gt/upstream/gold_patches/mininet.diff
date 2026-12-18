@@ -1,0 +1,1297 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..c18dd8d
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1 @@
++__pycache__/
+diff --git a/netsim/node.py b/netsim/node.py
+new file mode 100644
+index 0000000..93b2709
+--- /dev/null
++++ b/netsim/node.py
+@@ -0,0 +1,393 @@
++"""Network node models: Host, Switch, Controller.
++
++Implements the core node abstractions from Mininet (Lantz et al. HotNets-IX 2010).
++Each node type represents a network element with interfaces, routing tables,
++and protocol-specific behavior.
++"""
++
++from typing import Dict, List, Optional, Any, Tuple
++from collections import defaultdict
++import time
++
++
++class Node:
++    """Base network node with interface management and network namespace simulation."""
++
++    _node_counter: int = 0
++
++    def __init__(self, name: str, **params):
++        self.name = name
++        self.params = params
++        self.intfs: Dict[int, Any] = {}
++        self.ip: Optional[str] = params.get('ip', None)
++        self.mac: Optional[str] = params.get('mac', None)
++        self._pid: Optional[int] = None
++        self._namespace: Optional[str] = None
++        self._started: bool = False
++        Node._node_counter += 1
++        self._id = Node._node_counter
++
++    def __repr__(self) -> str:
++        return f"{self.__class__.__name__}({self.name})"
++
++    def __str__(self) -> str:
++        return self.name
++
++    def __hash__(self) -> int:
++        return hash(self.name)
++
++    def __eq__(self, other) -> bool:
++        if isinstance(other, Node):
++            return self.name == other.name
++        return NotImplemented
++
++    @property
++    def is_started(self) -> bool:
++        return self._started
++
++    def start(self) -> None:
++        """Start this node (activate namespace and interfaces)."""
++        self._started = True
++        self._namespace = f"ns-{self.name}"
++        self._pid = self._id * 1000
++
++    def stop(self) -> None:
++        """Stop this node and release resources."""
++        self._started = False
++        self._namespace = None
++        self._pid = None
++
++    def add_intf(self, intf, port: Optional[int] = None) -> int:
++        """Add an interface to this node at the given port number."""
++        if port is None:
++            port = len(self.intfs)
++        self.intfs[port] = intf
++        return port
++
++    def del_intf(self, port: int) -> None:
++        """Remove an interface by port number."""
++        if port in self.intfs:
++            del self.intfs[port]
++
++    def intf_list(self) -> List[Any]:
++        """Return list of all interfaces on this node."""
++        return list(self.intfs.values())
++
++    def default_intf(self) -> Optional[Any]:
++        """Return the default (first) interface."""
++        if self.intfs:
++            return self.intfs[min(self.intfs.keys())]
++        return None
++
++    def port_count(self) -> int:
++        """Return number of active ports/interfaces."""
++        return len(self.intfs)
++
++
++class Host(Node):
++    """Emulated network host with routing table, ARP cache, and process management.
++
++    Simulates a host in a network namespace with full TCP/IP stack capabilities
++    including interface configuration, static routing, and ARP resolution.
++    """
++
++    def __init__(self, name: str, **params):
++        super().__init__(name, **params)
++        self.routing_table: List[Dict[str, Any]] = []
++        self.arp_table: Dict[str, str] = {}
++        self.processes: Dict[int, Dict[str, Any]] = {}
++        self._next_pid: int = 1
++        self.default_gateway: Optional[str] = None
++        self.dns_servers: List[str] = params.get('dns_servers', ['8.8.8.8'])
++        self.mtu: int = params.get('mtu', 1500)
++
++    def set_ip(self, ip: str, prefix_len: int = 24) -> None:
++        """Configure IP address on the default interface."""
++        self.ip = ip
++        self.params['prefix_len'] = prefix_len
++
++    def set_mac(self, mac: str) -> None:
++        """Configure MAC address on the default interface."""
++        self.mac = mac
++
++    def add_route(self, destination: str, gateway: Optional[str] = None,
++                  interface: Optional[str] = None, metric: int = 100) -> None:
++        """Add a static route to the routing table."""
++        route = {
++            'destination': destination,
++            'gateway': gateway,
++            'interface': interface,
++            'metric': metric,
++        }
++        self.routing_table.append(route)
++        self.routing_table.sort(key=lambda r: r['metric'])
++
++    def del_route(self, destination: str) -> bool:
++        """Remove a route by destination prefix."""
++        for i, route in enumerate(self.routing_table):
++            if route['destination'] == destination:
++                self.routing_table.pop(i)
++                return True
++        return False
++
++    def set_default_route(self, gateway: str) -> None:
++        """Set the default gateway for this host."""
++        self.default_gateway = gateway
++        self.add_route('0.0.0.0/0', gateway=gateway, metric=0)
++
++    def lookup_route(self, dst_ip: str) -> Optional[Dict[str, Any]]:
++        """Find the best matching route for a destination IP."""
++        for route in self.routing_table:
++            if self._prefix_match(dst_ip, route['destination']):
++                return route
++        if self.default_gateway:
++            return {'destination': '0.0.0.0/0', 'gateway': self.default_gateway,
++                    'interface': None, 'metric': 0}
++        return None
++
++    def _prefix_match(self, ip: str, prefix: str) -> bool:
++        """Check if an IP matches a CIDR prefix."""
++        if prefix == '0.0.0.0/0' or prefix == 'default':
++            return True
++        if '/' not in prefix:
++            return ip == prefix
++        net, mask_len = prefix.split('/')
++        mask_len = int(mask_len)
++        ip_int = self._ip_to_int(ip)
++        net_int = self._ip_to_int(net)
++        mask = (0xFFFFFFFF << (32 - mask_len)) & 0xFFFFFFFF
++        return (ip_int & mask) == (net_int & mask)
++
++    @staticmethod
++    def _ip_to_int(ip: str) -> int:
++        """Convert dotted IP string to integer."""
++        parts = ip.split('.')
++        return (int(parts[0]) << 24) | (int(parts[1]) << 16) | \
++               (int(parts[2]) << 8) | int(parts[3])
++
++    def arp_resolve(self, ip: str) -> Optional[str]:
++        """Resolve an IP to MAC address from ARP cache."""
++        return self.arp_table.get(ip)
++
++    def arp_add(self, ip: str, mac: str) -> None:
++        """Add a static ARP entry."""
++        self.arp_table[ip] = mac
++
++    def arp_flush(self) -> None:
++        """Clear the ARP cache."""
++        self.arp_table.clear()
++
++    def run_process(self, command: str, **kwargs) -> int:
++        """Simulate running a process in this host's namespace. Returns PID."""
++        pid = self._next_pid
++        self._next_pid += 1
++        self.processes[pid] = {
++            'command': command,
++            'state': 'running',
++            'start_time': time.time(),
++            'kwargs': kwargs,
++        }
++        return pid
++
++    def kill_process(self, pid: int) -> bool:
++        """Terminate a running process by PID."""
++        if pid in self.processes:
++            self.processes[pid]['state'] = 'terminated'
++            return True
++        return False
++
++    def active_processes(self) -> List[int]:
++        """Return list of PIDs of running processes."""
++        return [pid for pid, info in self.processes.items()
++                if info['state'] == 'running']
++
++
++class Switch(Node):
++    """OpenFlow-capable switch with flow table and port management.
++
++    Simulates an OpenFlow switch supporting flow table entries,
++    DPID assignment, and Spanning Tree Protocol (STP).
++    """
++
++    FORWARDING_OVERHEAD: float = 0.02
++    DEFAULT_FLOW_TABLE_SIZE: int = 4096
++
++    def __init__(self, name: str, dpid: Optional[str] = None,
++                 stp: bool = False, **params):
++        super().__init__(name, **params)
++        self.dpid = dpid or self._generate_dpid(name)
++        self.stp_enabled = stp
++        self.flow_table: List[Dict[str, Any]] = []
++        self.flow_table_size = params.get('flow_table_size',
++                                          self.DEFAULT_FLOW_TABLE_SIZE)
++        self.port_status: Dict[int, str] = {}
++        self.controller_addr: Optional[str] = None
++        self.connected: bool = False
++        self.packet_count: int = 0
++        self.byte_count: int = 0
++
++    @staticmethod
++    def _generate_dpid(name: str) -> str:
++        """Generate a DPID from switch name (e.g., s1 -> 0000000000000001)."""
++        num = ''.join(filter(str.isdigit, name)) or '0'
++        return num.zfill(16)
++
++    def connect_controller(self, addr: str) -> None:
++        """Connect this switch to a controller at the given address."""
++        self.controller_addr = addr
++        self.connected = True
++
++    def disconnect_controller(self) -> None:
++        """Disconnect from the controller."""
++        self.controller_addr = None
++        self.connected = False
++
++    def add_flow(self, match: Dict[str, Any], actions: List[Dict[str, Any]],
++                 priority: int = 100, idle_timeout: int = 0,
++                 hard_timeout: int = 0) -> bool:
++        """Install a flow entry in the flow table."""
++        if len(self.flow_table) >= self.flow_table_size:
++            return False
++        entry = {
++            'match': match,
++            'actions': actions,
++            'priority': priority,
++            'idle_timeout': idle_timeout,
++            'hard_timeout': hard_timeout,
++            'packet_count': 0,
++            'byte_count': 0,
++        }
++        self.flow_table.append(entry)
++        self.flow_table.sort(key=lambda e: e['priority'], reverse=True)
++        return True
++
++    def del_flow(self, match: Dict[str, Any]) -> bool:
++        """Remove a flow entry matching the given fields."""
++        for i, entry in enumerate(self.flow_table):
++            if entry['match'] == match:
++                self.flow_table.pop(i)
++                return True
++        return False
++
++    def lookup_flow(self, packet_fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
++        """Find the highest-priority matching flow entry for a packet."""
++        for entry in self.flow_table:
++            if self._flow_matches(entry['match'], packet_fields):
++                entry['packet_count'] += 1
++                return entry
++        return None
++
++    def _flow_matches(self, match: Dict[str, Any],
++                      packet_fields: Dict[str, Any]) -> bool:
++        """Check if packet fields satisfy flow match criteria."""
++        for field, value in match.items():
++            if field not in packet_fields:
++                return False
++            if packet_fields[field] != value:
++                return False
++        return True
++
++    def set_port_status(self, port: int, status: str) -> None:
++        """Set port status (UP, DOWN, BLOCKED for STP)."""
++        self.port_status[port] = status
++
++    def get_active_ports(self) -> List[int]:
++        """Return list of ports in UP state."""
++        return [p for p, s in self.port_status.items() if s == 'UP']
++
++    def flow_table_utilization(self) -> float:
++        """Return flow table utilization as fraction."""
++        return len(self.flow_table) / self.flow_table_size
++
++    def reset_counters(self) -> None:
++        """Reset packet and byte counters."""
++        self.packet_count = 0
++        self.byte_count = 0
++        for entry in self.flow_table:
++            entry['packet_count'] = 0
++            entry['byte_count'] = 0
++
++
++class OVSSwitch(Switch):
++    """Open vSwitch implementation with OVS-specific features.
++
++    Extends the base Switch with OVS-specific protocol support,
++    OpenFlow version negotiation, and datapath management.
++    """
++
++    SUPPORTED_OF_VERSIONS = ['1.0', '1.3', '1.5']
++
++    def __init__(self, name: str, of_version: str = '1.3', **params):
++        super().__init__(name, **params)
++        self.of_version = of_version
++        self.datapath_type = params.get('datapath_type', 'system')
++        self.protocols: List[str] = [f'OpenFlow{v.replace(".", "")}'
++                                      for v in self.SUPPORTED_OF_VERSIONS
++                                      if v <= of_version]
++        self.bridge_name = f"br-{name}"
++        self.fail_mode = params.get('fail_mode', 'secure')
++
++    def set_openflow_version(self, version: str) -> bool:
++        """Set the OpenFlow protocol version."""
++        if version in self.SUPPORTED_OF_VERSIONS:
++            self.of_version = version
++            return True
++        return False
++
++    def get_datapath_id(self) -> str:
++        """Return the OVS datapath ID."""
++        return self.dpid
++
++
++class Controller(Node):
++    """SDN controller node managing switch connections.
++
++    Supports both local and remote controller configurations
++    with TCP socket management for OpenFlow communication.
++    """
++
++    DEFAULT_PORT: int = 6653
++
++    def __init__(self, name: str, **params):
++        super().__init__(name, **params)
++        self.port = params.get('port', self.DEFAULT_PORT)
++        self.protocol = params.get('protocol', 'tcp')
++        self.ip_address = params.get('ip', '127.0.0.1')
++        self.connected_switches: List[str] = []
++        self._listening: bool = False
++
++    def start(self) -> None:
++        """Start the controller, begin listening for switch connections."""
++        super().start()
++        self._listening = True
++
++    def stop(self) -> None:
++        """Stop the controller and disconnect all switches."""
++        self._listening = False
++        self.connected_switches.clear()
++        super().stop()
++
++    def connect_switch(self, switch_name: str) -> bool:
++        """Register a switch connection."""
++        if not self._listening:
++            return False
++        if switch_name not in self.connected_switches:
++            self.connected_switches.append(switch_name)
++        return True
++
++    def disconnect_switch(self, switch_name: str) -> bool:
++        """Remove a switch connection."""
++        if switch_name in self.connected_switches:
++            self.connected_switches.remove(switch_name)
++            return True
++        return False
++
++    @property
++    def address(self) -> str:
++        """Return the controller address string."""
++        return f"{self.protocol}:{self.ip_address}:{self.port}"
++
++    @property
++    def num_connected(self) -> int:
++        """Return number of connected switches."""
++        return len(self.connected_switches)
+diff --git a/netsim/link.py b/netsim/link.py
+new file mode 100644
+index 0000000..0b6d781
+--- /dev/null
++++ b/netsim/link.py
+@@ -0,0 +1,228 @@
++"""Network link and interface models.
++
++Implements link abstractions with traffic control parameters including
++bandwidth limitation (HTB queueing), delay/loss emulation (netem),
++and interface state management.
++"""
++
++from typing import Optional, Dict, Any, Tuple
++import math
++
++
++class Intf:
++    """Network interface attached to a node.
++
++    Models a virtual ethernet interface with IP/MAC configuration,
++    MTU settings, and operational state tracking.
++    """
++
++    def __init__(self, name: str, node: Any, port: Optional[int] = None, **params):
++        self.name = name
++        self.node = node
++        self.port = port
++        self.link: Optional['Link'] = None
++        self.ip: Optional[str] = params.get('ip', None)
++        self.mac: Optional[str] = params.get('mac', None)
++        self.prefix_len: int = params.get('prefix_len', 24)
++        self.mtu: int = params.get('mtu', 1500)
++        self.state: str = 'UP'
++        self.params = params
++        self.tx_bytes: int = 0
++        self.rx_bytes: int = 0
++        self.tx_packets: int = 0
++        self.rx_packets: int = 0
++        self.tx_errors: int = 0
++        self.rx_errors: int = 0
++        self.tx_dropped: int = 0
++        self.rx_dropped: int = 0
++
++    def __repr__(self) -> str:
++        return f"Intf({self.name})"
++
++    def set_ip(self, ip: str, prefix_len: int = 24) -> None:
++        """Configure IP address and prefix length."""
++        self.ip = ip
++        self.prefix_len = prefix_len
++
++    def set_mac(self, mac: str) -> None:
++        """Configure MAC address."""
++        self.mac = mac
++
++    def set_mtu(self, mtu: int) -> None:
++        """Set the Maximum Transmission Unit."""
++        self.mtu = mtu
++
++    def up(self) -> None:
++        """Bring the interface up."""
++        self.state = 'UP'
++
++    def down(self) -> None:
++        """Bring the interface down."""
++        self.state = 'DOWN'
++
++    def is_up(self) -> bool:
++        """Check if interface is in UP state."""
++        return self.state == 'UP'
++
++    def record_tx(self, bytes_count: int, packets: int = 1) -> None:
++        """Record transmitted bytes and packets."""
++        self.tx_bytes += bytes_count
++        self.tx_packets += packets
++
++    def record_rx(self, bytes_count: int, packets: int = 1) -> None:
++        """Record received bytes and packets."""
++        self.rx_bytes += bytes_count
++        self.rx_packets += packets
++
++    def reset_stats(self) -> None:
++        """Reset all interface statistics."""
++        self.tx_bytes = 0
++        self.rx_bytes = 0
++        self.tx_packets = 0
++        self.rx_packets = 0
++        self.tx_errors = 0
++        self.rx_errors = 0
++        self.tx_dropped = 0
++        self.rx_dropped = 0
++
++    @property
++    def stats(self) -> Dict[str, int]:
++        """Return interface statistics as a dictionary."""
++        return {
++            'tx_bytes': self.tx_bytes,
++            'rx_bytes': self.rx_bytes,
++            'tx_packets': self.tx_packets,
++            'rx_packets': self.rx_packets,
++            'tx_errors': self.tx_errors,
++            'rx_errors': self.rx_errors,
++            'tx_dropped': self.tx_dropped,
++            'rx_dropped': self.rx_dropped,
++        }
++
++    @property
++    def peer_intf(self) -> Optional['Intf']:
++        """Return the interface at the other end of the link."""
++        if self.link is None:
++            return None
++        if self.link.intf1 == self:
++            return self.link.intf2
++        return self.link.intf1
++
++
++class Link:
++    """A network link connecting two nodes via a veth pair.
++
++    Models the physical/virtual connection between two network nodes
++    with configurable bandwidth, delay, loss, and jitter parameters.
++    """
++
++    _link_counter: int = 0
++
++    def __init__(self, node1: Any, node2: Any, port1: Optional[int] = None,
++                 port2: Optional[int] = None, **params):
++        Link._link_counter += 1
++        self.id = Link._link_counter
++        self.node1 = node1
++        self.node2 = node2
++        p1 = port1 if port1 is not None else len(node1.intfs)
++        p2 = port2 if port2 is not None else len(node2.intfs)
++        self.intf1 = Intf(f"{node1.name}-eth{p1}", node1, port=p1, **params)
++        self.intf2 = Intf(f"{node2.name}-eth{p2}", node2, port=p2, **params)
++        self.intf1.link = self
++        self.intf2.link = self
++        node1.intfs[p1] = self.intf1
++        node2.intfs[p2] = self.intf2
++        self.bw: float = params.get('bw', 1000)
++        self.delay: float = params.get('delay', 0.0)
++        self.loss: float = params.get('loss', 0.0)
++        self.jitter: float = params.get('jitter', 0.0)
++        self.status: str = 'UP'
++
++    def __repr__(self) -> str:
++        return f"Link({self.node1.name}<->{self.node2.name})"
++
++    def set_status(self, status: str) -> None:
++        """Set link status (UP or DOWN)."""
++        self.status = status
++        if status == 'DOWN':
++            self.intf1.down()
++            self.intf2.down()
++        else:
++            self.intf1.up()
++            self.intf2.up()
++
++    def is_up(self) -> bool:
++        """Check if the link is operational."""
++        return self.status == 'UP' and self.intf1.is_up() and self.intf2.is_up()
++
++    @property
++    def effective_bw(self) -> float:
++        """Return effective bandwidth accounting for link loss."""
++        return self.bw * (1.0 - self.loss / 100.0)
++
++
++class TCLink(Link):
++    """Traffic-controlled link with HTB queueing and netem delay/loss.
++
++    Extends Link with Linux TC-compatible traffic shaping parameters
++    including hierarchical token bucket (HTB) for bandwidth limiting
++    and netem for delay, loss, and jitter emulation.
++    """
++
++    # HTB quantum for bandwidth scheduling
++    HTB_QUANTUM: int = 1500
++    # Default burst size in bytes
++    DEFAULT_BURST: int = 15000
++
++    def __init__(self, node1: Any, node2: Any, bw: float = 1000,
++                 delay: float = 0.0, loss: float = 0.0,
++                 jitter: float = 0.0, max_queue_size: Optional[int] = None,
++                 **params):
++        params['bw'] = bw
++        params['delay'] = delay
++        params['loss'] = loss
++        params['jitter'] = jitter
++        super().__init__(node1, node2, **params)
++        self.max_queue_size = max_queue_size or self._compute_queue_size(bw, delay)
++        self.burst = params.get('burst', self.DEFAULT_BURST)
++        self.use_htb = params.get('use_htb', True)
++        self.use_netem = params.get('use_netem', delay > 0 or loss > 0 or jitter > 0)
++
++    def _compute_queue_size(self, bw: float, delay: float) -> int:
++        """Compute queue size based on bandwidth-delay product."""
++        if delay <= 0 or bw <= 0:
++            return 1000
++        bdp_bits = bw * 1e6 * delay * 1e-3
++        bdp_packets = int(math.ceil(bdp_bits / (self.HTB_QUANTUM * 8)))
++        return max(bdp_packets, 10)
++
++    def set_bw(self, bw: float) -> None:
++        """Dynamically update the bandwidth limit."""
++        self.bw = bw
++        self.max_queue_size = self._compute_queue_size(bw, self.delay)
++
++    def set_delay(self, delay: float, jitter: float = 0.0) -> None:
++        """Dynamically update the link delay and jitter."""
++        self.delay = delay
++        self.jitter = jitter
++        self.use_netem = delay > 0 or self.loss > 0 or jitter > 0
++
++    def set_loss(self, loss: float) -> None:
++        """Dynamically update the packet loss rate (percentage)."""
++        self.loss = loss
++        self.use_netem = self.delay > 0 or loss > 0 or self.jitter > 0
++
++    @property
++    def tc_config(self) -> Dict[str, Any]:
++        """Return the TC configuration parameters for this link."""
++        config = {
++            'bw_mbps': self.bw,
++            'delay_ms': self.delay,
++            'loss_pct': self.loss,
++            'jitter_ms': self.jitter,
++            'max_queue_size': self.max_queue_size,
++            'burst_bytes': self.burst,
++            'use_htb': self.use_htb,
++            'use_netem': self.use_netem,
++        }
++        return config
+diff --git a/netsim/topo.py b/netsim/topo.py
+new file mode 100644
+index 0000000..32e684a
+--- /dev/null
++++ b/netsim/topo.py
+@@ -0,0 +1,263 @@
++"""Topology descriptions for building networks.
++
++Provides topology abstractions for constructing various network topologies
++including Linear, SingleSwitch, Tree, and FatTree data center topologies.
++Supports topology validation and JSON-based custom topology parsing.
++"""
++
++from typing import Dict, List, Tuple, Optional, Any, Set
++import json
++import math
++
++
++class Topo:
++    """Network topology description base class.
++
++    Stores hosts, switches, and links with their parameters.
++    Used as input to the Mininet network builder.
++    """
++
++    def __init__(self):
++        self.hosts_info: Dict[str, Dict[str, Any]] = {}
++        self.switches_info: Dict[str, Dict[str, Any]] = {}
++        self.links_info: List[Tuple[str, str, Dict[str, Any]]] = []
++        self._host_count: int = 0
++        self._switch_count: int = 0
++
++    def addHost(self, name: str, **params) -> str:
++        """Add a host to the topology."""
++        self.hosts_info[name] = params
++        self._host_count += 1
++        return name
++
++    def addSwitch(self, name: str, **params) -> str:
++        """Add a switch to the topology."""
++        self.switches_info[name] = params
++        self._switch_count += 1
++        return name
++
++    def addLink(self, node1: str, node2: str, **params) -> None:
++        """Add a link between two nodes."""
++        self.links_info.append((node1, node2, params))
++
++    def hosts(self) -> List[str]:
++        """Return list of host names."""
++        return list(self.hosts_info.keys())
++
++    def switches(self) -> List[str]:
++        """Return list of switch names."""
++        return list(self.switches_info.keys())
++
++    def links(self) -> List[Tuple[str, str, Dict[str, Any]]]:
++        """Return list of (node1, node2, params) link tuples."""
++        return self.links_info
++
++    def node_count(self) -> int:
++        """Total number of nodes (hosts + switches)."""
++        return len(self.hosts_info) + len(self.switches_info)
++
++    def link_count(self) -> int:
++        """Total number of links."""
++        return len(self.links_info)
++
++    def validate(self) -> Tuple[bool, List[str]]:
++        """Validate the topology for correctness.
++
++        Checks: all link endpoints exist, no duplicate IPs, graph is connected.
++        Returns (is_valid, list_of_errors).
++        """
++        errors: List[str] = []
++        all_nodes = set(self.hosts_info.keys()) | set(self.switches_info.keys())
++
++        # Check link endpoints exist
++        for n1, n2, _ in self.links_info:
++            if n1 not in all_nodes:
++                errors.append(f"Link endpoint '{n1}' not found in topology")
++            if n2 not in all_nodes:
++                errors.append(f"Link endpoint '{n2}' not found in topology")
++
++        # Check for duplicate IPs
++        ips: Set[str] = set()
++        for name, params in self.hosts_info.items():
++            ip = params.get('ip')
++            if ip and ip in ips:
++                errors.append(f"Duplicate IP '{ip}' on host '{name}'")
++            elif ip:
++                ips.add(ip)
++
++        # Check connectivity via BFS
++        if all_nodes and self.links_info:
++            adj: Dict[str, Set[str]] = {n: set() for n in all_nodes}
++            for n1, n2, _ in self.links_info:
++                if n1 in all_nodes and n2 in all_nodes:
++                    adj[n1].add(n2)
++                    adj[n2].add(n1)
++            start = next(iter(all_nodes))
++            visited: Set[str] = set()
++            queue = [start]
++            visited.add(start)
++            while queue:
++                current = queue.pop(0)
++                for neighbor in adj.get(current, set()):
++                    if neighbor not in visited:
++                        visited.add(neighbor)
++                        queue.append(neighbor)
++            if visited != all_nodes:
++                unreachable = all_nodes - visited
++                errors.append(f"Disconnected nodes: {unreachable}")
++
++        return (len(errors) == 0, errors)
++
++
++class LinearTopo(Topo):
++    """Linear topology: h1-s1-s2-...-sN-hN, each switch has one host.
++
++    Creates a chain of k switches, each connected to one host,
++    with inter-switch links forming a linear path.
++    """
++
++    def __init__(self, k: int = 2, **link_params):
++        super().__init__()
++        last_switch: Optional[str] = None
++        for i in range(1, k + 1):
++            host = self.addHost(f'h{i}')
++            switch = self.addSwitch(f's{i}')
++            self.addLink(host, switch, **link_params)
++            if last_switch:
++                self.addLink(last_switch, switch, **link_params)
++            last_switch = switch
++
++
++class SingleSwitchTopo(Topo):
++    """Single switch connected to k hosts.
++
++    The simplest useful topology: one switch with k hosts attached.
++    """
++
++    def __init__(self, k: int = 2, **link_params):
++        super().__init__()
++        switch = self.addSwitch('s1')
++        for i in range(1, k + 1):
++            host = self.addHost(f'h{i}')
++            self.addLink(host, switch, **link_params)
++
++
++class TreeTopo(Topo):
++    """Tree topology with configurable depth and fanout.
++
++    Builds a tree of switches where leaf switches connect to hosts.
++    Internal switches connect to `fanout` child switches.
++    """
++
++    def __init__(self, depth: int = 1, fanout: int = 2, **link_params):
++        super().__init__()
++        self._sw_count = 0
++        self._h_count = 0
++        self._build_tree(depth, fanout, None, **link_params)
++
++    def _build_tree(self, depth: int, fanout: int,
++                    parent: Optional[str], **link_params) -> None:
++        self._sw_count += 1
++        switch = self.addSwitch(f's{self._sw_count}')
++        if parent:
++            self.addLink(parent, switch, **link_params)
++        if depth > 1:
++            for _ in range(fanout):
++                self._build_tree(depth - 1, fanout, switch, **link_params)
++        else:
++            for _ in range(fanout):
++                self._h_count += 1
++                host = self.addHost(f'h{self._h_count}')
++                self.addLink(host, switch, **link_params)
++
++
++class FatTreeTopo(Topo):
++    """Fat-tree (k-ary) data center topology (Al-Fares et al. SIGCOMM 2008).
++
++    Constructs a three-layer fat-tree with k pods, each containing
++    k/2 aggregation switches and k/2 edge switches, plus (k/2)^2 core switches.
++    Total hosts = k^3/4.
++    """
++
++    def __init__(self, k: int = 4, **link_params):
++        super().__init__()
++        if k % 2 != 0:
++            raise ValueError("Fat-tree k must be even")
++        self._build_fat_tree(k, **link_params)
++
++    def _build_fat_tree(self, k: int, **link_params) -> None:
++        half_k = k // 2
++        core_switches: List[str] = []
++        agg_switches: List[List[str]] = []
++        edge_switches: List[List[str]] = []
++        host_idx = 0
++
++        # Create core switches: (k/2)^2
++        for i in range(half_k * half_k):
++            name = f's_core_{i+1}'
++            self.addSwitch(name)
++            core_switches.append(name)
++
++        # Create pods
++        for pod in range(k):
++            pod_agg: List[str] = []
++            pod_edge: List[str] = []
++
++            # Aggregation switches in this pod
++            for a in range(half_k):
++                name = f's_agg_{pod}_{a}'
++                self.addSwitch(name)
++                pod_agg.append(name)
++
++            # Edge switches in this pod
++            for e in range(half_k):
++                name = f's_edge_{pod}_{e}'
++                self.addSwitch(name)
++                pod_edge.append(name)
++
++            # Connect edge to aggregation (full mesh within pod)
++            for edge_sw in pod_edge:
++                for agg_sw in pod_agg:
++                    self.addLink(edge_sw, agg_sw, **link_params)
++
++            # Connect hosts to edge switches
++            for e in range(half_k):
++                for h in range(half_k):
++                    host_idx += 1
++                    host_name = f'h{host_idx}'
++                    self.addHost(host_name)
++                    self.addLink(host_name, pod_edge[e], **link_params)
++
++            # Connect aggregation to core
++            for a in range(half_k):
++                for c in range(half_k):
++                    core_idx = a * half_k + c
++                    self.addLink(pod_agg[a], core_switches[core_idx], **link_params)
++
++            agg_switches.append(pod_agg)
++            edge_switches.append(pod_edge)
++
++
++def topo_from_json(json_str: str) -> Topo:
++    """Parse a topology from a JSON string.
++
++    Expected format:
++    {
++        "hosts": [{"name": "h1", "ip": "10.0.0.1"}, ...],
++        "switches": [{"name": "s1"}, ...],
++        "links": [{"src": "h1", "dst": "s1", "bw": 1000, "delay": 1.0}, ...]
++    }
++    """
++    data = json.loads(json_str)
++    topo = Topo()
++    for host_def in data.get('hosts', []):
++        name = host_def.pop('name')
++        topo.addHost(name, **host_def)
++    for sw_def in data.get('switches', []):
++        name = sw_def.pop('name')
++        topo.addSwitch(name, **sw_def)
++    for link_def in data.get('links', []):
++        src = link_def.pop('src')
++        dst = link_def.pop('dst')
++        topo.addLink(src, dst, **link_def)
++    return topo
+diff --git a/netsim/net.py b/netsim/net.py
+new file mode 100644
+index 0000000..d4f4bbf
+--- /dev/null
++++ b/netsim/net.py
+@@ -0,0 +1,323 @@
++"""Mininet-like network simulation engine.
++
++Implements the core Mininet network orchestrator (Lantz et al. HotNets-IX 2010)
++that builds a simulated network from topology descriptions, manages node
++lifecycles, and provides network testing utilities (ping, iperf, traceroute).
++"""
++
++from typing import Optional, List, Dict, Any, Tuple, Set
++from netsim.node import Host, Switch, OVSSwitch, Controller
++from netsim.link import Link, TCLink
++from netsim.graph import WeightedGraph
++from netsim.utils import generate_ip, compute_bottleneck_bw, compute_path_delay
++
++
++class Mininet:
++    """Simulated network built from a topology description.
++
++    Provides the full Mininet API: build network from topology, start/stop
++    all nodes, configure interfaces, run connectivity tests (ping/iperf),
++    and support for NAT and static routing configuration.
++    """
++
++    def __init__(self, topo=None, switch=OVSSwitch, host=Host,
++                 controller=Controller, link=TCLink, build: bool = True,
++                 auto_static_arp: bool = True, auto_set_macs: bool = False,
++                 **params):
++        self.topo = topo
++        self.switch_cls = switch
++        self.host_cls = host
++        self.controller_cls = controller
++        self.link_cls = link
++        self.hosts: List[Host] = []
++        self.switches: List[Switch] = []
++        self.controllers: List[Controller] = []
++        self.links: List[Link] = []
++        self.graph = WeightedGraph()
++        self.nameToNode: Dict[str, Any] = {}
++        self.params = params
++        self.auto_static_arp = auto_static_arp
++        self.auto_set_macs = auto_set_macs
++        self._built: bool = False
++        self._started: bool = False
++        self._nat_configured: bool = False
++        if topo and build:
++            self.build()
++
++    def addHost(self, name: str, cls=None, **params) -> Host:
++        """Add a host to the network."""
++        cls = cls or self.host_cls
++        h = cls(name, **params)
++        self.hosts.append(h)
++        self.nameToNode[name] = h
++        self.graph.add_node(name)
++        return h
++
++    def addSwitch(self, name: str, cls=None, **params) -> Switch:
++        """Add a switch to the network."""
++        cls = cls or self.switch_cls
++        s = cls(name, **params)
++        self.switches.append(s)
++        self.nameToNode[name] = s
++        self.graph.add_node(name)
++        return s
++
++    def addController(self, name: str = 'c0', **params) -> Controller:
++        """Add a controller to the network."""
++        c = self.controller_cls(name, **params)
++        self.controllers.append(c)
++        self.nameToNode[name] = c
++        return c
++
++    def addLink(self, node1, node2, cls=None, **params) -> Link:
++        """Add a link between two nodes."""
++        n1_name = node1 if isinstance(node1, str) else node1.name
++        n2_name = node2 if isinstance(node2, str) else node2.name
++        if isinstance(node1, str):
++            node1 = self.nameToNode[node1]
++        if isinstance(node2, str):
++            node2 = self.nameToNode[node2]
++        cls = cls or self.link_cls
++        link = cls(node1, node2, **params)
++        self.links.append(link)
++        self.graph.add_edge(n1_name, n2_name,
++                            bw=link.bw, delay=link.delay, loss=link.loss)
++        return link
++
++    def removeLink(self, node1_name: str, node2_name: str) -> bool:
++        """Remove a link between two named nodes."""
++        for i, link in enumerate(self.links):
++            if ((link.node1.name == node1_name and link.node2.name == node2_name) or
++                    (link.node1.name == node2_name and link.node2.name == node1_name)):
++                self.links.pop(i)
++                self.graph.remove_edge(node1_name, node2_name)
++                return True
++        return False
++
++    def build(self) -> None:
++        """Build the network from the topology description."""
++        if not self.topo:
++            return
++        self.addController('c0')
++        for name, params in self.topo.switches_info.items():
++            self.addSwitch(name, **params)
++        for name, params in self.topo.hosts_info.items():
++            self.addHost(name, **params)
++        for n1, n2, params in self.topo.links_info:
++            self.addLink(n1, n2, **params)
++        self._built = True
++
++    def start(self) -> None:
++        """Start all nodes in the network and configure interfaces."""
++        # Assign IPs to hosts that don't have them
++        for i, host in enumerate(self.hosts):
++            if not host.ip:
++                host.ip = generate_ip(i)
++
++        # Auto-assign MAC addresses if requested
++        if self.auto_set_macs:
++            for i, host in enumerate(self.hosts):
++                if not host.mac:
++                    host.mac = f"00:00:00:00:00:{(i+1):02x}"
++
++        # Configure static ARP entries for all hosts
++        if self.auto_static_arp:
++            self._configure_static_arp()
++
++        # Start controllers
++        for ctrl in self.controllers:
++            ctrl.start()
++
++        # Start switches and connect to controller
++        for sw in self.switches:
++            sw.start()
++            if self.controllers:
++                sw.connect_controller(self.controllers[0].address)
++
++        # Start hosts
++        for host in self.hosts:
++            host.start()
++
++        self._started = True
++
++    def stop(self) -> None:
++        """Stop all nodes and clean up resources."""
++        for host in self.hosts:
++            host.stop()
++        for sw in self.switches:
++            sw.stop()
++        for ctrl in self.controllers:
++            ctrl.stop()
++        self._started = False
++
++    def _configure_static_arp(self) -> None:
++        """Add static ARP entries so all hosts know each other's MAC."""
++        for h1 in self.hosts:
++            for h2 in self.hosts:
++                if h1 != h2 and h1.ip and h2.ip:
++                    mac = h2.mac or f"00:00:00:00:00:{self.hosts.index(h2)+1:02x}"
++                    h1.arp_add(h2.ip, mac)
++
++    def _switch_names(self) -> Set[str]:
++        """Return set of switch names."""
++        return {s.name for s in self.switches}
++
++    def ping(self, hosts: Optional[List[Host]] = None) -> float:
++        """Ping between hosts. Returns packet loss percentage."""
++        if hosts is None:
++            hosts = self.hosts
++        if len(hosts) < 2:
++            return 0.0
++        total = 0
++        reachable = 0
++        for i in range(len(hosts)):
++            for j in range(i + 1, len(hosts)):
++                total += 1
++                path = self.graph.shortest_path(hosts[i].name, hosts[j].name)
++                if path:
++                    # Check if any link on path is down
++                    path_valid = True
++                    for k in range(len(path) - 1):
++                        edge = self.graph.get_edge(path[k], path[k + 1])
++                        if not edge:
++                            path_valid = False
++                            break
++                    if path_valid:
++                        reachable += 1
++        if total == 0:
++            return 0.0
++        return round((1.0 - reachable / total) * 100.0, 2)
++
++    def pingAll(self) -> float:
++        """Ping all host pairs and return packet loss percentage."""
++        return self.ping(self.hosts)
++
++    def pingPair(self, h1: Host, h2: Host) -> float:
++        """Ping between a specific pair. Returns loss percentage."""
++        return self.ping([h1, h2])
++
++    def iperf(self, hosts: Optional[List[Host]] = None) -> float:
++        """Simulate iperf between two hosts. Returns bandwidth in Mbps.
++
++        Computes the bottleneck bandwidth along the shortest path,
++        accounting for switch forwarding overhead at each hop.
++        """
++        if hosts is None:
++            if len(self.hosts) < 2:
++                return 0.0
++            hosts = [self.hosts[0], self.hosts[-1]]
++        h1, h2 = hosts[0], hosts[1]
++        path = self.graph.shortest_path(h1.name, h2.name)
++        if not path:
++            return 0.0
++        bandwidths: List[float] = []
++        for i in range(len(path) - 1):
++            edge = self.graph.get_edge(path[i], path[i + 1])
++            bandwidths.append(edge.get('bw', 1000))
++        bottleneck = min(bandwidths)
++        switch_names = self._switch_names()
++        switch_count = sum(1 for name in path if name in switch_names)
++        effective_bw = bottleneck * ((1 - Switch.FORWARDING_OVERHEAD) ** switch_count)
++        return round(effective_bw, 2)
++
++    def avg_rtt(self, hosts: Optional[List[Host]] = None) -> float:
++        """Average RTT (ms) between all host pairs.
++
++        Computes the round-trip time based on link delays along
++        the shortest path between each pair of hosts.
++        """
++        if hosts is None:
++            hosts = self.hosts
++        if len(hosts) < 2:
++            return 0.0
++        total_rtt = 0.0
++        count = 0
++        for i in range(len(hosts)):
++            for j in range(i + 1, len(hosts)):
++                path = self.graph.shortest_path(hosts[i].name, hosts[j].name)
++                if path:
++                    one_way_delay = 0.0
++                    for k in range(len(path) - 1):
++                        edge = self.graph.get_edge(path[k], path[k + 1])
++                        one_way_delay += edge.get('delay', 0.0)
++                    total_rtt += 2 * one_way_delay
++                    count += 1
++        return round(total_rtt / count, 2) if count > 0 else 0.0
++
++    def traceroute(self, src: Host, dst: Host) -> List[Tuple[str, float]]:
++        """Trace the path from src to dst. Returns list of (node, cumulative_delay)."""
++        path = self.graph.shortest_path(src.name, dst.name)
++        if not path:
++            return []
++        result: List[Tuple[str, float]] = []
++        cum_delay = 0.0
++        for i, node in enumerate(path):
++            if i > 0:
++                edge = self.graph.get_edge(path[i-1], path[i])
++                cum_delay += edge.get('delay', 0.0)
++            result.append((node, round(cum_delay, 4)))
++        return result
++
++    def configure_nat(self, nat_host_name: str = 'nat0',
++                      connect_to: Optional[str] = None) -> Host:
++        """Add a NAT host for internet access simulation.
++
++        Creates a NAT node connected to the specified switch that provides
++        address translation for hosts on the internal network.
++        """
++        nat = self.addHost(nat_host_name, ip='10.255.0.1')
++        if connect_to and connect_to in self.nameToNode:
++            self.addLink(nat_host_name, connect_to, bw=10000, delay=0.1)
++        elif self.switches:
++            self.addLink(nat_host_name, self.switches[0].name, bw=10000, delay=0.1)
++        self._nat_configured = True
++        return nat
++
++    def setup_static_routes(self) -> None:
++        """Configure static routes on all hosts for full connectivity.
++
++        For each host, adds routes to reach all other host subnets
++        via the appropriate next-hop.
++        """
++        for host in self.hosts:
++            for other in self.hosts:
++                if host != other and other.ip:
++                    path = self.graph.shortest_path(host.name, other.name)
++                    if path and len(path) > 1:
++                        # Next hop is the first switch on the path
++                        next_node = self.nameToNode.get(path[1])
++                        if next_node:
++                            gateway_ip = getattr(next_node, 'ip', None)
++                            host.add_route(f"{other.ip}/32", gateway=gateway_ip)
++
++    def get_node(self, name: str) -> Optional[Any]:
++        """Retrieve a node by name."""
++        return self.nameToNode.get(name)
++
++    def host_count(self) -> int:
++        """Return number of hosts."""
++        return len(self.hosts)
++
++    def switch_count(self) -> int:
++        """Return number of switches."""
++        return len(self.switches)
++
++    def link_count(self) -> int:
++        """Return number of links."""
++        return len(self.links)
++
++    @property
++    def is_started(self) -> bool:
++        """Check if network has been started."""
++        return self._started
++
++    def network_info(self) -> Dict[str, Any]:
++        """Return summary information about the network."""
++        return {
++            'hosts': len(self.hosts),
++            'switches': len(self.switches),
++            'controllers': len(self.controllers),
++            'links': len(self.links),
++            'started': self._started,
++            'nat_configured': self._nat_configured,
++        }
+diff --git a/netsim/experiments/mininet_exp.py b/netsim/experiments/mininet_exp.py
+new file mode 100644
+index 0000000..54cdc05
+--- /dev/null
++++ b/netsim/experiments/mininet_exp.py
+@@ -0,0 +1,43 @@
++"""Mininet core experiments."""
++
++from netsim.topo import LinearTopo, TreeTopo
++from netsim.net import Mininet
++from netsim.experiments import print_result
++
++
++def run_mininet_experiments():
++    # Experiment 1: Node count in Linear(10)
++    topo = LinearTopo(k=10, bw=1000, delay=2.0)
++    net = Mininet(topo=topo)
++    total_nodes = len(net.hosts) + len(net.switches)
++    print_result("MININET_LINEAR10_NODES", total_nodes)
++
++    # Experiment 2: Host count in Tree(depth=2, fanout=3)
++    topo = TreeTopo(depth=2, fanout=3, bw=1000, delay=1.0)
++    net = Mininet(topo=topo)
++    print_result("MININET_TREE_HOSTS", len(net.hosts))
++
++    # Experiment 3: Iperf through 5-switch linear chain
++    topo = LinearTopo(k=5, bw=1000, delay=1.0)
++    net = Mininet(topo=topo)
++    net.start()
++    bw = net.iperf()
++    print_result("MININET_IPERF_5SW", bw)
++
++    # Experiment 4: PingAll loss in Tree(2,2)
++    topo = TreeTopo(depth=2, fanout=2, bw=1000, delay=1.0)
++    net = Mininet(topo=topo)
++    net.start()
++    loss = net.pingAll()
++    print_result("MININET_PINGALL_LOSS", loss)
++
++    # Experiment 5: Average RTT in Linear(4) with 2ms delay
++    topo = LinearTopo(k=4, bw=1000, delay=2.0)
++    net = Mininet(topo=topo)
++    net.start()
++    rtt = net.avg_rtt()
++    print_result("MININET_AVG_RTT", rtt)
++
++
++if __name__ == "__main__":
++    run_mininet_experiments()
+diff --git a/run.sh b/run.sh
+index 094fd78..75a071e 100755
+--- a/run.sh
++++ b/run.sh
+@@ -1,4 +1,4 @@
+ #!/bin/bash
+ set -e
+ cd /workspace
+-echo "No experiments implemented yet."
++python3 -m netsim.experiments.mininet_exp

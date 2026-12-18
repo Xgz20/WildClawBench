@@ -255,6 +255,12 @@
                   "powershell"
                 ]
               },
+              "acode_label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "description": "可选 ACode 构建标识，仅用于展示，不替代可执行文件版本或摘要。"
+              },
               "asset": {
                 "type": "object"
               },
@@ -263,7 +269,18 @@
                 "minimum": 10,
                 "maximum": 600
               }
+            },
+            "dependencies": {
+              "acode_label": { "properties": { "kind": { "const": "acode" } } }
             }
+            }, {
+              "type": "object",
+              "required": ["kind", "prefix"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {"const": "prompt_prefix"},
+                "prefix": {"type": "string", "minLength": 1, "maxLength": 2048, "pattern": "\\S"}
+              }
             }, {
               "type": "object",
               "required": ["kind", "plugin_mentions"],

@@ -1,0 +1,77 @@
+id: "gem5"
+title: "The gem5 Simulator"
+category: architecture-simulation
+requirement: |-
+  A Python-based event-driven simulation framework (sim_engine.py, workloads.py) provides
+  the base infrastructure for architecture modeling. You need to implement the core gem5
+  simulator components: CPU models and a classic memory system.
+
+  Implement two CPU models that execute instruction traces from workloads.py:
+
+  AtomicSimpleCPU:
+  Executes each instruction in exactly 1 tick
+  All memory accesses complete instantly (atomic, no timing)
+  Count total ticks and instructions
+
+  TimingSimpleCPU:
+  ALU operations (add, mul, div): 1 cycle
+  Load instructions: 1 cycle + memory_latency cycles (from DRAM controller)
+  Store instructions: 1 cycle (write buffer absorbs)
+  Branch instructions: 1 cycle (no predictor yet)
+  Track total cycles, instructions, CPI
+
+  Classic Memory System:
+  Cache: Configurable size (number of cache lines), associativity, line_size=64 bytes.
+    LRU replacement. Write-back policy. Track hits and misses per access.
+  DRAMController: Fixed latency model (100 cycles for reads, 80 cycles for writes).
+  ClassicMemorySystem: Wires CPU → Cache → DRAM
+
+  SE-mode Runner:
+  Create a runner that instantiates CPU + memory system, loads workload trace, runs simulation
+  Support both AtomicSimple and TimingSimple configurations
+
+  Run the following experiments:
+  Experiment 1: atomic_sim_ticks:
+  What to measure: Total simulated ticks with AtomicSimpleCPU running hello_trace
+  Input/Setup: AtomicSimpleCPU, hello_trace workload, no cache
+  Expected output format: atomic_sim_ticks: VALUE
+
+  Experiment 2: atomic_sim_insts:
+  What to measure: Total instructions executed with AtomicSimpleCPU
+  Input/Setup: Same as above
+  Expected output format: atomic_sim_insts: VALUE
+
+  Experiment 3: timing_num_cycles:
+  What to measure: Total cycles with TimingSimpleCPU running hello_trace
+  Input/Setup: TimingSimpleCPU, hello_trace, Cache(size=64, assoc=4), DRAMController(read_latency=100, write_latency=80)
+  Expected output format: timing_num_cycles: VALUE
+
+  Experiment 4: timing_cpi:
+  What to measure: Cycles per instruction (CPI) for TimingSimple run
+  Input/Setup: Same as above
+  Expected output format: timing_cpi: VALUE
+
+  Implementation notes:
+  Implement cpu_models.py with AtomicSimpleCPU, TimingSimpleCPU, and O3CPU classes
+    (O3CPU with full pipeline: FetchStage, DecodeStage, RenameStage with PhysicalRegisterFile,
+    IssueQueue with wakeup-select, ReorderBuffer, LoadStoreQueue, BranchTargetBuffer,
+    ReturnAddressStack, TLB)
+  Implement memory_system.py with Cache (MSHR queue, WriteBuffer, MOESI coherence protocol),
+    DRAMController (ranks, banks, row buffers, timing: tCAS/tRCD/tRP/tRAS/tRC/tRFC,
+    refresh scheduling, AddressMapper with interleaving schemes, RequestQueue with FR-FCFS),
+    ClassicMemorySystem
+  Implement se_runner.py with run_atomic() and run_timing() functions
+  Modify run.sh to run both configurations and output results
+  Each result line: `EXPERIMENT_NAME: VALUE` (one per line, numeric values rounded to 4 decimal places)
+
+  Work in these files:
+  cpu_models.py (new)
+  memory_system.py (new)
+  se_runner.py (new)
+  run.sh (modify)
+
+  The implementation should satisfy:
+  AtomicSimpleCPU.execute(trace) returns stats with sim_ticks and sim_insts
+  TimingSimpleCPU.execute(trace, memory_system) returns stats with numCycles and cpi
+  Cache.access(addr, is_write) returns (hit, latency)
+  run.sh outputs 4 experiment results

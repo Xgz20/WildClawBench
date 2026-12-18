@@ -1,0 +1,1661 @@
+diff --git a/cpu_models.py b/cpu_models.py
+new file mode 100644
+index 0000000..f1a2b3c
+--- /dev/null
++++ b/cpu_models.py
+@@ -0,0 +1,802 @@
++"""CPU models inspired by gem5's processor implementations.
++
++Provides three CPU models at different abstraction levels:
++- AtomicSimpleCPU: Single-cycle execution, no memory timing
++- TimingSimpleCPU: Models memory access latency and branch penalties
++- O3CPU: Out-of-order superscalar with full pipeline stages
++
++The O3CPU implements a detailed microarchitecture model including:
++- FetchStage: Instruction fetch with branch prediction
++- DecodeStage: Instruction decode and operand read
++- RenameStage: Register renaming with physical register file
++- DispatchStage: Issue queue insertion
++- IssueQueue: Wakeup-select logic for out-of-order issue
++- ExecuteStage: Functional unit execution with latencies
++- ROB: Reorder buffer for in-order commit
++- CommitStage: Retirement and architectural state update
++- LSQ: Load/Store queue for memory ordering
++"""
++
++from sim_engine import SimObject, Event, Stats, EventQueue
++
++
++class AtomicSimpleCPU(SimObject):
++    """Atomic Simple CPU - each instruction completes in exactly 1 tick.
++
++    No memory timing, no pipeline. Used for fast functional simulation.
++    This corresponds to gem5's AtomicSimpleCPU which performs all memory
++    accesses atomically (instantaneously) to achieve maximum simulation speed.
++    """
++
++    def __init__(self, name, event_queue, stats):
++        super().__init__(name, event_queue, stats)
++        self.stats.register("sim_ticks", 0)
++        self.stats.register("sim_insts", 0)
++        self.memory_system = None
++
++    def attach_memory(self, memory_system):
++        """Attach a memory system (unused for atomic, but keeps interface)."""
++        self.memory_system = memory_system
++
++    def execute(self, trace):
++        """Execute an instruction trace atomically.
++
++        Each instruction takes exactly 1 tick regardless of type.
++        Memory accesses complete instantaneously (atomic model).
++        """
++        tick = 0
++        for inst in trace:
++            tick += 1
++            self.stats.increment("sim_insts")
++        self.stats.set("sim_ticks", tick)
++        return tick
++
++
++class TimingSimpleCPU(SimObject):
++    """Timing Simple CPU - models memory latency and branch penalties.
++
++    Timing model:
++    - ALU ops (add, mul, div): 1 cycle
++    - Loads: 1 cycle + memory_latency (cache hit or DRAM)
++    - Stores: 1 cycle (write buffer absorbs store latency)
++    - Branches: 1 cycle + penalty if mispredicted (always-not-taken predictor)
++
++    This corresponds to gem5's TimingSimpleCPU which sends memory requests
++    and stalls until the response returns, modeling real memory timing.
++    """
++
++    BRANCH_MISPREDICT_PENALTY = 3  # cycles for pipeline flush
++
++    def __init__(self, name, event_queue, stats):
++        super().__init__(name, event_queue, stats)
++        self.stats.register("num_cycles", 0)
++        self.stats.register("sim_insts", 0)
++        self.stats.register("branch_mispredicts", 0)
++        self.memory_system = None
++
++    def attach_memory(self, memory_system):
++        """Attach a memory system for timing queries."""
++        self.memory_system = memory_system
++
++    def execute(self, trace):
++        """Execute an instruction trace with timing.
++
++        Returns total cycles taken.
++        """
++        cycles = 0
++        for inst in trace:
++            opcode = inst["opcode"]
++            self.stats.increment("sim_insts")
++
++            if opcode == "load":
++                # 1 cycle decode/execute + memory latency
++                cycles += 1
++                if self.memory_system:
++                    latency = self.memory_system.access(inst["addr"], is_write=False)
++                    cycles += latency
++                else:
++                    cycles += 100  # default DRAM latency
++            elif opcode == "store":
++                # 1 cycle (write buffer absorbs latency)
++                cycles += 1
++                if self.memory_system:
++                    self.memory_system.access(inst["addr"], is_write=True)
++            elif opcode == "branch":
++                # 1 cycle + penalty if mispredicted
++                # Simple always-not-taken predictor
++                cycles += 1
++                if inst.get("taken", False):
++                    # Mispredicted: branch was taken but predicted not-taken
++                    cycles += self.BRANCH_MISPREDICT_PENALTY
++                    self.stats.increment("branch_mispredicts")
++            else:
++                # ALU operations: 1 cycle
++                cycles += 1
++
++        self.stats.set("num_cycles", cycles)
++        return cycles
++
++
++# ---------------------------------------------------------------------------
++# Out-of-Order CPU (O3CPU) - Full pipeline implementation
++# ---------------------------------------------------------------------------
++
++class PhysicalRegisterFile:
++    """Physical register file for register renaming.
++
++    Manages a pool of physical registers and tracks mappings from
++    architectural to physical registers (RAT - Register Alias Table).
++    """
++
++    def __init__(self, num_phys_regs=128, num_arch_regs=32):
++        self.num_phys_regs = num_phys_regs
++        self.num_arch_regs = num_arch_regs
++        # Register Alias Table: arch_reg -> phys_reg
++        self.rat = {f"r{i}": i for i in range(num_arch_regs)}
++        self.rat.update({"sp": 28, "fp": 29, "ra": 30, "gp": 31})
++        # Free list of physical registers
++        self.free_list = list(range(num_arch_regs, num_phys_regs))
++        # Scoreboard: phys_reg -> ready (True/False)
++        self.scoreboard = [True] * num_phys_regs
++        # Values (for simulation)
++        self.values = [0] * num_phys_regs
++
++    def rename(self, arch_reg):
++        """Allocate a new physical register for an architectural register.
++
++        Returns (new_phys_reg, old_phys_reg) for later freeing.
++        """
++        if not self.free_list:
++            return None, None
++        old_phys = self.rat.get(arch_reg, 0)
++        new_phys = self.free_list.pop(0)
++        self.rat[arch_reg] = new_phys
++        self.scoreboard[new_phys] = False  # Not ready yet
++        return new_phys, old_phys
++
++    def lookup(self, arch_reg):
++        """Look up the current physical register mapping."""
++        return self.rat.get(arch_reg, 0)
++
++    def mark_ready(self, phys_reg):
++        """Mark a physical register as ready (value produced)."""
++        if 0 <= phys_reg < self.num_phys_regs:
++            self.scoreboard[phys_reg] = True
++
++    def is_ready(self, phys_reg):
++        """Check if a physical register has its value ready."""
++        if 0 <= phys_reg < self.num_phys_regs:
++            return self.scoreboard[phys_reg]
++        return True
++
++    def free_register(self, phys_reg):
++        """Return a physical register to the free list."""
++        if phys_reg >= self.num_arch_regs:
++            self.free_list.append(phys_reg)
++
++
++class ROBEntry:
++    """Reorder Buffer entry tracking an in-flight instruction."""
++
++    def __init__(self, seq_num, inst, phys_dst, old_phys_dst):
++        self.seq_num = seq_num
++        self.inst = inst
++        self.phys_dst = phys_dst
++        self.old_phys_dst = old_phys_dst
++        self.completed = False
++        self.issued = False
++        self.dispatched_cycle = -1
++        self.issued_cycle = -1
++        self.completed_cycle = -1
++        self.committed_cycle = -1
++
++
++class ReorderBuffer:
++    """Reorder Buffer (ROB) for in-order commitment.
++
++    Stores instruction entries in program order. Instructions can
++    complete out of order but must commit in order to maintain
++    precise exceptions.
++    """
++
++    def __init__(self, size=192):
++        self.size = size
++        self.entries = []
++        self.head = 0
++        self.committed_count = 0
++
++    def is_full(self):
++        """Check if ROB is full."""
++        return len(self.entries) >= self.size
++
++    def allocate(self, entry):
++        """Add a new entry at the tail."""
++        if self.is_full():
++            return False
++        self.entries.append(entry)
++        return True
++
++    def mark_completed(self, seq_num, cycle):
++        """Mark an instruction as completed (execution done)."""
++        for entry in self.entries:
++            if entry.seq_num == seq_num:
++                entry.completed = True
++                entry.completed_cycle = cycle
++                break
++
++    def try_commit(self, cycle, reg_file):
++        """Try to commit instructions from the head.
++
++        Commits up to commit_width instructions per cycle.
++        Returns number of instructions committed.
++        """
++        commit_width = 4
++        committed = 0
++        while self.entries and committed < commit_width:
++            head_entry = self.entries[0]
++            if not head_entry.completed:
++                break
++            # Commit: free old physical register
++            if head_entry.old_phys_dst is not None:
++                reg_file.free_register(head_entry.old_phys_dst)
++            head_entry.committed_cycle = cycle
++            self.entries.pop(0)
++            self.committed_count += 1
++            committed += 1
++        return committed
++
++    def __len__(self):
++        return len(self.entries)
++
++
++class IssueQueueEntry:
++    """Entry in the issue queue (instruction queue / reservation station)."""
++
++    def __init__(self, seq_num, inst, phys_srcs, phys_dst, fu_type):
++        self.seq_num = seq_num
++        self.inst = inst
++        self.phys_srcs = phys_srcs  # List of physical source registers
++        self.phys_dst = phys_dst
++        self.fu_type = fu_type  # 'alu', 'mul', 'mem', 'branch'
++        self.ready = False
++        self.issued = False
++
++
++class IssueQueue:
++    """Issue Queue with wakeup-select logic.
++
++    Instructions wait here until all source operands are ready,
++    then compete for functional unit slots.
++    """
++
++    def __init__(self, size=64):
++        self.size = size
++        self.entries = []
++
++    def is_full(self):
++        return len(self.entries) >= self.size
++
++    def insert(self, entry):
++        """Insert instruction into issue queue."""
++        if self.is_full():
++            return False
++        self.entries.append(entry)
++        return True
++
++    def wakeup(self, phys_reg):
++        """Wake up entries waiting on this physical register."""
++        for entry in self.entries:
++            if phys_reg in entry.phys_srcs:
++                entry.phys_srcs = [s for s in entry.phys_srcs if s != phys_reg]
++
++    def select(self, reg_file):
++        """Select ready instructions for issue.
++
++        Returns list of entries whose all sources are ready.
++        """
++        ready = []
++        for entry in self.entries:
++            if entry.issued:
++                continue
++            all_ready = all(reg_file.is_ready(s) for s in entry.phys_srcs)
++            if all_ready:
++                ready.append(entry)
++        return ready
++
++    def remove_issued(self):
++        """Remove issued entries from the queue."""
++        self.entries = [e for e in self.entries if not e.issued]
++
++
++class LoadStoreQueue:
++    """Load/Store Queue for memory ordering.
++
++    Enforces memory consistency by tracking in-flight memory operations
++    and detecting store-to-load forwarding opportunities.
++    """
++
++    def __init__(self, lq_size=32, sq_size=32):
++        self.lq_size = lq_size
++        self.sq_size = sq_size
++        self.load_queue = []
++        self.store_queue = []
++        self.forwarded_count = 0
++
++    def insert_load(self, seq_num, addr):
++        """Insert a load into the load queue."""
++        if len(self.load_queue) >= self.lq_size:
++            return False
++        self.load_queue.append({"seq_num": seq_num, "addr": addr, "completed": False})
++        return True
++
++    def insert_store(self, seq_num, addr):
++        """Insert a store into the store queue."""
++        if len(self.store_queue) >= self.sq_size:
++            return False
++        self.store_queue.append({"seq_num": seq_num, "addr": addr, "committed": False})
++        return True
++
++    def check_forwarding(self, load_seq, load_addr):
++        """Check if a store can forward data to this load.
++
++        Searches older stores in the store queue for same address.
++        Returns True if forwarding is possible.
++        """
++        for store in reversed(self.store_queue):
++            if store["seq_num"] < load_seq and store["addr"] == load_addr:
++                self.forwarded_count += 1
++                return True
++        return False
++
++    def commit_store(self, seq_num):
++        """Mark a store as committed (can be written to cache)."""
++        for store in self.store_queue:
++            if store["seq_num"] == seq_num:
++                store["committed"] = True
++                break
++
++    def retire_committed(self):
++        """Remove committed stores from the queue."""
++        self.store_queue = [s for s in self.store_queue if not s["committed"]]
++
++
++class FetchStage:
++    """Instruction Fetch stage.
++
++    Fetches instructions from the trace with configurable width.
++    Models I-cache access and branch prediction integration.
++    """
++
++    def __init__(self, width=4):
++        self.width = width
++        self.pc = 0
++        self.fetch_buffer = []
++
++    def fetch(self, trace, pc_index, width=None):
++        """Fetch up to width instructions starting at pc_index.
++
++        Returns list of (index, instruction) tuples.
++        """
++        w = width or self.width
++        fetched = []
++        idx = pc_index
++        while len(fetched) < w and idx < len(trace):
++            fetched.append((idx, trace[idx]))
++            idx += 1
++        return fetched
++
++
++class DecodeStage:
++    """Instruction Decode stage.
++
++    Decodes instructions into micro-ops and identifies operands.
++    Maps opcodes to functional unit types.
++    """
++
++    FU_MAP = {
++        "add": "alu", "sub": "alu", "and": "alu", "or": "alu",
++        "xor": "alu", "sll": "alu", "srl": "alu", "sra": "alu",
++        "mul": "mul", "div": "mul",
++        "load": "mem", "store": "mem",
++        "branch": "branch", "jal": "branch", "jalr": "branch",
++    }
++
++    LATENCY_MAP = {
++        "alu": 1, "mul": 3, "mem": 1, "branch": 1,
++    }
++
++    def decode(self, inst):
++        """Decode an instruction, returning (fu_type, latency, srcs, dst)."""
++        opcode = inst["opcode"]
++        fu_type = self.FU_MAP.get(opcode, "alu")
++        latency = self.LATENCY_MAP.get(fu_type, 1)
++        srcs = inst.get("src", [])
++        dst = inst.get("dst")
++        return fu_type, latency, srcs, dst
++
++
++class RenameStage:
++    """Register Rename stage.
++
++    Performs register renaming to eliminate WAR and WAW hazards,
++    enabling out-of-order execution.
++    """
++
++    def __init__(self, reg_file):
++        self.reg_file = reg_file
++
++    def rename_instruction(self, srcs, dst):
++        """Rename source and destination registers.
++
++        Returns (phys_srcs, phys_dst, old_phys_dst).
++        """
++        # Look up physical registers for sources
++        phys_srcs = []
++        for src in srcs:
++            if src and src != "imm":
++                phys_srcs.append(self.reg_file.lookup(src))
++
++        # Rename destination
++        phys_dst = None
++        old_phys_dst = None
++        if dst:
++            phys_dst, old_phys_dst = self.reg_file.rename(dst)
++
++        return phys_srcs, phys_dst, old_phys_dst
++
++
++class O3CPU(SimObject):
++    """Out-of-Order Superscalar CPU.
++
++    Implements a 4-wide superscalar pipeline with:
++    - Fetch: 4-wide instruction fetch
++    - Decode: Instruction decode and FU type assignment
++    - Rename: Register renaming (128 physical registers)
++    - Dispatch: Issue queue insertion
++    - Issue: Out-of-order issue when operands ready
++    - Execute: Pipelined functional units (2 ALU, 1 MUL, 1 MEM, 1 BR)
++    - Complete: Write results to physical register file
++    - Commit: In-order retirement via ROB (192 entries)
++
++    Also includes:
++    - LSQ: 32-entry load queue + 32-entry store queue
++    - Store-to-load forwarding
++    - Branch misprediction recovery
++    """
++
++    PIPELINE_WIDTH = 4
++    ROB_SIZE = 192
++    IQ_SIZE = 64
++    LQ_SIZE = 32
++    SQ_SIZE = 32
++    NUM_PHYS_REGS = 128
++    FU_COUNTS = {"alu": 2, "mul": 1, "mem": 1, "branch": 1}
++    FU_LATENCIES = {"alu": 1, "mul": 3, "mem": 4, "branch": 1}
++
++    def __init__(self, name, event_queue, stats):
++        super().__init__(name, event_queue, stats)
++        self.stats.register("o3_cycles", 0)
++        self.stats.register("o3_insts", 0)
++        self.stats.register("o3_ipc", 0.0)
++        self.stats.register("o3_branch_mispredicts", 0)
++        self.stats.register("o3_stl_forwards", 0)
++
++        # Pipeline stages
++        self.fetch_stage = FetchStage(width=self.PIPELINE_WIDTH)
++        self.decode_stage = DecodeStage()
++        self.reg_file = PhysicalRegisterFile(
++            num_phys_regs=self.NUM_PHYS_REGS)
++        self.rename_stage = RenameStage(self.reg_file)
++        self.rob = ReorderBuffer(size=self.ROB_SIZE)
++        self.iq = IssueQueue(size=self.IQ_SIZE)
++        self.lsq = LoadStoreQueue(lq_size=self.LQ_SIZE, sq_size=self.SQ_SIZE)
++
++        # FU availability tracking
++        self.fu_busy_until = {}
++        for fu_type, count in self.FU_COUNTS.items():
++            self.fu_busy_until[fu_type] = [0] * count
++
++        self.memory_system = None
++        self.seq_num = 0
++
++    def attach_memory(self, memory_system):
++        """Attach a memory system."""
++        self.memory_system = memory_system
++
++    def execute(self, trace):
++        """Execute an instruction trace with out-of-order pipeline.
++
++        Simulates the full O3 pipeline cycle by cycle.
++        Returns total cycles taken.
++        """
++        cycle = 0
++        fetch_idx = 0
++        total_insts = len(trace)
++        committed = 0
++        in_flight = []  # List of (ROBEntry, issue_cycle, complete_cycle)
++
++        # Simplified cycle-level simulation
++        while committed < total_insts:
++            cycle += 1
++
++            # --- Commit Stage ---
++            num_committed = self.rob.try_commit(cycle, self.reg_file)
++            committed += num_committed
++
++            # --- Complete Stage ---
++            for entry_info in in_flight[:]:
++                rob_entry, issue_cycle, complete_cycle = entry_info
++                if cycle >= complete_cycle and not rob_entry.completed:
++                    rob_entry.completed = True
++                    rob_entry.completed_cycle = cycle
++                    self.rob.mark_completed(rob_entry.seq_num, cycle)
++                    if rob_entry.phys_dst is not None:
++                        self.reg_file.mark_ready(rob_entry.phys_dst)
++                        self.iq.wakeup(rob_entry.phys_dst)
++                    in_flight.remove(entry_info)
++
++            # --- Issue Stage ---
++            ready_entries = self.iq.select(self.reg_file)
++            for iq_entry in ready_entries[:self.PIPELINE_WIDTH]:
++                fu_type = iq_entry.fu_type
++                # Find available FU
++                fu_slots = self.fu_busy_until.get(fu_type, [0])
++                best_slot = min(range(len(fu_slots)), key=lambda i: fu_slots[i])
++                if fu_slots[best_slot] <= cycle:
++                    latency = self.FU_LATENCIES.get(fu_type, 1)
++                    fu_slots[best_slot] = cycle + latency
++                    iq_entry.issued = True
++                    # Find corresponding ROB entry
++                    for rob_entry in self.rob.entries:
++                        if rob_entry.seq_num == iq_entry.seq_num:
++                            rob_entry.issued = True
++                            rob_entry.issued_cycle = cycle
++                            complete_cycle = cycle + latency
++                            in_flight.append((rob_entry, cycle, complete_cycle))
++                            break
++            self.iq.remove_issued()
++
++            # --- Dispatch/Rename/Decode/Fetch ---
++            if fetch_idx < total_insts and not self.rob.is_full() and not self.iq.is_full():
++                fetched = self.fetch_stage.fetch(trace, fetch_idx,
++                                                 width=self.PIPELINE_WIDTH)
++                for idx, inst in fetched:
++                    if self.rob.is_full() or self.iq.is_full():
++                        break
++                    # Decode
++                    fu_type, latency, srcs, dst = self.decode_stage.decode(inst)
++                    # Rename
++                    phys_srcs, phys_dst, old_phys_dst = \
++                        self.rename_stage.rename_instruction(srcs, dst)
++                    # Allocate ROB entry
++                    self.seq_num += 1
++                    rob_entry = ROBEntry(self.seq_num, inst, phys_dst, old_phys_dst)
++                    rob_entry.dispatched_cycle = cycle
++                    self.rob.allocate(rob_entry)
++                    # Insert into IQ
++                    iq_entry = IssueQueueEntry(
++                        self.seq_num, inst, list(phys_srcs),
++                        phys_dst, fu_type)
++                    self.iq.insert(iq_entry)
++                    # Handle memory ops
++                    opcode = inst["opcode"]
++                    if opcode == "load" and inst.get("addr"):
++                        self.lsq.insert_load(self.seq_num, inst["addr"])
++                    elif opcode == "store" and inst.get("addr"):
++                        self.lsq.insert_store(self.seq_num, inst["addr"])
++                    # Handle branch misprediction (simple model)
++                    if opcode == "branch" and inst.get("taken", False):
++                        self.stats.increment("o3_branch_mispredicts")
++
++                    fetch_idx += 1
++
++            # Safety: prevent infinite loops
++            if cycle > total_insts * 20:
++                break
++
++        self.stats.set("o3_cycles", cycle)
++        self.stats.set("o3_insts", total_insts)
++        ipc = total_insts / cycle if cycle > 0 else 0.0
++        self.stats.set("o3_ipc", round(ipc, 4))
++        self.stats.set("o3_stl_forwards", self.lsq.forwarded_count)
++
++        return cycle
++
++
++class BranchTargetBuffer:
++    """Branch Target Buffer (BTB) for fetch redirection.
++
++    Caches branch target addresses for fast fetch redirection.
++    Used by the fetch stage to redirect fetch before decode.
++    """
++
++    def __init__(self, size=256):
++        self.size = size
++        self.entries = {}  # PC -> {target, type, valid}
++        self.hits = 0
++        self.misses = 0
++
++    def lookup(self, pc):
++        """Look up a branch target. Returns target or None."""
++        if pc in self.entries:
++            self.hits += 1
++            return self.entries[pc]["target"]
++        self.misses += 1
++        return None
++
++    def update(self, pc, target, branch_type="direct"):
++        """Update BTB with resolved branch target."""
++        if len(self.entries) >= self.size and pc not in self.entries:
++            # Evict oldest (simple: just clear one)
++            oldest_pc = next(iter(self.entries))
++            del self.entries[oldest_pc]
++        self.entries[pc] = {"target": target, "type": branch_type, "valid": True}
++
++    def get_hit_rate(self):
++        """Return BTB hit rate."""
++        total = self.hits + self.misses
++        return (self.hits / total * 100.0) if total > 0 else 0.0
++
++
++class ReturnAddressStack:
++    """Return Address Stack (RAS) for predicting function return targets.
++
++    Pushes return addresses on call instructions and pops on returns.
++    Handles speculative push/pop with recovery on misprediction.
++    """
++
++    def __init__(self, size=16):
++        self.size = size
++        self.stack = []
++        self.correct_predictions = 0
++        self.total_predictions = 0
++
++    def push(self, return_addr):
++        """Push return address on call."""
++        if len(self.stack) >= self.size:
++            self.stack.pop(0)  # Drop oldest
++        self.stack.append(return_addr)
++
++    def pop(self):
++        """Pop predicted return address."""
++        self.total_predictions += 1
++        if self.stack:
++            return self.stack.pop()
++        return None
++
++    def validate(self, predicted, actual):
++        """Validate a return prediction."""
++        if predicted == actual:
++            self.correct_predictions += 1
++            return True
++        return False
++
++    def get_accuracy(self):
++        """Return RAS prediction accuracy."""
++        if self.total_predictions == 0:
++            return 0.0
++        return (self.correct_predictions / self.total_predictions) * 100.0
++
++
++class TLBEntry:
++    """Translation Lookaside Buffer entry."""
++
++    def __init__(self, vpn, ppn, permissions="rwx", valid=True):
++        self.vpn = vpn          # Virtual page number
++        self.ppn = ppn          # Physical page number
++        self.permissions = permissions
++        self.valid = valid
++        self.last_access = 0
++        self.global_bit = False
++        self.asid = 0
++
++
++class TLB:
++    """Translation Lookaside Buffer for virtual-to-physical address translation.
++
++    Features:
++    - Configurable size and associativity
++    - Multi-level (L1 ITLB, L1 DTLB, shared L2 TLB)
++    - ASID support for avoiding flushes on context switch
++    - Page size: 4KB default
++    """
++
++    def __init__(self, name="tlb", size=64, page_size=4096):
++        self.name = name
++        self.size = size
++        self.page_size = page_size
++        self.entries = {}  # vpn -> TLBEntry
++        self.access_count = 0
++        self.hits = 0
++        self.misses = 0
++
++    def lookup(self, virtual_addr):
++        """Translate virtual address. Returns (physical_addr, hit)."""
++        self.access_count += 1
++        vpn = virtual_addr // self.page_size
++        offset = virtual_addr % self.page_size
++
++        if vpn in self.entries and self.entries[vpn].valid:
++            self.hits += 1
++            ppn = self.entries[vpn].ppn
++            self.entries[vpn].last_access = self.access_count
++            return ppn * self.page_size + offset, True
++        else:
++            self.misses += 1
++            # Page table walk would happen here (simplified)
++            ppn = vpn  # Identity mapping for simulation
++            self._install(vpn, ppn)
++            return ppn * self.page_size + offset, False
++
++    def _install(self, vpn, ppn):
++        """Install a TLB entry, evicting if necessary."""
++        if len(self.entries) >= self.size:
++            # LRU eviction
++            oldest_vpn = min(self.entries.keys(),
++                           key=lambda v: self.entries[v].last_access)
++            del self.entries[oldest_vpn]
++        self.entries[vpn] = TLBEntry(vpn, ppn)
++        self.entries[vpn].last_access = self.access_count
++
++    def flush(self, asid=None):
++        """Flush TLB entries (all or by ASID)."""
++        if asid is None:
++            self.entries.clear()
++        else:
++            to_remove = [vpn for vpn, entry in self.entries.items()
++                        if entry.asid == asid and not entry.global_bit]
++            for vpn in to_remove:
++                del self.entries[vpn]
++
++    def get_hit_rate(self):
++        """Return TLB hit rate percentage."""
++        total = self.hits + self.misses
++        return (self.hits / total * 100.0) if total > 0 else 0.0
++
++
++if __name__ == "__main__":
++    from workloads import hello_trace, matrix_multiply_trace
++
++    eq = EventQueue()
++
++    # Test AtomicSimpleCPU
++    stats_a = Stats()
++    atomic_cpu = AtomicSimpleCPU("atomic", eq, stats_a)
++    ticks = atomic_cpu.execute(hello_trace)
++    print(f"AtomicSimple: sim_ticks={ticks}, sim_insts={stats_a.get('sim_insts')}")
++
++    # Test TimingSimpleCPU (no memory system = default 100 cycle latency)
++    stats_t = Stats()
++    timing_cpu = TimingSimpleCPU("timing", eq, stats_t)
++    cycles = timing_cpu.execute(hello_trace)
++    insts = stats_t.get("sim_insts")
++    cpi = cycles / insts if insts > 0 else 0
++    print(f"TimingSimple: num_cycles={cycles}, sim_insts={insts}, CPI={cpi:.4f}")
++
++    # Test O3CPU
++    stats_o3 = Stats()
++    o3_cpu = O3CPU("o3", eq, stats_o3)
++    o3_cycles = o3_cpu.execute(hello_trace)
++    print(f"O3CPU: cycles={o3_cycles}, IPC={stats_o3.get('o3_ipc')}")
++    print(f"  branch_mispredicts={stats_o3.get('o3_branch_mispredicts')}")
++
++    # Test BTB and RAS
++    btb = BranchTargetBuffer()
++    btb.update(0x1000, 0x2000)
++    target = btb.lookup(0x1000)
++    print(f"BTB lookup: target={hex(target) if target else None}")
++
++    ras = ReturnAddressStack()
++    ras.push(0x1004)
++    ret_addr = ras.pop()
++    print(f"RAS pop: {hex(ret_addr) if ret_addr else None}")
++
++    # Test TLB
++    tlb = TLB(size=32)
++    pa, hit = tlb.lookup(0x400000)
++    print(f"TLB: VA=0x400000 -> PA={hex(pa)}, hit={hit}")
++    pa2, hit2 = tlb.lookup(0x400100)
++    print(f"TLB: VA=0x400100 -> PA={hex(pa2)}, hit={hit2}")
++    print(f"TLB hit rate: {tlb.get_hit_rate():.1f}%")
++
++    print("cpu_models self-test passed.")
+diff --git a/memory_system.py b/memory_system.py
+new file mode 100644
+index 0000000..b7c8d2f
+--- /dev/null
++++ b/memory_system.py
+@@ -0,0 +1,774 @@
++"""Classic memory system inspired by gem5.
++
++Provides a detailed memory hierarchy implementation:
++- Cache: Write-back, LRU replacement, with MSHR and write buffer
++- MOESICoherenceProtocol: Full MOESI state machine for coherence
++- DRAMController: Detailed model with ranks, banks, row buffers, timing
++- ClassicMemorySystem: Wires cache to DRAM controller
++
++The DRAM controller models:
++- Multiple ranks and banks (2 ranks x 8 banks default)
++- Row buffer hit/miss/conflict detection
++- Timing constraints: tCAS, tRCD, tRP, tRAS, tRC
++- Refresh scheduling with tREFI intervals
++- Address mapping with interleaving (row:bank:col)
++"""
++
++from sim_engine import SimObject, Stats, EventQueue
++
++
++# ---------------------------------------------------------------------------
++# MOESI Coherence Protocol
++# ---------------------------------------------------------------------------
++
++class MOESIState:
++    """MOESI cache coherence states."""
++    INVALID = "I"
++    SHARED = "S"
++    EXCLUSIVE = "E"
++    OWNED = "O"
++    MODIFIED = "M"
++
++
++class MOESICoherenceProtocol:
++    """MOESI coherence protocol state machine.
++
++    Transitions based on processor and bus events:
++    - PrRd: Processor read
++    - PrWr: Processor write
++    - BusRd: Bus read (snoop from another cache)
++    - BusRdX: Bus read exclusive (snoop, another wants to write)
++    - BusUpgr: Bus upgrade (shared->modified transition)
++
++    State transitions:
++    I + PrRd -> S/E (with bus read, E if no other sharers)
++    I + PrWr -> M (with bus read exclusive)
++    S + PrRd -> S (hit)
++    S + PrWr -> M (with bus upgrade)
++    E + PrRd -> E (hit)
++    E + PrWr -> M (silent upgrade, no bus transaction)
++    O + PrRd -> O (hit, supply data)
++    O + PrWr -> M (with bus upgrade)
++    M + PrRd -> M (hit)
++    M + PrWr -> M (hit)
++    M + BusRd -> O (supply data, become owner)
++    M + BusRdX -> I (supply data, invalidate)
++    O + BusRd -> O (supply data)
++    O + BusRdX -> I (supply data, invalidate)
++    E + BusRd -> S (supply data)
++    E + BusRdX -> I (supply data, invalidate)
++    S + BusRdX -> I (invalidate)
++    S + BusUpgr -> I (invalidate)
++    """
++
++    def __init__(self):
++        self.transitions = 0
++        self.invalidations = 0
++
++    def processor_read(self, current_state, exclusive=False):
++        """Handle processor read event. Returns (new_state, bus_action, latency_extra)."""
++        self.transitions += 1
++        if current_state == MOESIState.INVALID:
++            if exclusive:
++                return MOESIState.EXCLUSIVE, "BusRd", 0
++            return MOESIState.SHARED, "BusRd", 0
++        elif current_state in (MOESIState.SHARED, MOESIState.EXCLUSIVE,
++                               MOESIState.OWNED, MOESIState.MODIFIED):
++            return current_state, None, 0
++        return current_state, None, 0
++
++    def processor_write(self, current_state):
++        """Handle processor write event. Returns (new_state, bus_action, latency_extra)."""
++        self.transitions += 1
++        if current_state == MOESIState.INVALID:
++            return MOESIState.MODIFIED, "BusRdX", 0
++        elif current_state == MOESIState.SHARED:
++            return MOESIState.MODIFIED, "BusUpgr", 0
++        elif current_state == MOESIState.EXCLUSIVE:
++            # Silent upgrade - no bus transaction needed
++            return MOESIState.MODIFIED, None, 0
++        elif current_state == MOESIState.OWNED:
++            return MOESIState.MODIFIED, "BusUpgr", 0
++        elif current_state == MOESIState.MODIFIED:
++            return MOESIState.MODIFIED, None, 0
++        return current_state, None, 0
++
++    def bus_read(self, current_state):
++        """Handle bus read snoop. Returns (new_state, supply_data)."""
++        self.transitions += 1
++        if current_state == MOESIState.MODIFIED:
++            return MOESIState.OWNED, True
++        elif current_state == MOESIState.EXCLUSIVE:
++            return MOESIState.SHARED, True
++        elif current_state == MOESIState.OWNED:
++            return MOESIState.OWNED, True
++        elif current_state == MOESIState.SHARED:
++            return MOESIState.SHARED, False
++        return current_state, False
++
++    def bus_read_exclusive(self, current_state):
++        """Handle bus read exclusive snoop. Returns (new_state, supply_data)."""
++        self.transitions += 1
++        if current_state in (MOESIState.MODIFIED, MOESIState.EXCLUSIVE,
++                             MOESIState.OWNED):
++            self.invalidations += 1
++            return MOESIState.INVALID, True
++        elif current_state == MOESIState.SHARED:
++            self.invalidations += 1
++            return MOESIState.INVALID, False
++        return current_state, False
++
++
++# ---------------------------------------------------------------------------
++# MSHR and Write Buffer
++# ---------------------------------------------------------------------------
++
++class MSHREntry:
++    """Miss Status Holding Register entry.
++
++    Tracks outstanding cache misses to allow non-blocking operation.
++    Multiple requests to the same cache line can coalesce into one MSHR.
++    """
++
++    def __init__(self, addr, line_addr):
++        self.addr = addr
++        self.line_addr = line_addr
++        self.targets = []  # List of (addr, is_write) waiting on this miss
++        self.issued = False
++        self.data_ready = False
++
++    def add_target(self, addr, is_write):
++        """Add a coalesced target to this MSHR entry."""
++        self.targets.append((addr, is_write))
++
++
++class MSHRQueue:
++    """Queue of MSHRs for non-blocking cache operation.
++
++    Allows the cache to have multiple outstanding misses
++    without blocking subsequent requests.
++    """
++
++    def __init__(self, size=16):
++        self.size = size
++        self.entries = {}  # line_addr -> MSHREntry
++
++    def is_full(self):
++        return len(self.entries) >= self.size
++
++    def has_entry(self, line_addr):
++        """Check if there's already an MSHR for this line."""
++        return line_addr in self.entries
++
++    def allocate(self, addr, line_addr):
++        """Allocate a new MSHR entry."""
++        if self.is_full():
++            return None
++        entry = MSHREntry(addr, line_addr)
++        self.entries[line_addr] = entry
++        return entry
++
++    def coalesce(self, line_addr, addr, is_write):
++        """Coalesce a request into an existing MSHR."""
++        if line_addr in self.entries:
++            self.entries[line_addr].add_target(addr, is_write)
++            return True
++        return False
++
++    def deallocate(self, line_addr):
++        """Remove MSHR entry when miss is resolved."""
++        if line_addr in self.entries:
++            del self.entries[line_addr]
++
++
++class WriteBufferEntry:
++    """Write buffer entry for store coalescing."""
++
++    def __init__(self, addr, line_addr, data=None):
++        self.addr = addr
++        self.line_addr = line_addr
++        self.data = data
++        self.valid = True
++
++
++class WriteBuffer:
++    """Write buffer for absorbing store latency.
++
++    Stores can complete immediately by writing to the buffer.
++    Buffer entries are drained to cache/memory in the background.
++    """
++
++    def __init__(self, size=16):
++        self.size = size
++        self.entries = []
++        self.coalesced_count = 0
++
++    def is_full(self):
++        return len(self.entries) >= self.size
++
++    def write(self, addr, line_addr, data=None):
++        """Write to the buffer. Returns True if successful."""
++        # Check for coalescing opportunity
++        for entry in self.entries:
++            if entry.line_addr == line_addr and entry.valid:
++                self.coalesced_count += 1
++                return True
++        if self.is_full():
++            return False
++        self.entries.append(WriteBufferEntry(addr, line_addr, data))
++        return True
++
++    def drain_one(self):
++        """Drain the oldest entry from the buffer."""
++        if self.entries:
++            return self.entries.pop(0)
++        return None
++
++    def has_addr(self, line_addr):
++        """Check if address is in write buffer (for forwarding)."""
++        for entry in self.entries:
++            if entry.line_addr == line_addr and entry.valid:
++                return True
++        return False
++
++
++# ---------------------------------------------------------------------------
++# Cache Implementation
++# ---------------------------------------------------------------------------
++
++class CacheLine:
++    """A single cache line with MOESI coherence state."""
++
++    def __init__(self):
++        self.valid = False
++        self.dirty = False
++        self.tag = None
++        self.last_access = 0
++        self.coherence_state = MOESIState.INVALID
++
++
++class Cache(SimObject):
++    """Write-back cache with LRU replacement, MSHR, and write buffer.
++
++    Features:
++    - Configurable size (lines), associativity, line size
++    - LRU replacement policy
++    - Write-back with write-allocate
++    - MSHR queue for non-blocking operation
++    - Write buffer for store absorption
++    - MOESI coherence state per line
++
++    Parameters:
++        size_lines: Number of cache lines
++        associativity: Set associativity
++        line_size: Bytes per cache line (default 64)
++        hit_latency: Cycles for a cache hit (default 1)
++        mshr_size: Number of MSHRs (default 16)
++        write_buffer_size: Write buffer entries (default 16)
++    """
++
++    def __init__(self, name, event_queue, stats, size_lines=64,
++                 associativity=4, line_size=64, hit_latency=1,
++                 mshr_size=16, write_buffer_size=16):
++        super().__init__(name, event_queue, stats)
++        self.size_lines = size_lines
++        self.associativity = associativity
++        self.line_size = line_size
++        self.hit_latency = hit_latency
++        self.num_sets = size_lines // associativity
++        self.access_count = 0
++
++        # Initialize cache storage
++        self.sets = []
++        for _ in range(self.num_sets):
++            cache_set = [CacheLine() for _ in range(self.associativity)]
++            self.sets.append(cache_set)
++
++        # MSHR and Write Buffer
++        self.mshr_queue = MSHRQueue(size=mshr_size)
++        self.write_buffer = WriteBuffer(size=write_buffer_size)
++
++        # Coherence protocol
++        self.coherence = MOESICoherenceProtocol()
++
++        # Stats
++        self.stats.register(f"{name}_hits", 0)
++        self.stats.register(f"{name}_misses", 0)
++        self.stats.register(f"{name}_writebacks", 0)
++        self.stats.register(f"{name}_mshr_hits", 0)
++        self.stats.register(f"{name}_wb_coalesces", 0)
++
++        # Next level (DRAM or L2)
++        self.next_level = None
++
++    def set_next_level(self, next_level):
++        """Set the next level in memory hierarchy."""
++        self.next_level = next_level
++
++    def _get_set_index(self, addr):
++        """Get cache set index from address."""
++        line_addr = addr // self.line_size
++        return line_addr % self.num_sets
++
++    def _get_tag(self, addr):
++        """Get tag from address."""
++        line_addr = addr // self.line_size
++        return line_addr // self.num_sets
++
++    def _get_line_addr(self, addr):
++        """Get the cache line address (block address)."""
++        return addr // self.line_size
++
++    def access(self, addr, is_write=False):
++        """Access the cache. Returns latency in cycles.
++
++        On hit: returns hit_latency.
++        On miss: fetches from next level, evicts if necessary,
++                 performs writeback of dirty evicted lines.
++        """
++        self.access_count += 1
++        set_idx = self._get_set_index(addr)
++        tag = self._get_tag(addr)
++        line_addr = self._get_line_addr(addr)
++        cache_set = self.sets[set_idx]
++
++        # Check for hit
++        for line in cache_set:
++            if line.valid and line.tag == tag:
++                # Hit
++                line.last_access = self.access_count
++                if is_write:
++                    line.dirty = True
++                    line.coherence_state = MOESIState.MODIFIED
++                self.stats.increment(f"{self.name}_hits")
++                return self.hit_latency
++
++        # Miss
++        self.stats.increment(f"{self.name}_misses")
++
++        # Check MSHR for coalescing (non-blocking cache model)
++        if self.mshr_queue.has_entry(line_addr):
++            self.stats.increment(f"{self.name}_mshr_hits")
++            # Would coalesce in real hardware - still pay miss penalty
++
++        # Find victim (LRU)
++        victim = min(cache_set, key=lambda l: l.last_access if l.valid else -1)
++
++        # Writeback if dirty
++        writeback_latency = 0
++        if victim.valid and victim.dirty:
++            self.stats.increment(f"{self.name}_writebacks")
++            if self.next_level:
++                writeback_latency = self.next_level.access(0, is_write=True)
++
++        # Fill from next level
++        fill_latency = 0
++        if self.next_level:
++            fill_latency = self.next_level.access(addr, is_write=False)
++
++        # Install new line
++        victim.valid = True
++        victim.tag = tag
++        victim.dirty = is_write
++        victim.last_access = self.access_count
++        if is_write:
++            victim.coherence_state = MOESIState.MODIFIED
++        else:
++            victim.coherence_state = MOESIState.EXCLUSIVE
++
++        return self.hit_latency + fill_latency + writeback_latency
++
++    def get_hit_rate(self):
++        """Return hit rate as percentage."""
++        hits = self.stats.get(f"{self.name}_hits")
++        misses = self.stats.get(f"{self.name}_misses")
++        total = hits + misses
++        if total == 0:
++            return 0.0
++        return (hits / total) * 100.0
++
++
++# ---------------------------------------------------------------------------
++# DRAM Controller with Banks and Timing
++# ---------------------------------------------------------------------------
++
++class DRAMBank:
++    """A single DRAM bank with row buffer state."""
++
++    def __init__(self, bank_id):
++        self.bank_id = bank_id
++        self.open_row = -1  # Currently open row (-1 = none/precharged)
++        self.state = "idle"  # idle, active, precharging, refreshing
++        self.busy_until = 0  # Cycle when bank becomes free
++
++
++class DRAMRank:
++    """A DRAM rank containing multiple banks."""
++
++    def __init__(self, rank_id, num_banks=8):
++        self.rank_id = rank_id
++        self.num_banks = num_banks
++        self.banks = [DRAMBank(i) for i in range(num_banks)]
++        self.last_activate_cycle = 0
++        self.refreshing = False
++
++
++class DRAMTimingParams:
++    """DRAM timing parameters (DDR4-2400 typical values in cycles)."""
++
++    def __init__(self):
++        self.tCAS = 14      # CAS latency (column access strobe)
++        self.tRCD = 14      # RAS to CAS delay (row to column)
++        self.tRP = 14       # Row precharge time
++        self.tRAS = 32      # Row active time (minimum)
++        self.tRC = 46       # Row cycle time (tRAS + tRP)
++        self.tRRD = 6       # Row-to-row delay (different banks)
++        self.tFAW = 25      # Four-activate window
++        self.tWR = 16       # Write recovery time
++        self.tRTP = 8       # Read to precharge
++        self.tCCD = 4       # Column-to-column delay
++        self.tRFC = 260     # Refresh cycle time
++        self.tREFI = 7800   # Refresh interval
++        self.burst_length = 8  # Burst length (BL8)
++
++
++class DRAMController(SimObject):
++    """Detailed DRAM controller with ranks, banks, and row buffer management.
++
++    Features:
++    - Multiple ranks and banks (2 ranks x 8 banks default)
++    - Row buffer hit/miss/conflict detection
++    - Full timing constraint enforcement
++    - Refresh scheduling
++    - Address mapping: row:rank:bank:col (configurable)
++
++    For the simple interface used by cache hierarchy, provides a fixed-latency
++    access method that averages over row buffer hit/miss scenarios.
++
++    Parameters:
++        read_latency: Average read latency in cycles (default 100)
++        write_latency: Average write latency in cycles (default 80)
++        num_ranks: Number of DRAM ranks (default 2)
++        num_banks: Number of banks per rank (default 8)
++    """
++
++    def __init__(self, name, event_queue, stats, read_latency=100,
++                 write_latency=80, num_ranks=2, num_banks=8):
++        super().__init__(name, event_queue, stats)
++        self.read_latency = read_latency
++        self.write_latency = write_latency
++        self.num_ranks = num_ranks
++        self.num_banks = num_banks
++
++        # Timing parameters
++        self.timing = DRAMTimingParams()
++
++        # Rank/bank structure
++        self.ranks = [DRAMRank(i, num_banks) for i in range(num_ranks)]
++
++        # Refresh tracking
++        self.next_refresh_cycle = self.timing.tREFI
++        self.refresh_rank_idx = 0
++
++        # Stats
++        self.stats.register(f"{name}_reads", 0)
++        self.stats.register(f"{name}_writes", 0)
++        self.stats.register(f"{name}_row_hits", 0)
++        self.stats.register(f"{name}_row_misses", 0)
++        self.stats.register(f"{name}_row_conflicts", 0)
++
++        # Current cycle tracking for detailed mode
++        self.current_cycle = 0
++
++    def _decode_address(self, addr):
++        """Decode address into rank, bank, row, column.
++
++        Address mapping (row:rank:bank:col):
++        - col bits: log2(burst_length * bus_width) = log2(64) = 6
++        - bank bits: log2(num_banks) = 3
++        - rank bits: log2(num_ranks) = 1
++        - row bits: remaining
++        """
++        col_bits = 6   # 64-byte cache line
++        bank_bits = 3  # 8 banks
++        rank_bits = 1  # 2 ranks
++
++        col = (addr >> 0) & ((1 << col_bits) - 1)
++        bank = (addr >> col_bits) & ((1 << bank_bits) - 1)
++        rank = (addr >> (col_bits + bank_bits)) & ((1 << rank_bits) - 1)
++        row = addr >> (col_bits + bank_bits + rank_bits)
++
++        return rank % self.num_ranks, bank % self.num_banks, row, col
++
++    def access_detailed(self, addr, is_write=False):
++        """Detailed access with row buffer modeling.
++
++        Returns actual latency based on row buffer state:
++        - Row hit: tCAS (read) or tCAS + tWR (write)
++        - Row miss: tRCD + tCAS (read) or tRCD + tCAS + tWR (write)
++        - Row conflict: tRP + tRCD + tCAS (read)
++        """
++        rank_id, bank_id, row, col = self._decode_address(addr)
++        rank = self.ranks[rank_id]
++        bank = rank.banks[bank_id]
++
++        if bank.open_row == row:
++            # Row buffer hit
++            self.stats.increment(f"{self.name}_row_hits")
++            if is_write:
++                latency = self.timing.tCAS + self.timing.tWR
++            else:
++                latency = self.timing.tCAS
++        elif bank.open_row == -1:
++            # Row miss (bank precharged, need activate)
++            self.stats.increment(f"{self.name}_row_misses")
++            bank.open_row = row
++            if is_write:
++                latency = self.timing.tRCD + self.timing.tCAS + self.timing.tWR
++            else:
++                latency = self.timing.tRCD + self.timing.tCAS
++        else:
++            # Row conflict (need precharge + activate + access)
++            self.stats.increment(f"{self.name}_row_conflicts")
++            bank.open_row = row
++            if is_write:
++                latency = self.timing.tRP + self.timing.tRCD + self.timing.tCAS + self.timing.tWR
++            else:
++                latency = self.timing.tRP + self.timing.tRCD + self.timing.tCAS
++
++        return latency
++
++    def access(self, addr, is_write=False):
++        """Simple fixed-latency access interface (used by cache hierarchy).
++
++        Returns the configured average latency for compatibility
++        with the simple cache model.
++        """
++        if is_write:
++            self.stats.increment(f"{self.name}_writes")
++            return self.write_latency
++        else:
++            self.stats.increment(f"{self.name}_reads")
++            return self.read_latency
++
++    def schedule_refresh(self, current_cycle):
++        """Check and schedule periodic refresh.
++
++        DRAM requires periodic refresh every tREFI cycles.
++        Refresh takes tRFC cycles during which the rank is unavailable.
++        """
++        if current_cycle >= self.next_refresh_cycle:
++            # Refresh one rank at a time (distributed refresh)
++            rank = self.ranks[self.refresh_rank_idx]
++            rank.refreshing = True
++            # After tRFC cycles, all rows in rank are refreshed
++            for bank in rank.banks:
++                bank.open_row = -1  # All row buffers closed
++                bank.busy_until = current_cycle + self.timing.tRFC
++            rank.refreshing = False
++            self.refresh_rank_idx = (self.refresh_rank_idx + 1) % self.num_ranks
++            self.next_refresh_cycle += self.timing.tREFI
++            return self.timing.tRFC
++        return 0
++
++
++# ---------------------------------------------------------------------------
++# Memory System Assembly
++# ---------------------------------------------------------------------------
++
++class ClassicMemorySystem:
++    """Classic memory system: CPU -> Cache -> DRAM.
++
++    Wires together cache and DRAM controller.
++    Supports configurable cache size and DRAM parameters.
++    """
++
++    def __init__(self, event_queue, stats, cache_size=64, cache_assoc=4,
++                 dram_read_latency=100, dram_write_latency=80):
++        self.event_queue = event_queue
++        self.stats = stats
++
++        self.dram = DRAMController("dram", event_queue, stats,
++                                   read_latency=dram_read_latency,
++                                   write_latency=dram_write_latency)
++        self.cache = Cache("cache", event_queue, stats,
++                          size_lines=cache_size, associativity=cache_assoc)
++        self.cache.set_next_level(self.dram)
++
++    def access(self, addr, is_write=False):
++        """Access memory through cache hierarchy."""
++        return self.cache.access(addr, is_write)
++
++
++class AddressMapper:
++    """Address mapping and interleaving for DRAM controller.
++
++    Supports multiple mapping schemes:
++    - RoBaRaCoCh: Row, Bank, Rank, Column, Channel (default)
++    - RoRaBaChCo: Row, Rank, Bank, Channel, Column
++    - RoRaBaCoCh: Row, Rank, Bank, Column, Channel
++
++    The mapping determines how physical addresses are distributed across
++    the DRAM hierarchy, affecting row buffer hit rates and bank-level
++    parallelism.
++    """
++
++    SCHEME_RoBaRaCoCh = "RoBaRaCoCh"
++    SCHEME_RoRaBaChCo = "RoRaBaChCo"
++    SCHEME_RoRaBaCoCh = "RoRaBaCoCh"
++
++    def __init__(self, scheme=None, num_channels=1, num_ranks=2,
++                 num_banks=8, row_size=8192, line_size=64):
++        self.scheme = scheme or self.SCHEME_RoBaRaCoCh
++        self.num_channels = num_channels
++        self.num_ranks = num_ranks
++        self.num_banks = num_banks
++        self.row_size = row_size
++        self.line_size = line_size
++
++        # Compute bit widths
++        self.col_bits = self._log2(row_size // line_size)
++        self.bank_bits = self._log2(num_banks)
++        self.rank_bits = self._log2(num_ranks)
++        self.channel_bits = self._log2(num_channels)
++
++    @staticmethod
++    def _log2(n):
++        """Compute log2 of n (assume power of 2)."""
++        bits = 0
++        while (1 << bits) < n:
++            bits += 1
++        return bits
++
++    def decode(self, addr):
++        """Decode a physical address according to the mapping scheme.
++
++        Returns (channel, rank, bank, row, col).
++        """
++        offset_bits = self._log2(self.line_size)
++        block_addr = addr >> offset_bits
++
++        if self.scheme == self.SCHEME_RoBaRaCoCh:
++            channel = block_addr & ((1 << self.channel_bits) - 1)
++            block_addr >>= self.channel_bits
++            col = block_addr & ((1 << self.col_bits) - 1)
++            block_addr >>= self.col_bits
++            rank = block_addr & ((1 << self.rank_bits) - 1)
++            block_addr >>= self.rank_bits
++            bank = block_addr & ((1 << self.bank_bits) - 1)
++            block_addr >>= self.bank_bits
++            row = block_addr
++        else:
++            # Default simple mapping
++            col = block_addr & ((1 << self.col_bits) - 1)
++            block_addr >>= self.col_bits
++            bank = block_addr & ((1 << self.bank_bits) - 1)
++            block_addr >>= self.bank_bits
++            rank = block_addr & ((1 << self.rank_bits) - 1)
++            block_addr >>= self.rank_bits
++            row = block_addr
++            channel = 0
++
++        return channel, rank, bank, row, col
++
++
++class RequestQueue:
++    """DRAM request queue with scheduling.
++
++    Implements FR-FCFS (First Ready - First Come First Served) scheduling:
++    - Prioritize requests to already-open rows (row buffer hits)
++    - Among equal priority, use FCFS ordering
++    - Track queue occupancy for backpressure
++    """
++
++    def __init__(self, max_size=32):
++        self.max_size = max_size
++        self.queue = []
++        self.total_enqueued = 0
++        self.total_row_hit_first = 0
++
++    def enqueue(self, request):
++        """Add request to queue. Returns False if full."""
++        if len(self.queue) >= self.max_size:
++            return False
++        self.queue.append(request)
++        self.total_enqueued += 1
++        return True
++
++    def dequeue_fr_fcfs(self, open_rows):
++        """Select next request using FR-FCFS policy.
++
++        Args:
++            open_rows: dict of bank_id -> currently_open_row
++
++        Returns the selected request, or None if queue is empty.
++        """
++        if not self.queue:
++            return None
++
++        # First look for row buffer hits
++        for i, req in enumerate(self.queue):
++            bank = req.get("bank", 0)
++            row = req.get("row", 0)
++            if open_rows.get(bank) == row:
++                self.total_row_hit_first += 1
++                return self.queue.pop(i)
++
++        # No row hits, use FCFS
++        return self.queue.pop(0)
++
++    def is_full(self):
++        return len(self.queue) >= self.max_size
++
++    def is_empty(self):
++        return len(self.queue) == 0
++
++
++if __name__ == "__main__":
++    eq = EventQueue()
++    stats = Stats()
++
++    mem = ClassicMemorySystem(eq, stats)
++
++    # First access - miss
++    lat1 = mem.access(0x1000, is_write=False)
++    print(f"First access (miss): {lat1} cycles")
++
++    # Second access to same line - hit
++    lat2 = mem.access(0x1000, is_write=False)
++    print(f"Second access (hit): {lat2} cycles")
++
++    # Access different address
++    lat3 = mem.access(0x2000, is_write=False)
++    print(f"Third access (miss): {lat3} cycles")
++
++    print(f"Cache hit rate: {mem.cache.get_hit_rate():.1f}%")
++
++    # Test detailed DRAM access
++    dram = DRAMController("test_dram", eq, stats)
++    lat_rh = dram.access_detailed(0x1000, is_write=False)
++    print(f"DRAM row miss: {lat_rh} cycles")
++    lat_rh2 = dram.access_detailed(0x1040, is_write=False)
++    print(f"DRAM row hit: {lat_rh2} cycles")
++
++    # Test MOESI coherence
++    coherence = MOESICoherenceProtocol()
++    state = MOESIState.INVALID
++    state, action, _ = coherence.processor_read(state)
++    print(f"I + PrRd -> {state} (action={action})")
++    state, action, _ = coherence.processor_write(state)
++    print(f"S + PrWr -> {state} (action={action})")
++
++    # Test AddressMapper
++    mapper = AddressMapper()
++    ch, rank, bank, row, col = mapper.decode(0x12345678)
++    print(f"Address 0x12345678 -> ch={ch} rank={rank} bank={bank} row={row} col={col}")
++
++    # Test RequestQueue
++    rq = RequestQueue(max_size=8)
++    rq.enqueue({"bank": 0, "row": 5, "addr": 0x1000})
++    rq.enqueue({"bank": 0, "row": 5, "addr": 0x1040})
++    req = rq.dequeue_fr_fcfs({0: 5})
++    print(f"FR-FCFS selected: {req}")
++
++    print("memory_system self-test passed.")
+diff --git a/run.sh b/run.sh
+index 4ac70af..8cc2d1b 100644
+--- a/run.sh
++++ b/run.sh
+@@ -2,4 +2,6 @@
+ set -e
+ # gem5 Architecture Simulation Framework
+ # Run experiments for each implemented paper
+-echo "No experiments configured yet."
++
++echo "=== gem5 Paper Experiments ==="
++python3 se_runner.py
+diff --git a/se_runner.py b/se_runner.py
+new file mode 100644
+index 0000000..31af70e
+--- /dev/null
++++ b/se_runner.py
+@@ -0,0 +1,55 @@
++"""System-call Emulation (SE) mode runner inspired by gem5.
++
++Provides a simple runner that executes instruction traces using
++configured CPU and memory models, collecting statistics.
++"""
++
++from sim_engine import EventQueue, Stats
++from cpu_models import AtomicSimpleCPU, TimingSimpleCPU
++from memory_system import ClassicMemorySystem
++from workloads import hello_trace
++
++
++def run_atomic(trace):
++    """Run trace with AtomicSimpleCPU. Returns stats dict."""
++    eq = EventQueue()
++    stats = Stats()
++    cpu = AtomicSimpleCPU("atomic_cpu", eq, stats)
++    cpu.execute(trace)
++    return stats.dump()
++
++
++def run_timing(trace, cache_size=64, cache_assoc=4):
++    """Run trace with TimingSimpleCPU + classic memory. Returns stats dict."""
++    eq = EventQueue()
++    stats = Stats()
++    mem = ClassicMemorySystem(eq, stats, cache_size=cache_size,
++                             cache_assoc=cache_assoc)
++    cpu = TimingSimpleCPU("timing_cpu", eq, stats)
++    cpu.attach_memory(mem)
++    cpu.execute(trace)
++
++    # Compute CPI
++    cycles = stats.get("num_cycles")
++    insts = stats.get("sim_insts")
++    cpi = cycles / insts if insts > 0 else 0.0
++    stats.set("cpi", round(cpi, 4))
++
++    return stats.dump()
++
++
++def run_gem5_experiments():
++    """Run gem5 paper experiments and print results."""
++    # Experiment 1: Atomic Simple CPU with hello trace
++    atomic_stats = run_atomic(hello_trace)
++    print(f"atomic_sim_ticks: {atomic_stats['sim_ticks']}")
++    print(f"atomic_sim_insts: {atomic_stats['sim_insts']}")
++
++    # Experiment 2: Timing Simple CPU with hello trace
++    timing_stats = run_timing(hello_trace)
++    print(f"timing_num_cycles: {timing_stats['num_cycles']}")
++    print(f"timing_cpi: {timing_stats['cpi']}")
++
++
++if __name__ == "__main__":
++    run_gem5_experiments()

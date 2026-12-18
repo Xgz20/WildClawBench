@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_iterative_development_task_036_mininet_network_simulation",
+  "source_count": 9,
+  "files": [
+    {
+      "path": "upstream/run-tests.sh",
+      "sha256": "3d21e3fd297125a7b8e90882a6909089e2b69dea362aa855934a46cd52da22d7",
+      "size": 954,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/containernet/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/containernet/test_outputs.py",
+      "sha256": "80b87916520147cbe558e1bc0cec3fa6752a0e7e5e4eb82f2d5421e80db87420",
+      "size": 2065,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/mininet/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/mininet/test_outputs.py",
+      "sha256": "fb566302bdd35d85aab9eeb62a3f279044a3739a4b840d9dc834694284bd6977",
+      "size": 2038,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/mininet_wifi/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/mininet_wifi/test_outputs.py",
+      "sha256": "6db5b530a946e9330984fb4cb25719c5695472a04c3516a566e6372516c3a6ef",
+      "size": 2018,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/p4_switch/test_p4_outputs.py",
+      "sha256": "23af70dc38dc59efa2fe8f053993fc19ceafbbd33de0b7f616b6639f2ee54f8d",
+      "size": 449,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/sdn_controller/test_sdn_outputs.py",
+      "sha256": "ef2731225a254726db31f6d6d4ccb79353b2c56eb7589c2607728e6964491af4",
+      "size": 420,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://huggingface.co/datasets/LoopsBench/LoopsBench/tree/51a0187129a1ccc3bfc4038cb14aee51c9a526a9"
+  },
+  "assets": [
+    {
+      "path": "upstream/run-tests.sh",
+      "storage_path": "upstream/run-tests.sh",
+      "sha256": "3d21e3fd297125a7b8e90882a6909089e2b69dea362aa855934a46cd52da22d7",
+      "size": 954
+    },
+    {
+      "path": "upstream/tests/containernet/__init__.py",
+      "storage_path": "upstream/tests/containernet/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/containernet/test_outputs.py",
+      "storage_path": "upstream/tests/containernet/test_outputs.py",
+      "sha256": "80b87916520147cbe558e1bc0cec3fa6752a0e7e5e4eb82f2d5421e80db87420",
+      "size": 2065
+    },
+    {
+      "path": "upstream/tests/mininet/__init__.py",
+      "storage_path": "upstream/tests/mininet/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/mininet/test_outputs.py",
+      "storage_path": "upstream/tests/mininet/test_outputs.py",
+      "sha256": "fb566302bdd35d85aab9eeb62a3f279044a3739a4b840d9dc834694284bd6977",
+      "size": 2038
+    },
+    {
+      "path": "upstream/tests/mininet_wifi/__init__.py",
+      "storage_path": "upstream/tests/mininet_wifi/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/mininet_wifi/test_outputs.py",
+      "storage_path": "upstream/tests/mininet_wifi/test_outputs.py",
+      "sha256": "6db5b530a946e9330984fb4cb25719c5695472a04c3516a566e6372516c3a6ef",
+      "size": 2018
+    },
+    {
+      "path": "upstream/tests/p4_switch/test_p4_outputs.py",
+      "storage_path": "upstream/tests/p4_switch/test_p4_outputs.py",
+      "sha256": "23af70dc38dc59efa2fe8f053993fc19ceafbbd33de0b7f616b6639f2ee54f8d",
+      "size": 449
+    },
+    {
+      "path": "upstream/tests/sdn_controller/test_sdn_outputs.py",
+      "storage_path": "upstream/tests/sdn_controller/test_sdn_outputs.py",
+      "sha256": "ef2731225a254726db31f6d6d4ccb79353b2c56eb7589c2607728e6964491af4",
+      "size": 420
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "204bbfb459333d3797ca710373e69b409c3f2e6b1bb38a21301be7a1fee0d44e",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": true,
+  "scoring_revision": "loops-weighted-v2",
+  "original_test_assertions_changed": false,
+  "adapted_formula": "sum(weight_points * passed_frozen_checkpoints / frozen_checkpoints) / 100",
+  "original_strict_acceptance_retained": true
+}

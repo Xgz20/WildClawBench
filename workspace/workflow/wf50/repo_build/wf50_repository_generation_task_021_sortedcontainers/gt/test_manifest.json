@@ -1,0 +1,672 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_024_sortedcontainers",
+  "source_count": 23,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/benchmark.py",
+      "sha256": "3ded3875903fbb8af40d46e49c5ab820823b7d6446ec19dd5d04006d93f40309",
+      "size": 4007,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/benchmark.sh",
+      "sha256": "0ddb9919ef5b9266a33b53ebb9a3e9987fee9294e98174bd9f4bc1f5c86af754",
+      "size": 4500,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/benchmark_plot.py",
+      "sha256": "4f1a12394963e436d292b6d5edab68551f253d410f41c4ef4acd111f2e1330b7",
+      "size": 2977,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/benchmark_scale.py",
+      "sha256": "0c7b65904a519a9533ea64663013db3108c4eddf4d544bfb9800be6e726983b6",
+      "size": 10238,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/benchmark_sorteddict.py",
+      "sha256": "4ab0f8e8d4ead03513fc22e48b7cd19d4997c208cbcaa93c17495f228fedec7e",
+      "size": 3830,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/benchmark_sortedlist.py",
+      "sha256": "e52c5a73a935132797f4513043388173d39116c8bb2229a493d912a14af12502",
+      "size": 9731,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/benchmark_sortedset.py",
+      "sha256": "8c34f0812cc0d60f7e51e108270587c41198486960309b9fa2f16214044c0459",
+      "size": 16008,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/benchmark_splits_fill.py",
+      "sha256": "14c4048dff97f5891f7a4bf0596e8ddcc34446c48d574d4f02e6ff0c92db4cc6",
+      "size": 4618,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/issue_147.py",
+      "sha256": "0fc1a5dd44e5b124cccda7d2c56f01dd98df836484f47e67cd55431099e9abd3",
+      "size": 4311,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/plot_lengths_histogram_add.py",
+      "sha256": "d52a22990ec2501456a505157bc1cb55cc57390877285aa8450ef7000e7ddefc",
+      "size": 3341,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/plot_lengths_histogram_delitem.py",
+      "sha256": "0d3624d875cc61e7bab9bec4601f441f7f6c81d2e66c2505ff59d7b896f0f43d",
+      "size": 1862,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/sortedcollection.py",
+      "sha256": "9052800ff7073734dd8baecb96508f837d636d491ebec8d12db379766a7a2d41",
+      "size": 12163,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/stress.sh",
+      "sha256": "8cbebc3e327cd19b1f8a3747e01927ac7c978c728e6483d063fc9430ac579d02",
+      "size": 754,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_coverage_sorteddict.py",
+      "sha256": "ad93165bdf6706ea3880b635dde6656c408fd3004bc6f462dfff8698fa43eed2",
+      "size": 16604,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_coverage_sortedkeylist_modulo.py",
+      "sha256": "29e2d32dade3c6f3fa6ce618e5550f81337097f8193b99452a75c7573ac06c06",
+      "size": 21183,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_coverage_sortedkeylist_negate.py",
+      "sha256": "7baccdf897491e2b71c8bc2aeaea5303bf19dea89b722f3033212288bc223264",
+      "size": 16401,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_coverage_sortedlist.py",
+      "sha256": "7843c7c2ce162903179377489aca857f52e332b0f8bd2ef4bed3f8ca46319d03",
+      "size": 15190,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_coverage_sortedset.py",
+      "sha256": "a72ed00e2e7e299054675aec329d59f594518b80758a7be545741a7bcf4e9b3e",
+      "size": 14324,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_stress_sorteddict.py",
+      "sha256": "4b65d92fcb8d875b633a79c311fecb0581a3cc447baae921c1675f91dc402494",
+      "size": 4200,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_stress_sortedkeylist.py",
+      "sha256": "1cd09fbfeed68940d09e7d537739695978531e7d422116190d6f5ec83b7949b1",
+      "size": 6665,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_stress_sortedlist.py",
+      "sha256": "8e7cdf203cc9e4ce364388df990e709413a77aba1dd698401c94fa1f8934170d",
+      "size": 7646,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_stress_sortedset.py",
+      "sha256": "b66ad674e8203cbc05763fe2698f81bf012cfbcfe0ce797f45900bdb86f870ae",
+      "size": 4551,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "sortedcontainers",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/sortedcontainers@sha256:6958cd0d6a2c6cf84e84f3638633a3fc70c9f9392fddfa9f6385a6d6de91517a",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:5929c178e01701c0b3f81ffe035462a12913d74edcc66b76073ac573ab0c712b",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:57453f2fe468a5cdcc69698f6f3090777647ddc2154c3ed589bc44ad9d9c953a",
+        "size": 115751,
+        "created_by": "COPY ./python-sortedcontainers/tests /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/benchmark.py",
+          "workspace/tests/benchmark.sh",
+          "workspace/tests/benchmark_plot.py",
+          "workspace/tests/benchmark_scale.py",
+          "workspace/tests/benchmark_sorteddict.py",
+          "workspace/tests/benchmark_sortedlist.py",
+          "workspace/tests/benchmark_sortedset.py",
+          "workspace/tests/benchmark_splits_fill.py",
+          "workspace/tests/issue_147.py",
+          "workspace/tests/plot_lengths_histogram_add.py",
+          "workspace/tests/plot_lengths_histogram_delitem.py",
+          "workspace/tests/results_load_sorteddict.txt",
+          "workspace/tests/results_load_sortedlist.txt",
+          "workspace/tests/results_load_sortedset.txt",
+          "workspace/tests/results_runtime_sorteddict.txt",
+          "workspace/tests/results_runtime_sortedlist.txt",
+          "workspace/tests/results_runtime_sortedset.txt",
+          "workspace/tests/results_sorteddict.txt",
+          "workspace/tests/results_sortedlist.txt",
+          "workspace/tests/results_sortedset.txt",
+          "workspace/tests/sortedcollection.py",
+          "workspace/tests/stress.sh",
+          "workspace/tests/test_coverage_sorteddict.py",
+          "workspace/tests/test_coverage_sortedkeylist_modulo.py",
+          "workspace/tests/test_coverage_sortedkeylist_negate.py",
+          "workspace/tests/test_coverage_sortedlist.py",
+          "workspace/tests/test_coverage_sortedset.py",
+          "workspace/tests/test_stress_sorteddict.py",
+          "workspace/tests/test_stress_sortedkeylist.py",
+          "workspace/tests/test_stress_sortedlist.py",
+          "workspace/tests/test_stress_sortedset.py"
+        ]
+      },
+      {
+        "index": 10,
+        "digest": "sha256:3ff1d283f6710821cc0246533db1068a96abd811710caae8ef296e94498b02c4",
+        "size": 254,
+        "created_by": "COPY ./python-sortedcontainers/requirements.txt /workspace # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 11,
+        "digest": "sha256:86723646571baa5850eed2938a9ba0c4f68b58bd4e22d2c9a2379014b6d98c47",
+        "size": 780,
+        "created_by": "COPY ./python-sortedcontainers/pyproject.toml /workspace # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 12,
+        "digest": "sha256:52ed64814591ec847b07cfc095809226439d32444ea8022482a20449acd863f5",
+        "size": 113,
+        "created_by": "RUN /bin/sh -c mkdir /python-sortedcontainers # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:710f6f0299cd9a7fe6c38fbea6517ae9d0cdf4b194116027cec16e073b1f4d64",
+        "size": 314366,
+        "created_by": "RUN /bin/sh -c cd /python-sortedcontainers && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:e04b6cd84c19eb0584295b55bc858c04d04dcf8f557b31d13950edb0f41b206b",
+        "size": 93,
+        "created_by": "RUN /bin/sh -c rm -rf /python-sortedcontainers # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 19,
+        "digest": "sha256:5ec9325905de9dd3ffb4874f3efc47bd7fdd9832cc9ed9b27f6f5dedd741e182",
+        "size": 6859,
+        "created_by": "tail -f /dev/null",
+        "test_files": []
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:bd73737482dd5575526c7207872963479808d979ab2741c321706b8553918474",
+        "size": 55049027,
+        "created_by": "/bin/sh -c #(nop) ADD file:150a6453ab2258061c1a1549ab119df752bdc2c2c84028fa0e83a0663cd8cedf in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:6710592d62aa1338ac1c1c363dedc255659f666cc41441c7e0f735c484db10ff",
+        "size": 15760489,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:75256935197ed1bb3b994a77c01efa00349b901014448a260fafd9c3719a741d",
+        "size": 54584391,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:c1e5026c64577dee4b6bac20b18196f964a41d8b9016fbbbada0c70b601cd5bf",
+        "size": 196853757,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t\t\t\t$( \t\t\tif apt-cache show 'default-libmysqlclient-dev' 2>/dev/null | grep -q '^Version:'; then \t\t\t\techo 'default-libmysqlclient-dev'; \t\t\telse \t\t\t\techo 'libmysqlclient-dev'; \t\t\tfi \t\t) \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:f0016544b8b99a7e91472b231a8eb1af0aede28806efc821c60ca20b65fc1eb8",
+        "size": 6291050,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:4aaf4c0feac84c0095f842fa458a29a8cddff8afeacaa3ca37a4c36a49c63689",
+        "size": 17340792,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:97b2026fe1e1d7a2f2e67759ed64c20d5508ef0ad1600339a078571298fe9624",
+        "size": 245,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:4c82d263ea1798f540d104f61a06e99437573809f3dc73835ba8342b34597869",
+        "size": 3080522,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 13,
+        "digest": "sha256:866693d9eed7677d915f8aaa8040c0840cad0df94fa1a4a2e8f80194c5d0dc60",
+        "size": 90111324,
+        "created_by": "COPY ./python-sortedcontainers /python-sortedcontainers # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:4bef4d58e35599c53838748aad3ebd26fefc7a474bc8541cad428f468745b906",
+        "size": 249079018,
+        "created_by": "RUN /bin/sh -c cd /python-sortedcontainers && pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 15,
+        "digest": "sha256:9813de513145a1508e564af394e4a6366f15ea463e441be8eb2fec6152c9b590",
+        "size": 27218516,
+        "created_by": "RUN /bin/sh -c pip install ruff docutils numpy build -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 16,
+        "digest": "sha256:d3d98d8813b04b78350534ac4f8d0cb61cdf07bad814c9788d73b893bfe52a00",
+        "size": 1294717,
+        "created_by": "RUN /bin/sh -c cd /python-sortedcontainers && pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/__init__.py": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/benchmark.py": {
+        "sha256": "3ded3875903fbb8af40d46e49c5ab820823b7d6446ec19dd5d04006d93f40309",
+        "size": 4007
+      },
+      "tests/benchmark.sh": {
+        "sha256": "0ddb9919ef5b9266a33b53ebb9a3e9987fee9294e98174bd9f4bc1f5c86af754",
+        "size": 4500
+      },
+      "tests/benchmark_plot.py": {
+        "sha256": "4f1a12394963e436d292b6d5edab68551f253d410f41c4ef4acd111f2e1330b7",
+        "size": 2977
+      },
+      "tests/benchmark_scale.py": {
+        "sha256": "0c7b65904a519a9533ea64663013db3108c4eddf4d544bfb9800be6e726983b6",
+        "size": 10238
+      },
+      "tests/benchmark_sorteddict.py": {
+        "sha256": "4ab0f8e8d4ead03513fc22e48b7cd19d4997c208cbcaa93c17495f228fedec7e",
+        "size": 3830
+      },
+      "tests/benchmark_sortedlist.py": {
+        "sha256": "e52c5a73a935132797f4513043388173d39116c8bb2229a493d912a14af12502",
+        "size": 9731
+      },
+      "tests/benchmark_sortedset.py": {
+        "sha256": "8c34f0812cc0d60f7e51e108270587c41198486960309b9fa2f16214044c0459",
+        "size": 16008
+      },
+      "tests/benchmark_splits_fill.py": {
+        "sha256": "14c4048dff97f5891f7a4bf0596e8ddcc34446c48d574d4f02e6ff0c92db4cc6",
+        "size": 4618
+      },
+      "tests/issue_147.py": {
+        "sha256": "0fc1a5dd44e5b124cccda7d2c56f01dd98df836484f47e67cd55431099e9abd3",
+        "size": 4311
+      },
+      "tests/plot_lengths_histogram_add.py": {
+        "sha256": "d52a22990ec2501456a505157bc1cb55cc57390877285aa8450ef7000e7ddefc",
+        "size": 3341
+      },
+      "tests/plot_lengths_histogram_delitem.py": {
+        "sha256": "0d3624d875cc61e7bab9bec4601f441f7f6c81d2e66c2505ff59d7b896f0f43d",
+        "size": 1862
+      },
+      "tests/results_load_sorteddict.txt": {
+        "sha256": "e862621951dc4eb66d29378d83e6ce8ef1dbf5b07d1ede141758488a5b2fa4cf",
+        "size": 14788
+      },
+      "tests/results_load_sortedlist.txt": {
+        "sha256": "a7d89a206e3c1f35be9d954ce1b1081beb6d8c0f7e4096ab14393a93b3adb60e",
+        "size": 37509
+      },
+      "tests/results_load_sortedset.txt": {
+        "sha256": "73a770bce34782cd387cd0b2dd55604c77160d88ec2e87c8027626a8283e70ad",
+        "size": 86642
+      },
+      "tests/results_runtime_sorteddict.txt": {
+        "sha256": "c7d0cd4efb3d66a8be8c1cba7f192b947a7e8b838df00ebfeff16c7ed4656bf5",
+        "size": 10127
+      },
+      "tests/results_runtime_sortedlist.txt": {
+        "sha256": "e8d3713e6ff103fb4491953b1e3eadbe1e38366946339bad516069d8da1cf99f",
+        "size": 25548
+      },
+      "tests/results_runtime_sortedset.txt": {
+        "sha256": "21114b0ab9304ba51303dbb404628b86197c442acfbd5865a4809f5f041a8778",
+        "size": 61947
+      },
+      "tests/results_sorteddict.txt": {
+        "sha256": "41f4b396179223e633b4b678763a003728f4b68bdc26dfee7afe1754fa21dac4",
+        "size": 25629
+      },
+      "tests/results_sortedlist.txt": {
+        "sha256": "33b614dc9405d3b330d61e52ec1371f43a265a20ad1ef8319239b1aba41d0d5d",
+        "size": 38571
+      },
+      "tests/results_sortedset.txt": {
+        "sha256": "8903519583180942a63af7788c484ec4866e1e26339234a54bab4bf81e8f6fea",
+        "size": 64605
+      },
+      "tests/sortedcollection.py": {
+        "sha256": "9052800ff7073734dd8baecb96508f837d636d491ebec8d12db379766a7a2d41",
+        "size": 12163
+      },
+      "tests/stress.sh": {
+        "sha256": "8cbebc3e327cd19b1f8a3747e01927ac7c978c728e6483d063fc9430ac579d02",
+        "size": 754
+      },
+      "tests/test_coverage_sorteddict.py": {
+        "sha256": "ad93165bdf6706ea3880b635dde6656c408fd3004bc6f462dfff8698fa43eed2",
+        "size": 16604
+      },
+      "tests/test_coverage_sortedkeylist_modulo.py": {
+        "sha256": "29e2d32dade3c6f3fa6ce618e5550f81337097f8193b99452a75c7573ac06c06",
+        "size": 21183
+      },
+      "tests/test_coverage_sortedkeylist_negate.py": {
+        "sha256": "7baccdf897491e2b71c8bc2aeaea5303bf19dea89b722f3033212288bc223264",
+        "size": 16401
+      },
+      "tests/test_coverage_sortedlist.py": {
+        "sha256": "7843c7c2ce162903179377489aca857f52e332b0f8bd2ef4bed3f8ca46319d03",
+        "size": 15190
+      },
+      "tests/test_coverage_sortedset.py": {
+        "sha256": "a72ed00e2e7e299054675aec329d59f594518b80758a7be545741a7bcf4e9b3e",
+        "size": 14324
+      },
+      "tests/test_stress_sorteddict.py": {
+        "sha256": "4b65d92fcb8d875b633a79c311fecb0581a3cc447baae921c1675f91dc402494",
+        "size": 4200
+      },
+      "tests/test_stress_sortedkeylist.py": {
+        "sha256": "1cd09fbfeed68940d09e7d537739695978531e7d422116190d6f5ec83b7949b1",
+        "size": 6665
+      },
+      "tests/test_stress_sortedlist.py": {
+        "sha256": "8e7cdf203cc9e4ce364388df990e709413a77aba1dd698401c94fa1f8934170d",
+        "size": 7646
+      },
+      "tests/test_stress_sortedset.py": {
+        "sha256": "b66ad674e8203cbc05763fe2698f81bf012cfbcfe0ce797f45900bdb86f870ae",
+        "size": 4551
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/benchmark.py",
+      "storage_path": "tests/benchmark.py",
+      "sha256": "3ded3875903fbb8af40d46e49c5ab820823b7d6446ec19dd5d04006d93f40309",
+      "size": 4007
+    },
+    {
+      "path": "tests/benchmark.sh",
+      "storage_path": "tests/benchmark.sh",
+      "sha256": "0ddb9919ef5b9266a33b53ebb9a3e9987fee9294e98174bd9f4bc1f5c86af754",
+      "size": 4500
+    },
+    {
+      "path": "tests/benchmark_plot.py",
+      "storage_path": "tests/benchmark_plot.py",
+      "sha256": "4f1a12394963e436d292b6d5edab68551f253d410f41c4ef4acd111f2e1330b7",
+      "size": 2977
+    },
+    {
+      "path": "tests/benchmark_scale.py",
+      "storage_path": "tests/benchmark_scale.py",
+      "sha256": "0c7b65904a519a9533ea64663013db3108c4eddf4d544bfb9800be6e726983b6",
+      "size": 10238
+    },
+    {
+      "path": "tests/benchmark_sorteddict.py",
+      "storage_path": "tests/benchmark_sorteddict.py",
+      "sha256": "4ab0f8e8d4ead03513fc22e48b7cd19d4997c208cbcaa93c17495f228fedec7e",
+      "size": 3830
+    },
+    {
+      "path": "tests/benchmark_sortedlist.py",
+      "storage_path": "tests/benchmark_sortedlist.py",
+      "sha256": "e52c5a73a935132797f4513043388173d39116c8bb2229a493d912a14af12502",
+      "size": 9731
+    },
+    {
+      "path": "tests/benchmark_sortedset.py",
+      "storage_path": "tests/benchmark_sortedset.py",
+      "sha256": "8c34f0812cc0d60f7e51e108270587c41198486960309b9fa2f16214044c0459",
+      "size": 16008
+    },
+    {
+      "path": "tests/benchmark_splits_fill.py",
+      "storage_path": "tests/benchmark_splits_fill.py",
+      "sha256": "14c4048dff97f5891f7a4bf0596e8ddcc34446c48d574d4f02e6ff0c92db4cc6",
+      "size": 4618
+    },
+    {
+      "path": "tests/issue_147.py",
+      "storage_path": "tests/issue_147.py",
+      "sha256": "0fc1a5dd44e5b124cccda7d2c56f01dd98df836484f47e67cd55431099e9abd3",
+      "size": 4311
+    },
+    {
+      "path": "tests/plot_lengths_histogram_add.py",
+      "storage_path": "tests/plot_lengths_histogram_add.py",
+      "sha256": "d52a22990ec2501456a505157bc1cb55cc57390877285aa8450ef7000e7ddefc",
+      "size": 3341
+    },
+    {
+      "path": "tests/plot_lengths_histogram_delitem.py",
+      "storage_path": "tests/plot_lengths_histogram_delitem.py",
+      "sha256": "0d3624d875cc61e7bab9bec4601f441f7f6c81d2e66c2505ff59d7b896f0f43d",
+      "size": 1862
+    },
+    {
+      "path": "tests/results_load_sorteddict.txt",
+      "storage_path": "tests/results_load_sorteddict.txt",
+      "sha256": "e862621951dc4eb66d29378d83e6ce8ef1dbf5b07d1ede141758488a5b2fa4cf",
+      "size": 14788
+    },
+    {
+      "path": "tests/results_load_sortedlist.txt",
+      "storage_path": "tests/results_load_sortedlist.txt",
+      "sha256": "a7d89a206e3c1f35be9d954ce1b1081beb6d8c0f7e4096ab14393a93b3adb60e",
+      "size": 37509
+    },
+    {
+      "path": "tests/results_load_sortedset.txt",
+      "storage_path": "tests/results_load_sortedset.txt",
+      "sha256": "73a770bce34782cd387cd0b2dd55604c77160d88ec2e87c8027626a8283e70ad",
+      "size": 86642
+    },
+    {
+      "path": "tests/results_runtime_sorteddict.txt",
+      "storage_path": "tests/results_runtime_sorteddict.txt",
+      "sha256": "c7d0cd4efb3d66a8be8c1cba7f192b947a7e8b838df00ebfeff16c7ed4656bf5",
+      "size": 10127
+    },
+    {
+      "path": "tests/results_runtime_sortedlist.txt",
+      "storage_path": "tests/results_runtime_sortedlist.txt",
+      "sha256": "e8d3713e6ff103fb4491953b1e3eadbe1e38366946339bad516069d8da1cf99f",
+      "size": 25548
+    },
+    {
+      "path": "tests/results_runtime_sortedset.txt",
+      "storage_path": "tests/results_runtime_sortedset.txt",
+      "sha256": "21114b0ab9304ba51303dbb404628b86197c442acfbd5865a4809f5f041a8778",
+      "size": 61947
+    },
+    {
+      "path": "tests/results_sorteddict.txt",
+      "storage_path": "tests/results_sorteddict.txt",
+      "sha256": "41f4b396179223e633b4b678763a003728f4b68bdc26dfee7afe1754fa21dac4",
+      "size": 25629
+    },
+    {
+      "path": "tests/results_sortedlist.txt",
+      "storage_path": "tests/results_sortedlist.txt",
+      "sha256": "33b614dc9405d3b330d61e52ec1371f43a265a20ad1ef8319239b1aba41d0d5d",
+      "size": 38571
+    },
+    {
+      "path": "tests/results_sortedset.txt",
+      "storage_path": "tests/results_sortedset.txt",
+      "sha256": "8903519583180942a63af7788c484ec4866e1e26339234a54bab4bf81e8f6fea",
+      "size": 64605
+    },
+    {
+      "path": "tests/sortedcollection.py",
+      "storage_path": "tests/sortedcollection.py",
+      "sha256": "9052800ff7073734dd8baecb96508f837d636d491ebec8d12db379766a7a2d41",
+      "size": 12163
+    },
+    {
+      "path": "tests/stress.sh",
+      "storage_path": "tests/stress.sh",
+      "sha256": "8cbebc3e327cd19b1f8a3747e01927ac7c978c728e6483d063fc9430ac579d02",
+      "size": 754
+    },
+    {
+      "path": "tests/test_coverage_sorteddict.py",
+      "storage_path": "tests/test_coverage_sorteddict.py",
+      "sha256": "ad93165bdf6706ea3880b635dde6656c408fd3004bc6f462dfff8698fa43eed2",
+      "size": 16604
+    },
+    {
+      "path": "tests/test_coverage_sortedkeylist_modulo.py",
+      "storage_path": "tests/test_coverage_sortedkeylist_modulo.py",
+      "sha256": "29e2d32dade3c6f3fa6ce618e5550f81337097f8193b99452a75c7573ac06c06",
+      "size": 21183
+    },
+    {
+      "path": "tests/test_coverage_sortedkeylist_negate.py",
+      "storage_path": "tests/test_coverage_sortedkeylist_negate.py",
+      "sha256": "7baccdf897491e2b71c8bc2aeaea5303bf19dea89b722f3033212288bc223264",
+      "size": 16401
+    },
+    {
+      "path": "tests/test_coverage_sortedlist.py",
+      "storage_path": "tests/test_coverage_sortedlist.py",
+      "sha256": "7843c7c2ce162903179377489aca857f52e332b0f8bd2ef4bed3f8ca46319d03",
+      "size": 15190
+    },
+    {
+      "path": "tests/test_coverage_sortedset.py",
+      "storage_path": "tests/test_coverage_sortedset.py",
+      "sha256": "a72ed00e2e7e299054675aec329d59f594518b80758a7be545741a7bcf4e9b3e",
+      "size": 14324
+    },
+    {
+      "path": "tests/test_stress_sorteddict.py",
+      "storage_path": "tests/test_stress_sorteddict.py",
+      "sha256": "4b65d92fcb8d875b633a79c311fecb0581a3cc447baae921c1675f91dc402494",
+      "size": 4200
+    },
+    {
+      "path": "tests/test_stress_sortedkeylist.py",
+      "storage_path": "tests/test_stress_sortedkeylist.py",
+      "sha256": "1cd09fbfeed68940d09e7d537739695978531e7d422116190d6f5ec83b7949b1",
+      "size": 6665
+    },
+    {
+      "path": "tests/test_stress_sortedlist.py",
+      "storage_path": "tests/test_stress_sortedlist.py",
+      "sha256": "8e7cdf203cc9e4ce364388df990e709413a77aba1dd698401c94fa1f8934170d",
+      "size": 7646
+    },
+    {
+      "path": "tests/test_stress_sortedset.py",
+      "storage_path": "tests/test_stress_sortedset.py",
+      "sha256": "b66ad674e8203cbc05763fe2698f81bf012cfbcfe0ce797f45900bdb86f870ae",
+      "size": 4551
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "f61383c08d36105a608e5533ebaff6410c95dc858deeeda801af1ce00f1f19ff",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

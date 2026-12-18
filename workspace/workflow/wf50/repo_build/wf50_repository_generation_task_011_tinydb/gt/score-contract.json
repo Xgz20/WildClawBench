@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "source_id": "tinydb",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/tinydb@sha256:3db19fe6b19b93ed836def4c78e351fc95454018a3978057ffdf99e3bb2ff1cc",
+  "declared_test_count": 204,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:3db19fe6b19b93ed836def4c78e351fc95454018a3978057ffdf99e3bb2ff1cc",
+  "runtime_contract_sha256": "ce5ec97c13a7a51b3eefea2a9915db69a51688e97770182c64b34136356f638b",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

@@ -10,11 +10,37 @@ import pytest
 
 from src.e2e import preprocess_windows_guest as guest, windows_preprocess as prep
 from src.e2e.agentcube import PlatformError
-from src.e2e.common import E2EError, read_json
+from src.e2e.common import E2EError, file_sha256, read_json
 from src.e2e.engine import run_batch
 from src.e2e.preprocessing import inspect_asset
 from src.e2e.store import BatchStore
+from src.e2e.workflow_trace import capture
 from tests.e2e.test_execution_recovery import FakeDriver, fixture
+
+
+def test_workflow_trace_is_sealed_with_the_published_execution_identity(fixture):
+    class Driver(FakeDriver):
+        def execute(self):
+            outcome = super().execute()
+            main = self.staging / outcome["native_path"]
+            child = main.with_name("rollout-child.jsonl")
+            parent = outcome["binding"]["session"]["session_id"]
+            child.write_text(json.dumps({"type": "session_meta", "payload": {
+                "id": "child", "parent_thread_id": parent}}) + "\n")
+            outcome["binding"]["workflow_capture"] = capture(main, [main, child], set())
+            return outcome
+
+    def factory(**kwargs):
+        return Driver(provider=fixture.provider, **kwargs)
+
+    run_batch(fixture.root, fixture.config, task_ids=["t0"], driver_factory=factory)
+    row = BatchStore(fixture.root).rows()[0]
+    root = fixture.root / row["execution_root"]
+    evidence = read_json(root / "original/metadata/workflow-evidence.json")
+    assert evidence["attempt_id"] == row["attempt_id"] == read_json(root / "execution-ready.json")["identity"]["attempt_id"]
+    assert evidence["complete"] and len(evidence["trajectories"]) == 2
+    for entry in evidence["trajectories"]:
+        assert file_sha256(root / "original" / entry["path"]) == entry["sha256"]
 
 
 def test_result_without_process_proof_is_sealed_but_never_published(fixture):

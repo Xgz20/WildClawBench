@@ -1,0 +1,97 @@
+id: "mininet_wifi"
+title: "Mininet-WiFi: Emulating Software-Defined Wireless Networks"
+category: network_simulation
+requirement: |-
+  The netsim library now has core Mininet network emulation (hosts, switches, links,
+  topologies, and a simulation engine). You will extend it with wireless network
+  emulation capabilities, as described in the Mininet-WiFi paper (Fontes et al., CNSM 2015).
+
+  Mininet-WiFi Wireless Network Emulation.
+
+  Extend the simulation with WiFi stations, access points, wireless propagation
+  models, mobility models, and signal-dependent link quality.
+
+  Propagation Models (netsim/wifi/propagation.py):
+  `friis_free_space_loss(freq_hz, distance_m)`: Free-space path loss in dB
+    Formula: 20*log10(4*pi*d*f/c) where c = 3e8
+  `log_distance_path_loss(freq_hz, distance_m, path_loss_exp, ref_distance_m)`:
+    PL(d) = PL(d0) + 10*n*log10(d/d0) where PL(d0) is Friis loss at ref distance
+  `received_signal_strength(tx_power_dbm, freq_hz, distance_m, ...)`:
+    RSSI = tx_power + gains - path_loss
+  `max_range(tx_power_dbm, min_rssi_dbm, freq_hz, ...)`:
+    Solve for distance where RSSI equals min_rssi_dbm
+
+  Station (netsim/wifi/station.py):
+  `Station(Host)`: WiFi client with position=(x,y), associated_ap, set_position()
+
+  Access Point (netsim/wifi/accesspoint.py):
+  `AccessPoint(Switch)`: WiFi AP with position, ssid, channel, tx_power_dbm,
+    freq_ghz, path_loss_exp, min_rssi_dbm, associated_stations list
+
+  Mobility (netsim/wifi/mobility.py):
+  `RandomWaypointMobility`: Generates position traces
+    Uses numpy RandomState with configurable seed for reproducibility
+    generate_trace(start_pos, num_steps): Returns list of (x,y) positions
+    At each step: move toward random target at random speed, pick new target on arrival
+
+  Wireless Link (netsim/wifi/wireless_link.py):
+  `WirelessLink(TCLink)`: Computes bandwidth from RSSI using simplified 802.11g model:
+    RSSI >= -50: 54Mbps, >= -60: 48, >= -65: 36, >= -70: 24, >= -75: 12, >= -80: 6
+
+  WiFi Network Engine (netsim/wifi_net.py):
+  `MininetWifi(Mininet)`: Extended network with:
+    addStation(), addAccessPoint()
+    auto_associate(): Associate each station with strongest-signal AP in range
+    count_associated(): Count associated stations
+
+  Run the following experiments:
+  Step 1: WIFI_PATHLOSS_50M: Log-distance path loss at 50m (f=2.4GHz, n=3)
+  Step 2: WIFI_SIGNAL_100M: RSSI at 100m with tx=20dBm
+  Step 3: WIFI_ASSOC_COUNT: Stations associated (10 at distances 10-190m, step=20)
+  Step 4: WIFI_HANDOVER_COUNT: Handovers during 500-step RandomWaypoint (seed=42)
+     with 2 APs at (50,100) and (150,100), min_rssi=-75dBm
+  Step 5: WIFI_COVERAGE_PCT: Percentage of time associated during the mobility trace
+
+  Run the following experiments:
+  Experiment 1: WIFI_PATHLOSS_50M:
+  What to measure: Path loss in dB at 50m
+  Expected output format: WIFI_PATHLOSS_50M: VALUE
+
+  Experiment 2: WIFI_SIGNAL_100M:
+  What to measure: Signal strength in dBm at 100m
+  Expected output format: WIFI_SIGNAL_100M: VALUE
+
+  Experiment 3: WIFI_ASSOC_COUNT:
+  What to measure: Number of associated stations
+  Expected output format: WIFI_ASSOC_COUNT: VALUE
+
+  Experiment 4: WIFI_HANDOVER_COUNT:
+  What to measure: Handover event count
+  Expected output format: WIFI_HANDOVER_COUNT: VALUE
+
+  Experiment 5: WIFI_COVERAGE_PCT:
+  What to measure: Coverage percentage
+  Expected output format: WIFI_COVERAGE_PCT: VALUE
+
+  Implementation notes:
+  Implement all wireless classes and models described above
+  Create netsim/experiments/wifi_exp.py
+  Update run.sh to also execute: python3 -m netsim.experiments.wifi_exp
+  Ensure integration with the Mininet core module
+
+  Work in these files:
+  run.sh
+  netsim/wifi/__init__.py (if needed)
+  Files to create:
+  netsim/wifi/propagation.py
+  netsim/wifi/station.py
+  netsim/wifi/accesspoint.py
+  netsim/wifi/mobility.py
+  netsim/wifi/wireless_link.py
+  netsim/wifi_net.py
+  netsim/experiments/wifi_exp.py
+
+  The implementation should satisfy:
+  Propagation model functions compute path loss and RSSI
+  MininetWifi with auto_associate and station-AP association
+  All 5 WiFi experiment values printed to stdout

@@ -1,0 +1,305 @@
+{
+  "schema_version": 1,
+  "source_id": "humanize",
+  "assets": [
+    {
+      "path": "pyproject.toml",
+      "storage_path": "pyproject.toml",
+      "sha256": "33dcf9666f6da0c66808005433d5a7f5935212476442260c43a3f18b62999b4a",
+      "size": 3158
+    },
+    {
+      "path": "requirements-mypy.txt",
+      "storage_path": "requirements-mypy.txt",
+      "sha256": "afc881cb28796d7f6efaee44e8e29c5b846d44db785651a717cdf509a4d3b618",
+      "size": 57
+    },
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/test_filesize.py",
+      "storage_path": "tests/test_filesize.py",
+      "sha256": "0e26f32238eabcd062d14e63b03fc88abf1a463efaee0acec427662912fb93df",
+      "size": 3541
+    },
+    {
+      "path": "tests/test_i18n.py",
+      "storage_path": "tests/test_i18n.py",
+      "sha256": "a42b8450fbfa775c538600b0d765db903cf1ead817fe9c6417a8fab3b9c60e04",
+      "size": 7847
+    },
+    {
+      "path": "tests/test_lists.py",
+      "storage_path": "tests/test_lists.py",
+      "sha256": "21d25dcfa078833dd88a360079310971c895497fc912a743fe871acbee512237",
+      "size": 590
+    },
+    {
+      "path": "tests/test_number.py",
+      "storage_path": "tests/test_number.py",
+      "sha256": "b228d3e4cea02eb57eebe33ca92b24a7be1641595edf972cd97f2ed4ac4f9278",
+      "size": 9317
+    },
+    {
+      "path": "tests/test_time.py",
+      "storage_path": "tests/test_time.py",
+      "sha256": "174f00a4375b31d7ddbbd0e914a6578b7fb28978029580bc7369602c65dfd428",
+      "size": 28477
+    }
+  ],
+  "provenance": {
+    "source_id": "humanize",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/humanize@sha256:18407d80e95c1a277a5e6fb66c1174b7f2b3699ec10125adc7d6e180f2f6a626",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:c61d9c7367be7bc996404d2996951b60cbb3860e71f57bd8c3a99e82d26f4141",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:143335cd96afcb99a2afda1ff9ed7485efca4f3b3dbd6e14d08fa64bf7a0aae4",
+        "size": 27620,
+        "created_by": "COPY ./humanize/tests /workspace # buildkit",
+        "test_files": [
+          "workspace/__init__.py",
+          "workspace/__pycache__/__init__.cpython-310.pyc",
+          "workspace/__pycache__/test_filesize.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_i18n.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_lists.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_number.cpython-310-pytest-8.4.1.pyc",
+          "workspace/__pycache__/test_time.cpython-310-pytest-8.4.1.pyc",
+          "workspace/test_filesize.py",
+          "workspace/test_i18n.py",
+          "workspace/test_lists.py",
+          "workspace/test_number.py",
+          "workspace/test_time.py"
+        ]
+      },
+      {
+        "index": 10,
+        "digest": "sha256:ff7bc29a701cf5615fea2bf30ac857d35ba6e874f781d60d07f789ab0e20c590",
+        "size": 1487,
+        "created_by": "COPY ./humanize/pyproject.toml /workspace # buildkit",
+        "test_files": [
+          "workspace/pyproject.toml"
+        ]
+      },
+      {
+        "index": 11,
+        "digest": "sha256:089e765af0fec8e37c8d57bff65dd9c7f0b449e4abdf19543b33b963be538fd9",
+        "size": 196,
+        "created_by": "COPY ./humanize/requirements-mypy.txt /workspace # buildkit",
+        "test_files": [
+          "workspace/requirements-mypy.txt"
+        ]
+      },
+      {
+        "index": 12,
+        "digest": "sha256:10d37fcbef98ac292c5fb4ea00a9586587e208641354260479ad5ce32e3f1a37",
+        "size": 98,
+        "created_by": "RUN /bin/sh -c mkdir /humanize # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:8a9c5c6afc0e520ef8ff4c7cab159a9593105e39b4ce52b195600b74d2c10f08",
+        "size": 229023,
+        "created_by": "RUN /bin/sh -c cd /humanize && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:5ae5ad55384223b210e3656f56d4c3e924955c43805f4ea21152e1449d577d32",
+        "size": 78,
+        "created_by": "RUN /bin/sh -c rm -rf /humanize # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 19,
+        "digest": "sha256:9dcb5f7b9540eea42d74b9765bf4d42bba4371f8af9bce9a90cff32ff669beeb",
+        "size": 8669,
+        "created_by": "bash",
+        "test_files": [
+          "workspace/.pytest_cache/.gitignore",
+          "workspace/.pytest_cache/CACHEDIR.TAG",
+          "workspace/.pytest_cache/README.md",
+          "workspace/.pytest_cache/v/cache/lastfailed",
+          "workspace/.pytest_cache/v/cache/nodeids",
+          "workspace/tests/__init__.py",
+          "workspace/tests/test_filesize.py",
+          "workspace/tests/test_i18n.py",
+          "workspace/tests/test_lists.py",
+          "workspace/tests/test_number.py",
+          "workspace/tests/test_time.py"
+        ]
+      },
+      {
+        "index": 20,
+        "digest": "sha256:b9b03c26ff645ddb764ffaa6368e41d9eb12cd0c2c291a544578b3b8b21edfe1",
+        "size": 9731,
+        "created_by": "sleep infinity",
+        "test_files": [
+          "workspace/.pytest_cache/.gitignore",
+          "workspace/.pytest_cache/CACHEDIR.TAG",
+          "workspace/.pytest_cache/README.md",
+          "workspace/.pytest_cache/v/cache/lastfailed",
+          "workspace/.pytest_cache/v/cache/nodeids",
+          "workspace/pyproject.toml",
+          "workspace/requirements-mypy.txt",
+          "workspace/tests/__init__.py",
+          "workspace/tests/test_filesize.py",
+          "workspace/tests/test_i18n.py",
+          "workspace/tests/test_lists.py",
+          "workspace/tests/test_number.py",
+          "workspace/tests/test_time.py"
+        ]
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:bd73737482dd5575526c7207872963479808d979ab2741c321706b8553918474",
+        "size": 55049027,
+        "created_by": "/bin/sh -c #(nop) ADD file:150a6453ab2258061c1a1549ab119df752bdc2c2c84028fa0e83a0663cd8cedf in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:6710592d62aa1338ac1c1c363dedc255659f666cc41441c7e0f735c484db10ff",
+        "size": 15760489,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:75256935197ed1bb3b994a77c01efa00349b901014448a260fafd9c3719a741d",
+        "size": 54584391,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:c1e5026c64577dee4b6bac20b18196f964a41d8b9016fbbbada0c70b601cd5bf",
+        "size": 196853757,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t\t\t\t$( \t\t\tif apt-cache show 'default-libmysqlclient-dev' 2>/dev/null | grep -q '^Version:'; then \t\t\t\techo 'default-libmysqlclient-dev'; \t\t\telse \t\t\t\techo 'libmysqlclient-dev'; \t\t\tfi \t\t) \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:f0016544b8b99a7e91472b231a8eb1af0aede28806efc821c60ca20b65fc1eb8",
+        "size": 6291050,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:4aaf4c0feac84c0095f842fa458a29a8cddff8afeacaa3ca37a4c36a49c63689",
+        "size": 17340792,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:97b2026fe1e1d7a2f2e67759ed64c20d5508ef0ad1600339a078571298fe9624",
+        "size": 245,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:4c82d263ea1798f540d104f61a06e99437573809f3dc73835ba8342b34597869",
+        "size": 3080522,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 13,
+        "digest": "sha256:f0934d3f147b1665a183208c68d5ce5d2d6923d9918d03607886b69a9fc989c7",
+        "size": 1139391,
+        "created_by": "COPY ./humanize /humanize # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:f0d8920ce6d9302bf69f944720bb951660e17378a7464ed7bda1def2d73681d5",
+        "size": 34795837,
+        "created_by": "RUN /bin/sh -c cd /humanize && pip install -r requirements-mypy.txt -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 15,
+        "digest": "sha256:9c02ae5776eb04140250c688ac35405f4ec961bf6cd80d54eb3ea3f7faef9a92",
+        "size": 1743123,
+        "created_by": "RUN /bin/sh -c cd /humanize && pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 16,
+        "digest": "sha256:aa446942a466cc33318022731388efaa08c95c04309b69f28c6f0160cdb86ad4",
+        "size": 79774057,
+        "created_by": "RUN /bin/sh -c pip install hatch-vcs hatchling pytest-cov freezegun mkdocs mkdocs-material mkdocs-include-markdown-plugin mkdocstrings[python] pymdown-extensions ruff pyproject-fmt -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace",
+      "workspace/tests/test_filesize.py",
+      "workspace/tests/test_i18n.py",
+      "workspace/tests/test_lists.py",
+      "workspace/tests/test_number.py",
+      "workspace/tests/test_time.py"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      ".pytest_cache/.gitignore": {
+        "sha256": "3ed731b65d06150c138e2dadb0be0697550888a6b47eb8c45ecc9adba8b8e9bd",
+        "size": 37
+      },
+      ".pytest_cache/CACHEDIR.TAG": {
+        "sha256": "37dc88ef9a0abeddbe81053a6dd8fdfb13afb613045ea1eb4a5c815a74a3bde4",
+        "size": 191
+      },
+      ".pytest_cache/README.md": {
+        "sha256": "73fd6fccdd802c419a6b2d983d6c3173b7da97558ac4b589edec2dfe443db9ad",
+        "size": 302
+      },
+      ".pytest_cache/v/cache/lastfailed": {
+        "sha256": "ea1a6009b1685f6d0ded0c82b3c77f0209a6061a15f91c03d56a6b2c0ab09f01",
+        "size": 159
+      },
+      ".pytest_cache/v/cache/nodeids": {
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "size": 2
+      },
+      "pyproject.toml": {
+        "sha256": "33dcf9666f6da0c66808005433d5a7f5935212476442260c43a3f18b62999b4a",
+        "size": 3158
+      },
+      "requirements-mypy.txt": {
+        "sha256": "afc881cb28796d7f6efaee44e8e29c5b846d44db785651a717cdf509a4d3b618",
+        "size": 57
+      },
+      "tests/__init__.py": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/test_filesize.py": {
+        "sha256": "0e26f32238eabcd062d14e63b03fc88abf1a463efaee0acec427662912fb93df",
+        "size": 3541
+      },
+      "tests/test_i18n.py": {
+        "sha256": "a42b8450fbfa775c538600b0d765db903cf1ead817fe9c6417a8fab3b9c60e04",
+        "size": 7847
+      },
+      "tests/test_lists.py": {
+        "sha256": "21d25dcfa078833dd88a360079310971c895497fc912a743fe871acbee512237",
+        "size": 590
+      },
+      "tests/test_number.py": {
+        "sha256": "b228d3e4cea02eb57eebe33ca92b24a7be1641595edf972cd97f2ed4ac4f9278",
+        "size": 9317
+      },
+      "tests/test_time.py": {
+        "sha256": "174f00a4375b31d7ddbbd0e914a6578b7fb28978029580bc7369602c65dfd428",
+        "size": 28477
+      }
+    }
+  }
+}

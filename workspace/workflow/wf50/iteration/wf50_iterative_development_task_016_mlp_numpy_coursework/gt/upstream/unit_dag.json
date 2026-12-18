@@ -1,0 +1,80 @@
+{
+  "repo_id": "mlp",
+  "total_units": 7,
+  "num_layers": 3,
+  "nodes": [
+    {
+      "id": "errors",
+      "layer": 0,
+      "has_tests": true
+    },
+    {
+      "id": "layers_batch_conv",
+      "layer": 0,
+      "has_tests": true
+    },
+    {
+      "id": "layers_core",
+      "layer": 0,
+      "has_tests": true
+    },
+    {
+      "id": "learning_rules",
+      "layer": 0,
+      "has_tests": true
+    },
+    {
+      "id": "models",
+      "layer": 1,
+      "has_tests": true
+    },
+    {
+      "id": "selu",
+      "layer": 1,
+      "has_tests": true
+    },
+    {
+      "id": "optimisers",
+      "layer": 2,
+      "has_tests": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "layers_core",
+      "to": "selu",
+      "type": "module_dependency",
+      "label": "SELULayer.fprop/bprop call self.elu.fprop/bprop (self.elu is an ELULayer instance), so ELULayer must be implemented first"
+    },
+    {
+      "from": "layers_core",
+      "to": "models",
+      "type": "module_dependency",
+      "label": "MultipleLayerModel.fprop iterates over layers calling layer.fprop (e.g. AffineLayer, activation layers from layers_core) and grads_wrt_params calls their bprop and grads_wrt_params"
+    },
+    {
+      "from": "layers_batch_conv",
+      "to": "models",
+      "type": "module_dependency",
+      "label": "MultipleLayerModel.fprop checks issubclass(StochasticLayerWithParameters) to dispatch BatchNormalizationLayer in stochastic/deterministic mode, and backpropagates through ConvolutionalLayer.bprop/grads_wrt_params"
+    },
+    {
+      "from": "errors",
+      "to": "optimisers",
+      "type": "module_dependency",
+      "label": "Optimiser.do_training_epoch uses error.grad for backpropagation and eval_monitors/get_epoch_stats use the error callable as the default monitor"
+    },
+    {
+      "from": "learning_rules",
+      "to": "optimisers",
+      "type": "module_dependency",
+      "label": "Optimiser initialises and drives the learning_rule instance via initialise() and update_params()"
+    },
+    {
+      "from": "models",
+      "to": "optimisers",
+      "type": "module_dependency",
+      "label": "Optimiser drives model.fprop and model.grads_wrt_params across full training epochs and monitor evaluation"
+    }
+  ]
+}

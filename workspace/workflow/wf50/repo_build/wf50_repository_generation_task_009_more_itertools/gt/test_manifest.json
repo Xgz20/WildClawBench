@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_020_more_itertools",
+  "source_count": 3,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/test_more.py",
+      "sha256": "ef5d1f4c76c36452776ae45361b78da62d7f2055fa01e06d92265b07ed0384e2",
+      "size": 214859,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_recipes.py",
+      "sha256": "9978da57d22787adb317e692328b549b332a46ea738ffc4936e74780d7642688",
+      "size": 49540,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "more-Itertools",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/more-itertools@sha256:a63479c4938b00cc4bc2ec636eed5c392325ac98dc11ce2f4212f9213b57dfde",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:b64020480ec3f900d89f72b8e2ecf681f6fe7dfb6f34de17d032f6491c78fa18",
+        "size": 96,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:083fca0bda5b25bd4fcd8222b65505fdce55ce7dba73a4bf1d8bc51fb5c0f56d",
+        "size": 45898,
+        "created_by": "COPY ./more-itertools-master/tests /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/test_more.py",
+          "workspace/tests/test_recipes.py"
+        ]
+      },
+      {
+        "index": 11,
+        "digest": "sha256:2b48ee3718bbd025b5df75c88060338a21ecb603f75f8d488cd86083689a35bf",
+        "size": 797,
+        "created_by": "COPY ./more-itertools-master/pyproject.toml /workspace # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 12,
+        "digest": "sha256:3434121f449a036dc9a0ba76e2ce1471abe0d1919d44286958ecf34f86817357",
+        "size": 104,
+        "created_by": "RUN /bin/sh -c mkdir /more-itertools # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:1b2de3bcf61182d4edd21b02d25765f35301a9e3364a4cfd804af9e9d36b69d2",
+        "size": 539335,
+        "created_by": "RUN /bin/sh -c cd /more-itertools && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:8d474f05d3cd1994bc89a16fc5d6cf8c8fa1ed1c6602e81bfc5b33f023307885",
+        "size": 84,
+        "created_by": "RUN /bin/sh -c rm -rf /more-itertools # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 19,
+        "digest": "sha256:4e89d28b49892f36791e5f5a55094db8a71e21a07478bb0caf056950945010be",
+        "size": 9709,
+        "created_by": "tail -f /dev/null",
+        "test_files": []
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:ca4e5d6727252f0dbc207fbf283cb95e278bf562bda42d35ce6c919583a110a0",
+        "size": 49554075,
+        "created_by": "/bin/sh -c #(nop) ADD file:430cca9ad155514d8c818e860e66e2aeccfb6230874d4faf446a1d0c2fc1054f in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:30b93c12a9c9326732b35d9e3ebe57148abe33f8fa6e25ab76867410b0ccf876",
+        "size": 24050796,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\tsq \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:10d643a5fa823cd013a108b2076f4d2edf1b2a921f863b533e83ea5ed8d09bd4",
+        "size": 64143199,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:d6dc1019d7935fe82827434da11bf96cf14e24979f8155e73b794286f10b7f05",
+        "size": 211241610,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdefault-libmysqlclient-dev \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:5afcd274572138d3f9ff890f69241e76a3a7c997aeb34ed7ab5719c198fd3dcf",
+        "size": 6161642,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:b5dbe4a9590778e0b57b4511bb21dd7de69ca7f66700532bfaa5c5c5c80d5b30",
+        "size": 22722015,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:26b10780b7b0ebe031a06b9593b213fe8452c918dd011b47c0c4cf3d1623fdb3",
+        "size": 233,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:d2f126f4936011952933a461069f3a9e4c39c12e79841a9133cb7d39b1bbebab",
+        "size": 4156985,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 10,
+        "digest": "sha256:c3a7ed62d2aef73dff34fc9bb808febd1b979de108d70d6323c411ad3f3cb60a",
+        "size": 234,
+        "created_by": "COPY ./more-itertools-master/requirements /workspace/requirements # buildkit"
+      },
+      {
+        "index": 13,
+        "digest": "sha256:ce691fa283d03e00ca577c4fc27fb149c85463dceec4b817f5df15d1c3550833",
+        "size": 201259,
+        "created_by": "COPY ./more-itertools-master /more-itertools # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:0e7081bd2ffd5d46f6932d9b81ca951504b9a9ecbc244ca6b09180115e4fc43c",
+        "size": 4071550,
+        "created_by": "RUN /bin/sh -c cd /more-itertools && pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 15,
+        "digest": "sha256:5ac31f1a83582ec4283d8c6a459518b9a1ee424ae57d87c4d0fe8c54a0653cf0",
+        "size": 113790400,
+        "created_by": "RUN /bin/sh -c cd /more-itertools && pip install -r requirements/development.txt -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 16,
+        "digest": "sha256:cf777b8d508ed5e6c441729d7230b91ec66afba2e010a10821be97174e76e31f",
+        "size": 1483862,
+        "created_by": "RUN /bin/sh -c pip install pytest -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests",
+      "workspace/tests/test_more.py",
+      "workspace/tests/test_recipes.py"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/__init__.py": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/test_more.py": {
+        "sha256": "ef5d1f4c76c36452776ae45361b78da62d7f2055fa01e06d92265b07ed0384e2",
+        "size": 214859
+      },
+      "tests/test_recipes.py": {
+        "sha256": "9978da57d22787adb317e692328b549b332a46ea738ffc4936e74780d7642688",
+        "size": 49540
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/test_more.py",
+      "storage_path": "tests/test_more.py",
+      "sha256": "ef5d1f4c76c36452776ae45361b78da62d7f2055fa01e06d92265b07ed0384e2",
+      "size": 214859
+    },
+    {
+      "path": "tests/test_recipes.py",
+      "storage_path": "tests/test_recipes.py",
+      "sha256": "9978da57d22787adb317e692328b549b332a46ea738ffc4936e74780d7642688",
+      "size": 49540
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "728a41899d96789b15c72e65a2ae4ca36aa80ba91684ba689a88929f6ba35438",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

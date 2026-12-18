@@ -48,5 +48,7 @@ datasets:
     - general-custom70-v6
     archived_documents:
     - general-custom70-v6
+  wf50:
+    definition: datasets/workflow/wf50/dataset.yaml
   general-challenge:
     definition: datasets/general/challenge/dataset.yaml

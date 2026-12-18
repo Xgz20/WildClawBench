@@ -70,7 +70,7 @@ def entries(root):
     return _inventory(root, exclude_node_modules=False)[0]
 
 
-def _inventory(root, *, exclude_node_modules):
+def _inventory(root, *, exclude_node_modules, exclude_wf50_venv=False):
     root = Path(root)
     plain_windows_ancestors(root)
     if root.is_symlink() or not root.is_dir() or getattr(root.lstat(), 'st_file_attributes', 0) & 0x400:
@@ -87,6 +87,8 @@ def _inventory(root, *, exclude_node_modules):
             if stat.S_ISLNK(mode):
                 target = os.readlink(child).replace('\\', '/')
                 result.append(link_entry(name, target))
+            elif exclude_wf50_venv and stat.S_ISDIR(mode) and name.casefold() == '.venv':
+                excluded.append(name)
             elif exclude_node_modules and stat.S_ISDIR(mode) and child.name.casefold() == 'node_modules':
                 # Prune before walking, hashing or counting package trees (including pnpm links).
                 excluded.append(name)
@@ -147,13 +149,14 @@ def install(root, links):
     return observed
 
 
-def snapshot(root, destination, receipt, identity, *, exclude_node_modules=False):
+def snapshot(root, destination, receipt, identity, *, exclude_node_modules=False, exclude_wf50_venv=False):
     root, destination, receipt = Path(root), Path(destination), Path(receipt)
     plain_windows_ancestors(destination)
     plain_windows_ancestors(receipt)
     if destination.resolve().is_relative_to(root.resolve()) or root.resolve().is_relative_to(destination.resolve()):
         raise ValueError('WORKSPACE_SNAPSHOT_ROOT_OVERLAP')
-    before, excluded = _inventory(root, exclude_node_modules=exclude_node_modules)
+    policy = dict(exclude_node_modules=exclude_node_modules, exclude_wf50_venv=exclude_wf50_venv)
+    before, excluded = _inventory(root, **policy)
     if receipt.exists():
         previous = json.loads(receipt.read_text(encoding='utf-8'))
         if (previous.get('identity') != identity or previous.get('entries') != before
@@ -172,7 +175,7 @@ def snapshot(root, destination, receipt, identity, *, exclude_node_modules=False
         elif row['kind'] == 'file':
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, output, follow_symlinks=False)
-    if ((before, excluded) != _inventory(root, exclude_node_modules=exclude_node_modules)
+    if ((before, excluded) != _inventory(root, **policy)
             or entries(destination) != [row for row in before if row['kind'] != 'symlink']):
         raise ValueError('WORKSPACE_CHANGED_DURING_SNAPSHOT')
     native = []
@@ -184,7 +187,7 @@ def snapshot(root, destination, receipt, identity, *, exclude_node_modules=False
                            'reparse_tag': getattr(info, 'st_reparse_tag', None)})
     result = {'schema': SCHEMA, 'identity': identity, 'source': str(root), 'snapshot': str(destination),
               'entries': before, 'native_links': native}
-    if exclude_node_modules:
+    if exclude_node_modules or exclude_wf50_venv:
         result['excluded_directories'] = excluded
     receipt.parent.mkdir(parents=True, exist_ok=True)
     temporary = receipt.with_suffix('.tmp')
@@ -226,7 +229,8 @@ def main():
         Path(args.receipt).write_text(json.dumps(result, ensure_ascii=False, sort_keys=True), encoding='utf-8')
     else:
         snapshot(args.root, args.destination, args.receipt, spec['identity'],
-                 exclude_node_modules=spec.get('exclude_node_modules', False))
+                 exclude_node_modules=spec.get('exclude_node_modules', False),
+                 exclude_wf50_venv=spec.get('exclude_wf50_venv', False))
 
 
 if __name__ == '__main__':

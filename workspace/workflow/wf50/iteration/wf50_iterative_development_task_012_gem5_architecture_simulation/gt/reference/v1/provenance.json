@@ -1,0 +1,18 @@
+[
+  {
+    "unit": "gem5",
+    "sha256": "605336ea20ec705d6e4eb99aa9eb67c910060f04ab704af48ac582bce17f3d77"
+  },
+  {
+    "unit": "gem5_v20",
+    "sha256": "d62d5dee76cefa1eca897c28a4d841844e360eb8550a3c965c6d381cb9801b40"
+  },
+  {
+    "unit": "gem5_aladdin",
+    "sha256": "6a85adb9d9cb94c56743c7cd2afa6f6c9392dc8c5c59a2390b42a6afb319424c"
+  },
+  {
+    "unit": "gem5_salam",
+    "sha256": "3ce7a255ebca1429e610b6c4007ce7798cd13da51b98072ec1707ee11e349bfd"
+  }
+]

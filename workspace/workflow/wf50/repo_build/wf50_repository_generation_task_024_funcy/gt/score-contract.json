@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "source_id": "funcy",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "runtime_backend": "windows-native",
+  "declared_test_count": 203,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/funcy@sha256:76ebd62df511fa695050585d0d4a8222d742ba1a451349e683857815d0aa5189",
+  "official_image_digest": "sha256:76ebd62df511fa695050585d0d4a8222d742ba1a451349e683857815d0aa5189"
+}

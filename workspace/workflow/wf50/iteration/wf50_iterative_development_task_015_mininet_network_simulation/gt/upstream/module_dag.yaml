@@ -1,0 +1,81 @@
+project: "Mininet Network Simulation Series"
+description: >
+  A chain of five modules building a comprehensive Python network simulation library.
+  Starting from Mininet's core SDN emulation framework (topology management, bandwidth
+  simulation, ping/iperf), extending with Mininet-WiFi's wireless capabilities (propagation
+  models, station/AP association, mobility), Containernet's Docker container host support
+  with Service Function Chain modeling, P4 programmable data plane simulation, and a
+  reactive/proactive SDN controller with flow rule management.
+
+nodes:
+  - id: mininet
+    label: "A Network in a Laptop: Rapid Prototyping for SDN"
+    path: "netsim/net.py"
+    description: >
+      Core Mininet network emulation: Node/Host/Switch/Controller classes, Link/TCLink
+      with bandwidth and delay, topology builders (Linear, Tree, SingleSwitch), and
+      simulation engine with ping, iperf, and RTT computation.
+    files_count: 5
+    loc: 250
+    impl_order: 1
+
+  - id: mininet_wifi
+    label: "Mininet-WiFi: Emulating Software-Defined Wireless Networks"
+    path: "netsim/wifi_net.py"
+    description: >
+      Wireless network extensions: propagation models (Friis, log-distance), Station
+      and AccessPoint classes with position/signal, RandomWaypoint mobility, wireless
+      links with RSSI-dependent bandwidth, and auto-association.
+    files_count: 7
+    loc: 250
+    impl_order: 2
+
+  - id: containernet
+    label: "Containernet 2.0: Hybrid Service Function Chains"
+    path: "netsim/containernet.py"
+    description: >
+      Container-based host support: DockerHost with CPU/memory resource constraints,
+      VNF and ServiceFunctionChain for SFC throughput/latency modeling, Containernet
+      engine with resource fairness computation.
+    files_count: 4
+    loc: 120
+    impl_order: 3
+
+  - id: p4_switch
+    label: "P4-Programmable Data Plane Simulation"
+    path: "netsim/p4/p4_switch.py"
+    description: >
+      P4 programmable switch pipeline: match-action tables with priority-based lookup,
+      packet parser and deparser stages, per-flow counters, multicast groups, and
+      P4Topology builder with pipeline latency modeling.
+    files_count: 7
+    loc: 1103
+    impl_order: 4
+
+  - id: sdn_controller
+    label: "Reactive SDN Controller with Flow Rule Management"
+    path: "netsim/sdn/controller.py"
+    description: >
+      SDN controller framework: FlowRule and FlowTable abstractions with timeout eviction,
+      Dijkstra-based path computation, reactive and proactive controller strategies,
+      topology discovery, and link failure recovery.
+    files_count: 8
+    loc: 1178
+    impl_order: 5
+
+edges:
+  - from: mininet
+    to: mininet_wifi
+    label: "Mininet-WiFi extends Mininet with wireless network emulation"
+  - from: mininet
+    to: containernet
+    label: "Containernet extends Mininet with Docker container hosts"
+  - from: mininet_wifi
+    to: containernet
+    label: "Containernet incorporates Mininet-WiFi capabilities"
+  - from: mininet
+    to: p4_switch
+    label: "P4 switch extends Mininet Switch and Topo classes"
+  - from: mininet
+    to: sdn_controller
+    label: "SDN controller discovers and manages Mininet networks"

@@ -717,6 +717,8 @@ def build_views(data, references):
         if version:
             harness += " " + str(version)
         label = "-".join([f"{model}@{harness}", *display.get("tags", [])])
+        if data.get("scene") == "workflow" and display.get("preprocessing") and not display.get("tags"):
+            label += " · " + display["preprocessing"]
         labels[label] += 1
         prepared.append((unit, rows, label, readback))
     overview, efficiency, tools, dimension_coverage, metadata = [], [], [], [], []
@@ -726,7 +728,10 @@ def build_views(data, references):
     reconnect_coverage = []
     labels_by_id, caps = {}, {}
     for unit, rows, label, readback in prepared:
-        if labels[label] > 1 and not platform_report:
+        if labels[label] > 1 and (not platform_report or data.get("scene") == "workflow"):
+            if data.get("scene") == "workflow" and unit.get("unit_display", {}).get("tags"):
+                if environment := unit["unit_display"].get("preprocessing"):
+                    label += " · " + environment
             label += f"〔{unit['unit_id']}〕"
         labels_by_id[unit["unit_id"]] = label
         resources, score = unit["resources"], unit["score"]

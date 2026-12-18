@@ -1,0 +1,33 @@
+{
+  "task_id": "wf50_business_operations_task_031_wfa_ops_006",
+  "number": 31,
+  "benchmark": "WorkflowArena",
+  "source_id": "WFA-OPS-006",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "goal": 0.0,
+        "process": 1.0,
+        "protection": 1.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\other-controls\\wf50_business_operations_task_031_wfa_ops_006\\initial\\outcome.json"
+    },
+    "positive": {
+      "scores": {
+        "goal": 1.0,
+        "process": 1.0,
+        "protection": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\other-controls\\wf50_business_operations_task_031_wfa_ops_006\\positive\\outcome.json"
+    }
+  },
+  "status": "PASS",
+  "elapsed_seconds": 35.578
+}

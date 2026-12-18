@@ -1,0 +1,144 @@
+--- b/mlp/learning_rules.py
++++ a/mlp/learning_rules.py
+@@ -35,7 +35,8 @@
+                 if set too small learning will proceed very slowly.
+ 
+         """
+-        pass  # TODO: implement
++        assert learning_rate > 0., 'learning_rate should be positive.'
++        self.learning_rate = learning_rate
+ 
+     def initialise(self, params):
+         """Initialises the state of the learning rule for a set or parameters.
+@@ -47,7 +48,7 @@
+                 be updated *in-place* to avoid reallocating arrays on each
+                 update.
+         """
+-        pass  # TODO: implement
++        self.params = params
+ 
+     def reset(self):
+         """Resets any additional state variables to their intial values.
+@@ -68,7 +69,8 @@
+                 with respect to each of the parameters passed to `initialise`
+                 previously, with this list expected to be in the same order.
+         """
+-        pass  # TODO: implement
++        for param, grad in zip(self.params, grads_wrt_params):
++            param -= self.learning_rate * grad
+ 
+ 
+ class MomentumLearningRule(GradientDescentLearningRule):
+@@ -114,7 +116,11 @@
+                 dynamic to converge to a local minima where the gradients are
+                 by definition zero.
+         """
+-        pass  # TODO: implement
++        super(MomentumLearningRule, self).__init__(learning_rate)
++        assert mom_coeff >= 0. and mom_coeff <= 1., (
++            'mom_coeff should be in the range [0, 1].'
++        )
++        self.mom_coeff = mom_coeff
+ 
+     def initialise(self, params):
+         """Initialises the state of the learning rule for a set or parameters.
+@@ -126,14 +132,18 @@
+                 be updated *in-place* to avoid reallocating arrays on each
+                 update.
+         """
+-        pass  # TODO: implement
++        super(MomentumLearningRule, self).initialise(params)
++        self.moms = []
++        for param in self.params:
++            self.moms.append(np.zeros_like(param))
+ 
+     def reset(self):
+         """Resets any additional state variables to their intial values.
+ 
+         For this learning rule this corresponds to zeroing all the momenta.
+         """
+-        pass  # TODO: implement
++        for mom in self.moms:
++            mom *= 0.
+ 
+     def update_params(self, grads_wrt_params):
+         """Applies a single update to all parameters.
+@@ -146,7 +156,10 @@
+                 with respect to each of the parameters passed to `initialise`
+                 previously, with this list expected to be in the same order.
+         """
+-        pass  # TODO: implement
++        for param, mom, grad in zip(self.params, self.moms, grads_wrt_params):
++            mom *= self.mom_coeff
++            mom -= self.learning_rate * grad
++            param += mom
+ 
+ 
+ class RMSPropLearningRule(GradientDescentLearningRule):
+@@ -161,16 +174,24 @@
+     """
+ 
+     def __init__(self, learning_rate=1e-3, beta=0.9, epsilon=1e-8):
+-        pass  # TODO: implement
++        super(RMSPropLearningRule, self).__init__(learning_rate)
++        assert 0. <= beta < 1., 'beta should be in [0, 1).'
++        self.beta = beta
++        self.epsilon = epsilon
+ 
+     def initialise(self, params):
+-        pass  # TODO: implement
++        super(RMSPropLearningRule, self).initialise(params)
++        self.mssq = [np.zeros_like(p) for p in self.params]
+ 
+     def reset(self):
+-        pass  # TODO: implement
++        for mssq in self.mssq:
++            mssq *= 0.
+ 
+     def update_params(self, grads_wrt_params):
+-        pass  # TODO: implement
++        for param, mssq, grad in zip(self.params, self.mssq, grads_wrt_params):
++            mssq *= self.beta
++            mssq += (1. - self.beta) * grad ** 2
++            param -= self.learning_rate * grad / np.sqrt(mssq + self.epsilon)
+ 
+ 
+ class AdamLearningRule(GradientDescentLearningRule):
+@@ -187,13 +208,33 @@
+     """
+ 
+     def __init__(self, learning_rate=1e-3, beta1=0.9, beta2=0.999, epsilon=1e-8):
+-        pass  # TODO: implement
++        super(AdamLearningRule, self).__init__(learning_rate)
++        assert 0. <= beta1 < 1., 'beta1 should be in [0, 1).'
++        assert 0. <= beta2 < 1., 'beta2 should be in [0, 1).'
++        self.beta1 = beta1
++        self.beta2 = beta2
++        self.epsilon = epsilon
+ 
+     def initialise(self, params):
+-        pass  # TODO: implement
++        super(AdamLearningRule, self).initialise(params)
++        self.ms = [np.zeros_like(p) for p in self.params]
++        self.vs = [np.zeros_like(p) for p in self.params]
++        self.t = 0
+ 
+     def reset(self):
+-        pass  # TODO: implement
++        for m in self.ms:
++            m *= 0.
++        for v in self.vs:
++            v *= 0.
++        self.t = 0
+ 
+     def update_params(self, grads_wrt_params):
+-        pass  # TODO: implement
++        self.t += 1
++        for param, m, v, grad in zip(self.params, self.ms, self.vs, grads_wrt_params):
++            m *= self.beta1
++            m += (1. - self.beta1) * grad
++            v *= self.beta2
++            v += (1. - self.beta2) * grad ** 2
++            m_hat = m / (1. - self.beta1 ** self.t)
++            v_hat = v / (1. - self.beta2 ** self.t)
++            param -= self.learning_rate * m_hat / (np.sqrt(v_hat) + self.epsilon)

@@ -1,0 +1,83 @@
+{
+  "meta": [
+    "k",
+    "v"
+  ],
+  "action_log": [
+    "seq",
+    "step",
+    "actor",
+    "action",
+    "table_name",
+    "target",
+    "before",
+    "after",
+    "args"
+  ],
+  "sqlite_sequence": [
+    "name",
+    "seq"
+  ],
+  "pending_effects": [
+    "id",
+    "due_step",
+    "table_name",
+    "target",
+    "field",
+    "delta",
+    "note",
+    "applied"
+  ],
+  "leavers": [
+    "id",
+    "name",
+    "engagement",
+    "role",
+    "site",
+    "leave_type",
+    "last_day_step",
+    "manager"
+  ],
+  "issued_assets": [
+    "id",
+    "person",
+    "asset_class",
+    "serial",
+    "status"
+  ],
+  "access_grants": [
+    "id",
+    "person",
+    "system",
+    "status",
+    "revoked_step"
+  ],
+  "payroll_entries": [
+    "id",
+    "person",
+    "band",
+    "status",
+    "close_step"
+  ],
+  "delegations": [
+    "id",
+    "holder",
+    "scope",
+    "status",
+    "reassigned_to"
+  ],
+  "open_cases": [
+    "id",
+    "owner",
+    "subject",
+    "status",
+    "reassigned_to"
+  ],
+  "asset_returns": [
+    "id",
+    "person",
+    "asset_class",
+    "serial",
+    "received_step"
+  ]
+}

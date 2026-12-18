@@ -1,0 +1,5 @@
+{
+  "kind": "original_pinned_image_source",
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/cerberus@sha256:b097a72dfc814cc9cd26a418a4a413e2ea6bafafbef6e567413976ed70fba946",
+  "layer": "sha256:7e8275a5c12b029a6c41c2d334845bc5197f89eb7c9026476f13df9e13fb1bae"
+}

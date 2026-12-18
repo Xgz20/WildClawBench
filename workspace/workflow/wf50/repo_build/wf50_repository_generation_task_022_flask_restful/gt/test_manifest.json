@@ -1,0 +1,379 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_011_flask_restful",
+  "source_count": 8,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "fefc92230f9e37717336186bcc07d6c442048f4c2f62e682202e474bcccf817a",
+      "size": 340,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_accept.py",
+      "sha256": "e40650b68509585bfbb007ef962593aabf38e0051f2ccddd790b74330a20632b",
+      "size": 7700,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_api.py",
+      "sha256": "72e3fd04b738457d682a291297d277ac96d1b3b1f19188f020d599342145a780",
+      "size": 40918,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_api_with_blueprint.py",
+      "sha256": "a3f3d0cea7a0255069e34c370d0ab57e786a958d8b07eb47f4d31d350cdb44a0",
+      "size": 7982,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_cors.py",
+      "sha256": "f490d964cfd2367ca1725a2de5bd63277606b480e43ab3db7702520611237540",
+      "size": 3227,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_fields.py",
+      "sha256": "eb270302e3a8de1203706cf7e68b895546912680be2e6dd4b7594a6aa460a9e1",
+      "size": 22715,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_inputs.py",
+      "sha256": "d37d943428a6929e3074b94a8c805e95920dafc2d7db37da6baf353dc9dda5be",
+      "size": 12920,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_reqparse.py",
+      "sha256": "356863911b35e71999cd7649be8bba0a21a1159d36e892c0f4ecc3e5edf49cc3",
+      "size": 39940,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "flask-restful",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/flask-restful@sha256:79d845aef38ea77517f3d4e6f7b38440d06c717d1cce2c1869bedaabe3856237",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 9,
+        "digest": "sha256:b5fda5bb24388c6d649ea65a0b59680a7d893c85fb4075a0a96aff4d1c3b4198",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 10,
+        "digest": "sha256:5d82478dd4ab0aca62cbe3056b4fab709d0c5c8248ff8c511cc9352d71e21c3c",
+        "size": 18029,
+        "created_by": "COPY ./flask-restful-master/tests /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/README.md",
+          "workspace/tests/__init__.py",
+          "workspace/tests/requirements.txt",
+          "workspace/tests/test_accept.py",
+          "workspace/tests/test_api.py",
+          "workspace/tests/test_api_with_blueprint.py",
+          "workspace/tests/test_cors.py",
+          "workspace/tests/test_fields.py",
+          "workspace/tests/test_inputs.py",
+          "workspace/tests/test_reqparse.py"
+        ]
+      },
+      {
+        "index": 11,
+        "digest": "sha256:ea951b9ef35418194877e197a7dd22147617a4e9d0d337289512a1bc68b20e81",
+        "size": 851,
+        "created_by": "COPY ./flask-restful-master/setup.py /workspace/ # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 12,
+        "digest": "sha256:f1f340c96e755115d2fa34b7e6457c87d0fb41c0ce231fda85a09a45f18b9a3f",
+        "size": 111,
+        "created_by": "RUN /bin/sh -c mkdir /project # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 15,
+        "digest": "sha256:c0e183d030ed4f53efdea0fc3b79ac7b81e4b24a5990e8e81a49f7cd3a3ef3ef",
+        "size": 1815551,
+        "created_by": "RUN /bin/sh -c pip install -r /workspace/tests/requirements.txt # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:0615b8a14814a00799a3d63db0b7a0a91df6ad22762e1207d6e40ce17578c65a",
+        "size": 365570,
+        "created_by": "RUN /bin/sh -c pytest tests # buildkit",
+        "test_files": [
+          "workspace/tests/__pycache__/__init__.cpython-37.pyc",
+          "workspace/tests/__pycache__/test_accept.cpython-37-pytest-7.4.4.pyc",
+          "workspace/tests/__pycache__/test_api.cpython-37-pytest-7.4.4.pyc",
+          "workspace/tests/__pycache__/test_api_with_blueprint.cpython-37-pytest-7.4.4.pyc",
+          "workspace/tests/__pycache__/test_cors.cpython-37-pytest-7.4.4.pyc",
+          "workspace/tests/__pycache__/test_fields.cpython-37-pytest-7.4.4.pyc",
+          "workspace/tests/__pycache__/test_inputs.cpython-37-pytest-7.4.4.pyc",
+          "workspace/tests/__pycache__/test_reqparse.cpython-37-pytest-7.4.4.pyc"
+        ]
+      },
+      {
+        "index": 19,
+        "digest": "sha256:c8c466303eff28062afaf7c87b3ea5af475855a74b4f67df2417b75062774062",
+        "size": 128,
+        "created_by": "RUN /bin/sh -c rm -rf /project # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 20,
+        "digest": "sha256:f934d4e27d34031b5ae43c13ffad0c1674cd1fe282f6c42ccf607c7b30bf4f91",
+        "size": 2096,
+        "created_by": "RUN /bin/sh -c pip3 uninstall -y flask # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 21,
+        "digest": "sha256:950e938bb0d43d1a218daab4627022a684df568d5a7601e7b3fd36e1d1ac5dd0",
+        "size": 720,
+        "created_by": "bash",
+        "test_files": []
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:0ecb575e629cd60aa802266a3bc6847dcf4073aa2a6d7d43f717dd61e7b90e0b",
+        "size": 50400198,
+        "created_by": "/bin/sh -c #(nop) ADD file:8f75f11b2bd2d50e5912359ae750de06a7b49506df3756c19baf4cc63d900c4f in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:7467d1831b6947c294d92ee957902c3cd448b17c5ac2103ca5e79d15afb317c3",
+        "size": 7830684,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tnetbase \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:feab2c490a3cea21cc051ff29c33cc9857418edfa1be9966124b18abe1d5ae16",
+        "size": 9996459,
+        "created_by": "/bin/sh -c set -ex; \tif ! command -v gpg > /dev/null; then \t\tapt-get update; \t\tapt-get install -y --no-install-recommends \t\t\tgnupg \t\t\tdirmngr \t\t; \t\trm -rf /var/lib/apt/lists/*; \tfi"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:f15a0f46f8c38f4ca7daecf160ba9cdb3ddeafda769e2741e179851cfaa14eec",
+        "size": 51830963,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:937782447ff61abe49fd83ca9e3bdea338c1ae1d53278b2f31eca18ab4366a1e",
+        "size": 192328407,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t\t\t\t$( \t\t\tif apt-cache show 'default-libmysqlclient-dev' 2>/dev/null | grep -q '^Version:'; then \t\t\t\techo 'default-libmysqlclient-dev'; \t\t\telse \t\t\t\techo 'libmysqlclient-dev'; \t\t\tfi \t\t) \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:e78b7aaaab2cfb7598d50ad36633611a75bff6116d6a0acc2d37df61b5c797be",
+        "size": 6145524,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:5d8a97050e38e498ad4a8be0fc83742051e30affc523ad887b8dbb152e279eb6",
+        "size": 16327105,
+        "created_by": "/bin/sh -c set -ex \t\t&& wget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\" \t&& wget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\" \t&& export GNUPGHOME=\"$(mktemp -d)\" \t&& gpg --batch --keyserver ha.pool.sks-keyservers.net --recv-keys \"$GPG_KEY\" \t&& gpg --batch --verify python.tar.xz.asc python.tar.xz \t&& { command -v gpgconf > /dev/null && gpgconf --kill all || :; } \t&& rm -rf \"$GNUPGHOME\" python.tar.xz.asc \t&& mkdir -p /usr/src/python \t&& tar -xJC /usr/src/python --strip-components=1 -f python.tar.xz \t&& rm python.tar.xz \t\t&& cd /usr/src/python \t&& gnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\" \t&& ./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-system-expat \t\t--with-system-ffi \t\t--without-ensurepip \t&& make -j \"$(nproc)\" \t\tPROFILE_TASK='-m test.regrtest --pgo \t\t\ttest_array \t\t\ttest_base64 \t\t\ttest_binascii \t\t\ttest_binhex \t\t\ttest_binop \t\t\ttest_bytes \t\t\ttest_c_locale_coercion \t\t\ttest_class \t\t\ttest_cmath \t\t\ttest_codecs \t\t\ttest_compile \t\t\ttest_complex \t\t\ttest_csv \t\t\ttest_decimal \t\t\ttest_dict \t\t\ttest_float \t\t\ttest_fstring \t\t\ttest_hashlib \t\t\ttest_io \t\t\ttest_iter \t\t\ttest_json \t\t\ttest_long \t\t\ttest_math \t\t\ttest_memoryview \t\t\ttest_pickle \t\t\ttest_re \t\t\ttest_set \t\t\ttest_slice \t\t\ttest_struct \t\t\ttest_threading \t\t\ttest_time \t\t\ttest_traceback \t\t\ttest_unicode \t\t' \t&& make install \t&& rm -rf /usr/src/python \t\t&& find /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name '*.a' \\) \\) \t\t\t-o \\( -type f -a -name 'wininst-*.exe' \\) \t\t\\) -exec rm -rf '{}' + \t\t&& ldconfig \t\t&& python3 --version"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:d36c23e9d08dd6af6a026f8d0c59766b9065a9ad85ead887089ca48bd8c40c02",
+        "size": 233,
+        "created_by": "/bin/sh -c cd /usr/local/bin \t&& ln -s idle3 idle \t&& ln -s pydoc3 pydoc \t&& ln -s python3 python \t&& ln -s python3-config python-config"
+      },
+      {
+        "index": 8,
+        "digest": "sha256:d394962923494f5c11fc657eb0ae9bde87598f4db9622f011fca5068eb13f153",
+        "size": 2164285,
+        "created_by": "/bin/sh -c set -ex; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum --check --strict -; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t\"pip==$PYTHON_PIP_VERSION\" \t; \tpip --version; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \t\t\t\\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' \\) \\) \t\t\\) -exec rm -rf '{}' +; \trm -f get-pip.py"
+      },
+      {
+        "index": 13,
+        "digest": "sha256:2939e5c26cef41b0349bcf4e5b97967ae948565d915b7a48f539bc8b51b790b3",
+        "size": 147063,
+        "created_by": "COPY ./flask-restful-master/ /project/ # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:21d7ed6c1e3ec5d16e62dd5b4c34a1b16e9327e69839e858bb17e73472437a06",
+        "size": 5669544,
+        "created_by": "RUN /bin/sh -c cd /project && pip install -e . # buildkit"
+      },
+      {
+        "index": 16,
+        "digest": "sha256:79385eb7e97151e8fff9cb37d71410180cdb99143d2abf5200a2a51bd27add6c",
+        "size": 1376634,
+        "created_by": "RUN /bin/sh -c pip install pytest # buildkit"
+      },
+      {
+        "index": 17,
+        "digest": "sha256:4b6eca846c56df0dbeaf5d95994614e4afc886c3be679254af0d837740a4cced",
+        "size": 5039592,
+        "created_by": "RUN /bin/sh -c pip install pycryptodome # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/README.md": {
+        "sha256": "099cd6e93d034bdd6ae33cb1e694b9aa678963f47d1147d57d0f268806e8088f",
+        "size": 79
+      },
+      "tests/__init__.py": {
+        "sha256": "fefc92230f9e37717336186bcc07d6c442048f4c2f62e682202e474bcccf817a",
+        "size": 340
+      },
+      "tests/__pycache__/__init__.cpython-37.pyc": {
+        "sha256": "df2dd585a674c7d60c6aa2c70ccd97c01e0ebe2e531abc91516f0951acb5194f",
+        "size": 548
+      },
+      "tests/__pycache__/test_accept.cpython-37-pytest-7.4.4.pyc": {
+        "sha256": "a04006e411b85a96e5b72fced647d9d934a0581b10a30e7ee640c87905c7d0db",
+        "size": 11786
+      },
+      "tests/__pycache__/test_api.cpython-37-pytest-7.4.4.pyc": {
+        "sha256": "c566a9c5be67b965f2fda9248c5463e5db34233adf9d3eabd64f83f9cc35896f",
+        "size": 50309
+      },
+      "tests/__pycache__/test_api_with_blueprint.cpython-37-pytest-7.4.4.pyc": {
+        "sha256": "96c44e10df679f7267b3b0cd968d931c55f32a68d4658ee2696b196b02c77402",
+        "size": 8017
+      },
+      "tests/__pycache__/test_cors.cpython-37-pytest-7.4.4.pyc": {
+        "sha256": "c6a9441491b492102849f630fa428bb0bef7602a6064c4dbdedc8c20fbf7e841",
+        "size": 4244
+      },
+      "tests/__pycache__/test_fields.cpython-37-pytest-7.4.4.pyc": {
+        "sha256": "59bbe05ecc3bc523608c891f15ce346921575eb4c153624fd79ac6b16a510b67",
+        "size": 33538
+      },
+      "tests/__pycache__/test_inputs.cpython-37-pytest-7.4.4.pyc": {
+        "sha256": "91f295a116ab21367f536b9a6eb383c0eddfdec425144b8c2882b25b6bae15af",
+        "size": 21733
+      },
+      "tests/__pycache__/test_reqparse.cpython-37-pytest-7.4.4.pyc": {
+        "sha256": "6b64b83de914d9e3fe8a6365dc9639e6c80b1d4f07bdd3046f49de637d45f230",
+        "size": 40007
+      },
+      "tests/requirements.txt": {
+        "sha256": "0765db556c1ebb2f031a3ad9b83430a64f9ffec7a93bb2d75d5efafe1c8cb40d",
+        "size": 41
+      },
+      "tests/test_accept.py": {
+        "sha256": "e40650b68509585bfbb007ef962593aabf38e0051f2ccddd790b74330a20632b",
+        "size": 7700
+      },
+      "tests/test_api.py": {
+        "sha256": "72e3fd04b738457d682a291297d277ac96d1b3b1f19188f020d599342145a780",
+        "size": 40918
+      },
+      "tests/test_api_with_blueprint.py": {
+        "sha256": "a3f3d0cea7a0255069e34c370d0ab57e786a958d8b07eb47f4d31d350cdb44a0",
+        "size": 7982
+      },
+      "tests/test_cors.py": {
+        "sha256": "f490d964cfd2367ca1725a2de5bd63277606b480e43ab3db7702520611237540",
+        "size": 3227
+      },
+      "tests/test_fields.py": {
+        "sha256": "eb270302e3a8de1203706cf7e68b895546912680be2e6dd4b7594a6aa460a9e1",
+        "size": 22715
+      },
+      "tests/test_inputs.py": {
+        "sha256": "d37d943428a6929e3074b94a8c805e95920dafc2d7db37da6baf353dc9dda5be",
+        "size": 12920
+      },
+      "tests/test_reqparse.py": {
+        "sha256": "356863911b35e71999cd7649be8bba0a21a1159d36e892c0f4ecc3e5edf49cc3",
+        "size": 39940
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/README.md",
+      "storage_path": "tests/README.md",
+      "sha256": "099cd6e93d034bdd6ae33cb1e694b9aa678963f47d1147d57d0f268806e8088f",
+      "size": 79
+    },
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "fefc92230f9e37717336186bcc07d6c442048f4c2f62e682202e474bcccf817a",
+      "size": 340
+    },
+    {
+      "path": "tests/requirements.txt",
+      "storage_path": "tests/requirements.txt",
+      "sha256": "0765db556c1ebb2f031a3ad9b83430a64f9ffec7a93bb2d75d5efafe1c8cb40d",
+      "size": 41
+    },
+    {
+      "path": "tests/test_accept.py",
+      "storage_path": "tests/test_accept.py",
+      "sha256": "e40650b68509585bfbb007ef962593aabf38e0051f2ccddd790b74330a20632b",
+      "size": 7700
+    },
+    {
+      "path": "tests/test_api.py",
+      "storage_path": "tests/test_api.py",
+      "sha256": "72e3fd04b738457d682a291297d277ac96d1b3b1f19188f020d599342145a780",
+      "size": 40918
+    },
+    {
+      "path": "tests/test_api_with_blueprint.py",
+      "storage_path": "tests/test_api_with_blueprint.py",
+      "sha256": "a3f3d0cea7a0255069e34c370d0ab57e786a958d8b07eb47f4d31d350cdb44a0",
+      "size": 7982
+    },
+    {
+      "path": "tests/test_cors.py",
+      "storage_path": "tests/test_cors.py",
+      "sha256": "f490d964cfd2367ca1725a2de5bd63277606b480e43ab3db7702520611237540",
+      "size": 3227
+    },
+    {
+      "path": "tests/test_fields.py",
+      "storage_path": "tests/test_fields.py",
+      "sha256": "eb270302e3a8de1203706cf7e68b895546912680be2e6dd4b7594a6aa460a9e1",
+      "size": 22715
+    },
+    {
+      "path": "tests/test_inputs.py",
+      "storage_path": "tests/test_inputs.py",
+      "sha256": "d37d943428a6929e3074b94a8c805e95920dafc2d7db37da6baf353dc9dda5be",
+      "size": 12920
+    },
+    {
+      "path": "tests/test_reqparse.py",
+      "storage_path": "tests/test_reqparse.py",
+      "sha256": "356863911b35e71999cd7649be8bba0a21a1159d36e892c0f4ecc3e5edf49cc3",
+      "size": 39940
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "2e18e2af2706a1ec402be59c318b356b2f2287379b8d81f36b3af09bd50e3b28",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

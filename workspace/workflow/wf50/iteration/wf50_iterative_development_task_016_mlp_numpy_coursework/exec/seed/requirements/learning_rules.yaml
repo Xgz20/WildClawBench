@@ -1,0 +1,27 @@
+id: "learning_rules"
+title: "Learning Rules (Optimizers)"
+category: machine-learning
+requirement: |-
+  Part of a NumPy-based neural network library (`mlp` package) at `/workspace/mlp/`. Multiple core modules are unimplemented and must be completed so that all tests pass.
+
+  Base gradient descent initialisation/update logic plus the in-place parameter update rules — MomentumSGD, RMSProp, and Adam — each implementing `update_params` with accumulated state (momenta, mean-squared gradients, first/second moment estimates). This unit now also hollows the learning-rule constructors that validate/store the hyperparameters used by those updates, and Momentum's reset path that clears accumulated momentum state. Uses only NumPy; no dependencies on other mlp modules.
+
+  Work in these files:
+  mlp/learning_rules.py
+
+  The implementation should satisfy:
+  `GradientDescentLearningRule.__init__(self, learning_rate=1e-3)` — validates and stores the scalar learning rate.
+  `GradientDescentLearningRule.initialise(self, params)` — stores the parameter list for subsequent in-place updates.
+  `GradientDescentLearningRule.update_params(self, grads_wrt_params)` — performs vanilla gradient descent in place.
+  `MomentumLearningRule.__init__(self, learning_rate=1e-3, mom_coeff=0.9)` — validates and stores momentum hyperparameters.
+  `MomentumLearningRule.initialise(self, params)` — stores params and creates zero-valued `self.moms` arrays matching parameter shapes.
+  `MomentumLearningRule.reset(self)` — zeroes the existing `self.moms` buffers.
+  `MomentumLearningRule.update_params(self, grads_wrt_params)` — uses `self.mom_coeff` and accumulated momentum.
+  `RMSPropLearningRule.__init__(self, learning_rate=1e-3, beta=0.9, epsilon=1e-8)` — validates/stores RMSProp hyperparameters.
+  `RMSPropLearningRule.initialise(self, params)` — stores params and creates zero-valued `self.mssq` arrays matching parameter shapes.
+  `RMSPropLearningRule.reset(self)` — zeroes `self.mssq`.
+  `RMSPropLearningRule.update_params(self, grads_wrt_params)` — uses `self.beta`, `self.epsilon`, and `self.mssq` state.
+  `AdamLearningRule.__init__(self, learning_rate=1e-3, beta1=0.9, beta2=0.999, epsilon=1e-8)` — validates/stores Adam hyperparameters.
+  `AdamLearningRule.initialise(self, params)` — stores params and creates zero-valued `self.ms`, `self.vs`, and `self.t` state.
+  `AdamLearningRule.reset(self)` — zeroes `self.ms`, `self.vs`, and resets `self.t`.
+  `AdamLearningRule.update_params(self, grads_wrt_params)` — uses `self.beta1`, `self.beta2`, `self.epsilon`, `self.ms`, `self.vs`, and `self.t` state.

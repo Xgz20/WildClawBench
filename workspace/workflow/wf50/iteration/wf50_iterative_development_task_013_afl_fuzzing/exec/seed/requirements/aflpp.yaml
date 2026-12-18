@@ -1,0 +1,47 @@
+slug: aflpp
+title: "AFL++: Modular Fuzzing Framework"
+description: |
+  Implement AFL++'s modular framework with full custom mutator API and MOpt PSO-based
+  mutation scheduling. Custom Mutator API matching AFL++ afl-fuzz-mutator.c: init(),
+  fuzz(buf, add_buf), fuzz_count(buf), havoc_mutation(buf, max_size),
+  havoc_mutation_probability(), post_process(buf), trim(buf), describe(),
+  queue_new_entry(buf, coverage). MutatorRegistry: register/unregister mutators,
+  weighted random selection, dynamic weight adjustment (1.1x on success, 0.99x on
+  failure, min 0.1). Built-in mutators: GrammarMutator (token templates, structured
+  input generation, grammar-aware trimming), CmpLogMutator (RedQueen comparison
+  operand recording and substitution for bypassing magic bytes). MOpt PSO scheduler:
+  pilot phase (independent operator testing, L iterations each), core phase (PSO
+  velocity update: v=w*v+c1*r1*(pbest-x)+c2*r2*(gbest-x), position update: x=x+v,
+  velocity clamping [-0.3, 0.3], probability bounds [0.02, 0.50], normalization to
+  valid distribution). Operator set: bit_flip, byte_flip, arith_add, arith_sub,
+  interesting, random_byte, havoc_1, havoc_2. Personal/global best tracking, fitness
+  history, convergence monitoring. PowerScheduleEnsemble: rotate through FAST/COE/
+  EXPLORE/QUAD/LIN schedules per queue cycle.
+depends_on:
+  - afl
+files_to_create:
+  - fuzzsim/aflpp_custom_mutator.py
+  - fuzzsim/aflpp_mopt.py
+  - fuzzsim/experiments/aflpp_experiment.py
+files_to_modify:
+  - run.sh
+concepts:
+  - custom mutator API (init, fuzz, describe, trim, havoc_mutation, post_process, queue_new_entry)
+  - mutator registry with dynamic weighted selection
+  - grammar-based mutation (token templates)
+  - CmpLog/RedQueen (comparison operand replacement)
+  - Particle Swarm Optimization (PSO) for operator selection
+  - PSO velocity/position update equations
+  - pilot phase (independent operator testing)
+  - core phase (continuous PSO optimization)
+  - inertia weight, cognitive/social components
+  - velocity clamping and probability bounds
+  - personal best and global best tracking
+  - operator success rate monitoring
+  - dynamic probability adjustment
+  - PowerScheduleEnsemble (schedule rotation)
+expected_outputs:
+  AFLPP_CUSTOM_MUTATOR_PATHS: 10
+  AFLPP_MOPT_PATHS: 10
+  AFLPP_MOPT_IMPROVEMENT: 0.0
+  AFLPP_TOTAL_COVERAGE: 86.7

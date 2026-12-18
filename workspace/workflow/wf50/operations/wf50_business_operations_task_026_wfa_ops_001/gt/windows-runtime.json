@@ -1,0 +1,5 @@
+{
+  "backend": "windows-native",
+  "python_requirement": "3.11+",
+  "model_execution_required_for_scoring": false
+}

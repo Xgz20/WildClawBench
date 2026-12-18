@@ -1,0 +1,33 @@
+{
+  "schema_version": "dynamic-workflow-private-test-binding/v1",
+  "task_id": "dynamic_workflow_repository_generation_task_015_ftfy",
+  "grading_type": "automated",
+  "hidden_asset_count": 14,
+  "path_aliases": {},
+  "private_sha256": {
+    "grader.py": "34752972b3c1bbafc704e8701a03afb58f69547cdf86467e9726264affbe48fd",
+    "hidden_test_bootstrap.py": "26c7983b6cdd0b6a16d7e1aa9f1c7a20759d11626dce09ff70da2dd3e5f4260e",
+    "run_tests.py": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+    "source_originals/grader.py": "05064499a17718885d2a2084f2499701b4f47de04ceac4a64faedd1bbd5aed5d",
+    "native.py": "d980f0e7ac1ef0d1d0673e800553955d200b8e7a6aefebacbc9cea44d2f0513f",
+    "score-contract.json": "45c2e1256540763b8bec8b41a6beb30874dbcce1590fc9ad296b15cf02738c3b",
+    "hidden_tests/tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "hidden_tests/tests/test_bytes.py": "e171d1aacd4a537fc7f1dfa107ab375ad51b9383f97d85812bc5416c6580c5b8",
+    "hidden_tests/tests/test_characters.py": "084f5fbe8a76c99ec35b674c4b6453772fe89fd205914e12b8708d5622c5d3d2",
+    "hidden_tests/tests/test_cli.py": "65ddb17872b8ed3bed2ec2e1ed111e95d5081f31209bb863522beea01b7ba382",
+    "hidden_tests/tests/test_encodings.py": "a5656d472d3b8ef9d9b1a6b95d86f546b0286c10507eb0e967106725ce9afca3",
+    "hidden_tests/tests/test_entities.py": "77c261b560e4c3b1396c08e4ac4324f65350491a69a51aca35b10c53918f0f1d",
+    "hidden_tests/tests/test_examples_in_json.py": "a00fc261261b3c1826af12a2ad3b523c9fed5ddcdbeff2b0235e851a14dad714",
+    "hidden_tests/tests/face.txt": "f757109c2693a04bd0c58babd9fa2513cdea7faae63e283eaa82670cdd55fd60",
+    "hidden_tests/tests/test-cases/README.md": "ca9bd9858bc3ac30cb19659eb3212691ff0dcde683569a0b95d51587e15d3e4c",
+    "hidden_tests/tests/test-cases/in-the-wild.json": "f72996a0e4d50ae01c8057cd5247c03dcb77cc5049c09c2227db9d98a90b7212",
+    "hidden_tests/tests/test-cases/known-failures.json": "11459abb6985ec2eb73738b32f10717c9fcb0e61f97bb220b6fbfcc9ad4f5a8b",
+    "hidden_tests/tests/test-cases/language-names.json": "011dd44c92877b16b03061c297834688780bccdc195e27796742608c011d6c67",
+    "hidden_tests/tests/test-cases/negative.json": "ca80c9eab7c67909a9bd33bf88d0caa021c53e26ebc41854dc95a069dfbaccd0",
+    "hidden_tests/tests/test-cases/synthetic.json": "260cce934da5aeb5564587e26f4ef8fb4f0f9933a58271355748c9fd6e0c4df3",
+    "upstream/test_case_count.txt": "eaa0689a095d4394a05fb51b84b0175a47f68221261377e4829444cbfcae23ca",
+    "upstream/test_commands.json": "8e3fb7b291ad567ec29b6e5d4fe9d4c5493de0497fb8d9aaa77257977cd1e028",
+    "upstream/test_files.json": "af7f0b2bd342822f2fa8e6a9fda610570f911f30d3108379ea4184c0866727c3"
+  },
+  "original_scoring_formula_preserved": true
+}

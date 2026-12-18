@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "release_id": "wf50-windows-v2",
+  "task_count": 50,
+  "coding": 25,
+  "other": 25,
+  "revised_scoring_tasks": 5,
+  "unchanged_cases": 45,
+  "weighted_modules": 27,
+  "frozen_test_cases": 239,
+  "aggregation_regression_tests_passed": 8,
+  "real_weighted_control_runs": 18,
+  "additional_cli_control_runs": 1,
+  "standard_format": "PASS",
+  "initialization": 50,
+  "runtime_ready": 50,
+  "other45_scoring_reexecuted": false,
+  "model_execution": false
+}

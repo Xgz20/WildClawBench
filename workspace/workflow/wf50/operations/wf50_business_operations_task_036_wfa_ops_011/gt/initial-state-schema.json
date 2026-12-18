@@ -1,0 +1,73 @@
+{
+  "meta": [
+    "k",
+    "v"
+  ],
+  "action_log": [
+    "seq",
+    "step",
+    "actor",
+    "action",
+    "table_name",
+    "target",
+    "before",
+    "after",
+    "args"
+  ],
+  "sqlite_sequence": [
+    "name",
+    "seq"
+  ],
+  "pending_effects": [
+    "id",
+    "due_step",
+    "table_name",
+    "target",
+    "field",
+    "delta",
+    "note",
+    "applied"
+  ],
+  "contracts": [
+    "id",
+    "counterparty",
+    "current_value",
+    "index_series",
+    "notice_state",
+    "renewed_through",
+    "term_end_step"
+  ],
+  "price_indices": [
+    "id",
+    "series",
+    "period",
+    "factor_bp"
+  ],
+  "legal_reviews": [
+    "id",
+    "contract",
+    "period",
+    "outcome",
+    "reviewer"
+  ],
+  "signatories": [
+    "id",
+    "name",
+    "authority_limit",
+    "status"
+  ],
+  "crm_opportunities": [
+    "id",
+    "contract",
+    "counterparty",
+    "stage",
+    "value"
+  ],
+  "finance_schedules": [
+    "id",
+    "contract",
+    "annual_value",
+    "start_step",
+    "signatory"
+  ]
+}

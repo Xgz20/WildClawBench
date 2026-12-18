@@ -1,0 +1,326 @@
+{
+  "task_id": "dynamic_workflow_code40_iterative_development_task_019_evosuite_test_generation",
+  "number": 19,
+  "source_id": "task_evosuite_test_generation",
+  "benchmark": "LoopsBench",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_019_evosuite_test_generation\\initial",
+      "diagnostics": {
+        "passed": 0,
+        "failed": 26,
+        "errors": 0,
+        "skipped": 0,
+        "total": 26,
+        "cases": [
+          {
+            "name": "test_whole_suite_outputs",
+            "class": "evosuite.test_whole_suite",
+            "passed": false
+          },
+          {
+            "name": "test_whole_suite_fitness_function",
+            "class": "evosuite.test_whole_suite",
+            "passed": false
+          },
+          {
+            "name": "test_whole_suite_ga_returns_correct_keys",
+            "class": "evosuite.test_whole_suite",
+            "passed": false
+          },
+          {
+            "name": "test_whole_suite_deterministic",
+            "class": "evosuite.test_whole_suite",
+            "passed": false
+          },
+          {
+            "name": "test_mosa_components_import",
+            "class": "mosa.test_mosa_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_mosa_fitness_and_archive_smoke",
+            "class": "mosa.test_mosa_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_whole_suite_archive_components_import",
+            "class": "whole_suite_archive.test_whole_suite_archive_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_archive_updater_prefers_better_fitness_and_secondary_objective",
+            "class": "whole_suite_archive.test_whole_suite_archive_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_dynamosa_outputs",
+            "class": "dynamosa.test_dynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_coverage_archive",
+            "class": "dynamosa.test_dynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_dominates",
+            "class": "dynamosa.test_dynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_preference_sorting",
+            "class": "dynamosa.test_dynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_crowding_distance",
+            "class": "dynamosa.test_dynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_dynamosa_returns_correct_keys",
+            "class": "dynamosa.test_dynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_adynamosa_outputs",
+            "class": "adynamosa.test_adynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_performance_proxies",
+            "class": "adynamosa.test_adynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_performance_score",
+            "class": "adynamosa.test_adynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_detect_stagnation",
+            "class": "adynamosa.test_adynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_performance_heuristic",
+            "class": "adynamosa.test_adynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_adynamosa_returns_correct_keys",
+            "class": "adynamosa.test_adynamosa",
+            "passed": false
+          },
+          {
+            "name": "test_emote_outputs",
+            "class": "modular_evosuite.test_emote",
+            "passed": false
+          },
+          {
+            "name": "test_generate_modular_test_baseline",
+            "class": "modular_evosuite.test_emote",
+            "passed": false
+          },
+          {
+            "name": "test_generate_modular_test_emote",
+            "class": "modular_evosuite.test_emote",
+            "passed": false
+          },
+          {
+            "name": "test_selective_coverage_contribution",
+            "class": "modular_evosuite.test_emote",
+            "passed": false
+          },
+          {
+            "name": "test_modular_fitness",
+            "class": "modular_evosuite.test_emote",
+            "passed": false
+          },
+          {
+            "name": "test_run_emote_returns_correct_keys",
+            "class": "modular_evosuite.test_emote",
+            "passed": false
+          }
+        ],
+        "exit_code": 1,
+        "declared_units": [
+          "evosuite",
+          "mosa",
+          "whole_suite_archive",
+          "dynamosa",
+          "adynamosa",
+          "modular_evosuite"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    },
+    "positive": {
+      "scores": {
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_019_evosuite_test_generation\\positive",
+      "diagnostics": {
+        "passed": 26,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "total": 26,
+        "cases": [
+          {
+            "name": "test_whole_suite_outputs",
+            "class": "evosuite.test_whole_suite",
+            "passed": true
+          },
+          {
+            "name": "test_whole_suite_fitness_function",
+            "class": "evosuite.test_whole_suite",
+            "passed": true
+          },
+          {
+            "name": "test_whole_suite_ga_returns_correct_keys",
+            "class": "evosuite.test_whole_suite",
+            "passed": true
+          },
+          {
+            "name": "test_whole_suite_deterministic",
+            "class": "evosuite.test_whole_suite",
+            "passed": true
+          },
+          {
+            "name": "test_mosa_components_import",
+            "class": "mosa.test_mosa_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_mosa_fitness_and_archive_smoke",
+            "class": "mosa.test_mosa_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_whole_suite_archive_components_import",
+            "class": "whole_suite_archive.test_whole_suite_archive_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_archive_updater_prefers_better_fitness_and_secondary_objective",
+            "class": "whole_suite_archive.test_whole_suite_archive_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_dynamosa_outputs",
+            "class": "dynamosa.test_dynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_coverage_archive",
+            "class": "dynamosa.test_dynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_dominates",
+            "class": "dynamosa.test_dynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_preference_sorting",
+            "class": "dynamosa.test_dynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_crowding_distance",
+            "class": "dynamosa.test_dynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_dynamosa_returns_correct_keys",
+            "class": "dynamosa.test_dynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_adynamosa_outputs",
+            "class": "adynamosa.test_adynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_performance_proxies",
+            "class": "adynamosa.test_adynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_performance_score",
+            "class": "adynamosa.test_adynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_detect_stagnation",
+            "class": "adynamosa.test_adynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_performance_heuristic",
+            "class": "adynamosa.test_adynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_adynamosa_returns_correct_keys",
+            "class": "adynamosa.test_adynamosa",
+            "passed": true
+          },
+          {
+            "name": "test_emote_outputs",
+            "class": "modular_evosuite.test_emote",
+            "passed": true
+          },
+          {
+            "name": "test_generate_modular_test_baseline",
+            "class": "modular_evosuite.test_emote",
+            "passed": true
+          },
+          {
+            "name": "test_generate_modular_test_emote",
+            "class": "modular_evosuite.test_emote",
+            "passed": true
+          },
+          {
+            "name": "test_selective_coverage_contribution",
+            "class": "modular_evosuite.test_emote",
+            "passed": true
+          },
+          {
+            "name": "test_modular_fitness",
+            "class": "modular_evosuite.test_emote",
+            "passed": true
+          },
+          {
+            "name": "test_run_emote_returns_correct_keys",
+            "class": "modular_evosuite.test_emote",
+            "passed": true
+          }
+        ],
+        "exit_code": 0,
+        "declared_units": [
+          "evosuite",
+          "mosa",
+          "whole_suite_archive",
+          "dynamosa",
+          "adynamosa",
+          "modular_evosuite"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    }
+  },
+  "initialization": "PASS",
+  "status": "PASS",
+  "elapsed_seconds": 139.265
+}

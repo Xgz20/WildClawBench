@@ -13,6 +13,7 @@ import socket
 from urllib.parse import urlsplit
 
 from .common import E2EError, digest, file_sha256, inside, read_json
+from .scenarios import workflow_warmup
 from .screenshots import screenshots
 from .preparation import (
     canonical_script,
@@ -106,6 +107,8 @@ def describe(repo: Path) -> dict:
             preprocessing.PROMPT_CAPABILITY,
             preprocessing.INDEPENDENT_PROMPT_CAPABILITY,
             preprocessing.PROMPT_STEP_CAPABILITY,
+            preprocessing.PREFIX_CAPABILITY,
+            preprocessing.ACODE_LABEL_CAPABILITY,
             preprocessing.UPLOAD_STEP_CAPABILITY,
             preprocessing.LOGIN_CAPABILITY,
             "windows-preprocess-validation",
@@ -166,6 +169,7 @@ def describe(repo: Path) -> dict:
         "scenarios": [
             {"id": "general", "display_name": "通用场景", "dataset_required": True},
             {"id": "legal", "display_name": "晓法法律", "dataset_required": True, "runtime_scene": "general"},
+            {"id": "workflow", "display_name": "Workflow", "dataset_required": True, "runtime_scene": "general"},
             {"id": "web", "display_name": "Web站点", "dataset_required": False},
             {"id": "all", "display_name": "通用与Web", "dataset_required": True},
         ],
@@ -231,7 +235,7 @@ def catalog(repo: Path, scenario: str = "general", dataset: str | None = None,
             }
         )
     tasks = []
-    if scenario in {"general", "legal", "all"} and dataset:
+    if scenario in {"general", "legal", "workflow", "all"} and dataset:
         from eval_general_e2e.datasets.catalog import load_registered_dataset
         release = load_registered_dataset(repo, dataset).definition.dataset_id
         if release not in {row["id"] for row in datasets}:
@@ -413,7 +417,13 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
                 members[task["bundle"]["execution_contract_path"]].data
             )
             for key in ("env", "skills", "warmup"):
-                if str(contract.get(key, "")).strip().casefold() not in {
+                value = str(contract.get(key, "")).strip()
+                if key == "warmup" and workflow_warmup(task, value):
+                    path = "tasks/" + task["task_id"] + "/execution/exec/prepare.py"
+                    if path not in members or members[path].kind != "file":
+                        issues.append({"task_id": task["task_id"], "code": "WF50_WARMUP_FILE_MISSING"})
+                    continue
+                if value.casefold() not in {
                     "",
                     "none",
                     "null",
@@ -471,6 +481,25 @@ def preflight(repo: Path, raw: dict, config_path: Path | None = None, *, check_r
                     runtime_checks["dns"] = "failed"
                     issues.append({"code": "AGENTCUBE_ENDPOINT_UNRESOLVABLE", "field": field,
                                    "message": "沙箱平台地址无法解析，请检查地址及公司内网或 VPN 连接"})
+    if check_runtime and plan["selection"].get("library_dataset") == "wf50":
+        from . import workflow_bundle
+        if workflow_bundle.enabled():
+            files = {}
+            public = read_json(workflow_bundle.PUBLIC_LOCK)
+            try:
+                for task in tasks:
+                    task_id = task["task_id"]
+                    if task_id in public:
+                        path = f"tasks/{task_id}/execution/exec/requirements-windows.txt"
+                        if path not in members or members[path].kind != "file":
+                            raise E2EError("WF50_PUBLIC_REQUIREMENTS_MISSING")
+                        files.update(workflow_bundle.public_spec(task_id, members[path].data)["files"])
+                workflow_bundle.check_files(files)
+                runtime_checks["workflow_execution"] = "passed" if files else "stdlib"
+            except E2EError as error:
+                runtime_checks["workflow_execution"] = "failed"
+                issues.append({"code": str(error).split(":")[0],
+                               "message": "Workflow 公开执行环境校验失败，请检查离线依赖包和题库版本"})
     groups = {(task["scene"], task["metric_profile"]) for task in tasks}
     return {
         "valid": not issues,
@@ -678,7 +707,7 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
                     ('profile','product_version','executable_sha256','running_path_verified','observed_at','status','stage','reason')}}
                    if row.get('client_identity') else {}),
                 **({"prompt": {key: value for key, value in row["prompt"].items()
-                               if key in {"changed", "plugin_mentions", "base_prompt_sha256", "effective_prompt_sha256"}}}
+                               if key in {"changed", "plugin_mentions", "prefix", "base_prompt_sha256", "effective_prompt_sha256"}}}
                    if row.get("prompt") else {}),
                 "harness": units[row["unit_id"]]["harness"],
                 "requested_model": units[row["unit_id"]]["model"],

@@ -21,6 +21,69 @@ PROFILE = {"id": "fixture", "enabled": True, "harness": "astronstudio", "templat
 
 
 class PromptPreprocessStepTests(unittest.TestCase):
+    def test_acode_label_is_metadata_only_and_precedes_the_prompt(self):
+        from src.e2e.preprocessing import ACODE_LABEL_CAPABILITY, summary
+        asset = {"kind": "acode", "name": "acode.zip", "sha256": "a" * 64, "size": 128}
+        acode = {"kind": "acode", "asset": asset, "timeout": 600, "acode_label": "Workflow"}
+        prefix = {"kind": "prompt_prefix", "prefix": "/Workflow Authoring 请使用workflow模式完成以下任务。"}
+        recipe = normalize_recipe({**RECIPE, "steps": [prefix, acode]}, "astronstudio")
+        self.assertEqual(recipe["steps"], [acode, prefix])
+        self.assertEqual(summary(recipe)["acode_labels"], ["Workflow"])
+        self.assertEqual(augment_prompt("题面", {"plugin_mentions": []}, recipe)[0], prefix["prefix"] + "\n\n题面")
+        self.assertIn(ACODE_LABEL_CAPABILITY, describe(Path(__file__).resolve().parents[2])["capabilities"])
+        from src.e2e import windows_preprocess
+        with TemporaryDirectory() as directory:
+            driver = Mock(staging=Path(directory), key="case")
+            driver.store.get.return_value = {"attempt_id": "execution"}
+            with patch.object(windows_preprocess, "_upload"), patch.object(windows_preprocess, "_launch"), \
+                    patch.object(windows_preprocess, "_receipt", return_value={"status": "passed", "version": "1.2.3"}):
+                windows_preprocess.apply_recipe(driver, "sandbox", recipe, "wgui", str)
+            receipt = read_json(driver.staging / "metadata/preprocessing.json")
+            self.assertEqual(receipt["recipe"]["acode_labels"], ["Workflow"])
+            self.assertEqual(receipt["steps"][0]["acode_label"], "Workflow")
+            self.assertEqual(receipt["steps"][0]["version"], "1.2.3")
+            self.assertNotIn("acode_label", receipt["steps"][1])
+        for label in ["a/b", "  ", "\nX", "x" * 33, 1]:
+            with self.assertRaisesRegex(E2EError, "ACODE_LABEL_INVALID"):
+                normalize_recipe({**RECIPE, "steps": [{**acode, "acode_label": label}]}, "astronstudio")
+
+    def test_prefix_only_is_scoped_to_the_selected_unit_and_task(self):
+        from src.e2e.preparation import normalize_plan
+        from src.e2e.preprocessing import PREFIX_CAPABILITY
+        prefix = {"kind": "prompt_prefix", "prefix": "/goal 完成以下任务。"}
+        recipe = {**RECIPE, "steps": [prefix]}
+        base = {"harness": "astronstudio", "model": "spark-x2.6"}
+        unit = {**base, "preprocessing": {"default": recipe, "overrides": {"skip": None}}}
+        plan = normalize_plan({"selection": {"scenario": "workflow", "library_dataset": "wf50"},
+                               "units": [base, unit]})
+        self.assertNotEqual(plan["units"][0]["unit_id"], plan["units"][1]["unit_id"])
+        preview = selection(plan["units"], [{"task_id": "test"}, {"task_id": "skip"}])
+        self.assertEqual(preview["preprocessing"][0]["cases"][0]["recipe"]["prompt_prefix"], prefix["prefix"])
+        self.assertIsNone(preview["preprocessing"][0]["cases"][1]["recipe"])
+        self.assertEqual(budget(unit), 0)
+        self.assertIn(PREFIX_CAPABILITY, describe(Path(__file__).resolve().parents[2])["capabilities"])
+        with TemporaryDirectory() as directory:
+            freeze_assets(plan["units"], None, Path(directory) / "assets")
+            root = Path(directory) / "validation"
+            root.mkdir()
+            result, client, _ = self.run_validation_fixture(root, {}, recipe)
+            self.assertEqual(result["preprocessing"]["steps"][0]["kind"], "prompt_prefix")
+            self.assertEqual(result["status"], "passed")
+            client.upload.assert_not_called()
+        with self.assertRaisesRegex(E2EError, "REQUIRES_ASTUDIO"):
+            normalize_recipe(recipe, "workbuddy")
+        for steps in ([prefix, prefix], [{**prefix, "timeout": 60}], [{**prefix, "prefix": " \n"}]):
+            with self.assertRaises(E2EError):
+                normalize_recipe({**recipe, "steps": steps}, "astronstudio")
+
+    def test_prefix_and_plugin_compose_in_validation(self):
+        recipe = normalize_recipe({**RECIPE, "steps": [STEP, {"kind": "prompt_prefix", "prefix": "/goal"}]}, "astronstudio")
+        with TemporaryDirectory() as directory:
+            result, _, _ = self.run_validation_fixture(Path(directory), {"status": "passed", "plugins": [
+                {"name": "sites-skills", "enabled": True, "version": "1.0", "tree_sha256": "b" * 64}]}, recipe)
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual([s["kind"] for s in result["preprocessing"]["steps"]], ["prompt_prefix", "prompt_plugin"])
+
     def test_prompt_only_recipe_needs_no_asset_and_keeps_default_prompt_untouched(self):
         recipe = normalize_recipe(RECIPE, "astronstudio")
         binding = normalize_binding({"default": recipe, "overrides": {"skip": None}}, "astronstudio")

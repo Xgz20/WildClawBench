@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-FIN-015",
+  "family": "WorkflowArena",
+  "score_family": "W3",
+  "score_keys": [
+    "branch",
+    "merge",
+    "hard_constraints"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "output_alias": "submission",
+  "runtime_contract_sha256": "ad537e23297e9f270b7c7328ed7a51e947af83705c9ac20b2dda8014d8c9af75",
+  "image": "astudio-dynamic-workflow:079-ad537e23297e9f27",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

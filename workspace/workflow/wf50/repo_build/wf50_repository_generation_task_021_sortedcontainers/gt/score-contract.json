@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source_id": "sortedcontainers",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/sortedcontainers@sha256:6958cd0d6a2c6cf84e84f3638633a3fc70c9f9392fddfa9f6385a6d6de91517a",
+  "declared_test_count": 296,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:6958cd0d6a2c6cf84e84f3638633a3fc70c9f9392fddfa9f6385a6d6de91517a",
+  "runtime_contract_sha256": "b4c547c0a3f2fcd357ff63f67ac2ba0ad3c2cb0bdac30a0fcca14b760824e454",
+  "runtime_backend": "windows-native"
+}

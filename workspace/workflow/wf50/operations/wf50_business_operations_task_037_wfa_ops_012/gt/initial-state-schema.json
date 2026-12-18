@@ -1,0 +1,81 @@
+{
+  "meta": [
+    "k",
+    "v"
+  ],
+  "action_log": [
+    "seq",
+    "step",
+    "actor",
+    "action",
+    "table_name",
+    "target",
+    "before",
+    "after",
+    "args"
+  ],
+  "sqlite_sequence": [
+    "name",
+    "seq"
+  ],
+  "pending_effects": [
+    "id",
+    "due_step",
+    "table_name",
+    "target",
+    "field",
+    "delta",
+    "note",
+    "applied"
+  ],
+  "dsar_requests": [
+    "id",
+    "subject",
+    "subject_name",
+    "request_type",
+    "received_step",
+    "prior_response_step",
+    "id_evidence",
+    "channel"
+  ],
+  "records_index": [
+    "id",
+    "subject",
+    "holding_system",
+    "record_ref",
+    "sensitivity"
+  ],
+  "exemptions": [
+    "id",
+    "record",
+    "ground",
+    "status",
+    "registered_step"
+  ],
+  "identity_checks": [
+    "id",
+    "request",
+    "method",
+    "outcome",
+    "checked_step"
+  ],
+  "redaction_log": [
+    "id",
+    "record",
+    "redacted_fields",
+    "logged_step"
+  ],
+  "disclosure_packs": [
+    "id",
+    "request",
+    "record",
+    "released_step",
+    "redaction_ref"
+  ],
+  "case_outcomes": [
+    "id",
+    "request",
+    "disposition",
+    "closed_step"
+  ]
+}

@@ -1,0 +1,66 @@
+id: dynamosa
+title: Implement DynaMOSA with Preference Sorting and Coverage Archive
+category: algorithms
+requirement: |-
+  DynaMOSA (Dynamic Many-Objective Sorting Algorithm) extends MOSA by dynamically
+  selecting which coverage targets to optimize based on the control dependency graph.
+  Only structurally reachable targets (whose parent branches are already covered) are
+  included in the current objective set. It uses a coverage archive to track the best
+  test per target, and preference-based sorting to rank the population.
+
+  Reference: Panichella et al., "Automated Test Case Generation as a Many-Objective
+  Optimisation Problem with Dynamic Selection of the Targets", TSE 2017.
+
+  Implement the following modules:
+
+  `src/algorithms/archive.py` — CoverageArchive
+  `src/algorithms/preference_sorting.py` — dominates, preference_sorting, crowding_distance
+  `src/algorithms/dynamosa.py` — run_dynamosa
+
+  Requirements:
+
+  Step 1: Implement `CoverageArchive` in `archive.py`:
+     `register_target(target_id)`: register a branch to track
+     `update(target_id, test, fitness)`: store test if it improves on current best
+     `get_solution(target_id)`: return best test for a target
+     `get_covered_targets()`: return set of targets with fitness == 0
+     `get_uncovered_targets()`: return registered targets not yet covered
+     `size()`: number of targets with solutions
+
+  Step 2: Implement `dominates(fitness_a, fitness_b, targets)` in `preference_sorting.py`:
+     Return True if A Pareto-dominates B on the given target set
+     A dominates B iff for all targets: a[t] <= b[t], and for at least one: a[t] < b[t]
+
+  Step 3: Implement `preference_sorting(population, targets)`:
+     Build F0 (zero-front): for each target, pick the test with minimum fitness
+     Remaining tests: apply non-dominated sorting into successive fronts
+     Return list of fronts (each front is a list of population indices)
+
+  Step 4: Implement `crowding_distance(population, front_indices, targets)`:
+     For each target dimension, sort the front by fitness
+     Boundary solutions get infinite distance
+     Others get distance proportional to neighbor range
+     Sum distances across all targets
+     Return dict mapping index -> crowding distance
+
+  Step 5: Implement `run_dynamosa(program, seed)`:
+     Build control dependency graph, initialize targets to root branches
+     Initialize population of random test cases, create CoverageArchive
+     For each generation:
+       a. Execute tests, compute fitness per target, update archive
+       b. When a branch is covered, add its structural children to targets
+       c. Rank population using preference_sorting on uncovered targets
+       d. Compute crowding_distance within fronts
+       e. Select next population using fronts + crowding distance
+       f. Generate offspring via crossover + mutation
+       g. Stop early if all targets covered
+     Return dict with: 'best_coverage', 'covered_branches', 'total_branches',
+       'generations', 'archive_size'
+
+  The implementation should satisfy:
+
+  Archive correctly tracks best test per target
+  Preference sorting produces correct F0 via preference criterion
+  Crowding distance assigns infinity to boundary solutions
+  DynaMOSA achieves non-zero coverage on all benchmark programs
+  Deterministic results with fixed random seed

@@ -1,0 +1,147 @@
+{
+  "status": "PASS",
+  "task_number": 39,
+  "revision": "fin39-additive-v1",
+  "formula_unit_tests": 8,
+  "real_scoring_controls": 4,
+  "additional_cli_controls": 1,
+  "model_execution": false,
+  "controls": {
+    "positive": {
+      "scores": {
+        "branch": 1.0,
+        "merge": 1.0,
+        "hard_constraints": 1.0,
+        "overall_score": 1.0
+      },
+      "quality_score_100": 100.0,
+      "full_success": true,
+      "parts": [
+        {
+          "id": "branch",
+          "name": "重估与折算明细",
+          "weight_points": 45,
+          "pass_rate": 1.0,
+          "earned_points": 45.0
+        },
+        {
+          "id": "merge",
+          "name": "折算差额及集团汇总",
+          "weight_points": 45,
+          "pass_rate": 1.0,
+          "earned_points": 45.0
+        },
+        {
+          "id": "hard_constraints",
+          "name": "内部往来一致性",
+          "weight_points": 10,
+          "pass_rate": 1.0,
+          "earned_points": 10.0
+        }
+      ],
+      "legacy_overall_score": 1.0
+    },
+    "initial": {
+      "scores": {
+        "branch": 0.0,
+        "merge": 0.0,
+        "hard_constraints": 0.0,
+        "overall_score": 0.0
+      },
+      "quality_score_100": 0.0,
+      "full_success": false,
+      "parts": [
+        {
+          "id": "branch",
+          "name": "重估与折算明细",
+          "weight_points": 45,
+          "pass_rate": 0.0,
+          "earned_points": 0.0
+        },
+        {
+          "id": "merge",
+          "name": "折算差额及集团汇总",
+          "weight_points": 45,
+          "pass_rate": 0.0,
+          "earned_points": 0.0
+        },
+        {
+          "id": "hard_constraints",
+          "name": "内部往来一致性",
+          "weight_points": 10,
+          "pass_rate": 0.0,
+          "earned_points": 0.0
+        }
+      ],
+      "legacy_overall_score": 0.0
+    },
+    "constraint_only": {
+      "scores": {
+        "branch": 1.0,
+        "merge": 1.0,
+        "hard_constraints": 0.0,
+        "overall_score": 0.9
+      },
+      "quality_score_100": 90.0,
+      "full_success": false,
+      "parts": [
+        {
+          "id": "branch",
+          "name": "重估与折算明细",
+          "weight_points": 45,
+          "pass_rate": 1.0,
+          "earned_points": 45.0
+        },
+        {
+          "id": "merge",
+          "name": "折算差额及集团汇总",
+          "weight_points": 45,
+          "pass_rate": 1.0,
+          "earned_points": 45.0
+        },
+        {
+          "id": "hard_constraints",
+          "name": "内部往来一致性",
+          "weight_points": 10,
+          "pass_rate": 0.0,
+          "earned_points": 0.0
+        }
+      ],
+      "legacy_overall_score": 0.0
+    },
+    "constraint_and_field": {
+      "scores": {
+        "branch": 1.0,
+        "merge": 0.9697,
+        "hard_constraints": 0.0,
+        "overall_score": 0.886365
+      },
+      "quality_score_100": 88.6365,
+      "full_success": false,
+      "parts": [
+        {
+          "id": "branch",
+          "name": "重估与折算明细",
+          "weight_points": 45,
+          "pass_rate": 1.0,
+          "earned_points": 45.0
+        },
+        {
+          "id": "merge",
+          "name": "折算差额及集团汇总",
+          "weight_points": 45,
+          "pass_rate": 0.9697,
+          "earned_points": 43.6365
+        },
+        {
+          "id": "hard_constraints",
+          "name": "内部往来一致性",
+          "weight_points": 10,
+          "pass_rate": 0.0,
+          "earned_points": 0.0
+        }
+      ],
+      "legacy_overall_score": 0.0
+    }
+  }
+}

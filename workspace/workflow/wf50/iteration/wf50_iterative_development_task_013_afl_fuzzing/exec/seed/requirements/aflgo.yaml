@@ -1,0 +1,43 @@
+slug: aflgo
+title: "AFLGo: Directed Greybox Fuzzing"
+description: |
+  Implement AFLGo's directed greybox fuzzing with distance-based seed prioritization
+  and simulated annealing for exploration-to-exploitation transition. Two-level distance
+  computation: (1) Function-level via BFS on reverse call graph from target functions,
+  (2) Basic-block level combining CFG shortest paths with function distances via harmonic
+  mean. CallGraph class with function/edge management. CFGDistance class with BFS-based
+  shortest path computation. Distance normalization to [0,1] range. Seed distance via
+  minimum block distance among covered edges. Simulated annealing with exponential cooling
+  schedule T(t)=T0*alpha^(t/t_x*K), plus alternative cooling schedules (linear: T0*(1-t/t_x),
+  logarithmic: T0/(1+log(1+t/t_x*K)), adaptive: adjusts alpha based on progress). Energy
+  assignment formula: p(s,T)=base*((1-d(s))*(1-T)+0.5*T) transitioning from uniform (T=1)
+  to distance-proportional (T=0). Seed skipping during exploitation phase (T<0.3, d>0.9).
+  DistanceComputer class orchestrating the full pipeline. Phase detection (exploration/
+  transition/exploitation).
+depends_on:
+  - afl
+files_to_create:
+  - fuzzsim/aflgo_distance.py
+  - fuzzsim/aflgo_annealing.py
+  - fuzzsim/experiments/aflgo_experiment.py
+files_to_modify:
+  - run.sh
+concepts:
+  - directed greybox fuzzing
+  - call graph construction and BFS traversal
+  - CFG shortest path computation
+  - function-level distance via reverse BFS
+  - basic-block level distance via harmonic mean
+  - distance normalization to [0,1]
+  - seed distance aggregation (minimum, harmonic mean)
+  - simulated annealing (exponential cooling)
+  - alternative cooling schedules (linear, logarithmic, adaptive)
+  - exploration vs exploitation phases
+  - temperature-based energy assignment
+  - seed skipping during exploitation
+  - time-to-exposure (TTE) metric
+expected_outputs:
+  AFLGO_DISTANCE_ACCURACY: 100.0
+  AFLGO_DIRECTED_TTE: 939
+  AFLGO_UNDIRECTED_TTE: 1103
+  AFLGO_SPEEDUP: 1.17

@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-SWE-015",
+  "assets": [
+    {
+      "path": "upstream/chain.json",
+      "storage_path": "upstream/chain.json",
+      "sha256": "801eeb87059bdc5719d3fc399fdd55f6f1bfc7ea67a71c2db62a46237321df00",
+      "size": 173
+    },
+    {
+      "path": "upstream/chain_reward.py",
+      "storage_path": "upstream/chain_reward.py",
+      "sha256": "ae164d00024a82fef2de9c808cf9bd836add80f5878e5af058c50dd457d653fa",
+      "size": 4618
+    },
+    {
+      "path": "upstream/config.json",
+      "storage_path": "upstream/config.json",
+      "sha256": "940af90ef44c44fbbdc6957772eee99e235e483f5b87960199d8180386d1deae",
+      "size": 2344
+    },
+    {
+      "path": "upstream/expected.json",
+      "storage_path": "upstream/expected.json",
+      "sha256": "0e5c4809626fcf35e5177ecab04e22195729999124341f1de66d4d9a0dbdf900",
+      "size": 1955686
+    },
+    {
+      "path": "upstream/f2p.json",
+      "storage_path": "upstream/f2p.json",
+      "sha256": "00def8f2690a7cf9d95ca65e2c4961b2eacf269820a128e29642afb3dccecd16",
+      "size": 521449
+    },
+    {
+      "path": "upstream/grade.py",
+      "storage_path": "upstream/grade.py",
+      "sha256": "3edcd866bd4e19f83e05ed6630fa5bfc7d7d9491b198607057538ef0121e4661",
+      "size": 8524
+    },
+    {
+      "path": "upstream/leafreport.py",
+      "storage_path": "upstream/leafreport.py",
+      "sha256": "ce66c93d99684f298a8ec0820e7801741d42d574330e8bcd580149a9d74d9fb4",
+      "size": 7300
+    },
+    {
+      "path": "upstream/test.sh",
+      "storage_path": "upstream/test.sh",
+      "sha256": "e370d1870c1e006be8fa235034b8c3fc77decfff15837d541feec99180a8733d",
+      "size": 924
+    },
+    {
+      "path": "upstream/hidden/tests/test_executor.py",
+      "storage_path": "upstream/hidden/tests/test_executor.py",
+      "sha256": "62dc55dd623c1d981a06ead3ecd921953e2302981c3a4b61c4ddddf9f51f208a",
+      "size": 67040
+    },
+    {
+      "path": "upstream/hidden/tests/test_optimizer.py",
+      "storage_path": "upstream/hidden/tests/test_optimizer.py",
+      "sha256": "8999442e430068f0b1e0c4628fc7c5b63d9132e05b29baacc9936039256af1ed",
+      "size": 168570
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/annotate_functions.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/annotate_functions.sql",
+      "sha256": "e5c2731f1ca57d3bf3c323455552bff4acf5c638f96ace37b76e43961507d64f",
+      "size": 132125
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/annotate_types.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/annotate_types.sql",
+      "sha256": "96e029c82711ab02d9e80a67718ea45bfd4f749edc9886721e3efd7525fe37c0",
+      "size": 4738
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/canonicalize.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/canonicalize.sql",
+      "sha256": "6c355285cfc4987d4276de25d1e5a4bde4e26d7ff717d1ea856d3b06d238d6ed",
+      "size": 5274
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/canonicalize_internal_names.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/canonicalize_internal_names.sql",
+      "sha256": "d0300eb7b2c5203ef7953f1070c793d49b41f9c982207e838ab421c241ad0843",
+      "size": 15635
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/eliminate_ctes.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/eliminate_ctes.sql",
+      "sha256": "a5b0bf8444481495d2c61c0cbee2f2792949fadccaf9dd831a3ebf16e08eb63a",
+      "size": 1386
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/eliminate_joins.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/eliminate_joins.sql",
+      "sha256": "c109f8b066cde8473daedcd7f560d60ac5f4cb299dd6c071fafe405763b66519",
+      "size": 3622
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/eliminate_subqueries.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/eliminate_subqueries.sql",
+      "sha256": "935bf5a20718553ace73ff0626ef36888ea85836a9ea2ff442211bb131480b23",
+      "size": 5430
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/merge_subqueries.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/merge_subqueries.sql",
+      "sha256": "0fd6e302294a875c03079716664492dec7a9268562b933e46972c831094be7de",
+      "size": 24182
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/normalize_identifiers.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/normalize_identifiers.sql",
+      "sha256": "4cf515f6beb8bb74bb7a5f4c15014223f15b586cb58d36f40a0586f2457a25b1",
+      "size": 2602
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/optimizer.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/optimizer.sql",
+      "sha256": "ec959a24a64cab3796c1d1bd151758d8a6a1802d114df339163314aa8501c3a6",
+      "size": 36148
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/optimize_joins.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/optimize_joins.sql",
+      "sha256": "2aa90226d332a38fad3c650cf456ecb6a675a427c125e653f955ac46d5e74383",
+      "size": 1756
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/pushdown_cte_alias_columns.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/pushdown_cte_alias_columns.sql",
+      "sha256": "8551f464a05e44ef0899395dd0e983447909a09bc106142d67bc093b45b7cdd5",
+      "size": 1187
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/pushdown_predicates.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/pushdown_predicates.sql",
+      "sha256": "54f982ade0f5b83b961930b036495a383bf0933953244f07966857ff050dcdfd",
+      "size": 9234
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/pushdown_projections.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/pushdown_projections.sql",
+      "sha256": "742c59ebb4f377f15e29b626a2a12021a5020d21a44470b13fc5f614471a1c51",
+      "size": 18851
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns.sql",
+      "sha256": "d4e927b6f128c971c3d2389a77173d4d1267d94083a32567f50f9bb1dbd2845b",
+      "size": 67888
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns_ddl.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns_ddl.sql",
+      "sha256": "f8bb998e16484e3dcd11ebff353ff328a995b7241cfd6a1fa736537d1f98d253",
+      "size": 2323
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns__invalid.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns__invalid.sql",
+      "sha256": "77abd50ba9a116b102859c037c0be463a37be836e845e7cd82b34e924c37ab0d",
+      "size": 1115
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns__with_invisible.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/qualify_columns__with_invisible.sql",
+      "sha256": "f2e4dec0fcb63e60c4ecf15e6b1260642998b0eaada2f903680ae3bc8fc57b65",
+      "size": 1097
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/qualify_tables.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/qualify_tables.sql",
+      "sha256": "7c455a0bc112c26619c4a88d6bd2f3cc8a01569a05661ad7683734a04f380fd0",
+      "size": 14264
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/simplify.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/simplify.sql",
+      "sha256": "09608daa063a3c59fc60837072a22e7eb8220073c41a7d3733e9cc9168a1650c",
+      "size": 41774
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/unnest_subqueries.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/unnest_subqueries.sql",
+      "sha256": "75c5f076b74df274ff93d93d116f57beaadebb5cd7797e899bf3aba71e06e8a9",
+      "size": 19831
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/tpc-ds/tpc-ds.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/tpc-ds/tpc-ds.sql",
+      "sha256": "f584cd3a0dac63ca9654f74ef53011f4b9db7cad223f812de621dadb2ff982d4",
+      "size": 470672
+    },
+    {
+      "path": "upstream/hidden/tests/fixtures/optimizer/tpc-h/tpc-h.sql",
+      "storage_path": "upstream/hidden/tests/fixtures/optimizer/tpc-h/tpc-h.sql",
+      "sha256": "8a10e67fceb92ef36c4cb0ab26f064a2761b2a06f8cf931e77bd71d71a9ef1a6",
+      "size": 42422
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "source_id": "task_evosuite_test_generation",
+  "family": "LoopsBench",
+  "score_family": "L1",
+  "score_keys": [
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "unit_ids": [
+    "evosuite",
+    "mosa",
+    "whole_suite_archive",
+    "dynamosa",
+    "adynamosa",
+    "modular_evosuite"
+  ],
+  "runtime_contract_sha256": "074b38de733038a2545bcb7a949f9a1085d8f924a6ad343461e3e922c60d0679",
+  "image": "astudio-dynamic-workflow:033-074b38de733038a2",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

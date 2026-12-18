@@ -1,0 +1,33 @@
+{
+  "task_id": "dynamic_workflow_windows_business_operations_task_060_wfa_ops_010",
+  "number": 60,
+  "benchmark": "WorkflowArena",
+  "source_id": "WFA-OPS-010",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "goal": 0.5397727272727273,
+        "process": 1.0,
+        "protection": 1.0,
+        "overall_score": 0.5397727272727273
+      },
+      "full_success": false,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\final-controls\\dynamic_workflow_windows_business_operations_task_060_wfa_ops_010\\initial\\outcome.json"
+    },
+    "positive": {
+      "scores": {
+        "goal": 1.0,
+        "process": 1.0,
+        "protection": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "tests_executed": null,
+      "outcome_path": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-windows\\final-controls\\dynamic_workflow_windows_business_operations_task_060_wfa_ops_010\\positive\\outcome.json"
+    }
+  },
+  "status": "PASS",
+  "elapsed_seconds": 20.953
+}

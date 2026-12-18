@@ -1,0 +1,361 @@
+{
+  "status": "PASS",
+  "baseline": "C:\\Users\\jyli111\\Downloads\\wf50-v2.zip",
+  "release_id": "wf50-windows-v3",
+  "changed_from_v2": [
+    39
+  ],
+  "unchanged_cases": 49,
+  "tasks": [
+    {
+      "number": 1,
+      "task_id": "wf50_repository_generation_task_001_asteval",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 2,
+      "task_id": "wf50_repository_generation_task_002_bleach",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 3,
+      "task_id": "wf50_repository_generation_task_003_cerberus",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 4,
+      "task_id": "wf50_repository_generation_task_004_cookiecutter",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 5,
+      "task_id": "wf50_repository_generation_task_005_autopep8",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 6,
+      "task_id": "wf50_repository_generation_task_006_ftfy",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 7,
+      "task_id": "wf50_repository_generation_task_007_jinja",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 8,
+      "task_id": "wf50_repository_generation_task_008_markdownify",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 9,
+      "task_id": "wf50_repository_generation_task_009_more_itertools",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 10,
+      "task_id": "wf50_repository_generation_task_010_pyjwt",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 11,
+      "task_id": "wf50_repository_generation_task_011_tinydb",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 12,
+      "task_id": "wf50_iterative_development_task_012_gem5_architecture_simulation",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 13,
+      "task_id": "wf50_iterative_development_task_013_afl_fuzzing",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 14,
+      "task_id": "wf50_iterative_development_task_014_evosuite_test_generation",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 15,
+      "task_id": "wf50_iterative_development_task_015_mininet_network_simulation",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 16,
+      "task_id": "wf50_iterative_development_task_016_mlp_numpy_coursework",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 17,
+      "task_id": "wf50_iterative_development_task_017_wfa_swe_014",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 18,
+      "task_id": "wf50_iterative_development_task_018_wfa_swe_015",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 19,
+      "task_id": "wf50_repository_generation_task_019_sqlparse",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 20,
+      "task_id": "wf50_repository_generation_task_020_frontmatter",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 21,
+      "task_id": "wf50_repository_generation_task_021_sortedcontainers",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 22,
+      "task_id": "wf50_repository_generation_task_022_flask_restful",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 23,
+      "task_id": "wf50_repository_generation_task_023_tenacity",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 24,
+      "task_id": "wf50_repository_generation_task_024_funcy",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 25,
+      "task_id": "wf50_repository_generation_task_025_humanize",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 26,
+      "task_id": "wf50_business_operations_task_026_wfa_ops_001",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 27,
+      "task_id": "wf50_business_operations_task_027_wfa_ops_002",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 28,
+      "task_id": "wf50_business_operations_task_028_wfa_ops_003",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 29,
+      "task_id": "wf50_business_operations_task_029_wfa_ops_004",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 30,
+      "task_id": "wf50_business_operations_task_030_wfa_ops_005",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 31,
+      "task_id": "wf50_business_operations_task_031_wfa_ops_006",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 32,
+      "task_id": "wf50_business_operations_task_032_wfa_ops_007",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 33,
+      "task_id": "wf50_business_operations_task_033_wfa_ops_008",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 34,
+      "task_id": "wf50_business_operations_task_034_wfa_ops_009",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 35,
+      "task_id": "wf50_business_operations_task_035_wfa_ops_010",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 36,
+      "task_id": "wf50_business_operations_task_036_wfa_ops_011",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 37,
+      "task_id": "wf50_business_operations_task_037_wfa_ops_012",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 38,
+      "task_id": "wf50_financial_accounting_task_038_wfa_fin_011",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 39,
+      "task_id": "wf50_financial_accounting_task_039_wfa_fin_012",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": false,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 40,
+      "task_id": "wf50_financial_accounting_task_040_wfa_fin_013",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 41,
+      "task_id": "wf50_financial_accounting_task_041_wfa_fin_014",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 42,
+      "task_id": "wf50_financial_accounting_task_042_wfa_fin_015",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 43,
+      "task_id": "wf50_financial_accounting_task_043_wfa_fin_016",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 44,
+      "task_id": "wf50_legal_analysis_task_044_wfa_law_002",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 45,
+      "task_id": "wf50_legal_analysis_task_045_wfa_law_004",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 46,
+      "task_id": "wf50_legal_analysis_task_046_wfa_law_005",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 47,
+      "task_id": "wf50_legal_analysis_task_047_wfa_law_006",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 48,
+      "task_id": "wf50_legal_analysis_task_048_wfa_law_007",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 49,
+      "task_id": "wf50_legal_analysis_task_049_wfa_law_008",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    },
+    {
+      "number": 50,
+      "task_id": "wf50_legal_analysis_task_050_wfa_law_014",
+      "prompt_unchanged": true,
+      "case_files_identical_to_v2": true,
+      "original_tests_unchanged": true
+    }
+  ]
+}

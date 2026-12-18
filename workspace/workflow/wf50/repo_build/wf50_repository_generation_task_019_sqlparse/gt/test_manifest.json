@@ -1,0 +1,650 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_025_sqlparse",
+  "source_count": 28,
+  "files": [
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/conftest.py",
+      "sha256": "78a520624361004ba4d9928e332b8df9e99279bff81d73aa735e58b8fc4d7f60",
+      "size": 1571,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/files/_Make_DirEntry.sql",
+      "sha256": "477c6e434484000c6d34d8a1189b636c8595a906bbfdaead27110d33be192361",
+      "size": 109,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/begintag.sql",
+      "sha256": "eaf3ccbbe3e8a519ec00d95e875cf2063da21be757e85fdd15c3e11627ca350f",
+      "size": 45,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/begintag_2.sql",
+      "sha256": "d2deb7406afd541424617d618413d632b079bd650622a58d797df197f92eead2",
+      "size": 357,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/casewhen_procedure.sql",
+      "sha256": "e2fffb5d1c32f750b652231ef6a8267797f91d902dd5fbd09cdafa1490d7a9f5",
+      "size": 150,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/files/dashcomment.sql",
+      "sha256": "77d2a0426573b95fea0f33ff300d29d8779d69f4d6aae52588d45832cc97a7f9",
+      "size": 88,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/encoding_gbk.sql",
+      "sha256": "b46e2aa2afd9973c1ecf6a1778b65c1b9c32eac1679d2dd733bff93bd8f71403",
+      "size": 50,
+      "encoding": "latin-1",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/encoding_utf8.sql",
+      "sha256": "abd229df1799a0e3cacf0262439ac446a6f9e1475a061a836d54f7bf71537dce",
+      "size": 76,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/function.sql",
+      "sha256": "f7ebcddcfa7366ac9ef1f2042e85980b9d1b709376504fbcac2fbaf31d500438",
+      "size": 187,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/function_psql.sql",
+      "sha256": "374d3ad5a85b295656c80891414575d2e914b7d44441cf0c301c8ba7823ba6e2",
+      "size": 3066,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/function_psql2.sql",
+      "sha256": "ca09b0d5ec71d6b14c3547bd1f50bbb43a3c41c67a82ea7da7925b4a360978eb",
+      "size": 177,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/function_psql3.sql",
+      "sha256": "ab11189f23be717c821e84b61a43d65be26898aab0ddc3312dd4c017460e8eb2",
+      "size": 171,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/function_psql4.sql",
+      "sha256": "855912b6749f5252ee5a9d0a701e3fd00e8436b50953d4cb21ad66e8bab836dc",
+      "size": 221,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/files/huge_select.sql",
+      "sha256": "2833206b9559cbbac1bb0cb9c15fb66a593528ec47ae5b8168a56550903658e7",
+      "size": 9434,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/multiple_case_in_begin.sql",
+      "sha256": "120212421cbff79b576e173d5e6f2bdd45d8a7e06cfc8379e595cdea6ee58cec",
+      "size": 193,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "tests/files/mysql_handler.sql",
+      "sha256": "70142d797ca7acf904e77aaec0587fd578f5ce134860fd81fbe98166fcd87157",
+      "size": 134,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/files/stream.sql",
+      "sha256": "8d1fdb5798c601f75f6bbcc750d07544ea47452e78687151a39fd7eb3c4a64bb",
+      "size": 44,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/files/test_cp1251.sql",
+      "sha256": "46f1d9cafe3b6f90ee79096e434f4509f5fa725f9c1b307e9180b8e2318a90b2",
+      "size": 49,
+      "encoding": "latin-1",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_cli.py",
+      "sha256": "2283827e9658c1d785ee377a792f209bcc66ef411784706ffdf24c50030c2d46",
+      "size": 3521,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_format.py",
+      "sha256": "4c051721c88dc46fc7eb05d94e693765ea65a789e6cb94299ed9b6b51b46d310",
+      "size": 28426,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_grouping.py",
+      "sha256": "e553a1051a755bfabe8cfb78e633395bb9c56fe48f49b1d134d47e052aa52262",
+      "size": 24460,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_keywords.py",
+      "sha256": "8a3575f502c3d684b9b828fa6fc092778744d2432e187672756bea821d926864",
+      "size": 438,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_parse.py",
+      "sha256": "3bc15350f6fc71b16f22c2a03843698041e485573bac22e923519691e840c5be",
+      "size": 18339,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_regressions.py",
+      "sha256": "566a10844a7f4d6d214d9df7b38fca2e2477fb5e3edd12d101e3fb5a1e5f90bb",
+      "size": 14870,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_split.py",
+      "sha256": "28d8917cc41d1755e78416e79c9ad6bd9e781938ed0ad09a12e41d771fab3d48",
+      "size": 6147,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_tokenize.py",
+      "sha256": "59de8d033e905a3cf3ca5a99080f9cce4b0d3f66a000e4b2975331e79205faa4",
+      "size": 6565,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "tests/test_utils.py",
+      "sha256": "ee8af555aff705d379fe62a4313b9f7c20d96049dd2e2967db62cb28615e8aeb",
+      "size": 273,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "sqlparse",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/sqlparse@sha256:fdc248879569aa72db0c14a15cafb5a57436879a530726d313de83b3c6061138",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:5929c178e01701c0b3f81ffe035462a12913d74edcc66b76073ac573ab0c712b",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:520e482cba27814b7b8ea4378fdd32778ce82b87fd06ee1302bdfeb3ef40f694",
+        "size": 23132,
+        "created_by": "COPY ./sqlparse-master/tests /workspace/tests # buildkit",
+        "test_files": [
+          "workspace/tests/__init__.py",
+          "workspace/tests/conftest.py",
+          "workspace/tests/files/_Make_DirEntry.sql",
+          "workspace/tests/files/begintag.sql",
+          "workspace/tests/files/begintag_2.sql",
+          "workspace/tests/files/casewhen_procedure.sql",
+          "workspace/tests/files/dashcomment.sql",
+          "workspace/tests/files/encoding_gbk.sql",
+          "workspace/tests/files/encoding_utf8.sql",
+          "workspace/tests/files/function.sql",
+          "workspace/tests/files/function_psql.sql",
+          "workspace/tests/files/function_psql2.sql",
+          "workspace/tests/files/function_psql3.sql",
+          "workspace/tests/files/function_psql4.sql",
+          "workspace/tests/files/huge_select.sql",
+          "workspace/tests/files/multiple_case_in_begin.sql",
+          "workspace/tests/files/mysql_handler.sql",
+          "workspace/tests/files/stream.sql",
+          "workspace/tests/files/test_cp1251.sql",
+          "workspace/tests/test_cli.py",
+          "workspace/tests/test_format.py",
+          "workspace/tests/test_grouping.py",
+          "workspace/tests/test_keywords.py",
+          "workspace/tests/test_parse.py",
+          "workspace/tests/test_regressions.py",
+          "workspace/tests/test_split.py",
+          "workspace/tests/test_tokenize.py",
+          "workspace/tests/test_utils.py"
+        ]
+      },
+      {
+        "index": 10,
+        "digest": "sha256:2aaee06b68ed9d574c1da3f84902f00e9ba6b1a1d23f4e6f53d6c6888356025b",
+        "size": 1194,
+        "created_by": "COPY ./sqlparse-master/pyproject.toml /workspace # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 11,
+        "digest": "sha256:8564b52f159cb39e1d0219e2860c999b11a2828b467edf905db8479b79c989a0",
+        "size": 98,
+        "created_by": "RUN /bin/sh -c mkdir /sqlparse # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 15,
+        "digest": "sha256:cfcf14c5f872841eb0e22424e72211f5b323c06bcf82758c2b4aaa909f48d29f",
+        "size": 227600,
+        "created_by": "RUN /bin/sh -c cd /sqlparse && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 16,
+        "digest": "sha256:49bf5f626ef530dab468636e08f03c6b1b9f7ffbe1adea82e1f7753b07673c9c",
+        "size": 78,
+        "created_by": "RUN /bin/sh -c rm -rf /sqlparse # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 17,
+        "digest": "sha256:858062d236a1a4ae4aa5c17778eb1c2635cb80cd56d5a559f3aa79a5f300fa9d",
+        "size": 6894,
+        "created_by": "tail -f /dev/null",
+        "test_files": []
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:bd73737482dd5575526c7207872963479808d979ab2741c321706b8553918474",
+        "size": 55049027,
+        "created_by": "/bin/sh -c #(nop) ADD file:150a6453ab2258061c1a1549ab119df752bdc2c2c84028fa0e83a0663cd8cedf in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:6710592d62aa1338ac1c1c363dedc255659f666cc41441c7e0f735c484db10ff",
+        "size": 15760489,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:75256935197ed1bb3b994a77c01efa00349b901014448a260fafd9c3719a741d",
+        "size": 54584391,
+        "created_by": "/bin/sh -c apt-get update && apt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t&& rm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:c1e5026c64577dee4b6bac20b18196f964a41d8b9016fbbbada0c70b601cd5bf",
+        "size": 196853757,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t\t\t\t$( \t\t\tif apt-cache show 'default-libmysqlclient-dev' 2>/dev/null | grep -q '^Version:'; then \t\t\t\techo 'default-libmysqlclient-dev'; \t\t\telse \t\t\t\techo 'libmysqlclient-dev'; \t\t\tfi \t\t) \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:f0016544b8b99a7e91472b231a8eb1af0aede28806efc821c60ca20b65fc1eb8",
+        "size": 6291050,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:4aaf4c0feac84c0095f842fa458a29a8cddff8afeacaa3ca37a4c36a49c63689",
+        "size": 17340792,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:97b2026fe1e1d7a2f2e67759ed64c20d5508ef0ad1600339a078571298fe9624",
+        "size": 245,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:4c82d263ea1798f540d104f61a06e99437573809f3dc73835ba8342b34597869",
+        "size": 3080522,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t\t\"setuptools==$PYTHON_SETUPTOOLS_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 12,
+        "digest": "sha256:1443504df2f9f31c4f6ce2ee3deca0aa8e472026302ac825c8943ebf6acf411b",
+        "size": 127016,
+        "created_by": "COPY ./sqlparse-master /sqlparse # buildkit"
+      },
+      {
+        "index": 13,
+        "digest": "sha256:21f6e3b98314d7d388f1a58e22424b0a48f52c1f068c2b0315b359cee614aaa6",
+        "size": 3048244,
+        "created_by": "RUN /bin/sh -c cd /sqlparse && pip install -e . -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:7b580a5e0f1bc077098c5ba11e9d9bf1e383669fbc213517e3879c658e39182e",
+        "size": 7060560,
+        "created_by": "RUN /bin/sh -c cd /sqlparse && pip install pytest coverage[toml] flake8 -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "tests/__init__.py": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "tests/conftest.py": {
+        "sha256": "78a520624361004ba4d9928e332b8df9e99279bff81d73aa735e58b8fc4d7f60",
+        "size": 1571
+      },
+      "tests/files/_Make_DirEntry.sql": {
+        "sha256": "477c6e434484000c6d34d8a1189b636c8595a906bbfdaead27110d33be192361",
+        "size": 109
+      },
+      "tests/files/begintag.sql": {
+        "sha256": "eaf3ccbbe3e8a519ec00d95e875cf2063da21be757e85fdd15c3e11627ca350f",
+        "size": 45
+      },
+      "tests/files/begintag_2.sql": {
+        "sha256": "d2deb7406afd541424617d618413d632b079bd650622a58d797df197f92eead2",
+        "size": 357
+      },
+      "tests/files/casewhen_procedure.sql": {
+        "sha256": "e2fffb5d1c32f750b652231ef6a8267797f91d902dd5fbd09cdafa1490d7a9f5",
+        "size": 150
+      },
+      "tests/files/dashcomment.sql": {
+        "sha256": "77d2a0426573b95fea0f33ff300d29d8779d69f4d6aae52588d45832cc97a7f9",
+        "size": 88
+      },
+      "tests/files/encoding_gbk.sql": {
+        "sha256": "b46e2aa2afd9973c1ecf6a1778b65c1b9c32eac1679d2dd733bff93bd8f71403",
+        "size": 50
+      },
+      "tests/files/encoding_utf8.sql": {
+        "sha256": "abd229df1799a0e3cacf0262439ac446a6f9e1475a061a836d54f7bf71537dce",
+        "size": 76
+      },
+      "tests/files/function.sql": {
+        "sha256": "f7ebcddcfa7366ac9ef1f2042e85980b9d1b709376504fbcac2fbaf31d500438",
+        "size": 187
+      },
+      "tests/files/function_psql.sql": {
+        "sha256": "374d3ad5a85b295656c80891414575d2e914b7d44441cf0c301c8ba7823ba6e2",
+        "size": 3066
+      },
+      "tests/files/function_psql2.sql": {
+        "sha256": "ca09b0d5ec71d6b14c3547bd1f50bbb43a3c41c67a82ea7da7925b4a360978eb",
+        "size": 177
+      },
+      "tests/files/function_psql3.sql": {
+        "sha256": "ab11189f23be717c821e84b61a43d65be26898aab0ddc3312dd4c017460e8eb2",
+        "size": 171
+      },
+      "tests/files/function_psql4.sql": {
+        "sha256": "855912b6749f5252ee5a9d0a701e3fd00e8436b50953d4cb21ad66e8bab836dc",
+        "size": 221
+      },
+      "tests/files/huge_select.sql": {
+        "sha256": "2833206b9559cbbac1bb0cb9c15fb66a593528ec47ae5b8168a56550903658e7",
+        "size": 9434
+      },
+      "tests/files/multiple_case_in_begin.sql": {
+        "sha256": "120212421cbff79b576e173d5e6f2bdd45d8a7e06cfc8379e595cdea6ee58cec",
+        "size": 193
+      },
+      "tests/files/mysql_handler.sql": {
+        "sha256": "70142d797ca7acf904e77aaec0587fd578f5ce134860fd81fbe98166fcd87157",
+        "size": 134
+      },
+      "tests/files/stream.sql": {
+        "sha256": "8d1fdb5798c601f75f6bbcc750d07544ea47452e78687151a39fd7eb3c4a64bb",
+        "size": 44
+      },
+      "tests/files/test_cp1251.sql": {
+        "sha256": "46f1d9cafe3b6f90ee79096e434f4509f5fa725f9c1b307e9180b8e2318a90b2",
+        "size": 49
+      },
+      "tests/test_cli.py": {
+        "sha256": "2283827e9658c1d785ee377a792f209bcc66ef411784706ffdf24c50030c2d46",
+        "size": 3521
+      },
+      "tests/test_format.py": {
+        "sha256": "4c051721c88dc46fc7eb05d94e693765ea65a789e6cb94299ed9b6b51b46d310",
+        "size": 28426
+      },
+      "tests/test_grouping.py": {
+        "sha256": "e553a1051a755bfabe8cfb78e633395bb9c56fe48f49b1d134d47e052aa52262",
+        "size": 24460
+      },
+      "tests/test_keywords.py": {
+        "sha256": "8a3575f502c3d684b9b828fa6fc092778744d2432e187672756bea821d926864",
+        "size": 438
+      },
+      "tests/test_parse.py": {
+        "sha256": "3bc15350f6fc71b16f22c2a03843698041e485573bac22e923519691e840c5be",
+        "size": 18339
+      },
+      "tests/test_regressions.py": {
+        "sha256": "566a10844a7f4d6d214d9df7b38fca2e2477fb5e3edd12d101e3fb5a1e5f90bb",
+        "size": 14870
+      },
+      "tests/test_split.py": {
+        "sha256": "28d8917cc41d1755e78416e79c9ad6bd9e781938ed0ad09a12e41d771fab3d48",
+        "size": 6147
+      },
+      "tests/test_tokenize.py": {
+        "sha256": "59de8d033e905a3cf3ca5a99080f9cce4b0d3f66a000e4b2975331e79205faa4",
+        "size": 6565
+      },
+      "tests/test_utils.py": {
+        "sha256": "ee8af555aff705d379fe62a4313b9f7c20d96049dd2e2967db62cb28615e8aeb",
+        "size": 273
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "tests/__init__.py",
+      "storage_path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "tests/conftest.py",
+      "storage_path": "tests/conftest.py",
+      "sha256": "78a520624361004ba4d9928e332b8df9e99279bff81d73aa735e58b8fc4d7f60",
+      "size": 1571
+    },
+    {
+      "path": "tests/files/_Make_DirEntry.sql",
+      "storage_path": "tests/files/_Make_DirEntry.sql",
+      "sha256": "477c6e434484000c6d34d8a1189b636c8595a906bbfdaead27110d33be192361",
+      "size": 109
+    },
+    {
+      "path": "tests/files/begintag.sql",
+      "storage_path": "tests/files/begintag.sql",
+      "sha256": "eaf3ccbbe3e8a519ec00d95e875cf2063da21be757e85fdd15c3e11627ca350f",
+      "size": 45
+    },
+    {
+      "path": "tests/files/begintag_2.sql",
+      "storage_path": "tests/files/begintag_2.sql",
+      "sha256": "d2deb7406afd541424617d618413d632b079bd650622a58d797df197f92eead2",
+      "size": 357
+    },
+    {
+      "path": "tests/files/casewhen_procedure.sql",
+      "storage_path": "tests/files/casewhen_procedure.sql",
+      "sha256": "e2fffb5d1c32f750b652231ef6a8267797f91d902dd5fbd09cdafa1490d7a9f5",
+      "size": 150
+    },
+    {
+      "path": "tests/files/dashcomment.sql",
+      "storage_path": "tests/files/dashcomment.sql",
+      "sha256": "77d2a0426573b95fea0f33ff300d29d8779d69f4d6aae52588d45832cc97a7f9",
+      "size": 88
+    },
+    {
+      "path": "tests/files/encoding_gbk.sql",
+      "storage_path": "tests/files/encoding_gbk.sql",
+      "sha256": "b46e2aa2afd9973c1ecf6a1778b65c1b9c32eac1679d2dd733bff93bd8f71403",
+      "size": 50
+    },
+    {
+      "path": "tests/files/encoding_utf8.sql",
+      "storage_path": "tests/files/encoding_utf8.sql",
+      "sha256": "abd229df1799a0e3cacf0262439ac446a6f9e1475a061a836d54f7bf71537dce",
+      "size": 76
+    },
+    {
+      "path": "tests/files/function.sql",
+      "storage_path": "tests/files/function.sql",
+      "sha256": "f7ebcddcfa7366ac9ef1f2042e85980b9d1b709376504fbcac2fbaf31d500438",
+      "size": 187
+    },
+    {
+      "path": "tests/files/function_psql.sql",
+      "storage_path": "tests/files/function_psql.sql",
+      "sha256": "374d3ad5a85b295656c80891414575d2e914b7d44441cf0c301c8ba7823ba6e2",
+      "size": 3066
+    },
+    {
+      "path": "tests/files/function_psql2.sql",
+      "storage_path": "tests/files/function_psql2.sql",
+      "sha256": "ca09b0d5ec71d6b14c3547bd1f50bbb43a3c41c67a82ea7da7925b4a360978eb",
+      "size": 177
+    },
+    {
+      "path": "tests/files/function_psql3.sql",
+      "storage_path": "tests/files/function_psql3.sql",
+      "sha256": "ab11189f23be717c821e84b61a43d65be26898aab0ddc3312dd4c017460e8eb2",
+      "size": 171
+    },
+    {
+      "path": "tests/files/function_psql4.sql",
+      "storage_path": "tests/files/function_psql4.sql",
+      "sha256": "855912b6749f5252ee5a9d0a701e3fd00e8436b50953d4cb21ad66e8bab836dc",
+      "size": 221
+    },
+    {
+      "path": "tests/files/huge_select.sql",
+      "storage_path": "tests/files/huge_select.sql",
+      "sha256": "2833206b9559cbbac1bb0cb9c15fb66a593528ec47ae5b8168a56550903658e7",
+      "size": 9434
+    },
+    {
+      "path": "tests/files/multiple_case_in_begin.sql",
+      "storage_path": "tests/files/multiple_case_in_begin.sql",
+      "sha256": "120212421cbff79b576e173d5e6f2bdd45d8a7e06cfc8379e595cdea6ee58cec",
+      "size": 193
+    },
+    {
+      "path": "tests/files/mysql_handler.sql",
+      "storage_path": "tests/files/mysql_handler.sql",
+      "sha256": "70142d797ca7acf904e77aaec0587fd578f5ce134860fd81fbe98166fcd87157",
+      "size": 134
+    },
+    {
+      "path": "tests/files/stream.sql",
+      "storage_path": "tests/files/stream.sql",
+      "sha256": "8d1fdb5798c601f75f6bbcc750d07544ea47452e78687151a39fd7eb3c4a64bb",
+      "size": 44
+    },
+    {
+      "path": "tests/files/test_cp1251.sql",
+      "storage_path": "tests/files/test_cp1251.sql",
+      "sha256": "46f1d9cafe3b6f90ee79096e434f4509f5fa725f9c1b307e9180b8e2318a90b2",
+      "size": 49
+    },
+    {
+      "path": "tests/test_cli.py",
+      "storage_path": "tests/test_cli.py",
+      "sha256": "2283827e9658c1d785ee377a792f209bcc66ef411784706ffdf24c50030c2d46",
+      "size": 3521
+    },
+    {
+      "path": "tests/test_format.py",
+      "storage_path": "tests/test_format.py",
+      "sha256": "4c051721c88dc46fc7eb05d94e693765ea65a789e6cb94299ed9b6b51b46d310",
+      "size": 28426
+    },
+    {
+      "path": "tests/test_grouping.py",
+      "storage_path": "tests/test_grouping.py",
+      "sha256": "e553a1051a755bfabe8cfb78e633395bb9c56fe48f49b1d134d47e052aa52262",
+      "size": 24460
+    },
+    {
+      "path": "tests/test_keywords.py",
+      "storage_path": "tests/test_keywords.py",
+      "sha256": "8a3575f502c3d684b9b828fa6fc092778744d2432e187672756bea821d926864",
+      "size": 438
+    },
+    {
+      "path": "tests/test_parse.py",
+      "storage_path": "tests/test_parse.py",
+      "sha256": "3bc15350f6fc71b16f22c2a03843698041e485573bac22e923519691e840c5be",
+      "size": 18339
+    },
+    {
+      "path": "tests/test_regressions.py",
+      "storage_path": "tests/test_regressions.py",
+      "sha256": "566a10844a7f4d6d214d9df7b38fca2e2477fb5e3edd12d101e3fb5a1e5f90bb",
+      "size": 14870
+    },
+    {
+      "path": "tests/test_split.py",
+      "storage_path": "tests/test_split.py",
+      "sha256": "28d8917cc41d1755e78416e79c9ad6bd9e781938ed0ad09a12e41d771fab3d48",
+      "size": 6147
+    },
+    {
+      "path": "tests/test_tokenize.py",
+      "storage_path": "tests/test_tokenize.py",
+      "sha256": "59de8d033e905a3cf3ca5a99080f9cce4b0d3f66a000e4b2975331e79205faa4",
+      "size": 6565
+    },
+    {
+      "path": "tests/test_utils.py",
+      "storage_path": "tests/test_utils.py",
+      "sha256": "ee8af555aff705d379fe62a4313b9f7c20d96049dd2e2967db62cb28615e8aeb",
+      "size": 273
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "bbf85cd37f8948876a80e66d996c2a83cddefc43bffd8b43f706466d58f96562",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

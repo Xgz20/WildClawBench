@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "source_id": "markdownify",
+  "family": "NL2Repo",
+  "score_family": "N1",
+  "score_keys": [
+    "test_pass_rate"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "image": "ghcr.io/multimodal-art-projection/nl2repobench/markdownify@sha256:65c016ba9b1503f1c33cb01a732dc877fb43ed1a65e700f5cbab721bb06c499b",
+  "declared_test_count": 83,
+  "official_test_commands": [
+    "pip install -e .",
+    "pytest --continue-on-collection-errors tests"
+  ],
+  "official_test_paths": [
+    "tests"
+  ],
+  "official_image_digest": "sha256:65c016ba9b1503f1c33cb01a732dc877fb43ed1a65e700f5cbab721bb06c499b",
+  "runtime_contract_sha256": "f064b7fde529800321c3a25230697e12dcc7a89574e6d27629074a5c0fc73bf5",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

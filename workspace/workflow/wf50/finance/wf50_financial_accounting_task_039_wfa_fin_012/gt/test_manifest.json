@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_financial_accounting_task_076_wfa_fin_012",
+  "source_count": 6,
+  "files": [
+    {
+      "path": "upstream/_vlib.py",
+      "sha256": "89a1f85ab44b346db18e88fa319e652f5b78f30a78c68acaf8f6dba6bf3900cf",
+      "size": 3450,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/normalize_score.py",
+      "sha256": "512dc6866795afc2d9e1e5c006168e64b3727502030400ac7eaedc7d921d0594",
+      "size": 2965,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/reward.py",
+      "sha256": "3c14abb87368ce7500740a4a221917b0fc27205895232a8eb0cdc653e10c3293",
+      "size": 2307,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/run_native.sh",
+      "sha256": "3d0bba0a0d63d0da690e96fcf5d8ab7aaa0787b00173b083d2a3e3183f167437",
+      "size": 1262,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/test.sh",
+      "sha256": "45a13b9b364b53029b7c816abbdd4d10158fc385ebc1267f5acd0602325e350d",
+      "size": 134,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/verify.py",
+      "sha256": "269ec0ca4d5d80d24480e1daf2044fcf3847725afb1f9e8425c050ec965be70d",
+      "size": 6092,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://github.com/Einsia/WorkflowArena/blob/1232e957728e45adb3d2e7d2c45768950cd68333/benchmark/tasks/WFA-FIN-012/instruction.md"
+  },
+  "assets": [
+    {
+      "path": "upstream/_vlib.py",
+      "storage_path": "upstream/_vlib.py",
+      "sha256": "89a1f85ab44b346db18e88fa319e652f5b78f30a78c68acaf8f6dba6bf3900cf",
+      "size": 3450
+    },
+    {
+      "path": "upstream/normalize_score.py",
+      "storage_path": "upstream/normalize_score.py",
+      "sha256": "512dc6866795afc2d9e1e5c006168e64b3727502030400ac7eaedc7d921d0594",
+      "size": 2965
+    },
+    {
+      "path": "upstream/reward.py",
+      "storage_path": "upstream/reward.py",
+      "sha256": "3c14abb87368ce7500740a4a221917b0fc27205895232a8eb0cdc653e10c3293",
+      "size": 2307
+    },
+    {
+      "path": "upstream/run_native.sh",
+      "storage_path": "upstream/run_native.sh",
+      "sha256": "3d0bba0a0d63d0da690e96fcf5d8ab7aaa0787b00173b083d2a3e3183f167437",
+      "size": 1262
+    },
+    {
+      "path": "upstream/test.sh",
+      "storage_path": "upstream/test.sh",
+      "sha256": "45a13b9b364b53029b7c816abbdd4d10158fc385ebc1267f5acd0602325e350d",
+      "size": 134
+    },
+    {
+      "path": "upstream/verify.py",
+      "storage_path": "upstream/verify.py",
+      "sha256": "269ec0ca4d5d80d24480e1daf2044fcf3847725afb1f9e8425c050ec965be70d",
+      "size": 6092
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "36367814a3e3592d4b9e3e6065b9b9c2d3d6e324e47451184cb1f2fe01a085c4",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": true,
+  "scoring_revision": "fin39-additive-v1",
+  "original_test_assertions_changed": false,
+  "original_strict_acceptance_retained": true,
+  "adapted_formula": "0.45*branch + 0.45*merge + 0.10*hard_constraints"
+}

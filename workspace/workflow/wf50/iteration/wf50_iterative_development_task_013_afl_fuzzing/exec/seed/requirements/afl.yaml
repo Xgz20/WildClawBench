@@ -1,0 +1,41 @@
+slug: afl
+title: "AFL: Coverage-guided Greybox Fuzzing"
+description: |
+  Implement the core AFL (American Fuzzy Lop) fuzzing algorithm with full paper-faithful
+  mechanisms including: 64KB shared memory bitmap with hit count bucketing (1,2,3,4-7,8-15,
+  16-31,32-127,128+), edge coverage tracking via (prev_block XOR cur_block)>>1, fork server
+  simulation, test case calibration (multi-run stability detection), input trimming (powers-of-two
+  block removal preserving coverage), corpus culling via greedy set cover (smallest+fastest per edge),
+  full deterministic stages (walking bitflip 1/2/4, byte flip 8/16/32, arithmetic add/sub 1-35 for
+  8/16/32 bit widths with both endianness, interesting values 8/16/32, auto-dictionary extraction
+  during bitflip, user+auto dictionary insertion), havoc stage (random stacked mutations 2^1-2^7
+  operations), splice stage (midpoint combination of two seeds followed by havoc), performance
+  scoring based on exec speed/coverage/depth/stability, crash deduplication via coverage hash,
+  and queue scheduling with favored seed priority (75/25 split).
+depends_on: []
+files_to_create:
+  - fuzzsim/afl_fuzzer.py
+  - fuzzsim/experiments/afl_experiment.py
+files_to_modify:
+  - run.sh
+concepts:
+  - coverage-guided fuzzing
+  - 64KB edge coverage bitmap
+  - hit count bucketing (classify_counts)
+  - fork server model
+  - test case calibration (stability detection)
+  - input trimming (powers-of-two)
+  - corpus culling (greedy set cover)
+  - power schedule (constant energy)
+  - deterministic mutation stages (bitflip 1/2/4/8/16/32, arithmetic, interesting values, dictionary)
+  - auto-dictionary extraction during bitflip
+  - havoc stage (random stacked mutations)
+  - splice stage (combining test cases)
+  - crash deduplication via coverage hash
+  - performance scoring (exec speed, coverage, depth)
+  - queue scheduling (favored seed priority)
+expected_outputs:
+  AFL_PATHS_DISCOVERED: 10
+  AFL_UNIQUE_CRASHES: 1
+  AFL_CORPUS_SIZE: 10
+  AFL_EDGE_COVERAGE: 86.7

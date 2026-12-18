@@ -1,0 +1,262 @@
+{
+  "task_id": "wf50_iterative_development_task_012_gem5_architecture_simulation",
+  "number": 12,
+  "status": "PASS",
+  "scoring_version": "loops-weighted-v2",
+  "model_execution": false,
+  "controls": {
+    "positive": {
+      "quality_score_100": 100.0,
+      "scores": {
+        "part_gem5": 1.0,
+        "part_gem5_v20": 1.0,
+        "part_gem5_aladdin": 1.0,
+        "part_gem5_salam": 1.0,
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "parts": [
+        {
+          "id": "gem5",
+          "name": "基础仿真器",
+          "weight_points": 30,
+          "passed": 5,
+          "total": 5,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_v20",
+          "name": "缓存与分支预测扩展",
+          "weight_points": 25,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 25.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_aladdin",
+          "name": "加速器协同仿真",
+          "weight_points": 25,
+          "passed": 7,
+          "total": 7,
+          "pass_rate": 1.0,
+          "earned_points": 25.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_salam",
+          "name": "LLVM加速器建模",
+          "weight_points": 20,
+          "passed": 7,
+          "total": 7,
+          "pass_rate": 1.0,
+          "earned_points": 20.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 178.234,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_012_gem5_architecture_simulation\\positive"
+    },
+    "initial": {
+      "quality_score_100": 0.0,
+      "scores": {
+        "part_gem5": 0.0,
+        "part_gem5_v20": 0.0,
+        "part_gem5_aladdin": 0.0,
+        "part_gem5_salam": 0.0,
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "gem5",
+          "name": "基础仿真器",
+          "weight_points": 30,
+          "passed": 0,
+          "total": 5,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "gem5/test_outputs.py::test_experiment_count",
+            "gem5/test_outputs.py::test_experiment_value[atomic_sim_insts-expected1]",
+            "gem5/test_outputs.py::test_experiment_value[atomic_sim_ticks-expected0]",
+            "gem5/test_outputs.py::test_experiment_value[timing_cpi-expected3]",
+            "gem5/test_outputs.py::test_experiment_value[timing_num_cycles-expected2]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_v20",
+          "name": "缓存与分支预测扩展",
+          "weight_points": 25,
+          "passed": 0,
+          "total": 6,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "gem5_v20/test_outputs.py::test_experiment_count",
+            "gem5_v20/test_outputs.py::test_experiment_value[branch_pred_accuracy-expected3]",
+            "gem5_v20/test_outputs.py::test_experiment_value[ipc-expected4]",
+            "gem5_v20/test_outputs.py::test_experiment_value[l1d_hit_rate-expected0]",
+            "gem5_v20/test_outputs.py::test_experiment_value[l1i_hit_rate-expected1]",
+            "gem5_v20/test_outputs.py::test_experiment_value[l2_hit_rate-expected2]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_aladdin",
+          "name": "加速器协同仿真",
+          "weight_points": 25,
+          "passed": 0,
+          "total": 7,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "gem5_aladdin/test_outputs.py::test_experiment_count",
+            "gem5_aladdin/test_outputs.py::test_experiment_value[cache_accel_cycles-expected3]",
+            "gem5_aladdin/test_outputs.py::test_experiment_value[dma_baseline_cycles-expected0]",
+            "gem5_aladdin/test_outputs.py::test_experiment_value[dma_pipelined_cycles-expected1]",
+            "gem5_aladdin/test_outputs.py::test_experiment_value[dma_triggered_cycles-expected2]",
+            "gem5_aladdin/test_outputs.py::test_experiment_value[edp_improvement-expected4]",
+            "gem5_aladdin/test_outputs.py::test_experiment_value[speedup_vs_cpu-expected5]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_salam",
+          "name": "LLVM加速器建模",
+          "weight_points": 20,
+          "passed": 0,
+          "total": 7,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "gem5_salam/test_outputs.py::test_experiment_count",
+            "gem5_salam/test_outputs.py::test_experiment_value[alu_utilization-expected2]",
+            "gem5_salam/test_outputs.py::test_experiment_value[mem_utilization-expected4]",
+            "gem5_salam/test_outputs.py::test_experiment_value[mul_utilization-expected3]",
+            "gem5_salam/test_outputs.py::test_experiment_value[scheduling_efficiency-expected1]",
+            "gem5_salam/test_outputs.py::test_experiment_value[spm_bandwidth-expected5]",
+            "gem5_salam/test_outputs.py::test_experiment_value[total_cycles-expected0]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 11.578,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_012_gem5_architecture_simulation\\initial"
+    },
+    "partial": {
+      "quality_score_100": 80.0,
+      "scores": {
+        "part_gem5": 1.0,
+        "part_gem5_v20": 1.0,
+        "part_gem5_aladdin": 1.0,
+        "part_gem5_salam": 0.0,
+        "native_acceptance": 0.0,
+        "overall_score": 0.8
+      },
+      "full_success": false,
+      "parts": [
+        {
+          "id": "gem5",
+          "name": "基础仿真器",
+          "weight_points": 30,
+          "passed": 5,
+          "total": 5,
+          "pass_rate": 1.0,
+          "earned_points": 30.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_v20",
+          "name": "缓存与分支预测扩展",
+          "weight_points": 25,
+          "passed": 6,
+          "total": 6,
+          "pass_rate": 1.0,
+          "earned_points": 25.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_aladdin",
+          "name": "加速器协同仿真",
+          "weight_points": 25,
+          "passed": 7,
+          "total": 7,
+          "pass_rate": 1.0,
+          "earned_points": 25.0,
+          "complete": true,
+          "missing_or_not_passed": [],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        },
+        {
+          "id": "gem5_salam",
+          "name": "LLVM加速器建模",
+          "weight_points": 20,
+          "passed": 0,
+          "total": 7,
+          "pass_rate": 0.0,
+          "earned_points": 0.0,
+          "complete": false,
+          "missing_or_not_passed": [
+            "gem5_salam/test_outputs.py::test_experiment_count",
+            "gem5_salam/test_outputs.py::test_experiment_value[alu_utilization-expected2]",
+            "gem5_salam/test_outputs.py::test_experiment_value[mem_utilization-expected4]",
+            "gem5_salam/test_outputs.py::test_experiment_value[mul_utilization-expected3]",
+            "gem5_salam/test_outputs.py::test_experiment_value[scheduling_efficiency-expected1]",
+            "gem5_salam/test_outputs.py::test_experiment_value[spm_bandwidth-expected5]",
+            "gem5_salam/test_outputs.py::test_experiment_value[total_cycles-expected0]"
+          ],
+          "unexpected_collected": [],
+          "collection_errors": [],
+          "execution_status": "graded"
+        }
+      ],
+      "elapsed_seconds": 15.954,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\wf50\\weighted-v2\\controls\\wf50_iterative_development_task_012_gem5_architecture_simulation\\partial"
+    }
+  }
+}

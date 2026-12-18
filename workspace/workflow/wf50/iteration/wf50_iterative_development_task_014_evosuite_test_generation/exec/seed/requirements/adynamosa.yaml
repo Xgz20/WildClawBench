@@ -1,0 +1,62 @@
+id: adynamosa
+title: Implement aDynaMOSA with Performance Proxies and Adaptive Heuristic
+category: algorithms
+requirement: |-
+  aDynaMOSA extends DynaMOSA with performance awareness: it computes 7 resource
+  proxies for each test case and adaptively switches between crowding distance and
+  performance-based ranking depending on search stagnation. This produces test suites
+  that achieve similar coverage but consume fewer runtime resources.
+
+  Reference: Grano et al., "Testing with Fewer Resources: An Adaptive Approach
+  to Performance-Aware Test Case Generation", TSE 2019.
+
+  Module:
+
+  `src/algorithms/adynamosa.py`
+
+  Requirements:
+
+  Step 1: Implement `compute_performance_proxies(test)`:
+     I1: execution_time_proxy (loop iterations + statements + method calls)
+     I2: num_method_calls (covered method calls)
+     I3: test.length() (test case method calls)
+     I4: num_objects_created (object instantiations)
+     I5: num_statements_executed (covered statements)
+     I6: max(0, test.length() - num_method_calls) (non-method-call statements)
+     I7: test.length() (LOC proxy)
+     Return dict with keys 'I1' through 'I7'
+
+  Step 2: Implement `performance_score(proxies)`:
+     Compute sum of I_k / (I_k + 1) for each proxy
+     Lower score means fewer resources needed
+
+  Step 3: Implement `performance_heuristic(test, front)`:
+     For each proxy: contribution = (I_k_max - I_k(test)) / (I_k_max - I_k_min)
+     Sum all contributions (higher = better = lower resource usage)
+     Handle division by zero when max == min (contribution = 0)
+
+  Step 4: Implement `detect_stagnation(current_fitness, previous_fitness)`:
+     Compare current vs previous generation fitness values
+     Return True if no target improved (all unchanged or worse)
+
+  Step 5: Implement `run_adynamosa(program, seed)`:
+     Same setup as DynaMOSA (CDG, archive, initial population)
+     Track stagnation counters for crowding_distance and performance
+     Each generation:
+       a. Execute tests, update archive, update targets (same as DynaMOSA)
+       b. Detect stagnation
+       c. First generation: use performance proxies
+       d. On stagnation: switch to heuristic with fewer stagnation counts
+       e. No stagnation: keep current heuristic
+       f. Rank using preference sorting; within fronts, use selected heuristic
+       g. Select next population and generate offspring
+     Return dict with: 'best_coverage', 'covered_branches', 'total_branches',
+       'generations', 'avg_runtime_proxy', 'avg_memory_proxy', 'stagnation_switches'
+
+  The implementation should satisfy:
+
+  Performance proxies are non-zero for executed tests
+  avg_runtime_proxy and avg_memory_proxy in results are non-zero
+  Stagnation detection correctly identifies when no improvement occurs
+  Adaptive switching occurs during search (stagnation_switches >= 0)
+  Deterministic results with fixed random seed

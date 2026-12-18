@@ -72,11 +72,14 @@ def _sent_prompt_metadata(original, base, payload, metadata):
     from .preprocessing import file_sha256_bytes
     from .prompt_transport import ASTUDIO_CARD_PROFILE
     result = {**original, "sent_sha256": file_sha256_bytes(payload)}
-    if (metadata.get("prompt_transport") or {}).get("profile") == ASTUDIO_CARD_PROFILE:
+    delta = 0
+    if metadata.get("prefix"):
+        delta = len(metadata["prefix"]) + 2
+    elif (metadata.get("prompt_transport") or {}).get("profile") == ASTUDIO_CARD_PROFILE:
         delta = len(payload.decode("utf-8").split("\n", 1)[0]) - len(base.decode("utf-8").split("\n", 1)[0])
-        if original.get("public_context_delivery"):
-            result["public_context_delivery"] = [{**row, "char_offset": row["char_offset"] + delta}
-                                                  for row in original["public_context_delivery"]]
+    if delta and original.get("public_context_delivery"):
+        result["public_context_delivery"] = [{**row, "char_offset": row["char_offset"] + delta}
+                                              for row in original["public_context_delivery"]]
     return result
 
 

@@ -1,0 +1,32 @@
+{
+  "schema_version": "windows-native-private-tests/v1",
+  "task_id": "wf50_repository_generation_task_025_humanize",
+  "private_sha256": {
+    "cache-transport.json": "cdd8cdf899a11b6474a38e69fbe5f7d803672b889288bd9a6b2443c363fc2424",
+    "grader.py": "3f9d9febadf226e349f8e5b5b790abc00ca5d660b6cd3cb03e69f9db8a1776f2",
+    "requirements-windows.txt": "8502281f971b096d1f756e7e394f0b8144731c5d895c0197f0effbc0e89b59ca",
+    "run_tests.py": "27e7afae1e0eebf6ac012f038722d3e1ccd86c735bbfe20adb4e38e587e3fae1",
+    "score-contract.json": "2d7df7cea87a5ca847b6718e4f0c083e5c6220714438255cd9a241cad2e047af",
+    "test_manifest.json": "c6a01d48bb1f280b4dd0453689d974eb5922fea2e2ed672ccfce7a2fbde0efae",
+    "windows-runtime.json": "02d9bfb59d6c08ce95d99e96d93f6bad6573ad04c7670505b044eb26ae9bd18b",
+    "windows_loops_driver.py": "c2c80b19fbf7c633968f6f60a1abeeacd7e3af4d5f87580d539e4373c404e2e5",
+    "windows_nl_driver.py": "3da591e0acc7a164433ff5a133e9b883d2882229746e59306f98c462e4034a02",
+    "windows_path_loader.py": "bc4eac5b46389362d727182042fc5557878c0dbebd77e06ffba0758dd7959da5",
+    "windows_swe_group.py": "5eaecf0a086cff9a3f42496c4a3cd29b28ed5c89760be6006cea70a58fb64a44",
+    "windows_swe_runner.py": "04f7c12cc08c602ba9989d80af0084dcbb36765b4592642af726932d94cbdf1b",
+    "hidden_tests/pyproject.toml": "33dcf9666f6da0c66808005433d5a7f5935212476442260c43a3f18b62999b4a",
+    "hidden_tests/requirements-mypy.txt": "afc881cb28796d7f6efaee44e8e29c5b846d44db785651a717cdf509a4d3b618",
+    "source_originals/pre-code40-test-manifest.json": "c19605f7c4758f8333df08481a65613a665485d623c3803648aacc125657c7aa",
+    "source_originals/start.md": "0d10d7ec05f81d1a49eba658fa09ddc95cfb15284226ec7a05b867c2b100f3da",
+    "source_originals/test_case_count.txt": "67eab6db6703cdf9acf656bbb09640fcde2ff197786adbd9ae9c14936fc8d159",
+    "source_originals/test_commands.json": "3bd822b96ae432d75e8a3d09a40c856f17f3164f200f1eb0fee6b684be49ace9",
+    "source_originals/test_files.json": "80818f9dbb31ad76ec1b6e66e414fd13d81bf9789f590bfdf9117547c007e9a2",
+    "hidden_tests/tests/test_filesize.py": "0e26f32238eabcd062d14e63b03fc88abf1a463efaee0acec427662912fb93df",
+    "hidden_tests/tests/test_i18n.py": "a42b8450fbfa775c538600b0d765db903cf1ead817fe9c6417a8fab3b9c60e04",
+    "hidden_tests/tests/test_lists.py": "21d25dcfa078833dd88a360079310971c895497fc912a743fe871acbee512237",
+    "hidden_tests/tests/test_number.py": "b228d3e4cea02eb57eebe33ca92b24a7be1641595edf972cd97f2ed4ac4f9278",
+    "hidden_tests/tests/test_time.py": "174f00a4375b31d7ddbbd0e914a6578b7fb28978029580bc7369602c65dfd428",
+    "hidden_tests/tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "reference/v1/project.zip": "4a79f43758f7ad1256948ef8ac65ab72a5cef92617cfbf4afe9642d83398657e"
+  }
+}

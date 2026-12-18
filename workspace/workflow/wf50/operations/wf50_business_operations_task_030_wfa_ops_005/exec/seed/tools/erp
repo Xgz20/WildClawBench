@@ -1,0 +1,5 @@
+from pathlib import Path
+import os,runpy
+p=Path(__file__).resolve().parent
+os.environ["OOO_DB"]=str(p.parent/"state.db")
+runpy.run_path(str(p/'ooo_erp.py'),run_name="__main__")

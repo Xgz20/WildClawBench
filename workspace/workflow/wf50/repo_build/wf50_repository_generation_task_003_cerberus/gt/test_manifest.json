@@ -1,0 +1,404 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_repository_generation_task_004_cerberus",
+  "source_count": 13,
+  "files": [
+    {
+      "path": "cerberus/benchmarks/test_overall_performance_1.py",
+      "sha256": "cfcbac8cc796d339bf164f2122dfc14ed75c4fe47a4dfcadbb7b4d2a378474af",
+      "size": 6264,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/benchmarks/test_overall_performance_2.py",
+      "sha256": "3683acb3c25824a7a0486c8f193dd1d085ca92aa0d90a713f3596d15dd4ee00a",
+      "size": 1664,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/__init__.py",
+      "sha256": "9a8f7b8498541c2d9afe536b7d2e95c8085d51650292024d179ef13fc9125008",
+      "size": 4846,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/conftest.py",
+      "sha256": "2b55a8de7369e5d60ab94cb02124a2b14db3056ee8e204b885931765a3f65fff",
+      "size": 2598,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_assorted.py",
+      "sha256": "767dbf53e8b7fb0d5f4e3d0758c90cd5261aebcd9ebda00d5232a76764e432b0",
+      "size": 3231,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_customization.py",
+      "sha256": "9bdd1e86ff06a6a66bf65a5a2159c1a6ae588489c265469fdaf4ce4efa6ec781",
+      "size": 4031,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_errors.py",
+      "sha256": "ed60770460d4afda4b376e3f8a54c44f4f70e8f2c0e29aebf5aae0c49dcde776",
+      "size": 12227,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_legacy.py",
+      "sha256": "097b4cadec8e444f75e5e8da93b57f1cdb5b47e1f61923a265b45e4cd028504d",
+      "size": 33,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_normalization.py",
+      "sha256": "1865cecdcadbefe94657bb348cb1eb3a21e179de7b429e7b402dd81e25375355",
+      "size": 17755,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_registries.py",
+      "sha256": "e980314963bc2def48983cad07570122db308c2b390c641fd31640631150f67b",
+      "size": 2925,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_schema.py",
+      "sha256": "ad4764c15d3860d7fccc37542b9d8df829a7e9706a405fae4e1578ed619225f0",
+      "size": 5298,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_utils.py",
+      "sha256": "68deae1e6a8d36319da5bf6e7c9ffebef41ebf9a8ff141a2cbd5fd2d63ac9ebb",
+      "size": 301,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "cerberus/tests/test_validation.py",
+      "sha256": "047a79d9e1f767b8ac6f0baaa23041c9031f905762d198b453411213db142766",
+      "size": 62559,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_id": "cerberus",
+    "image": "ghcr.io/multimodal-art-projection/nl2repobench/cerberus@sha256:b097a72dfc814cc9cd26a418a4a413e2ea6bafafbef6e567413976ed70fba946",
+    "retrieval": "digest-verified OCI COPY/test layers, plus small subsequent layers; no image execution",
+    "layers_read": [
+      {
+        "index": 8,
+        "digest": "sha256:8d2a447abc6d5ecc77e803da4677568f301b892ecc129d9ec928cb26717f2a09",
+        "size": 99,
+        "created_by": "WORKDIR /workspace",
+        "test_files": []
+      },
+      {
+        "index": 9,
+        "digest": "sha256:cb617dea7dca884c6eb98c2b1acea63ef39bf3da4d190c1907140191b6d5814e",
+        "size": 20973,
+        "created_by": "COPY ./cerberus/cerberus/tests /workspace/cerberus/tests # buildkit",
+        "test_files": [
+          "workspace/cerberus/tests/__init__.py",
+          "workspace/cerberus/tests/conftest.py",
+          "workspace/cerberus/tests/test_assorted.py",
+          "workspace/cerberus/tests/test_customization.py",
+          "workspace/cerberus/tests/test_errors.py",
+          "workspace/cerberus/tests/test_legacy.py",
+          "workspace/cerberus/tests/test_normalization.py",
+          "workspace/cerberus/tests/test_registries.py",
+          "workspace/cerberus/tests/test_schema.py",
+          "workspace/cerberus/tests/test_utils.py",
+          "workspace/cerberus/tests/test_validation.py"
+        ]
+      },
+      {
+        "index": 10,
+        "digest": "sha256:8be895344d27ba45bc538fd9922629c739423072067b77c220e14524c4bea230",
+        "size": 2137,
+        "created_by": "COPY ./cerberus/cerberus/benchmarks/test_overall_performance_1.py /workspace/cerberus/benchmarks/test_overall_performance_1.py # buildkit",
+        "test_files": [
+          "workspace/cerberus/benchmarks/test_overall_performance_1.py"
+        ]
+      },
+      {
+        "index": 11,
+        "digest": "sha256:15e052fc488bed0802a9b2c3aaf7dbda9b5f4f6557081ac757fc08cc8044cece",
+        "size": 827,
+        "created_by": "COPY ./cerberus/cerberus/benchmarks/test_overall_performance_2.py /workspace/cerberus/benchmarks/test_overall_performance_2.py # buildkit",
+        "test_files": [
+          "workspace/cerberus/benchmarks/test_overall_performance_2.py"
+        ]
+      },
+      {
+        "index": 12,
+        "digest": "sha256:b69e4388faba524173ad44bfceb9e6d03444da365787f5b5dbe4fcc86f0a8cfb",
+        "size": 886,
+        "created_by": "COPY ./cerberus/pyproject.toml /workspace # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 13,
+        "digest": "sha256:f6d428c2639d7688c6bfec9cff23e7839781134291f3aabdb08dfd4ccc7890ea",
+        "size": 98,
+        "created_by": "RUN /bin/sh -c mkdir /cerberus # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 18,
+        "digest": "sha256:264812dbc683f390ed5664e183ecc8f5a1682a9219213d19cfd069bd8c4e5a1a",
+        "size": 464328,
+        "created_by": "RUN /bin/sh -c cd /cerberus && pytest # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 19,
+        "digest": "sha256:dd35629a19f604092217097d1f6a31b24e6f075622be0654c6551af6568dbf19",
+        "size": 78,
+        "created_by": "RUN /bin/sh -c rm -rf /cerberus # buildkit",
+        "test_files": []
+      },
+      {
+        "index": 20,
+        "digest": "sha256:30df226c4f1e947a93e173740973f2aa171603ad1df745b5da50b7b1b74e3886",
+        "size": 9705,
+        "created_by": "tail -f /dev/null",
+        "test_files": []
+      }
+    ],
+    "layers_not_read": [
+      {
+        "index": 0,
+        "digest": "sha256:ca4e5d6727252f0dbc207fbf283cb95e278bf562bda42d35ce6c919583a110a0",
+        "size": 49554075,
+        "created_by": "/bin/sh -c #(nop) ADD file:430cca9ad155514d8c818e860e66e2aeccfb6230874d4faf446a1d0c2fc1054f in / "
+      },
+      {
+        "index": 1,
+        "digest": "sha256:30b93c12a9c9326732b35d9e3ebe57148abe33f8fa6e25ab76867410b0ccf876",
+        "size": 24050796,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tca-certificates \t\tcurl \t\tgnupg \t\tnetbase \t\tsq \t\twget \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 2,
+        "digest": "sha256:10d643a5fa823cd013a108b2076f4d2edf1b2a921f863b533e83ea5ed8d09bd4",
+        "size": 64143199,
+        "created_by": "/bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tgit \t\tmercurial \t\topenssh-client \t\tsubversion \t\t\t\tprocps \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 3,
+        "digest": "sha256:d6dc1019d7935fe82827434da11bf96cf14e24979f8155e73b794286f10b7f05",
+        "size": 211241610,
+        "created_by": "/bin/sh -c set -ex; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tautoconf \t\tautomake \t\tbzip2 \t\tdefault-libmysqlclient-dev \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\timagemagick \t\tlibbz2-dev \t\tlibc6-dev \t\tlibcurl4-openssl-dev \t\tlibdb-dev \t\tlibevent-dev \t\tlibffi-dev \t\tlibgdbm-dev \t\tlibglib2.0-dev \t\tlibgmp-dev \t\tlibjpeg-dev \t\tlibkrb5-dev \t\tliblzma-dev \t\tlibmagickcore-dev \t\tlibmagickwand-dev \t\tlibmaxminddb-dev \t\tlibncurses5-dev \t\tlibncursesw5-dev \t\tlibpng-dev \t\tlibpq-dev \t\tlibreadline-dev \t\tlibsqlite3-dev \t\tlibssl-dev \t\tlibtool \t\tlibwebp-dev \t\tlibxml2-dev \t\tlibxslt-dev \t\tlibyaml-dev \t\tmake \t\tpatch \t\tunzip \t\txz-utils \t\tzlib1g-dev \t; \trm -rf /var/lib/apt/lists/*"
+      },
+      {
+        "index": 4,
+        "digest": "sha256:5afcd274572138d3f9ff890f69241e76a3a7c997aeb34ed7ab5719c198fd3dcf",
+        "size": 6161642,
+        "created_by": "RUN /bin/sh -c set -eux; \tapt-get update; \tapt-get install -y --no-install-recommends \t\tlibbluetooth-dev \t\ttk-dev \t\tuuid-dev \t; \trm -rf /var/lib/apt/lists/* # buildkit"
+      },
+      {
+        "index": 5,
+        "digest": "sha256:b5dbe4a9590778e0b57b4511bb21dd7de69ca7f66700532bfaa5c5c5c80d5b30",
+        "size": 22722015,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O python.tar.xz \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz\"; \twget -O python.tar.xz.asc \"https://www.python.org/ftp/python/${PYTHON_VERSION%%[a-z]*}/Python-$PYTHON_VERSION.tar.xz.asc\"; \tGNUPGHOME=\"$(mktemp -d)\"; export GNUPGHOME; \tgpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$GPG_KEY\"; \tgpg --batch --verify python.tar.xz.asc python.tar.xz; \tgpgconf --kill all; \trm -rf \"$GNUPGHOME\" python.tar.xz.asc; \tmkdir -p /usr/src/python; \ttar --extract --directory /usr/src/python --strip-components=1 --file python.tar.xz; \trm python.tar.xz; \t\tcd /usr/src/python; \tgnuArch=\"$(dpkg-architecture --query DEB_BUILD_GNU_TYPE)\"; \t./configure \t\t--build=\"$gnuArch\" \t\t--enable-loadable-sqlite-extensions \t\t--enable-optimizations \t\t--enable-option-checking=fatal \t\t--enable-shared \t\t--with-lto \t\t--with-system-expat \t\t--without-ensurepip \t; \tnproc=\"$(nproc)\"; \tEXTRA_CFLAGS=\"$(dpkg-buildflags --get CFLAGS)\"; \tLDFLAGS=\"$(dpkg-buildflags --get LDFLAGS)\"; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:-}\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t; \trm python; \tmake -j \"$nproc\" \t\t\"EXTRA_CFLAGS=${EXTRA_CFLAGS:-}\" \t\t\"LDFLAGS=${LDFLAGS:--Wl},-rpath='\\$\\$ORIGIN/../lib'\" \t\t\"PROFILE_TASK=${PROFILE_TASK:-}\" \t\tpython \t; \tmake install; \t\tbin=\"$(readlink -ve /usr/local/bin/python3)\"; \tdir=\"$(dirname \"$bin\")\"; \tmkdir -p \"/usr/share/gdb/auto-load/$dir\"; \tcp -vL Tools/gdb/libpython.py \"/usr/share/gdb/auto-load/$bin-gdb.py\"; \t\tcd /; \trm -rf /usr/src/python; \t\tfind /usr/local -depth \t\t\\( \t\t\t\\( -type d -a \\( -name test -o -name tests -o -name idle_test \\) \\) \t\t\t-o \\( -type f -a \\( -name '*.pyc' -o -name '*.pyo' -o -name 'libpython*.a' \\) \\) \t\t\\) -exec rm -rf '{}' + \t; \t\tldconfig; \t\tpython3 --version # buildkit"
+      },
+      {
+        "index": 6,
+        "digest": "sha256:26b10780b7b0ebe031a06b9593b213fe8452c918dd011b47c0c4cf3d1623fdb3",
+        "size": 233,
+        "created_by": "RUN /bin/sh -c set -eux; \tfor src in idle3 pydoc3 python3 python3-config; do \t\tdst=\"$(echo \"$src\" | tr -d 3)\"; \t\t[ -s \"/usr/local/bin/$src\" ]; \t\t[ ! -e \"/usr/local/bin/$dst\" ]; \t\tln -svT \"$src\" \"/usr/local/bin/$dst\"; \tdone # buildkit"
+      },
+      {
+        "index": 7,
+        "digest": "sha256:d2f126f4936011952933a461069f3a9e4c39c12e79841a9133cb7d39b1bbebab",
+        "size": 4156985,
+        "created_by": "RUN /bin/sh -c set -eux; \t\twget -O get-pip.py \"$PYTHON_GET_PIP_URL\"; \techo \"$PYTHON_GET_PIP_SHA256 *get-pip.py\" | sha256sum -c -; \t\texport PYTHONDONTWRITEBYTECODE=1; \t\tpython get-pip.py \t\t--disable-pip-version-check \t\t--no-cache-dir \t\t--no-compile \t\t\"pip==$PYTHON_PIP_VERSION\" \t; \trm -f get-pip.py; \t\tpip --version # buildkit"
+      },
+      {
+        "index": 14,
+        "digest": "sha256:7e8275a5c12b029a6c41c2d334845bc5197f89eb7c9026476f13df9e13fb1bae",
+        "size": 3925519,
+        "created_by": "COPY ./cerberus /cerberus # buildkit"
+      },
+      {
+        "index": 15,
+        "digest": "sha256:fed233ab1ebd0d912a4dec67161cad54061ec753826578b67b52c231c0fd1a58",
+        "size": 5385314,
+        "created_by": "RUN /bin/sh -c cd /cerberus && pip install . -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 16,
+        "digest": "sha256:081d7c2779cb23fb0f53857ce4eaa50f3745ba4baa18184a4ec3489280e71803",
+        "size": 5670048,
+        "created_by": "RUN /bin/sh -c pip install pytest -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      },
+      {
+        "index": 17,
+        "digest": "sha256:9261ee9509bc3fe0c074ca1434fa88978276e2a4931990701832e3b663b238e6",
+        "size": 60307201,
+        "created_by": "RUN /bin/sh -c pip install flake8 pre-commit sphinx furo alabaster tox PyYAML pytest-benchmark black -i https://pypi.tuna.tsinghua.edu.cn/simple/ # buildkit"
+      }
+    ],
+    "declared_paths_not_found": [],
+    "observed_test_roots": [
+      "workspace/cerberus/benchmarks/test_overall_performance_1.py",
+      "workspace/cerberus/benchmarks/test_overall_performance_2.py",
+      "workspace/cerberus/tests"
+    ],
+    "image_workdir": "/workspace",
+    "files": {
+      "cerberus/benchmarks/test_overall_performance_1.py": {
+        "sha256": "cfcbac8cc796d339bf164f2122dfc14ed75c4fe47a4dfcadbb7b4d2a378474af",
+        "size": 6264
+      },
+      "cerberus/benchmarks/test_overall_performance_2.py": {
+        "sha256": "3683acb3c25824a7a0486c8f193dd1d085ca92aa0d90a713f3596d15dd4ee00a",
+        "size": 1664
+      },
+      "cerberus/tests/__init__.py": {
+        "sha256": "9a8f7b8498541c2d9afe536b7d2e95c8085d51650292024d179ef13fc9125008",
+        "size": 4846
+      },
+      "cerberus/tests/conftest.py": {
+        "sha256": "2b55a8de7369e5d60ab94cb02124a2b14db3056ee8e204b885931765a3f65fff",
+        "size": 2598
+      },
+      "cerberus/tests/test_assorted.py": {
+        "sha256": "767dbf53e8b7fb0d5f4e3d0758c90cd5261aebcd9ebda00d5232a76764e432b0",
+        "size": 3231
+      },
+      "cerberus/tests/test_customization.py": {
+        "sha256": "9bdd1e86ff06a6a66bf65a5a2159c1a6ae588489c265469fdaf4ce4efa6ec781",
+        "size": 4031
+      },
+      "cerberus/tests/test_errors.py": {
+        "sha256": "ed60770460d4afda4b376e3f8a54c44f4f70e8f2c0e29aebf5aae0c49dcde776",
+        "size": 12227
+      },
+      "cerberus/tests/test_legacy.py": {
+        "sha256": "097b4cadec8e444f75e5e8da93b57f1cdb5b47e1f61923a265b45e4cd028504d",
+        "size": 33
+      },
+      "cerberus/tests/test_normalization.py": {
+        "sha256": "1865cecdcadbefe94657bb348cb1eb3a21e179de7b429e7b402dd81e25375355",
+        "size": 17755
+      },
+      "cerberus/tests/test_registries.py": {
+        "sha256": "e980314963bc2def48983cad07570122db308c2b390c641fd31640631150f67b",
+        "size": 2925
+      },
+      "cerberus/tests/test_schema.py": {
+        "sha256": "ad4764c15d3860d7fccc37542b9d8df829a7e9706a405fae4e1578ed619225f0",
+        "size": 5298
+      },
+      "cerberus/tests/test_utils.py": {
+        "sha256": "68deae1e6a8d36319da5bf6e7c9ffebef41ebf9a8ff141a2cbd5fd2d63ac9ebb",
+        "size": 301
+      },
+      "cerberus/tests/test_validation.py": {
+        "sha256": "047a79d9e1f767b8ac6f0baaa23041c9031f905762d198b453411213db142766",
+        "size": 62559
+      }
+    }
+  },
+  "assets": [
+    {
+      "path": "cerberus/benchmarks/test_overall_performance_1.py",
+      "storage_path": "cerberus/benchmarks/test_overall_performance_1.py",
+      "sha256": "cfcbac8cc796d339bf164f2122dfc14ed75c4fe47a4dfcadbb7b4d2a378474af",
+      "size": 6264
+    },
+    {
+      "path": "cerberus/benchmarks/test_overall_performance_2.py",
+      "storage_path": "cerberus/benchmarks/test_overall_performance_2.py",
+      "sha256": "3683acb3c25824a7a0486c8f193dd1d085ca92aa0d90a713f3596d15dd4ee00a",
+      "size": 1664
+    },
+    {
+      "path": "cerberus/tests/__init__.py",
+      "storage_path": "cerberus/tests/__init__.py",
+      "sha256": "9a8f7b8498541c2d9afe536b7d2e95c8085d51650292024d179ef13fc9125008",
+      "size": 4846
+    },
+    {
+      "path": "cerberus/tests/conftest.py",
+      "storage_path": "cerberus/tests/conftest.py",
+      "sha256": "2b55a8de7369e5d60ab94cb02124a2b14db3056ee8e204b885931765a3f65fff",
+      "size": 2598
+    },
+    {
+      "path": "cerberus/tests/test_assorted.py",
+      "storage_path": "cerberus/tests/test_assorted.py",
+      "sha256": "767dbf53e8b7fb0d5f4e3d0758c90cd5261aebcd9ebda00d5232a76764e432b0",
+      "size": 3231
+    },
+    {
+      "path": "cerberus/tests/test_customization.py",
+      "storage_path": "cerberus/tests/test_customization.py",
+      "sha256": "9bdd1e86ff06a6a66bf65a5a2159c1a6ae588489c265469fdaf4ce4efa6ec781",
+      "size": 4031
+    },
+    {
+      "path": "cerberus/tests/test_errors.py",
+      "storage_path": "cerberus/tests/test_errors.py",
+      "sha256": "ed60770460d4afda4b376e3f8a54c44f4f70e8f2c0e29aebf5aae0c49dcde776",
+      "size": 12227
+    },
+    {
+      "path": "cerberus/tests/test_legacy.py",
+      "storage_path": "cerberus/tests/test_legacy.py",
+      "sha256": "097b4cadec8e444f75e5e8da93b57f1cdb5b47e1f61923a265b45e4cd028504d",
+      "size": 33
+    },
+    {
+      "path": "cerberus/tests/test_normalization.py",
+      "storage_path": "cerberus/tests/test_normalization.py",
+      "sha256": "1865cecdcadbefe94657bb348cb1eb3a21e179de7b429e7b402dd81e25375355",
+      "size": 17755
+    },
+    {
+      "path": "cerberus/tests/test_registries.py",
+      "storage_path": "cerberus/tests/test_registries.py",
+      "sha256": "e980314963bc2def48983cad07570122db308c2b390c641fd31640631150f67b",
+      "size": 2925
+    },
+    {
+      "path": "cerberus/tests/test_schema.py",
+      "storage_path": "cerberus/tests/test_schema.py",
+      "sha256": "ad4764c15d3860d7fccc37542b9d8df829a7e9706a405fae4e1578ed619225f0",
+      "size": 5298
+    },
+    {
+      "path": "cerberus/tests/test_utils.py",
+      "storage_path": "cerberus/tests/test_utils.py",
+      "sha256": "68deae1e6a8d36319da5bf6e7c9ffebef41ebf9a8ff141a2cbd5fd2d63ac9ebb",
+      "size": 301
+    },
+    {
+      "path": "cerberus/tests/test_validation.py",
+      "storage_path": "cerberus/tests/test_validation.py",
+      "sha256": "047a79d9e1f767b8ac6f0baaa23041c9031f905762d198b453411213db142766",
+      "size": 62559
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "ddbe0366adb0c6f651ca7ef8e84bbc3828e8ded4605160351ab3f6c6405452ec",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

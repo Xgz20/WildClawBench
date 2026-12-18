@@ -32,6 +32,26 @@ class PromptTransportTests(unittest.TestCase):
         self.driver.task = {'input_root': 'case', 'scene': 'general', 'prompt_sha256': sha(self.base),
                             'workspace_path_profile': 'wildclawbench.workspace-paths/v1'}
 
+    def test_scheme_prefix_precedes_environment_and_plugin_and_is_frozen(self):
+        from src.e2e.handoff import _sent_prompt_metadata
+
+        prefix = '/Workflow Authoring 请使用workflow模式完成以下任务。'
+        self.driver.preprocess_recipe = {'steps': [{'kind': 'prompt_prefix', 'prefix': prefix}]}
+        self.driver.prompt_directives = {'plugin_mentions': ['sites-skills']}
+        payload, metadata = self.driver._prompt_input(freeze=True)
+        self.assertTrue(payload.startswith((prefix + '\n\n').encode() + self.base))
+        self.assertTrue(payload.endswith('可用插件：@sites-skills\n'.encode()))
+        self.assertEqual(metadata['effective_prompt_sha256'], sha(payload))
+        self.assertEqual(metadata['base_prompt_sha256'], sha(self.base))
+        self.assertEqual((self.root / 'case/execution/PROMPT.md').read_bytes(), self.base)
+        original = {'public_context_delivery': [{'char_offset': 14}]}
+        view = _sent_prompt_metadata(original, self.base, payload, metadata)
+        self.assertEqual(view['public_context_delivery'][0]['char_offset'], 14 + len(prefix) + 2)
+        self.assertEqual(self.driver._prompt_input(), (payload, metadata))
+        self.driver.preprocess_recipe['steps'][0]['prefix'] = '/goal 新目标'
+        with self.assertRaisesRegex(E2EError, 'EXECUTION_PROMPT_DRIFT'):
+            self.driver._prompt_input()
+
     def test_actual_title_is_content_bound_and_only_framework_heading_changes(self):
         payload, metadata = self.driver._prompt_input(freeze=True)
         self.assertEqual(payload.split(b'\n', 1)[1], self.base.split(b'\n', 1)[1])

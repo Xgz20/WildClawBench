@@ -1,0 +1,42 @@
+id: evosuite
+title: Implement Whole Test Suite Generation (EvoSuite GA)
+category: algorithms
+requirement: |-
+  EvoSuite's core approach to automated test generation optimizes entire test suites
+  using a genetic algorithm (GA) with branch coverage as the fitness criterion.
+  The fitness function sums normalized branch distances across all branches in the
+  program under test, guiding the search toward full branch coverage.
+
+  Reference: Fraser & Arcuri, "EvoSuite: Automatic Test Suite Generation for
+  Object-Oriented Software", ESEC/FSE 2011.
+
+  Module:
+
+  `src/algorithms/whole_suite.py`
+
+  Requirements:
+
+  Step 1: Implement `whole_suite_fitness(program, suite)`:
+     Execute the test suite on the program
+     For each branch in the program, compute the fitness contribution:
+       `approach_level + normalized_branch_distance`
+       where `normalized_branch_distance = distance / (distance + 1)`
+     Return the sum of all contributions (lower is better; 0 means full coverage)
+
+  Step 2: Implement `run_whole_suite_ga(program, seed)`:
+     Initialize a population of `POPULATION_SIZE` random test suites
+     For `MAX_GENERATIONS` generations:
+       a. Evaluate fitness of each suite using `whole_suite_fitness`
+       b. Select parents via `tournament_selection`
+       c. Create offspring via `suite_crossover` (with `CROSSOVER_PROB`)
+       d. Mutate offspring via `mutate_suite` (with `MUTATION_PROB`)
+       e. Replace population with offspring (generational replacement)
+       f. Track the best suite found so far
+       g. Stop early if fitness reaches 0
+     Return a dict with keys: 'best_fitness', 'best_coverage', 'generations', 'suite_size'
+
+  The implementation should satisfy:
+
+  `run_whole_suite_ga` returns correct dict keys
+  Achieves non-zero branch coverage on all benchmark programs
+  Deterministic results with fixed random seed

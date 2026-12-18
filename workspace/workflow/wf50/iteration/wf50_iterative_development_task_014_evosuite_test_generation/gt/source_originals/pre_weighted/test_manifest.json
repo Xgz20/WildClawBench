@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "task_id": "dynamic_workflow_iterative_development_task_033_evosuite_test_generation",
+  "source_count": 11,
+  "files": [
+    {
+      "path": "upstream/run-tests.sh",
+      "sha256": "2243e846590765ac8d2162dee87843bb339c03ac82bddf73930b703b48026f4f",
+      "size": 960,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/adynamosa/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/adynamosa/test_adynamosa.py",
+      "sha256": "aa03be5a1358508ae0eb3ca81c83fbd6908cb983bffeeb0f8fa0e7470357767d",
+      "size": 4142,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/dynamosa/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/dynamosa/test_dynamosa.py",
+      "sha256": "738f9ad6776b2d0cf777b37c7b2994402d1b773d94c5e17ffe2ad7736d21ed92",
+      "size": 3577,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/evosuite/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/evosuite/test_whole_suite.py",
+      "sha256": "b9499a9bbff6f2e54bfd6cc02c03bc11f5a96753891757e75cc4dfa357c53337",
+      "size": 2552,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/modular_evosuite/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "encoding": "utf-8",
+      "ends_with_newline": false
+    },
+    {
+      "path": "upstream/tests/modular_evosuite/test_emote.py",
+      "sha256": "d6ffb4e53eb35865a421ae788fdc6c82d689921ee92af90bb2a3b383c5609234",
+      "size": 4010,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/mosa/test_mosa_outputs.py",
+      "sha256": "9cbe86ac9939a08ad5f5c1d22a4a11592bb52cda28900c5ae4cf9f12a5be3d76",
+      "size": 1527,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    },
+    {
+      "path": "upstream/tests/whole_suite_archive/test_whole_suite_archive_outputs.py",
+      "sha256": "c8020abc67cc5965543e61d183e2939e07c4510235f07f30dd5a0ee694f2b8e2",
+      "size": 1601,
+      "encoding": "utf-8",
+      "ends_with_newline": true
+    }
+  ],
+  "source_provenance": {
+    "source_url": "https://huggingface.co/datasets/LoopsBench/LoopsBench/tree/51a0187129a1ccc3bfc4038cb14aee51c9a526a9"
+  },
+  "assets": [
+    {
+      "path": "upstream/run-tests.sh",
+      "storage_path": "upstream/run-tests.sh",
+      "sha256": "2243e846590765ac8d2162dee87843bb339c03ac82bddf73930b703b48026f4f",
+      "size": 960
+    },
+    {
+      "path": "upstream/tests/adynamosa/__init__.py",
+      "storage_path": "upstream/tests/adynamosa/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/adynamosa/test_adynamosa.py",
+      "storage_path": "upstream/tests/adynamosa/test_adynamosa.py",
+      "sha256": "aa03be5a1358508ae0eb3ca81c83fbd6908cb983bffeeb0f8fa0e7470357767d",
+      "size": 4142
+    },
+    {
+      "path": "upstream/tests/dynamosa/__init__.py",
+      "storage_path": "upstream/tests/dynamosa/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/dynamosa/test_dynamosa.py",
+      "storage_path": "upstream/tests/dynamosa/test_dynamosa.py",
+      "sha256": "738f9ad6776b2d0cf777b37c7b2994402d1b773d94c5e17ffe2ad7736d21ed92",
+      "size": 3577
+    },
+    {
+      "path": "upstream/tests/evosuite/__init__.py",
+      "storage_path": "upstream/tests/evosuite/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/evosuite/test_whole_suite.py",
+      "storage_path": "upstream/tests/evosuite/test_whole_suite.py",
+      "sha256": "b9499a9bbff6f2e54bfd6cc02c03bc11f5a96753891757e75cc4dfa357c53337",
+      "size": 2552
+    },
+    {
+      "path": "upstream/tests/modular_evosuite/__init__.py",
+      "storage_path": "upstream/tests/modular_evosuite/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "upstream/tests/modular_evosuite/test_emote.py",
+      "storage_path": "upstream/tests/modular_evosuite/test_emote.py",
+      "sha256": "d6ffb4e53eb35865a421ae788fdc6c82d689921ee92af90bb2a3b383c5609234",
+      "size": 4010
+    },
+    {
+      "path": "upstream/tests/mosa/test_mosa_outputs.py",
+      "storage_path": "upstream/tests/mosa/test_mosa_outputs.py",
+      "sha256": "9cbe86ac9939a08ad5f5c1d22a4a11592bb52cda28900c5ae4cf9f12a5be3d76",
+      "size": 1527
+    },
+    {
+      "path": "upstream/tests/whole_suite_archive/test_whole_suite_archive_outputs.py",
+      "storage_path": "upstream/tests/whole_suite_archive/test_whole_suite_archive_outputs.py",
+      "sha256": "c8020abc67cc5965543e61d183e2939e07c4510235f07f30dd5a0ee694f2b8e2",
+      "size": 1601
+    }
+  ],
+  "runner_sha256": "cceefa308561bfeb0941653c9f98c423b2d56d7f8dedc382629899ee4988fbc0",
+  "original_body_sha256": "04c27c9616739573bb2a3b428ce86aa8723f9295db874ba4c109619cb239c863",
+  "source_directory": "hidden_tests",
+  "actual_grader_consumes_hidden_tests": true,
+  "scoring_formula_changed": false
+}

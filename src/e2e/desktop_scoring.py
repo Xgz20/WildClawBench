@@ -234,6 +234,8 @@ def _prepare(batch, item, work, attempt, config):
                                scoring_target=config.get("scoring_target"))
     handoff = read_json(context / "handoff.json")
     scene = handoff["scene"]
+    workflow = scene == "general" and item["task_id"].startswith("wf50_") and (
+        load_batch(batch)["plan"]["selection"].get("library_dataset") == "wf50")
     if scene not in SKILLS:
         raise E2EError("DESKTOP_SCORING_SCENE_UNSUPPORTED")
     # A partial preparation has never been dispatched.
@@ -247,7 +249,7 @@ def _prepare(batch, item, work, attempt, config):
     tooling.mkdir()
     skill = Path(handoff["installed_skills"]) / SKILLS[scene]
     installed = tooling / SKILLS[scene]
-    if scene == "general" and config.get("score_skill_dir"):
+    if scene == "general" and config.get("score_skill_dir") and not workflow:
         from .headless import _install_score_skill
         source = Path(config["score_skill_dir"])
         if digest(inventory(source)) != config["score_skill_inventory_sha256"]:
@@ -265,6 +267,13 @@ def _prepare(batch, item, work, attempt, config):
     atomic_json(tooling / "skill-lock.json", lock)
     for name in ("desktop_score_guest.py", "desktop_score_runtime.py", "preprocess_windows_guest.py", "workspace_links.py"):
         shutil.copyfile(Path(__file__).with_name(name), tooling / name)
+    if workflow:
+        from .workflow_bundle import stage
+        stage(tooling, archive=inside(context, handoff["scoring_package"]), task_id=item["task_id"])
+        lock["workflow_rules_only"] = True
+        atomic_json(tooling / "skill-lock.json", lock)
+        for name in ("workflow_windows_runtime.py", "workflow_python.py"):
+            shutil.copyfile(Path(__file__).with_name(name), tooling / name)
     if scene == "web":
         for name in ("desktop_web_browser.md", "desktop_web_screenshot.mjs", "desktop_web_bundle_guest.py"):
             shutil.copyfile(Path(__file__).with_name(name), tooling / name)
@@ -378,7 +387,13 @@ class ScoringWorkspace:
                           guest_error=guest_error, native_trace=native, **screenshots(self.staging))
 
     def _upload(self, sid):
-        super()._upload(sid)
+        # The private WF50 rule worker never submits a desktop turn. Transfer
+        # only the sealed workspace, without selecting a model in the GUI.
+        workflow = (getattr(self, "task", {}).get("skill_lock") or {}).get("workflow_rules_only")
+        if workflow:
+            self._upload_workspace(sid, inside(self.batch, self.task["input_root"]) / "execution")
+        else:
+            super()._upload(sid)
         root = GUEST_WORKSPACE + r"\desktop-scoring-tooling"
         script = (
             "$ErrorActionPreference='Stop';$python=" + windows_preprocess.PYTHON
@@ -439,6 +454,8 @@ class ScoringWorkspace:
         lock = self.task["skill_lock"]
         if any(installation.get(key) != lock[key] for key in ("name", "version", "inventory_sha256")):
             raise E2EError("DESKTOP_SCORING_SKILL_INSTALLATION_DRIFT")
+        if workflow and installation.get("rules_only") is not True:
+            raise E2EError("WF50_RULES_ONLY_REQUIRED")
         if not installation.get("rules_only") and self.product == "astudio":
             mapping = self.store.get(self.key).get("native_builtin_model")
             if self.unit["model"].casefold() == "auto":
@@ -460,6 +477,8 @@ class AStudioScoringRuntime:
     uses_scoring_runtime = True
 
     def _prepare_runtime(self, sid):
+        if (getattr(self, "task", {}).get("skill_lock") or {}).get("workflow_rules_only"):
+            return
         prepare_runtime(self, sid, WGUI, powershell)
 
 

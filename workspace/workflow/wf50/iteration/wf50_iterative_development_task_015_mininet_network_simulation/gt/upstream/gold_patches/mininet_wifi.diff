@@ -1,0 +1,1339 @@
+diff --git a/netsim/wifi/station.py b/netsim/wifi/station.py
+new file mode 100644
+index 0000000..33386ab
+--- /dev/null
++++ b/netsim/wifi/station.py
+@@ -0,0 +1,211 @@
++"""Wireless station (client device) implementation.
++
++Models a WiFi station with wireless interface management, association
++state machine, signal strength tracking, and mobility support including
++WPA/WPA2 authentication state handling.
++"""
++
++from typing import Optional, List, Dict, Any, Tuple
++from enum import Enum
++from netsim.node import Host
++
++
++class AuthState(Enum):
++    """WPA/WPA2 authentication state machine states."""
++    DISCONNECTED = "disconnected"
++    SCANNING = "scanning"
++    AUTHENTICATING = "authenticating"
++    ASSOCIATING = "associating"
++    FOUR_WAY_HANDSHAKE = "four_way_handshake"
++    GROUP_KEY_HANDSHAKE = "group_key_handshake"
++    CONNECTED = "connected"
++
++
++class WirelessInterface:
++    """Wireless network interface card (NIC) for a station."""
++
++    def __init__(self, name: str, mode: str = 'managed',
++                 frequency_ghz: float = 2.4, tx_power_dbm: float = 15.0):
++        self.name = name
++        self.mode = mode
++        self.frequency_ghz = frequency_ghz
++        self.tx_power_dbm = tx_power_dbm
++        self.channel: Optional[int] = None
++        self.bssid: Optional[str] = None
++        self.ssid: Optional[str] = None
++        self.rssi: float = -100.0
++        self.noise_floor_dbm: float = -95.0
++        self.tx_rate_mbps: float = 0.0
++        self.rx_rate_mbps: float = 0.0
++        self.tx_bytes: int = 0
++        self.rx_bytes: int = 0
++        self.tx_packets: int = 0
++        self.rx_packets: int = 0
++        self.retries: int = 0
++        self.state: str = 'UP'
++
++    @property
++    def snr(self) -> float:
++        """Signal-to-Noise Ratio in dB."""
++        return self.rssi - self.noise_floor_dbm
++
++    @property
++    def is_connected(self) -> bool:
++        """Check if interface is associated with an AP."""
++        return self.bssid is not None
++
++    def update_signal(self, rssi: float) -> None:
++        """Update the received signal strength."""
++        self.rssi = rssi
++
++    def set_channel(self, channel: int) -> None:
++        """Set the operating channel."""
++        self.channel = channel
++
++    def reset_stats(self) -> None:
++        """Reset interface statistics counters."""
++        self.tx_bytes = 0
++        self.rx_bytes = 0
++        self.tx_packets = 0
++        self.rx_packets = 0
++        self.retries = 0
++
++    @property
++    def stats(self) -> Dict[str, Any]:
++        """Return interface statistics."""
++        return {
++            'tx_bytes': self.tx_bytes,
++            'rx_bytes': self.rx_bytes,
++            'tx_packets': self.tx_packets,
++            'rx_packets': self.rx_packets,
++            'retries': self.retries,
++            'rssi': self.rssi,
++            'snr': self.snr,
++        }
++
++
++class Station(Host):
++    """WiFi station (client device) with position and wireless parameters.
++
++    Implements a wireless client with association/disassociation,
++    signal strength monitoring, mobility, handoff, and scanning capabilities.
++    Supports WPA/WPA2 authentication state machine.
++    """
++
++    def __init__(self, name: str, position: Tuple[float, float] = (0.0, 0.0),
++                 **params):
++        super().__init__(name, **params)
++        self.position = position
++        self.associated_ap: Optional[Any] = None
++        self.wlan_intf = WirelessInterface(
++            name=f"{name}-wlan0",
++            tx_power_dbm=params.get('tx_power_dbm', 15.0),
++            frequency_ghz=params.get('freq_ghz', 2.4),
++        )
++        self.auth_state = AuthState.DISCONNECTED
++        self.scan_results: List[Dict[str, Any]] = []
++        self.handoff_count: int = 0
++        self.handoff_history: List[Tuple[Optional[str], str]] = []
++        self.min_rssi_threshold: float = params.get('min_rssi_dbm', -80.0)
++        self.hysteresis_db: float = params.get('hysteresis_db', 3.0)
++        self._velocity: Tuple[float, float] = (0.0, 0.0)
++
++    def set_position(self, x: float, y: float) -> None:
++        """Update the station's position coordinates."""
++        self.position = (x, y)
++
++    def set_velocity(self, vx: float, vy: float) -> None:
++        """Set the station's velocity vector."""
++        self._velocity = (vx, vy)
++
++    def update_position(self, dt: float) -> None:
++        """Update position based on velocity and time step."""
++        x = self.position[0] + self._velocity[0] * dt
++        y = self.position[1] + self._velocity[1] * dt
++        self.position = (x, y)
++
++    def scan(self, available_aps: List[Any]) -> List[Dict[str, Any]]:
++        """Scan for available access points within range.
++
++        Returns list of AP info dicts sorted by signal strength (strongest first).
++        """
++        from netsim.wifi.propagation import received_signal_strength
++        from netsim.utils import distance_2d
++
++        self.auth_state = AuthState.SCANNING
++        self.scan_results = []
++        for ap in available_aps:
++            dist = distance_2d(self.position, ap.position)
++            rssi = received_signal_strength(
++                ap.tx_power_dbm, ap.freq_hz, dist,
++                path_loss_exp=ap.path_loss_exp
++            )
++            if rssi >= ap.min_rssi_dbm:
++                self.scan_results.append({
++                    'ap': ap,
++                    'ssid': ap.ssid,
++                    'bssid': ap.name,
++                    'rssi': rssi,
++                    'channel': ap.channel,
++                    'distance': dist,
++                })
++        self.scan_results.sort(key=lambda x: x['rssi'], reverse=True)
++        return self.scan_results
++
++    def associate(self, ap: Any) -> bool:
++        """Associate with an access point (full state machine transition)."""
++        self.auth_state = AuthState.AUTHENTICATING
++        # Simulate authentication
++        self.auth_state = AuthState.ASSOCIATING
++        # Simulate association
++        if hasattr(ap, 'max_clients') and ap.max_clients > 0:
++            if len(ap.associated_stations) >= ap.max_clients:
++                self.auth_state = AuthState.DISCONNECTED
++                return False
++        self.auth_state = AuthState.FOUR_WAY_HANDSHAKE
++        self.auth_state = AuthState.CONNECTED
++        old_ap_name = self.associated_ap.name if self.associated_ap else None
++        self.associated_ap = ap
++        self.wlan_intf.bssid = ap.name
++        self.wlan_intf.ssid = ap.ssid
++        self.wlan_intf.channel = ap.channel
++        if old_ap_name and old_ap_name != ap.name:
++            self.handoff_count += 1
++            self.handoff_history.append((old_ap_name, ap.name))
++        return True
++
++    def disassociate(self) -> None:
++        """Disconnect from the current access point."""
++        self.associated_ap = None
++        self.wlan_intf.bssid = None
++        self.wlan_intf.ssid = None
++        self.wlan_intf.rssi = -100.0
++        self.auth_state = AuthState.DISCONNECTED
++
++    def should_handoff(self, current_rssi: float, candidate_rssi: float) -> bool:
++        """Determine if handoff should occur based on hysteresis.
++
++        Handoff triggers when candidate RSSI exceeds current by hysteresis margin.
++        """
++        return candidate_rssi > current_rssi + self.hysteresis_db
++
++    @property
++    def is_associated(self) -> bool:
++        """Check if station is currently associated with any AP."""
++        return self.associated_ap is not None
++
++    @property
++    def current_rssi(self) -> float:
++        """Return current RSSI to associated AP."""
++        return self.wlan_intf.rssi
++
++    @property
++    def signal_quality(self) -> float:
++        """Return signal quality as percentage (0-100)."""
++        rssi = self.wlan_intf.rssi
++        if rssi >= -50:
++            return 100.0
++        elif rssi <= -100:
++            return 0.0
++        else:
++            return 2.0 * (rssi + 100.0)
+diff --git a/netsim/wifi/access_point.py b/netsim/wifi/access_point.py
+new file mode 100644
+index 0000000..32eb868
+--- /dev/null
++++ b/netsim/wifi/access_point.py
+@@ -0,0 +1,205 @@
++"""Wireless access point implementation.
++
++Models a WiFi access point with SSID/channel/mode configuration,
++client tracking, beacon generation, channel assignment, and
++frequency band support (2.4GHz/5GHz) with client capacity limits.
++"""
++
++from typing import List, Dict, Optional, Any, Tuple, Set
++from netsim.node import Switch
++
++
++class BeaconFrame:
++    """WiFi beacon frame broadcast by access points."""
++
++    def __init__(self, ssid: str, bssid: str, channel: int,
++                 timestamp: float = 0.0, beacon_interval_ms: float = 100.0):
++        self.ssid = ssid
++        self.bssid = bssid
++        self.channel = channel
++        self.timestamp = timestamp
++        self.beacon_interval_ms = beacon_interval_ms
++        self.capabilities: List[str] = ['ESS', 'ShortSlotTime']
++        self.supported_rates: List[float] = [6.0, 9.0, 12.0, 18.0, 24.0, 36.0, 48.0, 54.0]
++        self.security: str = 'WPA2-PSK'
++
++    def encode(self) -> Dict[str, Any]:
++        """Encode beacon frame as dictionary for simulation."""
++        return {
++            'type': 'beacon',
++            'ssid': self.ssid,
++            'bssid': self.bssid,
++            'channel': self.channel,
++            'timestamp': self.timestamp,
++            'interval_ms': self.beacon_interval_ms,
++            'capabilities': self.capabilities,
++            'rates': self.supported_rates,
++            'security': self.security,
++        }
++
++
++class ChannelConfig:
++    """WiFi channel configuration for 2.4GHz and 5GHz bands."""
++
++    CHANNELS_2GHZ = {
++        1: 2412, 2: 2417, 3: 2422, 4: 2427, 5: 2432,
++        6: 2437, 7: 2442, 8: 2447, 9: 2452, 10: 2457,
++        11: 2462, 12: 2467, 13: 2472,
++    }
++    CHANNELS_5GHZ = {
++        36: 5180, 40: 5200, 44: 5220, 48: 5240,
++        52: 5260, 56: 5280, 60: 5300, 64: 5320,
++        100: 5500, 104: 5520, 108: 5540, 112: 5560,
++        116: 5580, 120: 5600, 124: 5620, 128: 5640,
++        132: 5660, 136: 5680, 140: 5700, 149: 5745,
++        153: 5765, 157: 5785, 161: 5805, 165: 5825,
++    }
++
++    @classmethod
++    def channel_to_freq_mhz(cls, channel: int) -> int:
++        """Convert channel number to frequency in MHz."""
++        if channel in cls.CHANNELS_2GHZ:
++            return cls.CHANNELS_2GHZ[channel]
++        if channel in cls.CHANNELS_5GHZ:
++            return cls.CHANNELS_5GHZ[channel]
++        raise ValueError(f"Unknown channel: {channel}")
++
++    @classmethod
++    def freq_to_channel(cls, freq_mhz: int) -> int:
++        """Convert frequency in MHz to channel number."""
++        for ch, f in cls.CHANNELS_2GHZ.items():
++            if f == freq_mhz:
++                return ch
++        for ch, f in cls.CHANNELS_5GHZ.items():
++            if f == freq_mhz:
++                return ch
++        raise ValueError(f"Unknown frequency: {freq_mhz}")
++
++    @classmethod
++    def is_5ghz(cls, channel: int) -> bool:
++        """Check if channel is in the 5GHz band."""
++        return channel in cls.CHANNELS_5GHZ
++
++    @classmethod
++    def overlapping_channels_2ghz(cls, channel: int) -> List[int]:
++        """Return channels that overlap with the given 2.4GHz channel."""
++        if channel not in cls.CHANNELS_2GHZ:
++            return []
++        overlapping = []
++        for ch in cls.CHANNELS_2GHZ:
++            if abs(ch - channel) < 5:
++                overlapping.append(ch)
++        return overlapping
++
++
++class AccessPoint(Switch):
++    """WiFi access point with full configuration and client management.
++
++    Supports SSID/channel/mode configuration, client tracking with
++    capacity limits, beacon generation, frequency band management,
++    and multiple BSSID support.
++    """
++
++    def __init__(self, name: str, position: Tuple[float, float] = (0.0, 0.0),
++                 ssid: str = "default", channel: int = 1,
++                 tx_power_dbm: float = 20.0, freq_ghz: float = 2.4,
++                 path_loss_exp: float = 3.0, min_rssi_dbm: float = -80.0,
++                 max_clients: int = 128, **params):
++        super().__init__(name, **params)
++        self.position = position
++        self.ssid = ssid
++        self.channel = channel
++        self.tx_power_dbm = tx_power_dbm
++        self.freq_ghz = freq_ghz
++        self.path_loss_exp = path_loss_exp
++        self.min_rssi_dbm = min_rssi_dbm
++        self.max_clients = max_clients
++        self.associated_stations: List[Any] = []
++        self.beacon_interval_ms: float = 100.0
++        self._beacon_count: int = 0
++        self.mode: str = params.get('mode', '802.11g')
++        self.bandwidth_mhz: int = params.get('bandwidth_mhz', 20)
++        self.security: str = params.get('security', 'WPA2-PSK')
++        self.hidden_ssid: bool = params.get('hidden_ssid', False)
++        self.additional_bssids: List[str] = []
++        self.client_rssi_map: Dict[str, float] = {}
++        self.channel_utilization: float = 0.0
++
++    @property
++    def freq_hz(self) -> float:
++        """Return operating frequency in Hz."""
++        return self.freq_ghz * 1e9
++
++    @property
++    def num_clients(self) -> int:
++        """Return number of currently associated clients."""
++        return len(self.associated_stations)
++
++    @property
++    def is_full(self) -> bool:
++        """Check if AP has reached max client capacity."""
++        return self.num_clients >= self.max_clients
++
++    def generate_beacon(self, timestamp: float = 0.0) -> BeaconFrame:
++        """Generate a beacon frame for broadcast."""
++        self._beacon_count += 1
++        return BeaconFrame(
++            ssid=self.ssid if not self.hidden_ssid else '',
++            bssid=self.name,
++            channel=self.channel,
++            timestamp=timestamp,
++            beacon_interval_ms=self.beacon_interval_ms,
++        )
++
++    def add_client(self, station: Any) -> bool:
++        """Associate a station with this AP."""
++        if self.is_full:
++            return False
++        if station not in self.associated_stations:
++            self.associated_stations.append(station)
++        return True
++
++    def remove_client(self, station: Any) -> bool:
++        """Disassociate a station from this AP."""
++        if station in self.associated_stations:
++            self.associated_stations.remove(station)
++            if station.name in self.client_rssi_map:
++                del self.client_rssi_map[station.name]
++            return True
++        return False
++
++    def update_client_rssi(self, station_name: str, rssi: float) -> None:
++        """Update the tracked RSSI for a client station."""
++        self.client_rssi_map[station_name] = rssi
++
++    def set_channel(self, channel: int) -> None:
++        """Change the operating channel (triggers re-association)."""
++        self.channel = channel
++        if ChannelConfig.is_5ghz(channel):
++            freq_mhz = ChannelConfig.channel_to_freq_mhz(channel)
++            self.freq_ghz = freq_mhz / 1000.0
++
++    def add_bssid(self, bssid: str) -> None:
++        """Add a virtual BSSID for multiple-SSID support."""
++        if bssid not in self.additional_bssids:
++            self.additional_bssids.append(bssid)
++
++    def compute_channel_utilization(self) -> float:
++        """Estimate channel utilization based on number of clients."""
++        if self.max_clients == 0:
++            return 0.0
++        base_utilization = self.num_clients / self.max_clients
++        beacon_overhead = self.beacon_interval_ms / 1000.0 * 0.01
++        self.channel_utilization = min(1.0, base_utilization + beacon_overhead)
++        return self.channel_utilization
++
++    def available_capacity_mbps(self) -> float:
++        """Estimate available capacity based on mode and utilization."""
++        max_rates = {
++            '802.11b': 11.0,
++            '802.11g': 54.0,
++            '802.11n': 150.0,
++            '802.11ac': 433.0,
++        }
++        max_rate = max_rates.get(self.mode, 54.0)
++        return max_rate * (1.0 - self.compute_channel_utilization())
+diff --git a/netsim/wifi/propagation.py b/netsim/wifi/propagation.py
+new file mode 100644
+index 0000000..9aa00a9
+--- /dev/null
++++ b/netsim/wifi/propagation.py
+@@ -0,0 +1,171 @@
++"""Wireless radio propagation models.
++
++Implements multiple propagation models for computing path loss and received
++signal strength: Free-space (Friis), Log-distance, Two-ray ground reflection,
++and ITU indoor model. Also includes interference and SNR calculations.
++"""
++
++import math
++from typing import Optional, List, Tuple
++
++SPEED_OF_LIGHT = 3e8
++BOLTZMANN_CONSTANT = 1.38e-23
++
++
++def friis_free_space_loss(freq_hz: float, distance_m: float) -> float:
++    """Friis free-space path loss in dB.
++
++    PL(d) = 20*log10(4*pi*d*f/c)
++    Valid for d > 0 in unobstructed line-of-sight conditions.
++    """
++    if distance_m <= 0:
++        return 0.0
++    return 20.0 * math.log10(4.0 * math.pi * distance_m * freq_hz / SPEED_OF_LIGHT)
++
++
++def log_distance_path_loss(freq_hz: float, distance_m: float,
++                           path_loss_exp: float = 3.0,
++                           ref_distance_m: float = 1.0) -> float:
++    """Log-distance path loss model in dB.
++
++    PL(d) = PL(d0) + 10 * n * log10(d/d0)
++    where n is the path loss exponent:
++      - 2.0: free space
++      - 2.7-3.5: urban area
++      - 3.0-5.0: indoor (shadowed)
++      - 1.6-1.8: indoor (line of sight)
++    """
++    if distance_m <= 0:
++        return 0.0
++    pl_d0 = friis_free_space_loss(freq_hz, ref_distance_m)
++    if distance_m <= ref_distance_m:
++        return pl_d0
++    return pl_d0 + 10.0 * path_loss_exp * math.log10(distance_m / ref_distance_m)
++
++
++def two_ray_ground_path_loss(freq_hz: float, distance_m: float,
++                             tx_height_m: float = 1.5,
++                             rx_height_m: float = 1.5) -> float:
++    """Two-ray ground reflection path loss model in dB.
++
++    For distances beyond the crossover distance, this model
++    gives better accuracy than free-space for outdoor scenarios.
++    PL = 10*log10(d^4 / (ht^2 * hr^2)) for d > crossover
++    """
++    if distance_m <= 0:
++        return 0.0
++    wavelength = SPEED_OF_LIGHT / freq_hz
++    crossover = (4.0 * math.pi * tx_height_m * rx_height_m) / wavelength
++    if distance_m < crossover:
++        return friis_free_space_loss(freq_hz, distance_m)
++    else:
++        if tx_height_m <= 0 or rx_height_m <= 0:
++            return friis_free_space_loss(freq_hz, distance_m)
++        pl = 40.0 * math.log10(distance_m) - \
++             20.0 * math.log10(tx_height_m) - \
++             20.0 * math.log10(rx_height_m)
++        return pl
++
++
++def itu_indoor_path_loss(freq_mhz: float, distance_m: float,
++                         num_floors: int = 0,
++                         floor_penetration_factor: float = 15.0) -> float:
++    """ITU indoor propagation model (ITU-R P.1238).
++
++    PL = 20*log10(f) + N*log10(d) + Lf(n) - 28
++    where N is distance power loss coefficient and Lf is floor penetration.
++    """
++    if distance_m <= 0:
++        return 0.0
++    N = 30.0  # distance power loss coefficient for office environment
++    pl = 20.0 * math.log10(freq_mhz) + N * math.log10(distance_m) + \
++         num_floors * floor_penetration_factor - 28.0
++    return max(0.0, pl)
++
++
++def received_signal_strength(tx_power_dbm: float, freq_hz: float,
++                             distance_m: float, path_loss_exp: float = 3.0,
++                             ref_distance_m: float = 1.0,
++                             tx_gain_dbi: float = 0.0,
++                             rx_gain_dbi: float = 0.0) -> float:
++    """Compute received signal strength (RSSI) in dBm.
++
++    RSSI = Pt + Gt + Gr - PL(d)
++    """
++    if distance_m <= 0:
++        return tx_power_dbm + tx_gain_dbi + rx_gain_dbi
++    pl = log_distance_path_loss(freq_hz, distance_m, path_loss_exp, ref_distance_m)
++    return tx_power_dbm + tx_gain_dbi + rx_gain_dbi - pl
++
++
++def max_range(tx_power_dbm: float, min_rssi_dbm: float, freq_hz: float,
++              path_loss_exp: float = 3.0, ref_distance_m: float = 1.0,
++              tx_gain_dbi: float = 0.0, rx_gain_dbi: float = 0.0) -> float:
++    """Compute maximum communication range in meters.
++
++    Solves for distance where RSSI equals the minimum threshold.
++    """
++    max_pl = tx_power_dbm + tx_gain_dbi + rx_gain_dbi - min_rssi_dbm
++    pl_d0 = friis_free_space_loss(freq_hz, ref_distance_m)
++    if max_pl <= pl_d0:
++        return ref_distance_m
++    exponent = (max_pl - pl_d0) / (10.0 * path_loss_exp)
++    return ref_distance_m * (10.0 ** exponent)
++
++
++def signal_to_noise_ratio(rssi_dbm: float, noise_floor_dbm: float = -95.0,
++                          bandwidth_hz: float = 20e6) -> float:
++    """Compute Signal-to-Noise Ratio (SNR) in dB.
++
++    SNR = RSSI - N0 where N0 is noise floor.
++    """
++    return rssi_dbm - noise_floor_dbm
++
++
++def thermal_noise_power(bandwidth_hz: float,
++                        temperature_k: float = 290.0) -> float:
++    """Compute thermal noise power in dBm.
++
++    N = k*T*B where k is Boltzmann, T is temperature, B is bandwidth.
++    """
++    noise_watts = BOLTZMANN_CONSTANT * temperature_k * bandwidth_hz
++    noise_dbm = 10.0 * math.log10(noise_watts * 1000.0)
++    return noise_dbm
++
++
++def co_channel_interference(interferer_powers_dbm: List[float]) -> float:
++    """Compute aggregate co-channel interference power in dBm.
++
++    Sums interferer powers in linear domain and converts back to dBm.
++    """
++    if not interferer_powers_dbm:
++        return -float('inf')
++    total_mw = sum(10.0 ** (p / 10.0) for p in interferer_powers_dbm)
++    return 10.0 * math.log10(total_mw) if total_mw > 0 else -float('inf')
++
++
++def adjacent_channel_interference(interferer_power_dbm: float,
++                                  channel_offset: int,
++                                  rejection_per_channel_db: float = 20.0) -> float:
++    """Compute adjacent channel interference after filtering.
++
++    Adjacent channel rejection reduces interference by a fixed amount per
++    channel offset from the center frequency.
++    """
++    rejection = abs(channel_offset) * rejection_per_channel_db
++    return interferer_power_dbm - rejection
++
++
++def sinr(signal_dbm: float, interference_dbm: float,
++         noise_floor_dbm: float = -95.0) -> float:
++    """Compute Signal-to-Interference-plus-Noise Ratio (SINR) in dB.
++
++    SINR = S / (I + N) in dB domain.
++    """
++    signal_mw = 10.0 ** (signal_dbm / 10.0)
++    interference_mw = 10.0 ** (interference_dbm / 10.0)
++    noise_mw = 10.0 ** (noise_floor_dbm / 10.0)
++    denominator = interference_mw + noise_mw
++    if denominator <= 0:
++        return 100.0
++    return 10.0 * math.log10(signal_mw / denominator)
+diff --git a/netsim/wifi/mobility.py b/netsim/wifi/mobility.py
+new file mode 100644
+index 0000000..dc52668
+--- /dev/null
++++ b/netsim/wifi/mobility.py
+@@ -0,0 +1,244 @@
++"""Mobility models for wireless network simulation.
++
++Implements standard mobility models: Random Waypoint, Random Direction,
++Gauss-Markov, and manual trajectory with waypoints. Each model generates
++position traces for stations moving within a bounded area.
++"""
++
++import numpy as np
++from typing import List, Tuple, Optional
++from netsim.utils import distance_2d
++
++
++class RandomWaypointMobility:
++    """Random Waypoint mobility model (Johnson & Maltz 1996).
++
++    Station picks a random destination, moves at random speed,
++    pauses for a configurable duration, then picks a new destination.
++    """
++
++    def __init__(self, area_width: float, area_height: float,
++                 speed_range: Tuple[float, float] = (1.0, 5.0),
++                 pause_time: int = 0, seed: Optional[int] = None):
++        self.area_width = area_width
++        self.area_height = area_height
++        self.speed_min, self.speed_max = speed_range
++        self.pause_time = pause_time
++        self.rng = np.random.RandomState(seed)
++
++    def generate_trace(self, start_pos: Tuple[float, float],
++                       num_steps: int) -> List[Tuple[float, float]]:
++        """Generate a mobility trace as a list of (x, y) positions."""
++        positions = [start_pos]
++        current = np.array(start_pos, dtype=float)
++        target = self._random_point()
++        speed = self._random_speed()
++        pause_remaining = 0
++
++        for _ in range(num_steps - 1):
++            if pause_remaining > 0:
++                pause_remaining -= 1
++                positions.append(tuple(current))
++                continue
++
++            direction = target - current
++            dist = np.linalg.norm(direction)
++
++            if dist <= speed:
++                current = target.copy()
++                target = self._random_point()
++                speed = self._random_speed()
++                pause_remaining = self.pause_time
++            else:
++                direction = direction / dist
++                current = current + direction * speed
++
++            positions.append((float(current[0]), float(current[1])))
++
++        return positions
++
++    def _random_point(self) -> np.ndarray:
++        return np.array([
++            self.rng.uniform(0, self.area_width),
++            self.rng.uniform(0, self.area_height)
++        ])
++
++    def _random_speed(self) -> float:
++        return self.rng.uniform(self.speed_min, self.speed_max)
++
++
++class RandomDirectionMobility:
++    """Random Direction mobility model (Royer et al. 2001).
++
++    Station picks a random direction, moves until hitting a boundary,
++    then bounces and picks a new random direction and speed.
++    """
++
++    def __init__(self, area_width: float, area_height: float,
++                 speed_range: Tuple[float, float] = (1.0, 5.0),
++                 pause_time: int = 0, seed: Optional[int] = None):
++        self.area_width = area_width
++        self.area_height = area_height
++        self.speed_min, self.speed_max = speed_range
++        self.pause_time = pause_time
++        self.rng = np.random.RandomState(seed)
++
++    def generate_trace(self, start_pos: Tuple[float, float],
++                       num_steps: int) -> List[Tuple[float, float]]:
++        """Generate a mobility trace with boundary reflection."""
++        positions = [start_pos]
++        current = np.array(start_pos, dtype=float)
++        angle = self.rng.uniform(0, 2 * np.pi)
++        speed = self.rng.uniform(self.speed_min, self.speed_max)
++        velocity = speed * np.array([np.cos(angle), np.sin(angle)])
++        pause_remaining = 0
++
++        for _ in range(num_steps - 1):
++            if pause_remaining > 0:
++                pause_remaining -= 1
++                positions.append((float(current[0]), float(current[1])))
++                continue
++
++            new_pos = current + velocity
++
++            # Reflect off boundaries
++            if new_pos[0] < 0 or new_pos[0] > self.area_width:
++                velocity[0] = -velocity[0]
++                new_pos[0] = np.clip(new_pos[0], 0, self.area_width)
++                pause_remaining = self.pause_time
++                speed = self.rng.uniform(self.speed_min, self.speed_max)
++                angle = np.arctan2(velocity[1], velocity[0])
++                velocity = speed * np.array([np.cos(angle), np.sin(angle)])
++
++            if new_pos[1] < 0 or new_pos[1] > self.area_height:
++                velocity[1] = -velocity[1]
++                new_pos[1] = np.clip(new_pos[1], 0, self.area_height)
++                pause_remaining = self.pause_time
++                speed = self.rng.uniform(self.speed_min, self.speed_max)
++                angle = np.arctan2(velocity[1], velocity[0])
++                velocity = speed * np.array([np.cos(angle), np.sin(angle)])
++
++            current = new_pos
++            positions.append((float(current[0]), float(current[1])))
++
++        return positions
++
++
++class GaussMarkovMobility:
++    """Gauss-Markov mobility model (Liang & Haas 1999).
++
++    Provides temporally correlated movement where speed and direction
++    are influenced by their previous values with tunable memory (alpha).
++    alpha=0: fully random, alpha=1: fully deterministic.
++    """
++
++    def __init__(self, area_width: float, area_height: float,
++                 alpha: float = 0.75, mean_speed: float = 3.0,
++                 mean_direction: float = 0.0, speed_variance: float = 1.0,
++                 direction_variance: float = 0.5,
++                 seed: Optional[int] = None):
++        self.area_width = area_width
++        self.area_height = area_height
++        self.alpha = alpha
++        self.mean_speed = mean_speed
++        self.mean_direction = mean_direction
++        self.speed_variance = speed_variance
++        self.direction_variance = direction_variance
++        self.rng = np.random.RandomState(seed)
++
++    def generate_trace(self, start_pos: Tuple[float, float],
++                       num_steps: int) -> List[Tuple[float, float]]:
++        """Generate a correlated mobility trace."""
++        positions = [start_pos]
++        current = np.array(start_pos, dtype=float)
++        speed = self.mean_speed
++        direction = self.mean_direction
++
++        for _ in range(num_steps - 1):
++            # Update speed with Gauss-Markov process
++            speed = (self.alpha * speed +
++                     (1 - self.alpha) * self.mean_speed +
++                     self.speed_variance * self.rng.randn() *
++                     np.sqrt(1 - self.alpha ** 2))
++            speed = max(0.1, speed)
++
++            # Update direction with Gauss-Markov process
++            direction = (self.alpha * direction +
++                         (1 - self.alpha) * self.mean_direction +
++                         self.direction_variance * self.rng.randn() *
++                         np.sqrt(1 - self.alpha ** 2))
++
++            # Compute displacement
++            dx = speed * np.cos(direction)
++            dy = speed * np.sin(direction)
++            new_pos = current + np.array([dx, dy])
++
++            # Boundary enforcement (reflection)
++            new_pos[0] = np.clip(new_pos[0], 0, self.area_width)
++            new_pos[1] = np.clip(new_pos[1], 0, self.area_height)
++            if new_pos[0] <= 0 or new_pos[0] >= self.area_width:
++                direction = np.pi - direction
++            if new_pos[1] <= 0 or new_pos[1] >= self.area_height:
++                direction = -direction
++
++            current = new_pos
++            positions.append((float(current[0]), float(current[1])))
++
++        return positions
++
++
++class ManualTrajectoryMobility:
++    """Manual trajectory defined by waypoints with timestamps.
++
++    Interpolates between user-defined waypoints at specified times
++    to produce smooth movement traces.
++    """
++
++    def __init__(self, waypoints: List[Tuple[float, float, float]]):
++        """
++        waypoints: list of (x, y, time) tuples defining the trajectory.
++        Station moves linearly between consecutive waypoints.
++        """
++        self.waypoints = sorted(waypoints, key=lambda w: w[2])
++
++    def generate_trace(self, num_steps: int) -> List[Tuple[float, float]]:
++        """Generate trace by interpolating between waypoints."""
++        if not self.waypoints:
++            return [(0.0, 0.0)] * num_steps
++        if len(self.waypoints) == 1:
++            return [(self.waypoints[0][0], self.waypoints[0][1])] * num_steps
++
++        total_time = self.waypoints[-1][2] - self.waypoints[0][2]
++        if total_time <= 0:
++            return [(self.waypoints[0][0], self.waypoints[0][1])] * num_steps
++
++        dt = total_time / (num_steps - 1) if num_steps > 1 else 0
++        positions: List[Tuple[float, float]] = []
++
++        for step in range(num_steps):
++            t = self.waypoints[0][2] + step * dt
++            pos = self._interpolate(t)
++            positions.append(pos)
++
++        return positions
++
++    def _interpolate(self, t: float) -> Tuple[float, float]:
++        """Interpolate position at time t."""
++        if t <= self.waypoints[0][2]:
++            return (self.waypoints[0][0], self.waypoints[0][1])
++        if t >= self.waypoints[-1][2]:
++            return (self.waypoints[-1][0], self.waypoints[-1][1])
++
++        for i in range(len(self.waypoints) - 1):
++            t0 = self.waypoints[i][2]
++            t1 = self.waypoints[i + 1][2]
++            if t0 <= t <= t1:
++                if t1 == t0:
++                    frac = 0.0
++                else:
++                    frac = (t - t0) / (t1 - t0)
++                x = self.waypoints[i][0] + frac * (self.waypoints[i+1][0] - self.waypoints[i][0])
++                y = self.waypoints[i][1] + frac * (self.waypoints[i+1][1] - self.waypoints[i][1])
++                return (x, y)
++
++        return (self.waypoints[-1][0], self.waypoints[-1][1])
+diff --git a/netsim/wifi/wmediumd.py b/netsim/wifi/wmediumd.py
+new file mode 100644
+index 0000000..a1b2c3d
+--- /dev/null
++++ b/netsim/wifi/wmediumd.py
+@@ -0,0 +1,187 @@
++"""Wireless medium daemon (wmediumd) integration.
++
++Simulates wireless medium behavior including packet loss based on distance,
++per-link SNR matrix, interference, hidden node detection, RTS/CTS simulation,
++and medium access delay modeling.
++"""
++
++from typing import Dict, List, Tuple, Optional, Set, Any
++import math
++from netsim.utils import distance_2d
++from netsim.wifi.propagation import (
++    received_signal_strength, signal_to_noise_ratio, sinr,
++    co_channel_interference
++)
++
++
++class WmediumdConfig:
++    """Configuration for the wireless medium simulation."""
++
++    def __init__(self, enable_interference: bool = True,
++                 enable_hidden_node: bool = True,
++                 slot_time_us: float = 9.0,
++                 sifs_us: float = 10.0,
++                 difs_us: float = 28.0,
++                 cts_timeout_us: float = 300.0,
++                 rts_threshold_bytes: int = 2347):
++        self.enable_interference = enable_interference
++        self.enable_hidden_node = enable_hidden_node
++        self.slot_time_us = slot_time_us
++        self.sifs_us = sifs_us
++        self.difs_us = difs_us
++        self.cts_timeout_us = cts_timeout_us
++        self.rts_threshold_bytes = rts_threshold_bytes
++
++
++class SNRMatrix:
++    """Per-link SNR matrix for all wireless node pairs."""
++
++    def __init__(self):
++        self._matrix: Dict[Tuple[str, str], float] = {}
++
++    def update(self, node1: str, node2: str, snr_db: float) -> None:
++        """Set the SNR between two nodes (symmetric)."""
++        self._matrix[(node1, node2)] = snr_db
++        self._matrix[(node2, node1)] = snr_db
++
++    def get(self, node1: str, node2: str) -> float:
++        """Get SNR between two nodes. Returns -inf if not set."""
++        return self._matrix.get((node1, node2), -float('inf'))
++
++    def remove(self, node1: str, node2: str) -> None:
++        """Remove SNR entry between two nodes."""
++        self._matrix.pop((node1, node2), None)
++        self._matrix.pop((node2, node1), None)
++
++    def all_links(self) -> List[Tuple[str, str, float]]:
++        """Return all unique links with their SNR values."""
++        seen: Set[Tuple[str, str]] = set()
++        links: List[Tuple[str, str, float]] = []
++        for (n1, n2), snr in self._matrix.items():
++            key = (min(n1, n2), max(n1, n2))
++            if key not in seen:
++                seen.add(key)
++                links.append((n1, n2, snr))
++        return links
++
++
++class WirelessMedium:
++    """Simulates the wireless medium for a set of wireless nodes.
++
++    Handles packet delivery probability based on distance and interference,
++    hidden node detection, RTS/CTS handshake simulation, and medium access
++    delay computation for realistic WiFi behavior.
++    """
++
++    def __init__(self, config: Optional[WmediumdConfig] = None):
++        self.config = config or WmediumdConfig()
++        self.snr_matrix = SNRMatrix()
++        self.nodes: Dict[str, Any] = {}
++        self._interference_map: Dict[str, List[str]] = {}
++        self._hidden_nodes: List[Tuple[str, str]] = []
++
++    def register_node(self, node: Any) -> None:
++        """Register a wireless node with the medium."""
++        self.nodes[node.name] = node
++
++    def unregister_node(self, node_name: str) -> None:
++        """Remove a node from the medium."""
++        self.nodes.pop(node_name, None)
++
++    def update_snr_matrix(self) -> None:
++        """Recompute SNR for all node pairs based on current positions."""
++        node_list = list(self.nodes.values())
++        for i in range(len(node_list)):
++            for j in range(i + 1, len(node_list)):
++                n1, n2 = node_list[i], node_list[j]
++                dist = distance_2d(n1.position, n2.position)
++                tx_power = getattr(n1, 'tx_power_dbm', 20.0)
++                freq_hz = getattr(n1, 'freq_hz', 2.4e9)
++                path_loss_exp = getattr(n1, 'path_loss_exp', 3.0)
++                rssi = received_signal_strength(tx_power, freq_hz, dist,
++                                                path_loss_exp=path_loss_exp)
++                snr = signal_to_noise_ratio(rssi)
++                self.snr_matrix.update(n1.name, n2.name, snr)
++
++    def packet_delivery_probability(self, src_name: str, dst_name: str,
++                                    packet_size_bytes: int = 1500) -> float:
++        """Compute probability of successful packet delivery.
++
++        Based on SNR and BER (Bit Error Rate) for the modulation scheme.
++        P(success) = (1 - BER)^(8 * packet_size)
++        """
++        snr_db = self.snr_matrix.get(src_name, dst_name)
++        if snr_db == -float('inf'):
++            return 0.0
++        # Approximate BER for BPSK: Q(sqrt(2*SNR_linear))
++        snr_linear = 10.0 ** (snr_db / 10.0)
++        ber = 0.5 * math.erfc(math.sqrt(snr_linear))
++        num_bits = 8 * packet_size_bytes
++        success_prob = (1.0 - ber) ** num_bits
++        return max(0.0, min(1.0, success_prob))
++
++    def detect_hidden_nodes(self) -> List[Tuple[str, str]]:
++        """Detect hidden node pairs (can't hear each other but share AP).
++
++        Two nodes A and B are hidden from each other if:
++        - Both communicate with a common node C
++        - A and B cannot directly hear each other (SNR below threshold)
++        """
++        self._hidden_nodes = []
++        threshold_snr = 5.0  # minimum SNR to "hear" another node
++        node_names = list(self.nodes.keys())
++        for i in range(len(node_names)):
++            for j in range(i + 1, len(node_names)):
++                n1, n2 = node_names[i], node_names[j]
++                snr = self.snr_matrix.get(n1, n2)
++                if snr < threshold_snr:
++                    # Check if they share a common neighbor
++                    for n3 in node_names:
++                        if n3 == n1 or n3 == n2:
++                            continue
++                        snr_1_3 = self.snr_matrix.get(n1, n3)
++                        snr_2_3 = self.snr_matrix.get(n2, n3)
++                        if snr_1_3 >= threshold_snr and snr_2_3 >= threshold_snr:
++                            self._hidden_nodes.append((n1, n2))
++                            break
++        return self._hidden_nodes
++
++    def compute_medium_access_delay(self, src_name: str,
++                                    packet_size_bytes: int = 1500,
++                                    contention_window: int = 32) -> float:
++        """Compute expected medium access delay in microseconds.
++
++        Includes DIFS wait, random backoff, and optional RTS/CTS.
++        """
++        # DIFS waiting time
++        delay = self.config.difs_us
++
++        # Random backoff: average half the contention window
++        avg_backoff_slots = contention_window / 2.0
++        delay += avg_backoff_slots * self.config.slot_time_us
++
++        # RTS/CTS if packet exceeds threshold
++        if packet_size_bytes > self.config.rts_threshold_bytes:
++            # RTS transmission + SIFS + CTS + SIFS
++            rts_time = 20.0 * 8.0 / 6.0  # 20 bytes at 6 Mbps
++            cts_time = 14.0 * 8.0 / 6.0  # 14 bytes at 6 Mbps
++            delay += rts_time + self.config.sifs_us + cts_time + self.config.sifs_us
++
++        return delay
++
++    def compute_interference(self, target_name: str,
++                             active_transmitters: List[str]) -> float:
++        """Compute total interference power at target from active transmitters."""
++        interference_powers: List[float] = []
++        for tx_name in active_transmitters:
++            if tx_name == target_name:
++                continue
++            snr = self.snr_matrix.get(tx_name, target_name)
++            if snr > -float('inf'):
++                # Convert SNR back to approximate signal power
++                # Assume noise floor of -95 dBm
++                signal_dbm = snr + (-95.0)
++                interference_powers.append(signal_dbm)
++        if not interference_powers:
++            return -float('inf')
++        return co_channel_interference(interference_powers)
+diff --git a/netsim/wifi/wireless_link.py b/netsim/wifi/wireless_link.py
+new file mode 100644
+index 0000000..f724cd1
+--- /dev/null
++++ b/netsim/wifi/wireless_link.py
+@@ -0,0 +1,58 @@
++"""Wireless link with signal-dependent properties."""
++
++from typing import Any
++from netsim.link import TCLink
++from netsim.wifi.propagation import received_signal_strength
++from netsim.utils import distance_2d
++
++
++class WirelessLink(TCLink):
++    """A wireless link whose bandwidth depends on signal strength.
++
++    Implements a simplified 802.11g rate adaptation model where
++    the link data rate is determined by the received signal strength.
++    """
++
++    MAX_BW_MBPS: float = 54.0
++    MIN_RSSI_DBM: float = -80.0
++
++    # Rate table: (min_rssi, data_rate_mbps, modulation)
++    RATE_TABLE = [
++        (-50.0, 54.0, '64-QAM 3/4'),
++        (-55.0, 48.0, '64-QAM 2/3'),
++        (-60.0, 36.0, '16-QAM 3/4'),
++        (-65.0, 24.0, '16-QAM 1/2'),
++        (-70.0, 18.0, 'QPSK 3/4'),
++        (-75.0, 12.0, 'QPSK 1/2'),
++        (-80.0, 6.0, 'BPSK 1/2'),
++    ]
++
++    def __init__(self, node1: Any, node2: Any, freq_ghz: float = 2.4,
++                 path_loss_exp: float = 3.0, **params):
++        dist = distance_2d(node1.position, node2.position)
++        tx_power = getattr(node1, 'tx_power_dbm', 20.0)
++        if not hasattr(node1, 'tx_power_dbm'):
++            tx_power = getattr(node2, 'tx_power_dbm', 20.0)
++        rssi = received_signal_strength(tx_power, freq_ghz * 1e9, dist,
++                                         path_loss_exp=path_loss_exp)
++        bw = self._rssi_to_bandwidth(rssi)
++        super().__init__(node1, node2, bw=bw, delay=0.1, **params)
++        self.rssi = rssi
++        self.distance = dist
++        self.modulation = self._rssi_to_modulation(rssi)
++
++    @classmethod
++    def _rssi_to_bandwidth(cls, rssi_dbm: float) -> float:
++        """Map RSSI to bandwidth using rate table."""
++        for min_rssi, rate, _ in cls.RATE_TABLE:
++            if rssi_dbm >= min_rssi:
++                return rate
++        return 0.0
++
++    @classmethod
++    def _rssi_to_modulation(cls, rssi_dbm: float) -> str:
++        """Map RSSI to modulation scheme."""
++        for min_rssi, _, mod in cls.RATE_TABLE:
++            if rssi_dbm >= min_rssi:
++                return mod
++        return 'none'
+diff --git a/netsim/wifi_net.py b/netsim/wifi_net.py
+new file mode 100644
+index 0000000..4636f93
+--- /dev/null
++++ b/netsim/wifi_net.py
+@@ -0,0 +1,120 @@
++"""Mininet-WiFi network simulation engine extending Mininet.
++
++Implements the Mininet-WiFi framework (Fontes et al. SoftCom 2015) that
++extends core Mininet with wireless station, access point, and mobility support.
++"""
++
++from typing import Optional, List, Dict, Any, Tuple
++from netsim.net import Mininet
++from netsim.wifi.station import Station
++from netsim.wifi.access_point import AccessPoint
++from netsim.wifi.wireless_link import WirelessLink
++from netsim.wifi.propagation import received_signal_strength, max_range
++from netsim.utils import distance_2d
++
++
++class MininetWifi(Mininet):
++    """Extended Mininet with WiFi station and access point support.
++
++    Provides wireless-specific APIs for managing stations, access points,
++    association control, and mobility integration.
++    """
++
++    def __init__(self, **params):
++        self.stations: List[Station] = []
++        self.aps: List[AccessPoint] = []
++        super().__init__(build=False, **params)
++
++    def addStation(self, name: str, position: Tuple[float, float] = (0.0, 0.0),
++                   **params) -> Station:
++        """Add a wireless station to the network."""
++        sta = Station(name, position=position, **params)
++        self.hosts.append(sta)
++        self.stations.append(sta)
++        self.nameToNode[name] = sta
++        self.graph.add_node(name)
++        return sta
++
++    def addAccessPoint(self, name: str, position: Tuple[float, float] = (0.0, 0.0),
++                       ssid: str = "default", channel: int = 1,
++                       tx_power_dbm: float = 20.0, freq_ghz: float = 2.4,
++                       path_loss_exp: float = 3.0,
++                       min_rssi_dbm: float = -80.0, **params) -> AccessPoint:
++        """Add a wireless access point to the network."""
++        ap = AccessPoint(name, position=position, ssid=ssid, channel=channel,
++                         tx_power_dbm=tx_power_dbm, freq_ghz=freq_ghz,
++                         path_loss_exp=path_loss_exp, min_rssi_dbm=min_rssi_dbm,
++                         **params)
++        self.switches.append(ap)
++        self.aps.append(ap)
++        self.nameToNode[name] = ap
++        self.graph.add_node(name)
++        return ap
++
++    def auto_associate(self) -> None:
++        """Associate each station with the strongest-signal AP in range.
++
++        For each station, computes RSSI to all APs and associates with
++        the strongest signal that exceeds the AP's minimum threshold.
++        Handles handoff between APs when signal conditions change.
++        """
++        for sta in self.stations:
++            best_ap: Optional[AccessPoint] = None
++            best_rssi = -float('inf')
++            for ap in self.aps:
++                dist = distance_2d(sta.position, ap.position)
++                rssi = received_signal_strength(
++                    ap.tx_power_dbm, ap.freq_hz, dist,
++                    path_loss_exp=ap.path_loss_exp)
++                if rssi >= ap.min_rssi_dbm and rssi > best_rssi:
++                    best_rssi = rssi
++                    best_ap = ap
++            if sta.associated_ap and sta.associated_ap != best_ap:
++                self._disassociate(sta)
++            if best_ap and sta.associated_ap != best_ap:
++                self._associate(sta, best_ap)
++
++    def _associate(self, sta: Station, ap: AccessPoint) -> None:
++        """Associate station with an AP and create wireless link."""
++        sta.associated_ap = ap
++        if sta not in ap.associated_stations:
++            ap.associated_stations.append(sta)
++        if not self.graph.has_edge(sta.name, ap.name):
++            link = WirelessLink(sta, ap, freq_ghz=ap.freq_ghz,
++                                path_loss_exp=ap.path_loss_exp)
++            self.links.append(link)
++            self.graph.add_edge(sta.name, ap.name,
++                                bw=link.bw, delay=link.delay, loss=link.loss)
++
++    def _disassociate(self, sta: Station) -> None:
++        """Disassociate station from its current AP."""
++        if sta.associated_ap:
++            ap = sta.associated_ap
++            if sta in ap.associated_stations:
++                ap.associated_stations.remove(sta)
++            self.graph.remove_edge(sta.name, ap.name)
++            sta.associated_ap = None
++
++    def count_associated(self) -> int:
++        """Count stations currently associated with any AP."""
++        return sum(1 for sta in self.stations if sta.associated_ap is not None)
++
++    def get_ap_for_station(self, sta_name: str) -> Optional[AccessPoint]:
++        """Get the AP a station is associated with."""
++        node = self.nameToNode.get(sta_name)
++        if isinstance(node, Station):
++            return node.associated_ap
++        return None
++
++    def station_signal_map(self) -> Dict[str, Dict[str, float]]:
++        """Return RSSI from each station to each AP."""
++        result: Dict[str, Dict[str, float]] = {}
++        for sta in self.stations:
++            result[sta.name] = {}
++            for ap in self.aps:
++                dist = distance_2d(sta.position, ap.position)
++                rssi = received_signal_strength(
++                    ap.tx_power_dbm, ap.freq_hz, dist,
++                    path_loss_exp=ap.path_loss_exp)
++                result[sta.name][ap.name] = round(rssi, 2)
++        return result
+diff --git a/netsim/experiments/wifi_exp.py b/netsim/experiments/wifi_exp.py
+new file mode 100644
+index 0000000..d08bdf7
+--- /dev/null
++++ b/netsim/experiments/wifi_exp.py
+@@ -0,0 +1,86 @@
++"""Mininet-WiFi experiments."""
++
++from netsim.wifi.propagation import (
++    log_distance_path_loss, received_signal_strength, max_range
++)
++from netsim.wifi.mobility import RandomWaypointMobility
++from netsim.wifi_net import MininetWifi
++from netsim.utils import distance_2d
++from netsim.experiments import print_result
++
++
++def run_wifi_experiments():
++    freq_ghz = 2.4
++    freq_hz = freq_ghz * 1e9
++    path_loss_exp = 3.0
++
++    # Experiment 1: Path loss at 50m
++    pl = log_distance_path_loss(freq_hz, 50.0, path_loss_exp=path_loss_exp)
++    print_result("WIFI_PATHLOSS_50M", round(pl, 2))
++
++    # Experiment 2: Signal strength at 100m with tx=20dBm
++    rssi = received_signal_strength(20.0, freq_hz, 100.0, path_loss_exp=path_loss_exp)
++    print_result("WIFI_SIGNAL_100M", round(rssi, 2))
++
++    # Experiment 3: Number of stations associated out of 10 at various distances
++    net = MininetWifi()
++    ap = net.addAccessPoint('ap1', position=(0.0, 0.0), tx_power_dbm=20.0,
++                            freq_ghz=freq_ghz, path_loss_exp=path_loss_exp,
++                            min_rssi_dbm=-80.0)
++    distances = [10, 30, 50, 70, 90, 110, 130, 150, 170, 190]
++    for i, d in enumerate(distances):
++        net.addStation(f'sta{i+1}', position=(float(d), 0.0))
++    net.auto_associate()
++    assoc_count = net.count_associated()
++    print_result("WIFI_ASSOC_COUNT", assoc_count)
++
++    # Experiment 4: Handover count during mobility
++    net2 = MininetWifi()
++    ap1 = net2.addAccessPoint('ap1', position=(50.0, 100.0), tx_power_dbm=20.0,
++                              freq_ghz=freq_ghz, path_loss_exp=path_loss_exp,
++                              min_rssi_dbm=-75.0)
++    ap2 = net2.addAccessPoint('ap2', position=(150.0, 100.0), tx_power_dbm=20.0,
++                              freq_ghz=freq_ghz, path_loss_exp=path_loss_exp,
++                              min_rssi_dbm=-75.0)
++    sta = net2.addStation('sta1', position=(100.0, 100.0))
++
++    mobility = RandomWaypointMobility(200.0, 200.0, speed_range=(1.0, 5.0),
++                                       pause_time=0, seed=42)
++    trace = mobility.generate_trace((100.0, 100.0), 500)
++
++    handovers = 0
++    prev_ap = None
++    for pos in trace:
++        sta.set_position(pos[0], pos[1])
++        net2.auto_associate()
++        current_ap = sta.associated_ap
++        if prev_ap is not None and current_ap != prev_ap and current_ap is not None:
++            handovers += 1
++        prev_ap = current_ap if current_ap is not None else prev_ap
++    print_result("WIFI_HANDOVER_COUNT", handovers)
++
++    # Experiment 5: Coverage ratio (fraction of time associated)
++    associated_steps = sum(1 for pos in trace
++                           for _ in [None]
++                           if True)
++    net3 = MininetWifi()
++    ap1_c = net3.addAccessPoint('ap1', position=(50.0, 100.0), tx_power_dbm=20.0,
++                                 freq_ghz=freq_ghz, path_loss_exp=path_loss_exp,
++                                 min_rssi_dbm=-75.0)
++    ap2_c = net3.addAccessPoint('ap2', position=(150.0, 100.0), tx_power_dbm=20.0,
++                                 freq_ghz=freq_ghz, path_loss_exp=path_loss_exp,
++                                 min_rssi_dbm=-75.0)
++    sta_c = net3.addStation('sta1', position=(100.0, 100.0))
++
++    covered = 0
++    for pos in trace:
++        sta_c.set_position(pos[0], pos[1])
++        net3.auto_associate()
++        if sta_c.associated_ap is not None:
++            covered += 1
++    coverage_pct = round(covered / len(trace) * 100.0, 2)
++    print_result("WIFI_COVERAGE_PCT", coverage_pct)
++
++
++if __name__ == "__main__":
++    run_wifi_experiments()
+diff --git a/run.sh b/run.sh
+index 75a071e..2ffddde 100755
+--- a/run.sh
++++ b/run.sh
+@@ -2,3 +2,4 @@
+ set -e
+ cd /workspace
+ python3 -m netsim.experiments.mininet_exp
++python3 -m netsim.experiments.wifi_exp

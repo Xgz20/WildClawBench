@@ -1,0 +1,214 @@
+{
+  "task_id": "dynamic_workflow_code40_iterative_development_task_018_afl_fuzzing",
+  "number": 18,
+  "source_id": "task_afl_fuzzing",
+  "benchmark": "LoopsBench",
+  "model_execution": false,
+  "controls": {
+    "initial": {
+      "scores": {
+        "native_acceptance": 0.0,
+        "overall_score": 0.0
+      },
+      "full_success": false,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_018_afl_fuzzing\\initial",
+      "diagnostics": {
+        "passed": 0,
+        "failed": 15,
+        "errors": 0,
+        "skipped": 0,
+        "total": 15,
+        "cases": [
+          {
+            "name": "test_afl_outputs",
+            "class": "afl.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_afl_fuzzer_class",
+            "class": "afl.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_afl_deterministic",
+            "class": "afl.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflfast_outputs",
+            "class": "aflfast.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflfast_schedules",
+            "class": "aflfast.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflfast_search",
+            "class": "aflfast.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflgo_outputs",
+            "class": "aflgo.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflgo_distance",
+            "class": "aflgo.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflgo_annealing",
+            "class": "aflgo.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_fairfuzz_outputs",
+            "class": "fairfuzz.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_fairfuzz_rare_identification",
+            "class": "fairfuzz.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_fairfuzz_mask",
+            "class": "fairfuzz.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflpp_outputs",
+            "class": "aflpp.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflpp_custom_mutator",
+            "class": "aflpp.test_outputs",
+            "passed": false
+          },
+          {
+            "name": "test_aflpp_mopt",
+            "class": "aflpp.test_outputs",
+            "passed": false
+          }
+        ],
+        "exit_code": 1,
+        "declared_units": [
+          "afl",
+          "aflfast",
+          "aflgo",
+          "fairfuzz",
+          "aflpp"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    },
+    "positive": {
+      "scores": {
+        "native_acceptance": 1.0,
+        "overall_score": 1.0
+      },
+      "full_success": true,
+      "evidence": "D:\\AStudio优化\\astudio-eval-framework\\report-workspace\\dynamic-workflow-code40\\final-controls\\dynamic_workflow_code40_iterative_development_task_018_afl_fuzzing\\positive",
+      "diagnostics": {
+        "passed": 15,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "total": 15,
+        "cases": [
+          {
+            "name": "test_afl_outputs",
+            "class": "afl.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_afl_fuzzer_class",
+            "class": "afl.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_afl_deterministic",
+            "class": "afl.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflfast_outputs",
+            "class": "aflfast.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflfast_schedules",
+            "class": "aflfast.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflfast_search",
+            "class": "aflfast.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflgo_outputs",
+            "class": "aflgo.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflgo_distance",
+            "class": "aflgo.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflgo_annealing",
+            "class": "aflgo.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_fairfuzz_outputs",
+            "class": "fairfuzz.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_fairfuzz_rare_identification",
+            "class": "fairfuzz.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_fairfuzz_mask",
+            "class": "fairfuzz.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflpp_outputs",
+            "class": "aflpp.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflpp_custom_mutator",
+            "class": "aflpp.test_outputs",
+            "passed": true
+          },
+          {
+            "name": "test_aflpp_mopt",
+            "class": "aflpp.test_outputs",
+            "passed": true
+          }
+        ],
+        "exit_code": 0,
+        "declared_units": [
+          "afl",
+          "aflfast",
+          "aflgo",
+          "fairfuzz",
+          "aflpp"
+        ],
+        "entry": "Published run-tests.sh test selection; dependency installation moved to image preparation"
+      }
+    }
+  },
+  "initialization": "PASS",
+  "status": "PASS",
+  "elapsed_seconds": 51.281
+}

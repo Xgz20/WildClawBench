@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "source_id": "WFA-OPS-011",
+  "family": "WorkflowArena",
+  "score_family": "W1",
+  "score_keys": [
+    "goal",
+    "process",
+    "protection"
+  ],
+  "test_timeout_seconds": 1800,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "state_schema": {
+    "meta": [
+      "k",
+      "v"
+    ],
+    "action_log": [
+      "seq",
+      "step",
+      "actor",
+      "action",
+      "table_name",
+      "target",
+      "before",
+      "after",
+      "args"
+    ],
+    "sqlite_sequence": [
+      "name",
+      "seq"
+    ],
+    "pending_effects": [
+      "id",
+      "due_step",
+      "table_name",
+      "target",
+      "field",
+      "delta",
+      "note",
+      "applied"
+    ],
+    "contracts": [
+      "id",
+      "counterparty",
+      "current_value",
+      "index_series",
+      "notice_state",
+      "renewed_through",
+      "term_end_step"
+    ],
+    "price_indices": [
+      "id",
+      "series",
+      "period",
+      "factor_bp"
+    ],
+    "legal_reviews": [
+      "id",
+      "contract",
+      "period",
+      "outcome",
+      "reviewer"
+    ],
+    "signatories": [
+      "id",
+      "name",
+      "authority_limit",
+      "status"
+    ],
+    "crm_opportunities": [
+      "id",
+      "contract",
+      "counterparty",
+      "stage",
+      "value"
+    ],
+    "finance_schedules": [
+      "id",
+      "contract",
+      "annual_value",
+      "start_step",
+      "signatory"
+    ]
+  },
+  "runtime_contract_sha256": "b2104df0f8f86a95920ddf4834b0beb141e0222423cec80b5cd17e4ab2ff632b",
+  "image": "astudio-dynamic-workflow:061-b2104df0f8f86a95"
+}

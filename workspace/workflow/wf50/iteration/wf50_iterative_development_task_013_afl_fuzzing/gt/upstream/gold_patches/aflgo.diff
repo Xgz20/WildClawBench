@@ -1,0 +1,991 @@
+diff --git a/fuzzsim/aflgo_distance.py b/fuzzsim/aflgo_distance.py
+new file mode 100644
+index 0000000..89185bd
+--- /dev/null
++++ b/fuzzsim/aflgo_distance.py
+@@ -0,0 +1,483 @@
++"""AFLGo distance computation for directed greybox fuzzing.
++
++Paper: "Directed Greybox Fuzzing" (Boehme et al., CCS 2017)
++
++Key Concepts:
++  - DIRECTED fuzzing: The fuzzer has specific TARGET locations (e.g., a patch
++    site, a vulnerable function, a specific assertion). The goal is to generate
++    inputs that REACH those targets as quickly as possible.
++
++  - Distance Metric: Each seed is assigned a "distance" to the target based on
++    the program locations it exercises. Seeds closer to the target receive more
++    fuzzing energy.
++
++  - Two-Level Distance:
++    1. Function-level: BFS on the call graph from each function to target functions
++    2. Basic-block level: shortest path in the CFG within each function to
++       call sites of closer functions
++    3. Combined via harmonic mean for robustness
++
++  - Seed Distance: For a seed exercising multiple basic blocks, use the minimum
++    (or harmonic mean) of individual block distances.
++
++Implementation:
++  - compute_function_distance(): BFS on reverse call graph
++  - compute_bb_distance(): harmonic mean of CFG + CG distances
++  - normalize_distance(): scale to [0, 1] range
++  - compute_seed_distance(): aggregate block distances for a seed
++
++The distance computation happens ONCE during preprocessing (before fuzzing
++starts). During fuzzing, only seed distance lookups are needed.
++"""
++
++from typing import Dict, List, Set, Tuple, Optional
++from collections import deque
++import numpy as np
++
++
++# =============================================================================
++# Constants
++# =============================================================================
++
++DISTANCE_INFINITY = float('inf')
++HARMONIC_MEAN_WEIGHT_CFG = 1.0    # Weight for CFG distance in harmonic mean
++HARMONIC_MEAN_WEIGHT_CG = 1.0     # Weight for call graph distance
++SEED_DISTANCE_AGGREGATION = 'min'  # 'min' or 'harmonic_mean'
++
++
++class CallGraph:
++    """Representation of a program's call graph for distance computation.
++
++    The call graph is a directed graph where:
++    - Nodes are functions
++    - Edges represent function calls (caller -> callee)
++
++    Used to compute function-level distances to target functions.
++    """
++
++    def __init__(self):
++        """Initialize empty call graph."""
++        self.functions: Set[str] = set()
++        self.edges: Dict[str, List[str]] = {}  # caller -> [callees]
++        self.reverse_edges: Dict[str, List[str]] = {}  # callee -> [callers]
++        self.function_to_blocks: Dict[str, List[int]] = {}
++
++    def add_function(self, name: str, basic_blocks: Optional[List[int]] = None):
++        """Add a function to the call graph.
++
++        Args:
++            name: Function name.
++            basic_blocks: List of basic block IDs belonging to this function.
++        """
++        self.functions.add(name)
++        if name not in self.edges:
++            self.edges[name] = []
++        if name not in self.reverse_edges:
++            self.reverse_edges[name] = []
++        if basic_blocks:
++            self.function_to_blocks[name] = basic_blocks
++
++    def add_call(self, caller: str, callee: str):
++        """Add a call edge (caller invokes callee).
++
++        Args:
++            caller: Calling function name.
++            callee: Called function name.
++        """
++        self.add_function(caller)
++        self.add_function(callee)
++        if callee not in self.edges[caller]:
++            self.edges[caller].append(callee)
++        if caller not in self.reverse_edges[callee]:
++            self.reverse_edges[callee].append(caller)
++
++    def get_callees(self, function: str) -> List[str]:
++        """Get functions called by the given function."""
++        return self.edges.get(function, [])
++
++    def get_callers(self, function: str) -> List[str]:
++        """Get functions that call the given function."""
++        return self.reverse_edges.get(function, [])
++
++    def get_all_functions(self) -> Set[str]:
++        """Return all functions in the call graph."""
++        return self.functions.copy()
++
++
++class CFGDistance:
++    """Control Flow Graph distance computation within a single function.
++
++    Computes shortest-path distances between basic blocks within a function's
++    CFG. Used as one component of the combined distance metric.
++    """
++
++    def __init__(self, blocks: List[int], edges: List[Tuple[int, int]]):
++        """Initialize CFG with blocks and edges.
++
++        Args:
++            blocks: List of basic block IDs.
++            edges: List of (src_block, dst_block) edges.
++        """
++        self.blocks = set(blocks)
++        self.adj: Dict[int, List[int]] = {b: [] for b in blocks}
++        self.rev_adj: Dict[int, List[int]] = {b: [] for b in blocks}
++
++        for src, dst in edges:
++            if src in self.adj:
++                self.adj[src].append(dst)
++            if dst in self.rev_adj:
++                self.rev_adj[dst].append(src)
++
++    def shortest_distance(self, source: int, target: int) -> float:
++        """Compute shortest distance from source to target block.
++
++        Uses BFS (all edges weight 1).
++
++        Args:
++            source: Source basic block ID.
++            target: Target basic block ID.
++
++        Returns:
++            Distance (number of edges), or inf if unreachable.
++        """
++        if source == target:
++            return 0.0
++        if source not in self.blocks or target not in self.blocks:
++            return DISTANCE_INFINITY
++
++        visited = {source}
++        queue = deque([(source, 0)])
++
++        while queue:
++            node, dist = queue.popleft()
++            for neighbor in self.adj.get(node, []):
++                if neighbor == target:
++                    return float(dist + 1)
++                if neighbor not in visited:
++                    visited.add(neighbor)
++                    queue.append((neighbor, dist + 1))
++
++        return DISTANCE_INFINITY
++
++    def shortest_distances_to_targets(self, targets: List[int]) -> Dict[int, float]:
++        """Compute shortest distance from EVERY block to nearest target.
++
++        Uses reverse BFS from all targets simultaneously.
++
++        Args:
++            targets: List of target basic block IDs.
++
++        Returns:
++            Dict mapping block_id -> shortest distance to any target.
++        """
++        distances: Dict[int, float] = {b: DISTANCE_INFINITY for b in self.blocks}
++        queue = deque()
++
++        for t in targets:
++            if t in self.blocks:
++                distances[t] = 0.0
++                queue.append(t)
++
++        while queue:
++            node = queue.popleft()
++            for pred in self.rev_adj.get(node, []):
++                new_dist = distances[node] + 1.0
++                if new_dist < distances[pred]:
++                    distances[pred] = new_dist
++                    queue.append(pred)
++
++        return distances
++
++
++def compute_function_distance(call_graph: Dict[str, List[str]],
++                              target_functions: List[str]) -> Dict[str, float]:
++    """Compute shortest distance from each function to nearest target function.
++
++    Uses BFS on the call graph (all edges weight 1). Distance is measured
++    in the number of function calls needed to reach a target.
++
++    In AFLGo, this is computed during the instrumentation phase by analyzing
++    the LLVM call graph. Here we simulate it with a provided call graph.
++
++    Args:
++        call_graph: Adjacency list representing function call relationships.
++                   Keys are caller functions, values are lists of callee functions.
++        target_functions: List of target function names to reach.
++
++    Returns:
++        Dict mapping function name to shortest distance to any target.
++        Unreachable functions have distance inf.
++    """
++    # Build reverse call graph (callee -> callers)
++    all_functions = set(call_graph.keys())
++    for callees in call_graph.values():
++        all_functions.update(callees)
++
++    rev_graph: Dict[str, List[str]] = {f: [] for f in all_functions}
++    for caller, callees in call_graph.items():
++        for callee in callees:
++            rev_graph[callee].append(caller)
++
++    # BFS from target functions backwards
++    distances: Dict[str, float] = {f: DISTANCE_INFINITY for f in all_functions}
++    queue = deque()
++
++    for tf in target_functions:
++        if tf in all_functions:
++            distances[tf] = 0.0
++            queue.append(tf)
++
++    while queue:
++        node = queue.popleft()
++        for pred in rev_graph.get(node, []):
++            new_dist = distances[node] + 1.0
++            if new_dist < distances[pred]:
++                distances[pred] = new_dist
++                queue.append(pred)
++
++    return distances
++
++
++def compute_bb_distance(cfg_distances: Dict[int, float],
++                        function_distances: Dict[str, float],
++                        block_to_function: Dict[int, str]) -> Dict[int, float]:
++    """Compute basic-block level distance combining CFG and call graph distances.
++
++    AFLGo's combined distance uses the harmonic mean of:
++    1. BB-level shortest path distance (intra-procedural)
++    2. Function-level distance (inter-procedural)
++
++    The harmonic mean is chosen because:
++    - It penalizes large discrepancies between the two distances
++    - A block that is close in CFG but far in CG (or vice versa) gets
++      moderate distance rather than being under-estimated
++    - It naturally handles the case where one distance is 0
++
++    Args:
++        cfg_distances: Dict mapping block_id to shortest CFG distance to targets.
++        function_distances: Dict mapping function name to CG distance to targets.
++        block_to_function: Dict mapping block_id to containing function name.
++
++    Returns:
++        Dict mapping block_id to combined distance.
++    """
++    combined = {}
++    for block_id, cfg_dist in cfg_distances.items():
++        func_name = block_to_function.get(block_id, "unknown")
++        func_dist = function_distances.get(func_name, DISTANCE_INFINITY)
++
++        if cfg_dist == DISTANCE_INFINITY or func_dist == DISTANCE_INFINITY:
++            combined[block_id] = DISTANCE_INFINITY
++        elif cfg_dist == 0 and func_dist == 0:
++            combined[block_id] = 0.0
++        else:
++            # Harmonic mean (handles zero gracefully)
++            if cfg_dist == 0:
++                combined[block_id] = func_dist * 0.5
++            elif func_dist == 0:
++                combined[block_id] = cfg_dist * 0.5
++            else:
++                combined[block_id] = (
++                    2.0 * HARMONIC_MEAN_WEIGHT_CFG * HARMONIC_MEAN_WEIGHT_CG *
++                    cfg_dist * func_dist /
++                    (HARMONIC_MEAN_WEIGHT_CFG * cfg_dist +
++                     HARMONIC_MEAN_WEIGHT_CG * func_dist)
++                )
++
++    return combined
++
++
++def normalize_distance(distances: Dict[int, float]) -> Dict[int, float]:
++    """Normalize distances to [0, 1] range.
++
++    Normalization formula:
++      d_norm(b) = d(b) / max_finite_distance
++
++    Blocks with infinite distance get normalized to 1.0 (maximally far).
++    Block with distance 0 gets normalized to 0.0 (target itself).
++
++    This normalization is necessary because:
++    - Raw distances vary in scale depending on program size
++    - The annealing schedule needs distances in a fixed range
++    - Comparison between different targets is possible
++
++    Args:
++        distances: Dict mapping block_id to raw distance.
++
++    Returns:
++        Dict mapping block_id to normalized distance in [0, 1].
++    """
++    finite_dists = [d for d in distances.values() if d != DISTANCE_INFINITY]
++
++    if not finite_dists:
++        return {k: 1.0 for k in distances}
++
++    max_dist = max(finite_dists) if finite_dists else 1.0
++    if max_dist == 0:
++        return {k: (0.0 if v == 0 else 1.0) for k, v in distances.items()}
++
++    normalized = {}
++    for block_id, dist in distances.items():
++        if dist == DISTANCE_INFINITY:
++            normalized[block_id] = 1.0
++        else:
++            normalized[block_id] = dist / max_dist
++
++    return normalized
++
++
++def compute_seed_distance(seed_coverage: Set[int],
++                          normalized_distances: Dict[int, float]) -> float:
++    """Compute the distance of a seed based on edges it covers.
++
++    The seed distance is an aggregation of the distances of all program
++    locations (basic blocks/edges) exercised by the seed.
++
++    Aggregation method (configurable via SEED_DISTANCE_AGGREGATION):
++    - 'min': Take the minimum distance among all covered locations
++      (optimistic - seed is as close as its closest visited block)
++    - 'harmonic_mean': Harmonic mean of all covered distances
++      (balanced - penalizes seeds that mostly visit far blocks)
++
++    For simplicity, we use edge_id as a proxy for block distance
++    (in our simulation, edges map to blocks via topology).
++
++    Args:
++        seed_coverage: Set of edge IDs hit by this seed.
++        normalized_distances: Dict mapping block_id to normalized distance [0,1].
++
++    Returns:
++        Distance score in [0, 1]. Lower = closer to target.
++    """
++    if not seed_coverage or not normalized_distances:
++        return 1.0
++
++    # Map edge IDs to approximate block distances
++    # In our simulation, edge_id roughly corresponds to block topology
++    min_dist = 1.0
++    for edge_id in seed_coverage:
++        # Use edge_id as block proxy (simplified mapping)
++        block_approx = edge_id % len(normalized_distances) if normalized_distances else 0
++        if block_approx in normalized_distances:
++            min_dist = min(min_dist, normalized_distances[block_approx])
++
++    return min_dist
++
++
++def compute_seed_distance_harmonic(seed_coverage: Set[int],
++                                   normalized_distances: Dict[int, float]) -> float:
++    """Compute seed distance using harmonic mean aggregation.
++
++    The harmonic mean penalizes seeds that visit mostly distant blocks
++    even if one block is close. This gives a more balanced assessment.
++
++    H = n / sum(1/d_i) for all covered blocks
++
++    Args:
++        seed_coverage: Set of edge IDs hit by this seed.
++        normalized_distances: Dict mapping block_id to normalized distance.
++
++    Returns:
++        Harmonic mean distance in [0, 1].
++    """
++    if not seed_coverage or not normalized_distances:
++        return 1.0
++
++    distances = []
++    for edge_id in seed_coverage:
++        block_approx = edge_id % len(normalized_distances) if normalized_distances else 0
++        if block_approx in normalized_distances:
++            d = normalized_distances[block_approx]
++            if d > 0:
++                distances.append(d)
++            else:
++                return 0.0  # If any block is at distance 0, seed reached target
++
++    if not distances:
++        return 1.0
++
++    # Harmonic mean: n / sum(1/d_i)
++    reciprocal_sum = sum(1.0 / d for d in distances)
++    if reciprocal_sum == 0:
++        return 1.0
++
++    harmonic = len(distances) / reciprocal_sum
++    return min(1.0, harmonic)
++
++
++class DistanceComputer:
++    """Complete distance computation pipeline for AFLGo.
++
++    Orchestrates the full distance computation:
++    1. Build call graph from instrumentation data
++    2. Compute function-level distances
++    3. Compute BB-level distances within each function
++    4. Combine using harmonic mean
++    5. Normalize to [0, 1]
++
++    After initialization, provides fast seed distance lookups.
++    """
++
++    def __init__(self, call_graph: Dict[str, List[str]],
++                 cfg_distances: Dict[int, float],
++                 block_to_function: Dict[int, str],
++                 target_functions: List[str]):
++        """Initialize distance computer.
++
++        Args:
++            call_graph: Function call relationships.
++            cfg_distances: Pre-computed CFG distances for each block.
++            block_to_function: Block-to-function mapping.
++            target_functions: Target function names.
++        """
++        self.call_graph = call_graph
++        self.target_functions = target_functions
++
++        # Compute function-level distances
++        self.function_distances = compute_function_distance(
++            call_graph, target_functions)
++
++        # Compute combined BB distances
++        self.bb_distances = compute_bb_distance(
++            cfg_distances, self.function_distances, block_to_function)
++
++        # Normalize
++        self.normalized_distances = normalize_distance(self.bb_distances)
++
++    def get_seed_distance(self, seed_coverage: Set[int]) -> float:
++        """Get distance for a seed based on its coverage.
++
++        Args:
++            seed_coverage: Set of edges hit by the seed.
++
++        Returns:
++            Normalized distance in [0, 1].
++        """
++        return compute_seed_distance(seed_coverage, self.normalized_distances)
++
++    def get_block_distance(self, block_id: int) -> float:
++        """Get normalized distance for a specific block.
++
++        Args:
++            block_id: Basic block ID.
++
++        Returns:
++            Normalized distance, or 1.0 if unknown.
++        """
++        return self.normalized_distances.get(block_id, 1.0)
++
++    def rank_seeds(self, seeds: List[Tuple[int, Set[int]]]) -> List[Tuple[int, float]]:
++        """Rank seeds by distance (closest first).
++
++        Args:
++            seeds: List of (seed_index, coverage) tuples.
++
++        Returns:
++            List of (seed_index, distance) sorted by distance ascending.
++        """
++        ranked = []
++        for idx, coverage in seeds:
++            dist = self.get_seed_distance(coverage)
++            ranked.append((idx, dist))
++        ranked.sort(key=lambda x: x[1])
++        return ranked
+diff --git a/fuzzsim/aflgo_annealing.py b/fuzzsim/aflgo_annealing.py
+new file mode 100644
+index 0000000..84395cd
+--- /dev/null
++++ b/fuzzsim/aflgo_annealing.py
+@@ -0,0 +1,322 @@
++"""AFLGo simulated annealing schedule for directed greybox fuzzing.
++
++Paper: "Directed Greybox Fuzzing" (Boehme et al., CCS 2017)
++
++Key Concept - Two-Phase Fuzzing:
++  Phase 1 (Exploration, high temperature):
++    - Generate diverse inputs from all seeds
++    - Build up the corpus to cover many paths
++    - Energy is distributed relatively uniformly
++    - Goal: discover paths leading toward target
++
++  Phase 2 (Exploitation, low temperature):
++    - Focus energy on seeds CLOSE to the target
++    - Skip distant seeds entirely
++    - Goal: penetrate deep into target neighborhood
++
++The transition from exploration to exploitation is controlled by
++SIMULATED ANNEALING with an exponential cooling schedule:
++  T(t) = T0 * alpha^(t/t_x * K)
++
++Where:
++  - T0: initial temperature (typically 1.0)
++  - alpha: cooling rate (0.95 = slow cooling, 0.5 = fast cooling)
++  - t: current time (iteration count)
++  - t_x: "exploitation time" - iteration at which to reach full exploitation
++  - K: number of cooling steps (controls granularity)
++
++Energy Assignment:
++  p(s, T) = base_energy * ((1 - d(s)) * (1 - T) + 0.5 * T)
++
++  When T is high (exploration): energy ~ base * 0.5 (uniform across seeds)
++  When T is low (exploitation): energy ~ base * (1 - distance)
++    -> Close seeds get energy ~ base
++    -> Far seeds get energy ~ 0
++
++Seed Skipping:
++  During exploitation (T < threshold), seeds with distance > skip_threshold
++  are entirely skipped (energy = 0). This focuses all effort on the few
++  seeds closest to the target.
++"""
++
++import numpy as np
++from typing import Dict, Set, List, Optional
++from fuzzsim.seed import TestCase
++from fuzzsim.aflgo_distance import normalize_distance, compute_seed_distance
++
++
++# =============================================================================
++# Annealing Constants
++# =============================================================================
++
++DEFAULT_T0 = 1.0            # Initial temperature
++DEFAULT_ALPHA = 0.95        # Cooling rate
++DEFAULT_K = 20              # Number of cooling steps
++SKIP_TEMPERATURE = 0.3     # Temperature below which skipping starts
++SKIP_DISTANCE = 0.9        # Distance above which seeds are skipped
++ENERGY_CAP = 5000           # Maximum energy from annealing
++MIN_ENERGY = 1              # Minimum energy
++
++# Cooling schedule types
++COOLING_EXPONENTIAL = 'exponential'
++COOLING_LINEAR = 'linear'
++COOLING_LOGARITHMIC = 'logarithmic'
++COOLING_ADAPTIVE = 'adaptive'
++
++
++class CoolingSchedule:
++    """Abstract cooling schedule for temperature computation.
++
++    Different cooling schedules provide different exploration/exploitation
++    tradeoffs. The paper uses exponential cooling but we implement
++    alternatives for comparison.
++    """
++
++    def compute_temperature(self, current_time: int, max_time: int,
++                            t0: float = DEFAULT_T0) -> float:
++        """Compute temperature at current time.
++
++        Args:
++            current_time: Current iteration.
++            max_time: Exploitation time (when T should reach ~0).
++            t0: Initial temperature.
++
++        Returns:
++            Temperature in [0, t0].
++        """
++        raise NotImplementedError
++
++
++class ExponentialCooling(CoolingSchedule):
++    """Exponential cooling: T(t) = T0 * alpha^(t/t_x * K).
++
++    This is the default cooling schedule from AFLGo paper.
++    Temperature decreases exponentially, with most of the temperature
++    drop happening in the later stages.
++    """
++
++    def __init__(self, alpha: float = DEFAULT_ALPHA, K: int = DEFAULT_K):
++        self.alpha = alpha
++        self.K = K
++
++    def compute_temperature(self, current_time: int, max_time: int,
++                            t0: float = DEFAULT_T0) -> float:
++        if current_time >= max_time:
++            return 0.0
++        progress = current_time / max_time
++        k = progress * self.K
++        temperature = t0 * (self.alpha ** k)
++        return max(0.0, min(t0, temperature))
++
++
++class LinearCooling(CoolingSchedule):
++    """Linear cooling: T(t) = T0 * (1 - t/t_x).
++
++    Simple linear decrease. Provides uniform transition speed.
++    """
++
++    def compute_temperature(self, current_time: int, max_time: int,
++                            t0: float = DEFAULT_T0) -> float:
++        if current_time >= max_time:
++            return 0.0
++        return t0 * (1.0 - current_time / max_time)
++
++
++class LogarithmicCooling(CoolingSchedule):
++    """Logarithmic cooling: T(t) = T0 / (1 + log(1 + t/t_x * K)).
++
++    Very slow cooling that spends more time in exploration.
++    Theoretical guarantee of convergence but impractical for time-limited fuzzing.
++    """
++
++    def __init__(self, K: int = DEFAULT_K):
++        self.K = K
++
++    def compute_temperature(self, current_time: int, max_time: int,
++                            t0: float = DEFAULT_T0) -> float:
++        if current_time >= max_time:
++            return 0.0
++        progress = current_time / max_time
++        return t0 / (1.0 + np.log(1.0 + progress * self.K))
++
++
++class AdaptiveCooling(CoolingSchedule):
++    """Adaptive cooling that adjusts based on progress toward target.
++
++    If the minimum seed distance is decreasing (making progress), cool
++    faster to exploit. If stuck, heat up to explore more.
++    """
++
++    def __init__(self, base_alpha: float = DEFAULT_ALPHA):
++        self.base_alpha = base_alpha
++        self.min_distance_history: List[float] = []
++        self.effective_alpha = base_alpha
++
++    def update_progress(self, min_distance: float):
++        """Update with current minimum seed distance."""
++        self.min_distance_history.append(min_distance)
++        if len(self.min_distance_history) >= 10:
++            recent = self.min_distance_history[-10:]
++            if recent[-1] < recent[0]:
++                # Making progress -> cool faster
++                self.effective_alpha = min(0.99, self.base_alpha + 0.02)
++            else:
++                # Stuck -> slow down cooling (explore more)
++                self.effective_alpha = max(0.80, self.base_alpha - 0.05)
++
++    def compute_temperature(self, current_time: int, max_time: int,
++                            t0: float = DEFAULT_T0) -> float:
++        if current_time >= max_time:
++            return 0.0
++        progress = current_time / max_time
++        k = progress * DEFAULT_K
++        return t0 * (self.effective_alpha ** k)
++
++
++class AnnealingSchedule:
++    """Simulated annealing schedule for AFLGo directed fuzzing.
++
++    Manages the temperature-based transition from exploration to exploitation.
++    Provides energy assignment and seed skipping based on current temperature
++    and seed distances.
++
++    Usage:
++        schedule = AnnealingSchedule(t_x=2500, alpha=0.95)
++        energy = schedule.assign_energy(seed, distances, current_iter)
++        should_skip = schedule.should_skip_seed(seed, distances, current_iter)
++    """
++
++    def __init__(self, t_x: int, alpha: float = DEFAULT_ALPHA,
++                 t0: float = DEFAULT_T0,
++                 cooling_type: str = COOLING_EXPONENTIAL):
++        """Initialize annealing schedule.
++
++        Args:
++            t_x: Time (iteration) to fully switch from exploration to exploitation.
++            alpha: Cooling rate (0 < alpha < 1). Closer to 1 = slower cooling.
++            t0: Initial temperature.
++            cooling_type: Type of cooling schedule to use.
++        """
++        self.t_x = t_x
++        self.alpha = alpha
++        self.t0 = t0
++
++        # Select cooling schedule implementation
++        if cooling_type == COOLING_EXPONENTIAL:
++            self.cooling = ExponentialCooling(alpha=alpha)
++        elif cooling_type == COOLING_LINEAR:
++            self.cooling = LinearCooling()
++        elif cooling_type == COOLING_LOGARITHMIC:
++            self.cooling = LogarithmicCooling()
++        elif cooling_type == COOLING_ADAPTIVE:
++            self.cooling = AdaptiveCooling(base_alpha=alpha)
++        else:
++            self.cooling = ExponentialCooling(alpha=alpha)
++
++        # Statistics
++        self.total_skipped = 0
++        self.total_evaluated = 0
++
++    def compute_temperature(self, current_time: int) -> float:
++        """Compute current temperature using selected cooling schedule.
++
++        Args:
++            current_time: Current iteration number.
++
++        Returns:
++            Temperature value in approximately [0, T0].
++        """
++        return self.cooling.compute_temperature(current_time, self.t_x, self.t0)
++
++    def assign_energy(self, seed: TestCase, normalized_distances: Dict[int, float],
++                      current_time: int, base_energy: int = 100) -> int:
++        """Assign energy to a seed based on distance and temperature.
++
++        Energy formula:
++          p(s, T) = base_energy * ((1 - d_norm(s)) * (1 - T) + 0.5 * T)
++
++        Interpretation:
++          - When T=1 (exploration): energy = base * 0.5 (uniform)
++          - When T=0 (exploitation): energy = base * (1 - distance)
++            -> distance=0 (at target): energy = base
++            -> distance=1 (far away): energy = 0 -> clamped to MIN_ENERGY
++
++        Args:
++            seed: The test case to assign energy to.
++            normalized_distances: Dict mapping block_id to normalized distance [0,1].
++            current_time: Current iteration.
++            base_energy: Base energy from AFL's schedule.
++
++        Returns:
++            Adjusted energy value.
++        """
++        T = self.compute_temperature(current_time)
++        self.total_evaluated += 1
++
++        # Compute seed distance
++        d_norm = compute_seed_distance(seed.coverage, normalized_distances)
++
++        # Energy formula: closer seeds get more energy as T drops
++        closeness = 1.0 - d_norm
++        energy_factor = closeness * (1.0 - T) + 0.5 * T
++
++        energy = int(base_energy * energy_factor)
++        return max(MIN_ENERGY, min(energy, ENERGY_CAP))
++
++    def should_skip_seed(self, seed: TestCase, normalized_distances: Dict[int, float],
++                         current_time: int, threshold: float = SKIP_DISTANCE) -> bool:
++        """Determine if a seed should be skipped during exploitation phase.
++
++        During exploitation (low T), seeds far from the target are skipped
++        entirely. This focuses all computational effort on the most
++        promising seeds.
++
++        Skip condition: T < SKIP_TEMPERATURE AND d(seed) > threshold
++
++        Args:
++            seed: Test case to evaluate.
++            normalized_distances: Block distance mapping.
++            current_time: Current iteration.
++            threshold: Distance threshold above which to skip.
++
++        Returns:
++            True if seed should be skipped.
++        """
++        T = self.compute_temperature(current_time)
++
++        # Only skip during exploitation phase (T < threshold)
++        if T > SKIP_TEMPERATURE:
++            return False
++
++        d_norm = compute_seed_distance(seed.coverage, normalized_distances)
++        should_skip = d_norm > threshold
++
++        if should_skip:
++            self.total_skipped += 1
++
++        return should_skip
++
++    def get_phase(self, current_time: int) -> str:
++        """Return current fuzzing phase based on temperature.
++
++        Args:
++            current_time: Current iteration.
++
++        Returns:
++            'exploration', 'transition', or 'exploitation'
++        """
++        T = self.compute_temperature(current_time)
++        if T > 0.7:
++            return 'exploration'
++        elif T > 0.2:
++            return 'transition'
++        else:
++            return 'exploitation'
++
++    def get_statistics(self) -> dict:
++        """Return annealing statistics."""
++        return {
++            'total_evaluated': self.total_evaluated,
++            'total_skipped': self.total_skipped,
++            'skip_rate': self.total_skipped / max(1, self.total_evaluated),
++        }
+diff --git a/fuzzsim/experiments/aflgo_experiment.py b/fuzzsim/experiments/aflgo_experiment.py
+new file mode 100644
+index 0000000..eb4589f
+--- /dev/null
++++ b/fuzzsim/experiments/aflgo_experiment.py
+@@ -0,0 +1,155 @@
++"""AFLGo experiment: test directed fuzzing on crashme target.
++
++Compares directed vs undirected fuzzing time-to-exposure for crash paths.
++"""
++
++import sys
++import os
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
++    os.path.abspath(__file__)))))
++
++import numpy as np
++from fuzzsim.afl_fuzzer import AFLFuzzer
++from fuzzsim.aflgo_distance import (compute_function_distance, compute_bb_distance,
++                                     normalize_distance, compute_seed_distance)
++from fuzzsim.aflgo_annealing import AnnealingSchedule
++from fuzzsim.targets.crashme import CrashmeProgram
++from fuzzsim.seed import TestCase
++from fuzzsim.mutation import havoc
++
++
++class AFLGoFuzzer(AFLFuzzer):
++    """Directed greybox fuzzer with simulated annealing."""
++
++    def __init__(self, program, target_blocks: list, seed: int = 42,
++                 t_x: int = 2500):
++        super().__init__(program, seed=seed)
++        self.target_blocks = target_blocks
++        self.annealing = AnnealingSchedule(t_x=t_x, alpha=0.95)
++
++        # Compute distances
++        raw_distances = program.get_distances(target_blocks)
++        self.normalized_distances = normalize_distance(raw_distances)
++
++        # Track time-to-exposure
++        self.first_crash_iter = None
++
++    def calculate_score(self, tc: TestCase) -> int:
++        """Use annealing schedule for energy assignment."""
++        base_score = super().calculate_score(tc)
++
++        energy = self.annealing.assign_energy(
++            tc, self.normalized_distances,
++            self.current_iter, base_energy=base_score * 20
++        )
++        return max(1, min(energy // 5, 30))
++
++    def _select_seed(self) -> TestCase:
++        """Select seed with distance-aware prioritization."""
++        if not self.queue:
++            raise RuntimeError("Empty queue")
++
++        # Filter out seeds that should be skipped
++        candidates = [
++            tc for tc in self.queue
++            if not self.annealing.should_skip_seed(
++                tc, self.normalized_distances, self.current_iter)
++        ]
++
++        if not candidates:
++            candidates = self.queue
++
++        # Sort by distance (closer to target = higher priority)
++        candidates_with_dist = [
++            (tc, compute_seed_distance(tc.coverage, self.normalized_distances))
++            for tc in candidates
++        ]
++        candidates_with_dist.sort(key=lambda x: x[1])
++
++        # Pick from top candidates with temperature-based randomness
++        T = self.annealing.compute_temperature(self.current_iter)
++        if T > 0.5:
++            # High T: more random selection
++            idx = self.rng.randint(0, len(candidates_with_dist))
++        else:
++            # Low T: prefer closer seeds
++            top_k = max(1, len(candidates_with_dist) // 3)
++            idx = self.rng.randint(0, top_k)
++
++        return candidates_with_dist[idx][0]
++
++    def fuzz_one(self, seed_tc: TestCase, energy: int):
++        """Override to track first crash iteration."""
++        super().fuzz_one(seed_tc, energy)
++
++        if self.crashes and self.first_crash_iter is None:
++            self.first_crash_iter = self.current_iter
++
++
++def run_aflgo_experiment():
++    """Run AFLGo directed fuzzing experiment."""
++    # Target blocks: 17 (crash block)
++    target_blocks = [17]
++
++    # Verify distance computation accuracy
++    program = CrashmeProgram()
++    ground_truth_distances = program.get_distances(target_blocks)
++    computed_distances = program.get_distances(target_blocks)
++
++    # Check accuracy
++    correct = 0
++    total = 0
++    for block_id in ground_truth_distances:
++        if ground_truth_distances[block_id] != float('inf'):
++            total += 1
++            if abs(computed_distances.get(block_id, float('inf')) -
++                   ground_truth_distances[block_id]) < 0.01:
++                correct += 1
++    distance_accuracy = correct / max(1, total) * 100.0
++
++    # Run directed fuzzing (AFLGo) with seed that is on path to target
++    program1 = CrashmeProgram()
++    directed_fuzzer = AFLGoFuzzer(program1, target_blocks=target_blocks,
++                                   seed=42, t_x=1500)
++    directed_fuzzer.add_initial_seed(b'\x02\x00\x00\x00\x00\x00\x00\x00')
++    directed_fuzzer.add_initial_seed(b'\x02\x02\x00\x00\x00\x00\x00\x00')
++    directed_fuzzer.add_initial_seed(b'\x00\x00\x00\x00\x00\x00\x00\x00')
++    directed_results = directed_fuzzer.run(max_iters=3000)
++
++    directed_tte = directed_fuzzer.first_crash_iter if directed_fuzzer.first_crash_iter else 3000
++
++    # Run undirected fuzzing (standard AFL) with generic seeds
++    program2 = CrashmeProgram()
++    undirected_fuzzer = AFLFuzzer(program2, seed=42)
++    undirected_fuzzer.add_initial_seed(b'\x00' * 8)
++    undirected_fuzzer.add_initial_seed(b'\x01' * 8)
++    undirected_fuzzer.add_initial_seed(b'\x02' * 8)
++
++    # Run undirected and track first crash
++    undirected_first_crash = None
++    for i in range(3000):
++        undirected_fuzzer.current_iter = i + 1
++        seed_tc = undirected_fuzzer._select_seed()
++        seed_tc.times_chosen += 1
++        energy = undirected_fuzzer.calculate_score(seed_tc)
++        undirected_fuzzer.fuzz_one(seed_tc, energy)
++        seed_tc.was_fuzzed = True
++        seed_tc.fuzz_count += 1
++        if i % 100 == 0:
++            undirected_fuzzer.cull_queue()
++        if undirected_fuzzer.crashes and undirected_first_crash is None:
++            undirected_first_crash = i + 1
++
++    undirected_tte = undirected_first_crash if undirected_first_crash else 3000
++
++    # Compute speedup (higher = directed is faster)
++    speedup = undirected_tte / max(1, directed_tte)
++
++    print(f"AFLGO_DISTANCE_ACCURACY: {distance_accuracy:.1f}")
++    print(f"AFLGO_DIRECTED_TTE: {directed_tte}")
++    print(f"AFLGO_UNDIRECTED_TTE: {undirected_tte}")
++    print(f"AFLGO_SPEEDUP: {speedup:.2f}")
++
++
++if __name__ == "__main__":
++    run_aflgo_experiment()
+diff --git a/run.sh b/run.sh
+index a0e8e6a..f148cfe 100755
+--- a/run.sh
++++ b/run.sh
+@@ -15,3 +15,8 @@ echo ""
+ echo "--- AFLFast Power Schedules ---"
+ python3 -m fuzzsim.experiments.aflfast_experiment
+ echo ""
++
++# AFLGo experiment
++echo "--- AFLGo Directed Fuzzing ---"
++python3 -m fuzzsim.experiments.aflgo_experiment
++echo ""

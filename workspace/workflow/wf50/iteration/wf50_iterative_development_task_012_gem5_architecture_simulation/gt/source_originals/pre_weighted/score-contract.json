@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "source_id": "task_gem5_architecture_simulation",
+  "family": "LoopsBench",
+  "score_family": "L1",
+  "score_keys": [
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": false,
+  "unit_ids": [
+    "gem5",
+    "gem5_v20",
+    "gem5_aladdin",
+    "gem5_salam"
+  ],
+  "runtime_contract_sha256": "b1990cbda421a9f6bc57f3acb761f8a29d20778dce7fe50e627a928ab1a9b77b",
+  "image": "astudio-dynamic-workflow:031-b1990cbda421a9f6",
+  "runtime_backend": "windows-native",
+  "windows_score_version": "windows-native-v1"
+}

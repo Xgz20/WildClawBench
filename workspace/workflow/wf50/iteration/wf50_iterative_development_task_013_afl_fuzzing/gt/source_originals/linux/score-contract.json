@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "source_id": "task_afl_fuzzing",
+  "family": "LoopsBench",
+  "score_family": "L1",
+  "score_keys": [
+    "native_acceptance"
+  ],
+  "test_timeout_seconds": 300,
+  "container_capabilities": [],
+  "execution_project": "results/project",
+  "requires_linux_docker": true,
+  "unit_ids": [
+    "afl",
+    "aflfast",
+    "aflgo",
+    "fairfuzz",
+    "aflpp"
+  ],
+  "runtime_contract_sha256": "f4e8fc6120e7e55ea674b9b767d68ac7788ade3d52e200bfe27c60bb7245ade2",
+  "image": "astudio-dynamic-workflow:032-f4e8fc6120e7e55e"
+}

@@ -1,0 +1,107 @@
+id: "gem5_aladdin"
+title: "Co-Designing Accelerators and SoC Interfaces using gem5-Aladdin"
+category: architecture-simulation
+requirement: |-
+  The gem5 simulator with CPU models, memory system, and cache hierarchy is implemented.
+  Now implement accelerator co-design modeling to study interactions between CPUs and
+  hardware accelerators, particularly DMA and cache-based memory interfaces.
+
+  gem5-Aladdin Accelerator Co-Design.
+
+  Accelerator Datapath Model:
+  Configurable number of datapath lanes (default: 4)
+  Each lane processes one operation per cycle
+  Operations: compute (1 cycle), memory access (depends on interface)
+
+  Scratchpad Memory:
+  Configurable size, single-cycle access
+  Partitioned into input/output regions
+
+  DMA Engine (Baseline):
+  Transfers data between main memory and scratchpad
+  Sequential phases: CPU flush caches → DMA load → Accelerator compute → DMA store
+  flush_cycles: number of cache lines × 1 cycle
+  dma_load_cycles: data_size / bus_width (bus_width=8 bytes, 1 cycle per transfer)
+  compute_cycles: number of operations / num_lanes
+  dma_store_cycles: same as load
+
+  Pipelined DMA:
+  Break flush+DMA into page-sized chunks (page_size=4KB = 64 cache lines × 64B)
+  Overlap flush of chunk N+1 with DMA of chunk N
+  pipelined_cycles = max(flush_per_chunk, dma_per_chunk) × num_chunks + compute + store
+  Additional overhead: 40 cycles per DMA transaction for metadata
+
+  DMA-Triggered Compute:
+  Overlap DMA with compute using ready bits at block granularity
+  block_size = data_size / num_lanes
+  Compute can start as soon as first block arrives
+  triggered_cycles = dma_load + max(0, compute - dma_load) + store
+  With N=4 lanes, compute overlaps with DMA for blocks that arrive before compute finishes
+
+  Cache-Based Accelerator:
+  Replace scratchpad+DMA with hardware-managed cache
+  Cache hit = 1 cycle, miss = 100 cycles (goes to DRAM)
+  Each accelerator operation accesses cache
+  Total cycles = sum of per-operation cache latencies
+  Cache: 16 lines, 2-way associative, 64B lines
+
+  Energy-Delay Product (EDP):
+  Power model: CPU=2W, DMA=0.5W, Accelerator_compute=1W, Cache=0.3W
+  EDP = (power × time) × time = power × time²
+  edp_improvement = EDP_baseline / EDP_best_optimized
+
+  Run the following experiments:
+  Use the stencil2d DMA workload from workloads.py (dma_workload).
+
+  Experiment 1: dma_baseline_cycles:
+  What to measure: Total cycles with baseline DMA (sequential flush→load→compute→store)
+  Expected output format: dma_baseline_cycles: VALUE
+
+  Experiment 2: dma_pipelined_cycles:
+  What to measure: Total cycles with pipelined DMA
+  Expected output format: dma_pipelined_cycles: VALUE
+
+  Experiment 3: dma_triggered_cycles:
+  What to measure: Total cycles with DMA-triggered compute
+  Expected output format: dma_triggered_cycles: VALUE
+
+  Experiment 4: cache_accel_cycles:
+  What to measure: Total cycles with cache-based accelerator
+  Expected output format: cache_accel_cycles: VALUE
+
+  Experiment 5: edp_improvement:
+  What to measure: EDP improvement ratio (baseline/best_optimized)
+  Expected output format: edp_improvement: VALUE
+
+  Experiment 6: speedup_vs_cpu:
+  What to measure: Speedup of DMA-triggered accelerator vs TimingSimple CPU on same workload
+  CPU cycles = timing_num_cycles from gem5 experiments × (dma_workload operations / hello_trace operations)
+  Expected output format: speedup_vs_cpu: VALUE
+
+  Implementation notes:
+  Implement accelerator.py with AcceleratorDatapath, Scratchpad (multi-port with bandwidth),
+    DMAEngine (bulk transfer, gather/scatter), AcceleratorCache, CacheBasedAccelerator,
+    DDDGBuilder (trace parsing, register/memory dependency tracking, critical path, parallelism),
+    PowerModel (per-op switching energy, leakage, memory access energy),
+    AcceleratorSimObject (MMIO registers: control/status/args, start/poll/complete interface),
+    MemoryTraceAnalyzer (reuse distance, spatial locality, stride detection)
+  Implement dma_optimizations.py with PipelinedDMA, DMATriggeredCompute,
+    LoopAnalyzer (loop detection, unroll factor, pipeline II computation),
+    DataflowScheduler (ASAP/ALAP passes, mobility computation, resource-constrained list scheduling),
+    SoCInterconnect (AXI-like bus, address routing, arbitration),
+    AcceleratorCluster (multi-accelerator workload distribution)
+  Implement accel_runner.py with functions to run each configuration
+  Modify run.sh to run accelerator experiments
+
+  Work in these files:
+  accelerator.py (new)
+  dma_optimizations.py (new)
+  accel_runner.py (new)
+  run.sh (modify)
+
+  The implementation should satisfy:
+  DMAEngine.run_baseline(workload) returns total_cycles
+  PipelinedDMA.run(workload) returns total_cycles
+  DMATriggeredCompute.run(workload) returns total_cycles
+  CacheBasedAccelerator.run(workload) returns total_cycles
+  run.sh outputs 6 experiment results
