@@ -43,7 +43,8 @@ def profiles() -> list[dict]:
     source = os.environ.get("WCB_E2E_CAPABILITIES_FILE")
     from .controller_catalog import default_profiles, validate_model_options
     values = read_json(Path(source))["profiles"] if source else default_profiles()
-    from .backend import DRIVERS
+    from .backend import execution_harnesses
+    registered = {entry["harness"] for entry in execution_harnesses()}
 
     result = []
     for value in values:
@@ -68,20 +69,23 @@ def profiles() -> list[dict]:
             raise E2EError("CHATGPT_SCORING_AUTH_PROFILE_INVALID")
         row["enabled"] = bool(
             row.get("enabled", True)
-            and (row.get("backend", "agentcube"), row["harness"]) in DRIVERS
+            and row.get("backend", "agentcube") == "agentcube" and row["harness"] in registered
         )
         result.append(row)
     return result
 
 
 def describe(repo: Path) -> dict:
+    from .backend import execution_harnesses
     from .legal_policy import snapshot as legal_policy
     from .backup_recovery import CAPABILITY as backup_capability
     return {
         "legal_acceptance_policy": legal_policy(),
         "supported_api_versions": [API_VERSION],
         "engine_revision": _revision(repo),
+        "execution_harnesses": execution_harnesses(),
         "capabilities": [
+            "execution-harness-registry-v1",
             "catalog",
             "legal-business-acceptance-v1",
             "case-library-v1",

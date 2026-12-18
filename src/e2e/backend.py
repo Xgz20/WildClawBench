@@ -273,6 +273,7 @@ def validate_execution_runtime(row, runtime):
 
 
 class AStudioSandboxDriver:
+    harness_display_name = "AStudio"
     product = "astudio"
     uses_scoring_runtime = False
     accept_background_title_rollouts = True
@@ -1044,10 +1045,8 @@ finally{$g.Dispose();$b.Dispose()}
         return result
 
 
-DRIVERS = {("agentcube", "astronstudio"): AStudioSandboxDriver}
-
-
 class WorkBuddySandboxDriver(AStudioSandboxDriver):
+    harness_display_name = "WorkBuddy"
     product='workbuddy'
     native_root=r'C:\Users\Docker\.workbuddy\projects'
     native_pattern='*.jsonl'
@@ -1176,10 +1175,8 @@ print(json.dumps({
         return diagnostics
 
 
-DRIVERS[('agentcube','workbuddy')]=WorkBuddySandboxDriver
-
-
 class ChatGPTDesktopSandboxDriver(AStudioSandboxDriver):
+    harness_display_name = "ChatGPT"
     product = "chatgpt-desktop"
     native_root = r"C:\Users\Docker\.codex\sessions"
     _credential_path = "/run/wgui/.chatgpt-gateway-key"
@@ -1238,19 +1235,19 @@ class ChatGPTDesktopSandboxDriver(AStudioSandboxDriver):
         )
 
 
-DRIVERS[("agentcube", "chatgpt-desktop")] = ChatGPTDesktopSandboxDriver
-
 # Import after the shared lifecycle class has been defined.
 from .product_driver import ProductSandboxMixin
 
 
 class QwenWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
+    harness_display_name = "QwenWork"
     product = "qwenwork"
     native_root = r"C:\Users\Docker\.qwenworkcn\projects"
     native_pattern = "*.jsonl"
 
 
 class DoubaoWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
+    harness_display_name = "DoubaoWork"
     product = "doubaowork"
     # The installed client uses a Chromium profile (Profile 2 on the current
     # template). The controller may choose any profile; bind its exact session.
@@ -1263,5 +1260,33 @@ class DoubaoWorkSandboxDriver(ProductSandboxMixin, AStudioSandboxDriver):
             raise E2EError("DOUBAOWORK_SERIAL_RESERVATION_REQUIRED")
         return super().execute()
 
-DRIVERS[("agentcube", "qwenwork")] = QwenWorkSandboxDriver
-DRIVERS[("agentcube", "doubaowork")] = DoubaoWorkSandboxDriver
+# This is the dispatch table and the sole source of advertised execution
+# adapters. A capabilities file can supply a template but cannot install a driver.
+DRIVERS = {
+    ("agentcube", "astronstudio"): AStudioSandboxDriver,
+    ("agentcube", "workbuddy"): WorkBuddySandboxDriver,
+    ("agentcube", "chatgpt-desktop"): ChatGPTDesktopSandboxDriver,
+    ("agentcube", "qwenwork"): QwenWorkSandboxDriver,
+    ("agentcube", "doubaowork"): DoubaoWorkSandboxDriver,
+}
+
+
+def driver_for(unit):
+    harness = unit.get("harness")
+    if unit.get("backend") == "agentcube" and isinstance(harness, str):
+        driver = DRIVERS.get(("agentcube", harness))
+        if driver is not None:
+            return driver
+    raise E2EError("SANDBOX_DRIVER_UNAVAILABLE: " + str(harness))
+
+
+def execution_harnesses():
+    result = []
+    for (backend, harness), driver in DRIVERS.items():
+        if backend != "agentcube" or driver is None:
+            continue
+        # Inheriting the sandbox lifecycle must not inherit another client's identity.
+        result.append({"backend": backend, "harness": harness,
+                       "display_name": vars(driver).get("harness_display_name", harness),
+                       "product": vars(driver).get("product", harness)})
+    return result

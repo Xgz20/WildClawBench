@@ -16,7 +16,7 @@ import time
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from .artifacts import execution_source, seal_execution, verify_backup, verify_execution
-from .backend import DRIVERS, ObservationPaused, SessionStateWriteError, validate_execution_runtime
+from .backend import driver_for, ObservationPaused, SessionStateWriteError, validate_execution_runtime
 from . import doubao_serial
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
 from .batch_sql import StateDatabaseError
@@ -269,7 +269,7 @@ def verify_ready(root: Path, item: dict, manifest: dict, *, verified_source=None
 
 def _worker(root: Path, store: BatchStore, item: dict, manifest: dict, unit: dict, task: dict,
             config: AgentCubeConfig, stop, driver_factory=None):
-    driver_type = driver_factory or DRIVERS[(unit["backend"], unit["harness"])]
+    driver_type = driver_factory or driver_for(unit)
     driver = driver_type(batch_root=root, store=store, item=item, task=task, unit=unit, config=config, stop_event=stop)
     execution = inside(root, item["execution_root"])
     try:
@@ -503,7 +503,7 @@ def run_batch(root: Path, config: AgentCubeConfig, *, unit_ids: list[str] | None
             if pair in checked:
                 continue
             checked.add(pair)
-            factory = driver_factory or DRIVERS[(units[item["unit_id"]]["backend"], units[item["unit_id"]]["harness"])]
+            factory = driver_factory or driver_for(units[item["unit_id"]])
             driver = factory(batch_root=root, store=store, item=item, task=tasks[item["task_id"]],
                              unit=units[item["unit_id"]], config=config, stop_event=stop)
             try:
@@ -732,7 +732,7 @@ def cancel_batch(root: Path, config: AgentCubeConfig, driver_factory=None) -> di
             if (execution / "backups/backup-receipt.json").exists() or item.get("report", {}).get("status") == "completed":
                 _worker(root, store, item, manifest, unit, task, frozen, stop, driver_factory)
                 continue
-            factory = driver_factory or DRIVERS[(unit["backend"], unit["harness"])]
+            factory = driver_factory or driver_for(unit)
             driver = factory(batch_root=root, store=store, item=item, task=task, unit=unit, config=frozen, stop_event=stop)
             try:
                 _failure(root, store, item, driver, E2EError("CANCEL_REQUESTED"), final_phase="CANCELLED")

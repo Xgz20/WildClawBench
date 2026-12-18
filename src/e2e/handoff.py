@@ -391,7 +391,7 @@ def _web_context(batch: Path, temporary: Path, manifest: dict, item: dict, task:
     scoring_prepare = load_script(installed / "prepare-web-e2e-workspaces/scripts/prepare_scoring_workspace.py", "sandbox_frozen_web_scoring_prepare")
     source = read_json(inside(batch, task["input_root"]) / "private-scoring/web-task-source.json")
     harness_name = {"astronstudio": "AstronStudio", "workbuddy": "WorkBuddy", "qwenwork": "QwenWork", "doubaowork": "DoubaoWork",
-                    "chatgpt-desktop": "ChatGPT 桌面端"}.get(unit["harness"], unit["harness"])
+                    "chatgpt-desktop": "ChatGPT 桌面端"}.get(unit["harness"], unit.get("harness_display_name") or unit["harness"])
     identity = ready["identity"]
     package = temporary / "unit"
     execution_task = package / "execution/tasks" / task["task_id"]

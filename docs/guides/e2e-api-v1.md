@@ -32,6 +32,28 @@ python eval/run_e2e.py import --workspace-root /absolute/local --archive /absolu
 
 describe 返回 Git revision、能力、场景、模板、模型和参数元数据。模板目录可由执行器 WCB_E2E_CAPABILITIES_FILE 配置，未注册驱动的条目为 enabled=false。
 
+### 执行驱动注册
+
+支持 `execution-harness-registry-v1` 的执行器还会返回 `execution_harnesses` 数组。
+每一项都对应 `src/e2e/backend.py` 的 `DRIVERS` 中可派发的 AgentCube 驱动。
+
+```json
+{"backend":"agentcube","harness":"example-client","product":"example-office","display_name":"Example Office"}
+```
+
+新增驱动时在驱动类上定义 `product` 和 `harness_display_name`，并将驱动类绑定到
+`DRIVERS[("agentcube", "example-client")]`。省略的名称和产品目录标识使用 Harness ID。
+Harness ID 与产品目录标识各自唯一，使用 1 至 32 个小写字母、数字、点、短横线或下划线，
+首字符为字母或数字。产品目录不能占用 `execution`、`score`、`platform`。
+
+驱动注册只表达执行器已适配该客户端，允许暂时没有内置模板。登记首个模板并发布后，
+平台把生效配置作为独立的 `profiles` 传给执行器。模板声明不能注册驱动。
+执行器在准备、派发和恢复时按同一注册表查找驱动，批次单元保存 `harness_display_name`。
+客户端适配仍需实现权限、模型和推理强度验证、运行、原生证据、恢复与资源回收。
+桌面评分和专用预处理使用各自的能力检查。
+
+### 用例目录和预检
+
 catalog 复用数据集锁和 Web parser，preflight 与 prepare 共享范围解析器。预检返回 selection_sha256、实际题目和执行数量，并检查已声明运行要求。传入身份配置时还检查配置及 TTL。预检只读取材料。
 
 run --jsonl 的持久化事件与 events 的 data 结构相同。cursor 是本批次递增序号，消费者按批次和 cursor 去重。恢复继续读取原批次游标。status 将内部状态投影为 state、terminal、资源、采集及备份字段，平台按事实判断可用操作。

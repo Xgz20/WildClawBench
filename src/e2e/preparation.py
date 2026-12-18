@@ -339,6 +339,7 @@ def normalize_plan(raw: dict) -> dict:
         raise E2EError("GENERAL_DATASET_REQUIRED")
     if not plan["units"]:
         raise E2EError("HARNESS_UNITS_REQUIRED")
+    from .backend import driver_for
     from .controller_catalog import execution_profile_binding, matching_profiles, model_options, valid_effort
     from .protocol import profiles
     external = os.environ.get("WCB_E2E_CAPABILITIES_FILE")
@@ -350,7 +351,7 @@ def normalize_plan(raw: dict) -> dict:
         if set(raw_unit) - {"unit_id", "harness", "backend", "model", "reasoning_effort", "template", "max_concurrency", "timeout_override", "max_mode", "workbuddy_full_access", "chatgpt_permission", "preprocessing", "prompt_directives", "template_binding", "custom_model"}:
             raise E2EError("HARNESS_UNIT_UNKNOWN_KEYS")
         default_template = default_execution_template(raw_unit.get("harness"))
-        if external and "template_binding" not in raw_unit:
+        if "template_binding" not in raw_unit:
             default_template = next((p["template"] for p in published
                                      if p["harness"] == raw_unit.get("harness") and p["enabled"]), default_template)
         unit = {"harness": raw_unit.get("harness"), "backend": raw_unit.get("backend", "agentcube"),
@@ -360,8 +361,7 @@ def normalize_plan(raw: dict) -> dict:
                 "timeout_override": raw_unit.get("timeout_override", plan["timeout_override"])}
         if not isinstance(unit["model"], str) or not unit["model"].strip():
             raise E2EError("TESTED_MODEL_REQUIRED")
-        if unit["harness"] not in {"astronstudio", "workbuddy", "chatgpt-desktop", "qwenwork", "doubaowork"} or unit["backend"] != "agentcube":
-            raise E2EError("SANDBOX_DRIVER_UNAVAILABLE: " + str(unit["harness"]))
+        driver_for(unit)
         if type(unit["max_concurrency"]) is not int or unit["max_concurrency"] < 1:
             raise E2EError("UNIT_CONCURRENCY_INVALID")
         if type(unit["timeout_override"]) is not int or unit["timeout_override"] < 1:
@@ -411,21 +411,15 @@ def normalize_plan(raw: dict) -> dict:
                 DEFAULT_AGENTCUBE_TEMPLATE, LEGACY_DEFAULT_AGENTCUBE_TEMPLATE,
                 "winarena-pc-20261210-a", "winarena-pc-20261118-a"}:
             unit["workbuddy_full_access"] = True
-        if (
-            "template_binding" not in raw_unit
-            and unit["template"] in (DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_ASTUDIO_EXECUTION_TEMPLATE)
-            and unit["harness"] != "chatgpt-desktop"
-            and not external
-        ):
-            from .controller_catalog import builtin_execution_binding
-            unit["template_binding"] = builtin_execution_binding(unit["harness"], unit["template"])
-        elif external and profile and "template_binding" not in raw_unit:
-            # Freeze only complete external publications. Never mix their runtime with a built-in image.
+        if profile and "template_binding" not in raw_unit:
+            # Freeze the matching release only. Never mix an external profile
+            # with a different built-in image sharing its template name.
             if "custom_model" in raw_unit and not custom_models.supported(profile):
                 raise E2EError("CUSTOM_MODEL_TEMPLATE_UNSUPPORTED")
             if profile.get("template_binding"):
                 unit["template_binding"] = normalize_template_binding(profile["template_binding"], unit["harness"])
-            elif all(profile.get(k) for k in ("template_namespace", "controller_revision", "image_digest")):
+            elif (external or unit["template"] in (DEFAULT_AGENTCUBE_TEMPLATE, DEFAULT_ASTUDIO_EXECUTION_TEMPLATE)) and all(
+                    profile.get(k) for k in ("template_namespace", "controller_revision", "image_digest")):
                 unit["template_binding"] = normalize_template_binding(
                     execution_profile_binding(profile), unit["harness"], managed=False)
         if "custom_model" in raw_unit:
@@ -455,6 +449,7 @@ def normalize_plan(raw: dict) -> dict:
 
 def prepare_batch(repo: Path, workspace: Path, raw_plan: dict, *, expected_selection_sha256: str | None = None,
                   preprocess_asset_dir: Path | None = None, expected_preprocessing_sha256: str | None = None) -> Path:
+    from .backend import execution_harnesses
     from .protocol import check_unit_profiles, resolve
     repo, workspace = repo.resolve(strict=True), workspace.expanduser().resolve()
     plan, selected, members, general_manifest, web = resolve(repo, raw_plan)
@@ -514,10 +509,12 @@ def prepare_batch(repo: Path, workspace: Path, raw_plan: dict, *, expected_selec
                     destination.chmod(destination.stat().st_mode & ~0o222)
                 prepared.append(row)
             units, bindings = [], {}
+            display_names = {entry["harness"]: entry["display_name"] for entry in execution_harnesses()}
             groups = sorted({(task["scene"], task["metric_profile"]) for task in prepared})
             for base in plan["units"]:
                 for scenario, profile in groups:
                     unit = {**preprocessing.public_unit(base), "scene": scenario, "metric_profile": profile}
+                    unit["harness_display_name"] = display_names[unit["harness"]]
                     unit["unit_id"] = base["unit_id"] + "-" + scenario + "-" + digest(profile)[:6]
                     unit["task_ids"] = [task["task_id"] for task in prepared if (task["scene"], task["metric_profile"]) == (scenario, profile)]
                     units.append(unit)
