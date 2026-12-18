@@ -133,7 +133,12 @@ function Get-DatabaseLockState {
  # Never remove or rename a lifecycle lock. AStudio reclaims a dead owner's
  # directory on startup. A failed process query is not evidence of exit.
  $lock=Join-Path $data 'userdata\state.sqlite.lifecycle-lock'
- $probe.Remove('lockOwnerPid')
+ foreach($field in 'lockOwnerPid','lockCreatedUtc','lockProcessStartedUtc','lockProcessFamily','lockReason'){
+  $probe.Remove($field)
+ }
+ # Keep the owner nonce in memory only, so two different owners of a reused
+ # PID cannot count as two stable samples.
+ $script:lockGeneration=$null
  try {
   if(!(Test-Path -LiteralPath $lock -ErrorAction Stop)){return 'absent'}
   $file=Join-Path $lock 'owner.json'
@@ -147,16 +152,52 @@ function Get-DatabaseLockState {
    try {$owner=$reader.ReadToEnd()|ConvertFrom-Json} finally {$reader.Dispose()}
   } finally {$stream.Dispose()}
   if(($owner.pid -isnot [int] -and $owner.pid -isnot [long]) -or $owner.pid -le 0 -or
-     $owner.pid -gt [int]::MaxValue -or !$owner.createdAt -or
+     $owner.pid -gt [int]::MaxValue -or $owner.token -isnot [string] -or
      $owner.token -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'){return 'unknown'}
+  # PowerShell 5.1 returns ISO strings. Newer versions may deserialize a DateTime.
+  if($owner.createdAt -is [DateTime] -and $owner.createdAt.Kind -ne [DateTimeKind]::Unspecified){
+   $created=$owner.createdAt.ToUniversalTime()
+  }elseif($owner.createdAt -is [string] -and
+          $owner.createdAt -match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|[+-]\d\d:\d\d)$'){
+   $created=[DateTimeOffset]::Parse($owner.createdAt,[Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+  }else{return 'unknown'}
+  if($created -gt [DateTime]::UtcNow.AddSeconds(2)){return 'unknown'}
   $probe.lockOwnerPid=[int]$owner.pid
+  $probe.lockCreatedUtc=$created.ToString('o')
+  $script:lockGeneration=$owner.token
   try {
-   $null=Get-Process -Id $probe.lockOwnerPid -ErrorAction Stop
-   return 'held'
+   $process=Get-Process -Id $probe.lockOwnerPid -ErrorAction Stop
   } catch {
-   if($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'){return 'stale'}
+   if($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'){
+    $probe.lockReason='owner_exited'
+    return 'stale'
+   }
    return 'unknown'
   }
+  if(!$process -or $process.Id -ne $probe.lockOwnerPid -or
+     [string]::IsNullOrWhiteSpace($process.ProcessName)){return 'unknown'}
+  $startTime=$process.StartTime
+  if($startTime -isnot [DateTime] -or $startTime -eq [DateTime]::MinValue){return 'unknown'}
+  $started=$startTime.ToUniversalTime()
+  if($started -gt [DateTime]::UtcNow.AddSeconds(2)){return 'unknown'}
+  $probe.lockProcessStartedUtc=$started.ToString('o')
+  $family=$process.ProcessName -replace '\.exe$',''
+  $probe.lockProcessFamily=if($family -in @('astudio','astronstudio','acode','astron-code','node','bun','electron')){
+   'client'
+  }else{'other'}
+  # Match AStudio's two-second tolerance. The process cannot own an older
+  # lock, even if this boot reused the same PID for the same executable.
+  if($started -gt $created.AddSeconds(2)){
+   $probe.lockReason='pid_reused'
+   return 'stale'
+  }
+  # A name mismatch alone is not sufficient permission to overwrite login data.
+  if($probe.lockProcessFamily -ne 'client'){
+   $probe.lockReason='unverified_owner'
+   return 'unknown'
+  }
+  $probe.lockReason='owner_alive'
+  return 'held'
  } catch {return 'unknown'}
 }
 function Stop-WarmupClient($stage='stopping-warmup'){
@@ -177,7 +218,7 @@ function Stop-WarmupClient($stage='stopping-warmup'){
   $probe.clientRunning=Test-WarmupClient
   $probe.databaseLockState=Get-DatabaseLockState
   $probe.idleWaitMs=[int](($runtimeClock.Elapsed.TotalSeconds-$startedAt)*1000)
-  $sample="$($probe.databaseLockState)/$($probe.lockOwnerPid)"
+  $sample="$($probe.databaseLockState)/$($probe.lockOwnerPid)/$($probe.lockCreatedUtc)/$($probe.lockProcessStartedUtc)/$script:lockGeneration"
   $idle=!$probe.clientRunning -and $probe.databaseLockState -in @('absent','stale')
   if($runtimeClock.Elapsed.TotalSeconds -ge $deadline){break}
   if($idle -and $sample -eq $previous){return}
@@ -194,12 +235,23 @@ try{
  $clientVersion=(Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
  $probe=@{}
  Stop-WarmupClient 'quiescing'
+ $initialLock=$probe.Clone()
  if($restoreSession){
+  $checkedGeneration=$script:lockGeneration
   if(!(Test-Path "$dir\session.json")){throw 'ASTRON_REQUESTED_SESSION_FILE_MISSING'}
   if(Get-CimInstance Win32_Process|Where-Object{$_.ExecutablePath -eq $exe}){throw 'ASTUDIO_AUTH_RESTORE_REQUIRES_IDLE_APP'}
   $s=Get-Content -Raw -Encoding UTF8 "$dir\session.json"|ConvertFrom-Json
   if(!$s.uid -or !$s.token -or !$s.modelBearerToken){throw 'ASTRON_SESSION_INVALID'}
   if($executionLogin -and !$s.accountId){throw 'ASTRON_SESSION_INVALID'}
+  # CIM enumeration and parsing the staged snapshot can take time. A restarted
+  # backend or a replaced lock invalidates the earlier quiescence observation.
+  $probe.clientRunning=Test-WarmupClient
+  $probe.databaseLockState=Get-DatabaseLockState
+  if($probe.clientRunning){throw 'ASTUDIO_AUTH_RESTORE_REQUIRES_IDLE_APP'}
+  if($probe.databaseLockState -eq 'held'){throw 'ASTUDIO_WARMUP_DATABASE_LOCKED'}
+  if($probe.databaseLockState -notin @('absent','stale') -or $script:lockGeneration -cne $checkedGeneration){
+   throw 'ASTUDIO_WARMUP_IDLE_UNCONFIRMED'
+  }
   if(!$executionLogin -and (Test-Path "$data\userdata\astron-session.json")){Copy-Item "$data\userdata\astron-session.json" "$dir\previous-session.json" -Force}
   Copy-Item "$dir\session.json" "$data\userdata\astron-session.json" -Force
   $who=[Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -271,7 +323,7 @@ try{
  if(!$matched){throw 'ASTUDIO_MODEL_CATALOG_NOT_READY'}
  # 目录预热不能替控制器占有实例；持久化目录后退出本准备步骤启动的客户端。
  Stop-WarmupClient
- State 'ready' ($probe + @{clientVersion=$clientVersion;model='__MODEL__';warmupStopped=$true;sessionRestored=$restoreSession;loginSource=$(if($restoreSession){'explicit_snapshot'}else{'template'})})
+ State 'ready' ($probe + @{initialIdle=$initialLock;clientVersion=$clientVersion;model='__MODEL__';warmupStopped=$true;sessionRestored=$restoreSession;loginSource=$(if($restoreSession){'explicit_snapshot'}else{'template'})})
 }catch{
  $failure=$_;$cause=$failure.Exception.GetBaseException()
  $reason=$cause.Message
@@ -354,6 +406,13 @@ def _failure_receipt(driver, status, *, unresolved=False, execution_login=False)
         receipt["databaseLockState"] = details["databaseLockState"]
     if type(details.get("lockOwnerPid")) is int and 0 < details["lockOwnerPid"] <= 0x7FFFFFFF:
         receipt["lockOwnerPid"] = details["lockOwnerPid"]
+    if details.get("lockReason") in ("pid_reused", "owner_exited", "owner_alive", "unverified_owner"):
+        receipt["lockReason"] = details["lockReason"]
+    if details.get("lockProcessFamily") in ("client", "other"):
+        receipt["lockProcessFamily"] = details["lockProcessFamily"]
+    for field in ("lockCreatedUtc", "lockProcessStartedUtc"):
+        if isinstance(details.get(field), str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?Z", details[field]):
+            receipt[field] = details[field]
     for field in ("catalogAttempt", "catalogCount", "idleWaitMs"):
         if type(details.get(field)) is int and 0 <= details[field] <= 100000:
             receipt[field] = details[field]

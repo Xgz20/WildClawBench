@@ -48,29 +48,51 @@ $data=$dir=$PWD.Path
 $lock=Join-Path $data 'userdata\state.sqlite.lifecycle-lock'
 $file=Join-Path $lock 'owner.json'
 $secret=[guid]::NewGuid().ToString()
+$lockTime=[datetime]::UtcNow.AddHours(-1)
 $catalogBudget=10
 function Test-WarmupClient {return $false}
 function Start-Process {throw 'unexpected launch'}
+function Get-Process($Id){
+ if($scenario -eq 'stale'){return Microsoft.PowerShell.Management\Get-Process -Id 2147483647 -ErrorAction Stop}
+ if($scenario -eq 'denied'){throw 'denied'}
+ $name=if($scenario -in 'unrelated','reused'){'powershell'}else{'AStudio'}
+ $start=switch($scenario){
+  'unreadable' {$null}
+  'boundary' {$lockTime.AddSeconds(2)}
+  'reused' {$lockTime.AddHours(1)}
+  'reused-client' {$lockTime.AddMinutes(5)}
+  'new-generation' {$lockTime.AddMinutes(5)}
+  default {$lockTime.AddMinutes(-1)}
+ }
+ [pscustomobject]@{Id=$Id;StartTime=$start;ProcessName=$name}
+}
 function Start-Sleep($Milliseconds){
  $runtimeClock.Elapsed.TotalSeconds+=$Milliseconds/1000.0
  if($scenario -eq 'released'){Remove-Item -LiteralPath $lock -Recurse -Force -ErrorAction SilentlyContinue}
+ if($scenario -eq 'new-generation' -and $runtimeClock.Elapsed.TotalSeconds -eq 0.5){
+  $owner.token=[guid]::NewGuid().ToString()
+  $owner|ConvertTo-Json|Set-Content -LiteralPath $file -Encoding UTF8
+ }
 }
-foreach($scenario in 'absent','held','stale','invalid','released'){
+foreach($scenario in 'absent','held','stale','invalid','bad-time','future','unrelated','boundary',
+                     'denied','unreadable','reused','reused-client','new-generation','released'){
  $runtimeClock=@{Elapsed=@{TotalSeconds=0.0}}
  $probe=@{}
  if($scenario -ne 'absent'){
   New-Item -ItemType Directory -Force -Path $lock|Out-Null
-  $owner=@{pid=$PID;token=$secret;createdAt='2026-01-01T00:00:00Z'}
+  $owner=@{pid=8024;token=$secret;createdAt=$lockTime.ToString('o')}
   if($scenario -eq 'stale'){$owner.pid=2147483647}
   if($scenario -eq 'invalid'){$owner.pid='unverified'}
+  if($scenario -eq 'bad-time'){$owner.createdAt='not-a-time'}
+  if($scenario -eq 'future'){$owner.createdAt=[datetime]::UtcNow.AddDays(1).ToString('o')}
   $owner|ConvertTo-Json|Set-Content -LiteralPath $file -Encoding UTF8
  }
  try {Stop-WarmupClient; $result='ok'} catch {$result=$_.Exception.Message}
- if($scenario -in 'held','stale','invalid'){
-  if((Get-Content -Raw -LiteralPath $file|ConvertFrom-Json).token -ne $secret){throw 'owner changed'}
+ if($scenario -notin 'absent','released'){
+  if((Get-Content -Raw -LiteralPath $file|ConvertFrom-Json).token -ne $owner.token){throw 'owner changed'}
+  if(($probe|ConvertTo-Json).Contains($owner.token)){throw 'owner token leaked'}
  }
- if(($probe|ConvertTo-Json).Contains($secret)){throw 'owner token leaked'}
- @{scenario=$scenario;result=$result;state=$probe.databaseLockState;wait=$probe.idleWaitMs}|ConvertTo-Json -Compress
+ @{scenario=$scenario;result=$result;state=$probe.databaseLockState;wait=$probe.idleWaitMs;reason=$probe.lockReason}|ConvertTo-Json -Compress
 }
 '''
         with tempfile.TemporaryDirectory() as directory:
@@ -82,11 +104,18 @@ foreach($scenario in 'absent','held','stale','invalid','released'){
                                     cwd=root, capture_output=True, text=True, timeout=25)
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual({r["scenario"] for r in rows if r["reason"] == "pid_reused"},
+                         {"reused", "reused-client", "new-generation"})
         self.assertEqual({row["scenario"]: (row["result"], row["state"], row["wait"]) for row in rows}, {
             "absent": ("ok", "absent", 500),
             "held": ("ASTUDIO_WARMUP_DATABASE_LOCKED", "held", 4500),
             "stale": ("ok", "stale", 500),
-            "invalid": ("ASTUDIO_WARMUP_IDLE_UNCONFIRMED", "unknown", 4500),
+            "boundary": ("ASTUDIO_WARMUP_DATABASE_LOCKED", "held", 4500),
+            "reused": ("ok", "stale", 500),
+            "reused-client": ("ok", "stale", 500),
+            "new-generation": ("ok", "stale", 1000),
+            **{key: ("ASTUDIO_WARMUP_IDLE_UNCONFIRMED", "unknown", 4500)
+               for key in ("invalid", "bad-time", "future", "unrelated", "denied", "unreadable")},
             "released": ("ok", "absent", 1000),
         })
 
@@ -100,11 +129,14 @@ foreach($scenario in 'absent','held','stale','invalid','released'){
                 "identity": identity, "launch_intent": "earlier", "status_attempt": "current",
             }}
             observation = {"phase": "stopping-warmup", "databaseLockState": "held",
+                           "lockReason": "owner_alive", "lockProcessFamily": "client",
+                           "lockCreatedUtc": "2026-12-18T07:20:59.9240000Z",
+                           "lockProcessStartedUtc": "2026-12-18T07:20:58.0000000Z",
                            "lockOwnerPid": 2744, "idleWaitMs": 29900, "clientRunning": False}
             driver.client.windows_execute.return_value = {"output": json.dumps({
                 "stage": "failed", "identity": identity, "attempt": "current",
                 "details": {**observation, "error": "ASTUDIO_WARMUP_DATABASE_LOCKED",
-                            "token": "private", "processCommand": "private"},
+                            "token": "private", "processCommand": "private", "processName": "private"},
             })}
             with self.assertRaisesRegex(E2EError, "ASTUDIO_WARMUP_DATABASE_LOCKED"):
                 prepare_runtime(driver, "sid", "wgui", lambda s: s)
