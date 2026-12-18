@@ -119,3 +119,43 @@ def test_astudio_joins_late_run_id_without_counting_member_tasks_or_tool_echoes(
     observed = report.astudio_observation("main", [events], complete=True)
     assert observed["runs"] == {"wf_x": "stopped"}
     assert observed["workflow_calls"] == 1
+
+
+def test_astudio_workflow_label_and_reads_are_not_starts():
+    def invocation(call, action, status):
+        return [
+            {"type": "response_item", "payload": {"type": "function_call", "name": "workflow", "call_id": call,
+             "arguments": json.dumps({"action": action, "runId": "w1"} if action != "run" else {"action": "run"})}},
+            {"type": "response_item", "payload": {"type": "function_call_output", "call_id": call,
+             "output": json.dumps({"ok": True, "runId": "w1", "status": status})}},
+        ]
+    trace = _trace("main", None, 2)
+    reads = invocation("inspect", "read", "completed") + invocation("stop", "cancel", "cancelled")
+    result = report.astudio_observation("main", [trace + reads], complete=True)
+    assert result["trigger_status"] == "not_triggered" and result["workflow_calls"] == 0
+    started = invocation("launch", "run", "running")
+    result = report.astudio_observation("main", [trace + started + reads], complete=True)
+    assert result["workflow_calls"] == 1 and result["runs"] == {"w1": "cancelled"}
+    assert report._configuration({"lineage": {"preprocessing": {
+        "version_id": 1, "version": 2, "name": "替换内核", "acode_labels": ["Workflow"]}}}) == "替换内核 · v2 · Workflow"
+
+
+def test_astudio_workflow_script_failure_and_retry_are_one_triggered_round():
+    events = _trace("main", None, 4)
+    for call, response in (
+        ("invalid", {"ok": False, "error": {"code": "INVALID_ARGS"}}),
+        ("first", {"ok": True, "runId": "r1", "attemptId": "a1", "status": "failed",
+                   "error": {"code": "SCRIPT_ERROR"}}),
+        ("second", {"ok": True, "runId": "r2", "attemptId": "a2", "status": "completed"}),
+    ):
+        events.extend([
+            {"type": "response_item", "payload": {"type": "function_call", "name": "workflow", "call_id": call,
+             "arguments": json.dumps({"action": "run", "apiVersion": 1, "scriptPath": "workflow.mjs"})}},
+            {"type": "response_item", "payload": {"type": "function_call_output", "call_id": call,
+             "output": json.dumps(response)}},
+        ])
+    observed = report.astudio_observation("main", [events], complete=True)
+    assert observed["runs"] == {"r1": "failed", "r2": "completed"}
+    assert observed["rejected_calls"] == 1 and observed["workflow_calls"] == 3
+    summary = report.trigger_summary([{"task_id": "task", "workflow": observed}])
+    assert summary["triggered"] == 1 and summary["run_outcomes"]["failed"] == 1

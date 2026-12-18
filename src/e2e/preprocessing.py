@@ -18,6 +18,7 @@ INDEPENDENT_PROMPT_CAPABILITY = "execution-independent-plugin-mentions-v1"
 PROMPT_STEP_CAPABILITY = "preprocess-prompt-plugin-step-v1"
 PROMPT_STEP = "prompt_plugin"
 PREFIX_CAPABILITY = "preprocess-prompt-prefix-v1"
+ACODE_LABEL_CAPABILITY = "preprocess-acode-label-v1"
 PREFIX_STEP = "prompt_prefix"
 PROMPT_STEPS = {PREFIX_STEP, PROMPT_STEP}
 UPLOAD_STEP_CAPABILITY = "preprocess-upload-files-v1"
@@ -261,6 +262,13 @@ def normalize_recipe(raw, harness):
             steps.append({"kind": kind, "plugin_mentions": _normalize_plugin_mentions(item["plugin_mentions"])})
             continue
         base = {"kind", "asset", "timeout"}
+        if kind == "acode" and "acode_label" in item:
+            label = item["acode_label"]
+            if (not isinstance(label, str) or not label.strip()
+                    or not re.fullmatch(r"[\w .+-]{1,32}", label)):
+                raise E2EError("PREPROCESS_ACODE_LABEL_INVALID")
+            item = {**item, "acode_label": label.strip()}
+            base.add("acode_label")
         fields = {"skill": {"target", "source"}, "plugin": {"target", "marketplace"},
                   "acode": set(), LOGIN_STEP: set(), "powershell": {"attachments"},
                   UPLOAD_STEP: {"destination_base", "target_directory"}}[kind]
@@ -450,10 +458,17 @@ def recipes(unit):
     return [recipe for recipe in (binding["default"], *binding["overrides"].values()) if recipe] if binding else []
 
 
+def acode_labels(recipe):
+    return list(dict.fromkeys(row["acode_label"] for row in recipe.get("steps", [])
+                              if row.get("kind") == "acode" and row.get("acode_label")))
+
+
 def summary(recipe):
     if not recipe:
         return None
     value = {key: recipe[key] for key in ("version_id", "version", "name")}
+    if labels := acode_labels(recipe):
+        value["acode_labels"] = labels
     if prefix := recipe_prefix(recipe):
         value["prompt_prefix"] = prefix
     return value

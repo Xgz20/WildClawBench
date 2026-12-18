@@ -15,7 +15,8 @@ TRIGGER_LABELS = {
     "attempted_not_started": "尝试触发但未启动",
     "unverified": "未核实",
 }
-OUTCOMES = {"completed": "完成", "failed": "失败", "stopped": "停止", "cancelled": "取消", "unknown": "终态未核实"}
+OUTCOMES = {"completed": "完成", "failed": "失败", "stopped": "停止", "cancelled": "取消",
+            "interrupted": "中断", "blocked": "受阻", "unknown": "终态未核实"}
 CATEGORIES = {
     "repository_generation": "仓库构建",
     "iterative_development": "迭代开发",
@@ -120,6 +121,7 @@ def _astudio_trigger(events, complete):
     """Use structured lifecycle events and paired tool outputs from the bound main turn."""
     calls, rejected, runs = set(), set(), {}
     activities, launched = {}, {}
+    observations = {}
     ambiguous = False
     for event in events:
         payload = event.get("payload")
@@ -163,8 +165,20 @@ def _astudio_trigger(events, complete):
         if kind in ("function_call", "custom_tool_call") and str(payload.get("name", "")).casefold() in {
             "workflow", "run_workflow", "workflow_run", "workflow_start", "start_workflow"
         }:
+            # ACode uses the same tool for starting, inspecting and stopping
+            # a run. A query can update a known run, never establish a start.
+            args = payload.get("arguments", payload.get("input"))
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = None
+            if isinstance(args, dict) and args.get("action") in ("read", "cancel"):
+                observations[call] = _run_id(args)
+                continue
             calls.add(call)
-        if kind not in ("function_call_output", "custom_tool_call_output") or call not in calls:
+        if (kind not in ("function_call_output", "custom_tool_call_output")
+                or (call not in calls and call not in observations)):
             continue
         output = payload.get("output")
         error_text = isinstance(output, str) and output.lstrip().casefold().startswith(("error:", "error executing tool"))
@@ -174,6 +188,15 @@ def _astudio_trigger(events, complete):
             except ValueError:
                 output = {}
         data = output if isinstance(output, dict) else {}
+        if call in observations:
+            run = observations[call]
+            state = _outcome(data.get("status"))
+            if run in runs and _run_id(data) == run and data.get("ok") is not False and state != "unknown":
+                runs[run] = state
+            continue
+        if data.get("ok") is False or payload.get("is_error") is True:
+            rejected.add(call)
+            continue
         if run := _run_id(data):
             launched[call] = run
             state = _outcome(data.get("status"))
@@ -304,7 +327,7 @@ def _configuration(row):
     recipe = lineage.get("preprocessing") or {}
     if recipe.get("version_id"):
         name = recipe.get("name") or ("方案 #" + str(recipe["version_id"]))
-        return f"{name} · v{recipe['version']}"
+        return " · ".join([f"{name} · v{recipe['version']}", *recipe.get("acode_labels", [])])
     if (row.get("conditions") or {}).get("workflow_prompt_profile"):
         return "ClaudeCode · medium 前缀"
     return "原始环境" if "preprocessing" in lineage else "未记录"

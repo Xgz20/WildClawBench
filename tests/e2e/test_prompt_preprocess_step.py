@@ -21,6 +21,32 @@ PROFILE = {"id": "fixture", "enabled": True, "harness": "astronstudio", "templat
 
 
 class PromptPreprocessStepTests(unittest.TestCase):
+    def test_acode_label_is_metadata_only_and_precedes_the_prompt(self):
+        from src.e2e.preprocessing import ACODE_LABEL_CAPABILITY, summary
+        asset = {"kind": "acode", "name": "acode.zip", "sha256": "a" * 64, "size": 128}
+        acode = {"kind": "acode", "asset": asset, "timeout": 600, "acode_label": "Workflow"}
+        prefix = {"kind": "prompt_prefix", "prefix": "/Workflow Authoring 请使用workflow模式完成以下任务。"}
+        recipe = normalize_recipe({**RECIPE, "steps": [prefix, acode]}, "astronstudio")
+        self.assertEqual(recipe["steps"], [acode, prefix])
+        self.assertEqual(summary(recipe)["acode_labels"], ["Workflow"])
+        self.assertEqual(augment_prompt("题面", {"plugin_mentions": []}, recipe)[0], prefix["prefix"] + "\n\n题面")
+        self.assertIn(ACODE_LABEL_CAPABILITY, describe(Path(__file__).resolve().parents[2])["capabilities"])
+        from src.e2e import windows_preprocess
+        with TemporaryDirectory() as directory:
+            driver = Mock(staging=Path(directory), key="case")
+            driver.store.get.return_value = {"attempt_id": "execution"}
+            with patch.object(windows_preprocess, "_upload"), patch.object(windows_preprocess, "_launch"), \
+                    patch.object(windows_preprocess, "_receipt", return_value={"status": "passed", "version": "1.2.3"}):
+                windows_preprocess.apply_recipe(driver, "sandbox", recipe, "wgui", str)
+            receipt = read_json(driver.staging / "metadata/preprocessing.json")
+            self.assertEqual(receipt["recipe"]["acode_labels"], ["Workflow"])
+            self.assertEqual(receipt["steps"][0]["acode_label"], "Workflow")
+            self.assertEqual(receipt["steps"][0]["version"], "1.2.3")
+            self.assertNotIn("acode_label", receipt["steps"][1])
+        for label in ["a/b", "  ", "\nX", "x" * 33, 1]:
+            with self.assertRaisesRegex(E2EError, "ACODE_LABEL_INVALID"):
+                normalize_recipe({**RECIPE, "steps": [{**acode, "acode_label": label}]}, "astronstudio")
+
     def test_prefix_only_is_scoped_to_the_selected_unit_and_task(self):
         from src.e2e.preparation import normalize_plan
         from src.e2e.preprocessing import PREFIX_CAPABILITY

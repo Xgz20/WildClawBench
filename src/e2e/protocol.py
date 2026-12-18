@@ -101,6 +101,7 @@ def describe(repo: Path) -> dict:
             preprocessing.INDEPENDENT_PROMPT_CAPABILITY,
             preprocessing.PROMPT_STEP_CAPABILITY,
             preprocessing.PREFIX_CAPABILITY,
+            preprocessing.ACODE_LABEL_CAPABILITY,
             preprocessing.UPLOAD_STEP_CAPABILITY,
             preprocessing.LOGIN_CAPABILITY,
             "windows-preprocess-validation",
