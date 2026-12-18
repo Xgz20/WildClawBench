@@ -18,6 +18,7 @@ from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from .artifacts import execution_source, seal_execution, verify_backup, verify_execution
 from .backend import driver_for, ObservationPaused, SessionStateWriteError, validate_execution_runtime
 from . import doubao_serial
+from .io_limits import io_task
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
 from .batch_sql import StateDatabaseError
 from .store import BatchStore, controller_lock, is_sqlite_busy, refresh_controller_heartbeat, retry_state_read
@@ -125,11 +126,26 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
             raise E2EError("EXECUTION_PROMPT_BINDING_MISMATCH")
         proof.update(base_prompt_sha256=task["prompt_sha256"],
                      prompt_sha256=prompt_metadata["effective_prompt_sha256"], prompt=prompt_metadata)
-    proof_path = staging / "trace/bindings/execution-proof.json"
     if outcome.get("recovery"):
         proof["native_terminal_recovery"] = outcome["recovery"]
     if outcome.get("backup_recovery"):
         proof["backup_recovery"] = outcome["backup_recovery"]
+    _publish_trace(staging, outcome, proof)
+    if publish_state:
+        store.update(item["key"], "SEALING", identity=outcome["identity"])
+    receipt = seal_execution(execution, outcome["identity"])
+    ready = _ready_document(root, item, manifest, unit, task, outcome, binding, receipt)
+    atomic_json(execution / "execution-ready.json", ready, create=True)
+    if publish_state:
+        store.publish_ready(item["key"], ready)
+    (execution / "execution-ready.json").chmod(0o444)
+    return ready
+
+
+@io_task("publish-trace", group="seal")
+def _publish_trace(staging: Path, outcome: dict, proof: dict):
+    binding = outcome["binding"]
+    proof_path = staging / "trace/bindings/execution-proof.json"
     atomic_json(proof_path, proof)
     evidence = [_artifact(proof_path, staging / "trace")]
     children = binding.get("linked_children", ())
@@ -146,22 +162,13 @@ def _publish(root: Path, store: BatchStore, item: dict, manifest: dict, unit: di
         atomic_json(child_proof, {"schema": "wildclawbench.agentcube-workbuddy-child-sdk/v1",
                                  "primary_sha256": binding["raw_sha256"], "children": children})
         evidence.append(_artifact(child_proof, staging / "trace"))
-    index = write_trace(staging / "trace", staging / outcome["native_path"], binding,
-                        binding_artifacts=evidence)
+    write_trace(staging / "trace", staging / outcome["native_path"], binding,
+                binding_artifacts=evidence)
     (staging / "final-response.md").write_text(binding["final_response"], encoding="utf-8")
     sources = [_artifact(staging / "metadata/report.json", staging), _artifact(staging / "trace/trace-index.json", staging),
                _artifact(staging / "trace/raw" / Path(outcome["native_path"]).name, staging)]
     atomic_json(staging / "resource-metrics.json", resource_metrics(outcome["identity"], binding, sources))
     atomic_json(staging / "metadata/result.json", {key: value for key, value in outcome.items() if key != "binding"})
-    if publish_state:
-        store.update(item["key"], "SEALING", identity=outcome["identity"])
-    receipt = seal_execution(execution, outcome["identity"])
-    ready = _ready_document(root, item, manifest, unit, task, outcome, binding, receipt)
-    atomic_json(execution / "execution-ready.json", ready, create=True)
-    if publish_state:
-        store.publish_ready(item["key"], ready)
-    (execution / "execution-ready.json").chmod(0o444)
-    return ready
 
 
 def _ready_document(root, item, manifest, unit, task, outcome, binding, receipt):

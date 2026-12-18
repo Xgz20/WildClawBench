@@ -27,6 +27,7 @@ from .backend import (
     AStudioSandboxDriver, ChatGPTDesktopSandboxDriver, GUEST_WORKSPACE, ObservationPaused,
     WGUI, powershell, read_astudio_native_model,
 )
+from .io_limits import bulk_io, io_task
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .desktop_score_import import restore_general_permissions
 from .desktop_web_evidence import verify_chatgpt_browser, verify_native_browser, verify_joint_review
@@ -741,20 +742,21 @@ def _build_web_on_guest(driver, package, skill):
     if not isinstance(node, str) or "'" in node or "\n" in node or not node.lower().endswith("node.exe"):
         raise E2EError("DESKTOP_SCORING_NODE_PATH_INVALID")
     archive_path = driver.staging / "web-verification-input.zip"
-    with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, root in (("unit", package), ("verifier", skill)):
-            for relative in sorted(_files(root)):
-                path = inside(root, relative)
-                entry = zipfile.ZipInfo(name + "/" + relative)
-                entry.compress_type = zipfile.ZIP_DEFLATED
-                entry.file_size = path.stat().st_size
-                with path.open("rb") as source, archive.open(entry, "w") as target:
-                    shutil.copyfileobj(source, target)
-    archive_sha256 = file_sha256(archive_path)
+    with bulk_io("web-verification-zip", group="prepare", checkpoint=driver.checkpoint):
+        with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, root in (("unit", package), ("verifier", skill)):
+                for relative in sorted(_files(root)):
+                    path = inside(root, relative)
+                    entry = zipfile.ZipInfo(name + "/" + relative)
+                    entry.compress_type = zipfile.ZIP_DEFLATED
+                    entry.file_size = path.stat().st_size
+                    with path.open("rb") as source, archive.open(entry, "w") as target:
+                        shutil.copyfileobj(source, target)
+        archive_sha256 = file_sha256(archive_path)
     guest = GUEST_WORKSPACE + r"\desktop-scoring-tooling\web-verification-" + archive_sha256[:16]
     # 传输压缩包分片，避免展开目录触发 WGUI 的总大小和文件数限制。
     with archive_path.open("rb") as stream:
-        chunk = stream.read(windows_preprocess.CHUNK_BYTES)
+        chunk = scoring_workspace.read_part(driver, stream, windows_preprocess.CHUNK_BYTES)
         index = 0
         while chunk:
             group = f"parts-{index // windows_preprocess.CHUNKS_PER_UPLOAD:05d}"
@@ -764,7 +766,7 @@ def _build_web_on_guest(driver, package, skill):
                 driver.checkpoint()
                 driver.client.upload(sid, f"{remote}/part-{index:05d}", chunk, timeout=120)
                 index += 1
-                chunk = stream.read(windows_preprocess.CHUNK_BYTES)
+                chunk = scoring_workspace.read_part(driver, stream, windows_preprocess.CHUNK_BYTES)
                 if not chunk:
                     break
             driver._checked_job(f"web-verification-{group}-{archive_sha256[:12]}",
@@ -846,19 +848,22 @@ def _read_web(work, returned, context, binding, driver, *, harness, model):
     artifacts = {"submission": return_zip, "log": work / "scoring-verification.json"}
     evidence = private / "evidence"
     if evidence.is_dir():
-        bundle = work / "browser-evidence.zip"
-        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
-            for name in _files(evidence):
-                archive.write(inside(evidence, name), name)
+        with bulk_io("web-evidence-zip", group="seal"):
+            bundle = work / "browser-evidence.zip"
+            with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
+                for name in _files(evidence):
+                    archive.write(inside(evidence, name), name)
         artifacts["evidence"] = bundle
     return score_path, value, {"status": "PASS"}, artifacts
 
 
+@io_task("score-artifacts", group="seal")
 def _artifacts(work, **paths):
     return {kind: {"path": path.relative_to(work).as_posix(), "sha256": file_sha256(path)}
             for kind, path in paths.items() if path and path.is_file()}
 
 
+@io_task("score-failed-trace", group="seal")
 def _incomplete_native_failure(work, artifacts, driver):
     """Project retained native evidence, without guessing why an HTTP 429 occurred."""
     reference = artifacts.get("native_trace")
@@ -917,7 +922,8 @@ def _record_agent_response(work, response, driver, row, attempt):
              "reasoning_effort": binding.get("reasoning_effort")}
     raw = driver.staging / response["native_path"]
     trace = work / "scorer-trace.jsonl"
-    trace.write_text("".join(json.dumps(event, ensure_ascii=False) + "\n" for event in binding["events"]), encoding="utf-8")
+    with bulk_io("score-trace", group="seal"):
+        trace.write_text("".join(json.dumps(event, ensure_ascii=False) + "\n" for event in binding["events"]), encoding="utf-8")
     usage = binding.get("usage") or {}
     scorer_usage = {key: usage[key] for key in ("input_tokens", "output_tokens")
                     if type(usage.get(key)) is int and usage[key] >= 0}
@@ -963,7 +969,13 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
     try:
         if "attempt_id" not in state.data:
             state.update(None, state.data["phase"], **identity, scoring_started_at=utc_now())
-        task = _prepare(batch, item, work, attempt, config)
+        def check_cancel():
+            # A resumed job still needs its driver to release a held sandbox.
+            if cancel.exists() and not state.data.get("resource_held"):
+                raise ObservationPaused("SCORING_CANCELLED")
+
+        with bulk_io("desktop-prepare", group="prepare", checkpoint=check_cancel):
+            task = _prepare(batch, item, work, attempt, config)
         if not state.data.get("deadline"):
             state.update(None, state.data["phase"], deadline=time.time() + config["timeout_seconds"])
         unit = {**config, "unit_id": item["unit_id"], "timeout_override": config["timeout_seconds"]}
@@ -986,14 +998,15 @@ def _job(batch, item, config, agentcube, root, attempt, cancel):
             if state.data.get("rules_ready"):
                 returned = work / "rule-return"
                 if not returned.is_dir():
-                    archive = work / "rules-result.zip"
-                    archive.write_bytes(driver.client.windows_download(state.data["session_id"],
-                        GUEST_WORKSPACE + r"\desktop-scoring-tooling\rules-result.zip"))
-                    temporary = work / ".rule-return"
-                    if temporary.exists():
-                        shutil.rmtree(temporary)
-                    extract_zip(archive, temporary, allow_symlinks=True)
-                    temporary.rename(returned)
+                    with bulk_io("rules-download", checkpoint=driver.checkpoint):
+                        archive = work / "rules-result.zip"
+                        archive.write_bytes(driver.client.windows_download(state.data["session_id"],
+                            GUEST_WORKSPACE + r"\desktop-scoring-tooling\rules-result.zip"))
+                        temporary = work / ".rule-return"
+                        if temporary.exists():
+                            shutil.rmtree(temporary)
+                        extract_zip(archive, temporary, allow_symlinks=True)
+                        temporary.rename(returned)
                 context = read_json(work / "context/handoff.json")
                 score, number, verification, other = _read_general(work, returned, context, attempt, config["model"], needs_agent=False)
                 row.update(status="valid" if number is not None else "evaluation_error", total_score=number,

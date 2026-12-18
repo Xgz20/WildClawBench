@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from ..utils.scoring_deadline import limit_scoring_timeout
 from .artifacts import extract_zip, inventory, remove_temporary_tree, _protect_office_inode, OFFICE_SUFFIXES
+from .io_limits import bulk_io
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, load_script, read_json, utc_now
 from .engine import load_batch, verify_ready
 from .handoff import export_scoring_context
@@ -272,39 +273,45 @@ def score_one(batch: Path, item: dict, manifest: dict, config: dict, root: Path,
         task = next(row for row in manifest['tasks'] if row['task_id'] == item['task_id'])
         if task['scene'] != 'general':
             raise E2EError('HEADLESS_GENERAL_ONLY')
-        if prepared_context is None:
-            verify_ready(batch, item, manifest)
-        if not (work / 'request.json').exists():
-            repo = Path(__file__).resolve().parents[2]
-            if prepared_context is not None:
-                context = prepared_context
-            elif (work / 'context/handoff.json').is_file():
-                context = read_json(work / 'context/handoff.json')
-            else:
-                registered = [row.get('context', {}).get('supplemental_verifier')
-                              for row in BatchStore(batch).scoring_rows() if row['key'] == item['key']]
-                verifier = None if any(registered) else repo / 'tools/report/skills/general-e2e/collect-general-e2e'
-                context = export_scoring_context(batch, item['key'], work / 'context', verification_skill=verifier,
-                                                 scoring_target=config.get('scoring_target'))
-            if (work / 'skills').exists():
-                remove_temporary_tree(work / 'skills')
-            shutil.copytree(context['installed_skills'], work / 'skills', ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
-            if config.get('score_skill_dir'):
-                source = Path(config['score_skill_dir'])
-                if digest(inventory(source)) != config['score_skill_inventory_sha256']:
-                    raise E2EError('HEADLESS_SCORE_SKILL_DRIFT')
-                target = work / 'skills/score-general-e2e'
-                # Only this job's unused clone changes; batch Skills and prior attempts stay frozen.
-                remove_temporary_tree(target)
-                _install_score_skill(source, target, work / 'score-skill-packages')
-            request = {**config, 'task_id': item['task_id'], 'scene': 'general',
-                       'scoring_attempt_id': 'headless-' + job_id[-32:]}
-            state['source_context_sha256'] = digest(inventory(work / 'context', allow_symlinks=True))
-            state['skills_sha256'] = digest(inventory(work / 'skills'))
-            atomic_json(state_file, state)
-            atomic_json(work / 'request.json', request, create=True)
-        if digest(inventory(work / 'context', allow_symlinks=True)) != state['source_context_sha256'] or digest(inventory(work / 'skills')) != state['skills_sha256']:
-            raise E2EError('SCORING_SOURCE_CONTEXT_DRIFT')
+
+        def check_cancel():
+            if (root.parent.parent / 'cancel.json').exists():
+                raise E2EError('SCORING_CANCELLED')
+
+        with bulk_io("headless-prepare", group="prepare", checkpoint=check_cancel):
+            if prepared_context is None:
+                verify_ready(batch, item, manifest)
+            if not (work / 'request.json').exists():
+                repo = Path(__file__).resolve().parents[2]
+                if prepared_context is not None:
+                    context = prepared_context
+                elif (work / 'context/handoff.json').is_file():
+                    context = read_json(work / 'context/handoff.json')
+                else:
+                    registered = [row.get('context', {}).get('supplemental_verifier')
+                                  for row in BatchStore(batch).scoring_rows() if row['key'] == item['key']]
+                    verifier = None if any(registered) else repo / 'tools/report/skills/general-e2e/collect-general-e2e'
+                    context = export_scoring_context(batch, item['key'], work / 'context', verification_skill=verifier,
+                                                     scoring_target=config.get('scoring_target'))
+                if (work / 'skills').exists():
+                    remove_temporary_tree(work / 'skills')
+                shutil.copytree(context['installed_skills'], work / 'skills', ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
+                if config.get('score_skill_dir'):
+                    source = Path(config['score_skill_dir'])
+                    if digest(inventory(source)) != config['score_skill_inventory_sha256']:
+                        raise E2EError('HEADLESS_SCORE_SKILL_DRIFT')
+                    target = work / 'skills/score-general-e2e'
+                    # Only this job's unused clone changes; batch Skills and prior attempts stay frozen.
+                    remove_temporary_tree(target)
+                    _install_score_skill(source, target, work / 'score-skill-packages')
+                request = {**config, 'task_id': item['task_id'], 'scene': 'general',
+                           'scoring_attempt_id': 'headless-' + job_id[-32:]}
+                state['source_context_sha256'] = digest(inventory(work / 'context', allow_symlinks=True))
+                state['skills_sha256'] = digest(inventory(work / 'skills'))
+                atomic_json(state_file, state)
+                atomic_json(work / 'request.json', request, create=True)
+            if digest(inventory(work / 'context', allow_symlinks=True)) != state['source_context_sha256'] or digest(inventory(work / 'skills')) != state['skills_sha256']:
+                raise E2EError('SCORING_SOURCE_CONTEXT_DRIFT')
         if not state.get('worker_completed'):
             info = owned(config, name, job_id)
             if info is None:

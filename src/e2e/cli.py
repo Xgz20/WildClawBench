@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import uuid
 
+from .io_limits import scheduler
 from .common import E2EError, atomic_json, identifier, inside, read_json
 
 
@@ -691,7 +692,9 @@ def main(argv=None) -> int:
                 "restore": _restore, "export": _export, "import": _import, "pipeline": _pipeline, "headless-score": _headless_score,
                 "desktop-score": _desktop_score, "reimport-desktop-score": _reimport_desktop_score, "general-report": _general_report,
                 **{name: _public_command for name in ("describe", "catalog", "preflight", "events", "artifacts", "environment-status", "inspect-preprocess-asset", "recovery-check")}}
+    io = None
     try:
+        io = scheduler()
         result = handlers[args.command](args)
         if args.api_version:
             from .protocol import envelope, snapshot
@@ -719,3 +722,6 @@ def main(argv=None) -> int:
             value = envelope("error", {"code": type(error).__name__, "message": str(error)})
         print(json.dumps(value, ensure_ascii=False))
         return 2
+    finally:
+        if io is not None:
+            io.report(final=True)

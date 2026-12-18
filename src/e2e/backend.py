@@ -21,6 +21,7 @@ import zipfile
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError, validate_chatgpt_gateway
 from .artifacts import _members, _protect, copy_stream_readonly, inventory, quarantine_local_metadata, remove_temporary_tree
+from .io_limits import bulk_io, io_task, scheduler
 from .common import E2EError, atomic_json, digest, file_sha256, identifier, inside, read_json, redact, utc_now
 from .batch_sql import StateDatabaseError
 from .session_receipts import read_created_session, write_created_session
@@ -251,6 +252,7 @@ $proof.phase='completed';foreach($entry in @{after=$after;late_process_detected=
 
 
 
+@io_task("verify-collection")
 def validate_collect(root: Path, *, allow_symlinks=False) -> dict:
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     if manifest.get("schema_version") != 2 or not isinstance(manifest.get("files"), list):
@@ -600,14 +602,17 @@ try {
             metadata if metadata["changed"] or path.exists() or lock.exists() else None)
         return payload, metadata
 
-    def _download_tree(self, sid, remote: str, name: str):
+    def _download_tree(self, sid, remote: str, name: str, *, checkpoint=None):
+        # Stop an observer waiting for admission. Failure salvage also uses
+        # this path after the observer has stopped and must still collect.
         target = self.staging / name
         transport = self.staging / "metadata" / (name + "-transport.json")
         if target.is_dir() and transport.exists():
-            expected_files = set(read_json(transport)["files"])
-            _protect(target, allow_symlinks=True)
-            quarantine_local_metadata(target, expected_files,
-                                      self.staging / "metadata/local-metadata" / (name + "-" + uuid.uuid4().hex), allow_symlinks=True)
+            with bulk_io("collect-resume", checkpoint=checkpoint):
+                expected_files = set(read_json(transport)["files"])
+                _protect(target, allow_symlinks=True)
+                quarantine_local_metadata(target, expected_files,
+                                          self.staging / "metadata/local-metadata" / (name + "-" + uuid.uuid4().hex), allow_symlinks=True)
             return target
         remote_zip = "/tmp/wcb-" + name + ".zip"
         script = ("import pathlib,zipfile;root=pathlib.Path(" + repr(remote) + ");"
@@ -615,8 +620,13 @@ try {
                   "z=zipfile.ZipFile(" + repr(remote_zip) + ",'w',zipfile.ZIP_DEFLATED,strict_timestamps=False);"
                   "[z.write(p,p.relative_to(root).as_posix()) for p in paths];z.close()")
         self._checked_job("archive-" + name + "-" + digest(script)[:10], "python3 -c " + shlex.quote(script), timeout=600)
+        with bulk_io("collect-download", checkpoint=checkpoint):
+            return self._receive_tree(sid, remote, name, remote_zip, target, transport)
+
+    def _receive_tree(self, sid, remote, name, remote_zip, target, transport):
         archive_path = self.staging / ("." + name + ".download.zip")
         self.client.download_to(sid, remote_zip, archive_path)
+        scheduler().record_size("download_bytes", archive_path)
         temporary = target.with_name("." + name + ".extract-" + uuid.uuid4().hex)
         temporary.mkdir(parents=True)
         try:
@@ -910,12 +920,13 @@ try {
             self._phase('COLLECTING', client_identity=identity)
         windows_preprocess.verify_remote_plugins(self, sid, self.preprocess_recipe, powershell)
         windows_preprocess.verify_prompt_plugins(self, sid, WGUI, powershell, after_execution=True)
-        self._download_tree(sid, "/logs/artifacts/run", "run")
+        self._download_tree(sid, "/logs/artifacts/run", "run", checkpoint=self.checkpoint)
         identity = {"batch_id": self.batch.name + f"-r{row['run_index']:04d}", "unit_id": row["unit_id"], "task_id": row["task_id"],
                     "attempt_id": row["attempt_id"]}
         prompt = prompt_bytes.decode("utf-8")
         before = self.store.get(self.key).get("native_before", {})
-        before_close, before_binding = self._bound_native(sid, before, report, identity, prompt, "before-cleanup")
+        with bulk_io("collect-native", checkpoint=self.checkpoint):
+            before_close, before_binding = self._bound_native(sid, before, report, identity, prompt, "before-cleanup")
         identity_error = None
         try:
             witness = windows_preprocess.bind_running_acode(self, sid, powershell)
@@ -929,10 +940,11 @@ try {
         cleanup = self._cleanup_processes(sid)
         windows_workspace.prepare_collection(self, sid, powershell)
         self._checked_job("task-collect", WGUI + " task collect --request /run/wgui/collect-request.json --output /logs/artifacts/collect", timeout=600)
-        collected = self._download_tree(sid, "/logs/artifacts/collect", "collect")
+        collected = self._download_tree(sid, "/logs/artifacts/collect", "collect", checkpoint=self.checkpoint)
         validate_collect(collected, allow_symlinks=True)
         windows_workspace.restore_collection(self, collected)
-        native_path, binding = self._bound_native(sid, before, report, identity, prompt, "after-cleanup")
+        with bulk_io("collect-native", checkpoint=self.checkpoint):
+            native_path, binding = self._bound_native(sid, before, report, identity, prompt, "after-cleanup")
         if self.product == "astudio":
             _verify_astudio_turn(collected / "evidence/diagnostics.json", binding["session"])
         if (before_binding["session"] != binding["session"]
@@ -1018,22 +1030,23 @@ finally{$g.Dispose();$b.Dispose()}
                 return {"complete": False, "components": {"process_cleanup": False}, "captured_at": utc_now()}
         try:
             observed = self._inventory_native(sid)
-            before = row.get("native_before", {})
-            raw = self.staging / ("native/failure-quiesced" if quiesced else "native/failure")
-            raw.mkdir(parents=True, exist_ok=True)
-            for path, info in observed.items():
-                if before.get(path) == info:
-                    continue
-                if not path.casefold().startswith(self.native_root.casefold() + "\\"):
-                    raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
-                name = identifier(path.replace("\\", "/").rsplit("/", 1)[-1], "native_filename")
-                data = self.client.windows_download(sid, path)
-                if len(data) != info["Length"] or hashlib.sha256(data).hexdigest() != info["Sha256"]:
-                    raise E2EError("NATIVE_TRANSFER_MISMATCH")
-                (raw / name).write_bytes(data)
-            observation = "failure-quiesced-native-observation.json" if quiesced else "failure-native-observation.json"
-            atomic_json(self.staging / "metadata" / observation, {
-                "coverage": "partial_unverified_terminal", "session_id": sid, "files": observed, "captured_at": utc_now()})
+            with bulk_io("salvage-native"):
+                before = row.get("native_before", {})
+                raw = self.staging / ("native/failure-quiesced" if quiesced else "native/failure")
+                raw.mkdir(parents=True, exist_ok=True)
+                for path, info in observed.items():
+                    if before.get(path) == info:
+                        continue
+                    if not path.casefold().startswith(self.native_root.casefold() + "\\"):
+                        raise E2EError("NATIVE_PATH_OUTSIDE_ROOT")
+                    name = identifier(path.replace("\\", "/").rsplit("/", 1)[-1], "native_filename")
+                    data = self.client.windows_download(sid, path)
+                    if len(data) != info["Length"] or hashlib.sha256(data).hexdigest() != info["Sha256"]:
+                        raise E2EError("NATIVE_TRANSFER_MISMATCH")
+                    (raw / name).write_bytes(data)
+                observation = "failure-quiesced-native-observation.json" if quiesced else "failure-native-observation.json"
+                atomic_json(self.staging / "metadata" / observation, {
+                    "coverage": "partial_unverified_terminal", "session_id": sid, "files": observed, "captured_at": utc_now()})
             results["native"] = True
         except Exception as error:
             results["native"] = False
