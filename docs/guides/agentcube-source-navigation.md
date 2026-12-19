@@ -31,6 +31,7 @@ checkout 中核验；后续排查先检查实际文件、HEAD 和工作区状态
 - `Model service request failed`：区分沙箱访问凭据、产品登录/运行状态与模型服务连接。
   核对实际 RunRequest、产品适配器、原生日志及脱敏 HTTP 错误，不把 AgentCube Token
   当作模型 API Key，也不假设本机配置已经传入 Windows 或所有产品支持相同自定义连接。
+  AStudio 本地模型网关和 AStudio 云上模型网关归被测 Harness。按本轮请求 ID 对照两段网关与 MaaS 接收回执，再判断被测模型服务、独立网络依赖或裁判端是否受影响。
 
 本地 Skill 直接控制 macOS 客户端的任务先按其 Harness Driver 排查，只有证据指向
 沙箱链路时才进入本页的 AgentCube/Windows 控制层。
