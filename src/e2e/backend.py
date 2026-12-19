@@ -522,8 +522,20 @@ try {
         return {row["FullName"]: row for row in rows}
 
     def _upload_workspace(self, sid, public):
-        from .execution_workspace import upload_input
-        upload_input(self, sid, public / "workspace")
+        from .execution_workspace import grouped_manifest, upload_input
+        source = public / "workspace"
+        entries = self.task.get("public_inventory")
+        if entries is None:
+            entries = inventory(source, allow_symlinks=True)
+        files = grouped_manifest(entries)
+        if files is not None:
+            from .scoring_workspace import upload
+            # Keep the archive in bounded groups through WGUI. Only the
+            # Windows guest expands it, before links, warmup and task-run.
+            upload(self, sid, source, GUEST_WORKSPACE, WGUI, powershell,
+                   purpose="workspace", public_files=files)
+            return
+        upload_input(self, sid, source)
         self._checked_job("workspace-upload", WGUI + " workspace upload --source /workspace/input --guest " + shlex.quote(GUEST_WORKSPACE))
 
     def _upload(self, sid):

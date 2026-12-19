@@ -1,4 +1,4 @@
-"""Transfer public execution input to the Linux controller before WGUI dispatch."""
+"""Choose a transfer from the frozen public input, before any task dispatch."""
 import hashlib
 from pathlib import Path
 import shlex
@@ -10,6 +10,31 @@ from .agentcube import PlatformError
 from .common import atomic_json
 from .io_limits import bulk_io
 from .windows_preprocess import CHUNK_BYTES
+
+
+# WorkspaceStager checks the uncompressed source tree before GuestClient
+# can split HTTP requests. Directories and separately installed links don't count.
+WGUI_MAX_BYTES = 64 * 1024 * 1024
+WGUI_MAX_FILES = 10_000
+
+
+def grouped_manifest(entries):
+    files = [row for row in entries if row["kind"] == "file"]
+    if len(files) <= WGUI_MAX_FILES and sum(row["size"] for row in files) <= WGUI_MAX_BYTES:
+        return None
+    return {row["path"]: (row["size"], row["sha256"]) for row in files}
+
+
+def upload_part(driver, sid, path, part, progress):
+    """Only retry replacement of the same part, never an uncertain job."""
+    try:
+        driver.client.upload(sid, path, part)
+    except PlatformError as exc:
+        if not exc.uncertain or exc.platform_code in {"20002", "20007"}:
+            raise
+        driver.checkpoint()
+        progress["retries"] += 1
+        driver.client.upload(sid, path, part)
 
 
 # The controller already has Python. Only verified bytes may reach /workspace/input.
@@ -51,15 +76,7 @@ def _send_parts(driver, sid, stream, size):
                 break
             digest.update(part)
             path = f"{remote}/part-{progress['parts']:06d}"
-            try:
-                driver.client.upload(sid, path, part)
-            except PlatformError as exc:
-                # Replacing a single part is safe. Never retry the controller job here.
-                if not exc.uncertain or exc.platform_code in {"20002", "20007"}:
-                    raise
-                driver.checkpoint()
-                progress["retries"] += 1
-                driver.client.upload(sid, path, part)
+            upload_part(driver, sid, path, part, progress)
             progress["parts"] += 1
         progress.update(status="restoring", archive_sha256=digest.hexdigest())
         atomic_json(receipt, progress)

@@ -1,4 +1,4 @@
-"""Restore a verified scoring workspace archive inside its owned Windows guest."""
+"""Restore a verified workspace archive inside its owned Windows guest."""
 import hashlib
 import json
 import os
@@ -29,7 +29,28 @@ def extended_windows_path(path: PureWindowsPath) -> PureWindowsPath:
     return PureWindowsPath("\\\\?\\" + str(path))
 
 
-def restore(bundle, target, sha256, parts):
+def file_receipt(files):
+    """Compact proof of relative names, byte counts and hashes on both hosts."""
+    data = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("ascii")
+    return {"files": len(files), "input_bytes": sum(size for size, _ in files.values()),
+            "files_sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _readback(targets):
+    files = {}
+    for member, path in targets.values():
+        if member.is_dir():
+            continue
+        assert_plain(path)
+        digest = hashlib.sha256()
+        with path.open("rb") as src:
+            for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                digest.update(chunk)
+            files[member.filename] = (src.tell(), digest.hexdigest())
+    return file_receipt(files)
+
+
+def restore(bundle, target, sha256, parts, *, verify_files=False):
     if os.name == "nt":
         bundle = Path(extended_windows_path(PureWindowsPath(bundle)))
         target = Path(extended_windows_path(PureWindowsPath(target)))
@@ -78,8 +99,12 @@ def restore(bundle, target, sha256, parts):
                     finally:
                         output.close()
                         pending.unlink(missing_ok=True)
-    return {"archive_sha256": sha256, "parts": parts, "entries": len(targets)}
+    receipt = {"archive_sha256": sha256, "parts": parts, "entries": len(targets)}
+    if verify_files:
+        receipt.update(_readback(targets))
+    return receipt
 
 
 if __name__ == "__main__":
-    print(json.dumps(restore(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]))))
+    print(json.dumps(restore(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]),
+                             verify_files=sys.argv[5:] == ["--verify-files"])))
