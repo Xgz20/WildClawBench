@@ -209,13 +209,28 @@ function Get-DatabaseLockState {
  } catch {return 'unknown'}
 }
 function Get-WarmupProcesses {
- # Diagnostic only. Never publish command lines or use CIM failure to infer idle.
+ # Confirm identity before a second graceful request. Never infer idle from CIM.
  try {
   $processes=@(Get-CimInstance Win32_Process -Filter "Name='AStudio.exe'" -OperationTimeoutSec 2 -ErrorAction Stop)
+  if($processes | Where-Object {!$_.ExecutablePath}){$probe.processObservationFailed=$true}
   foreach($app in ($processes|Where-Object {$_.ExecutablePath -ieq $exe}|Select-Object -First 16)){
    @{pid=[int]$app.ProcessId;parentPid=[int]$app.ParentProcessId;startedUtc=$app.CreationDate.ToUniversalTime().ToString('o')}
   }
  } catch {$probe.processObservationFailed=$true}
+}
+function Request-WarmupShutdown($deadline,$activeError){
+ if($runtimeClock.Elapsed.TotalSeconds -ge $deadline){throw $activeError}
+ $probe.shutdownStatus='pending'
+ $probe.shutdownRequests++
+ $stopper=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru
+ $probe.shutdownPid=$stopper.Id
+ $wait=$deadline-$runtimeClock.Elapsed.TotalSeconds
+ if($wait -le 0 -or !$stopper.WaitForExit([int]($wait*1000))){
+  $probe.shutdownStatus='timeout'
+  throw $activeError
+ }
+ $probe.shutdownStatus='returned'
+ $probe.shutdownExitCode=$stopper.ExitCode
 }
 function Stop-WarmupClient($stage='stopping-warmup'){
  $startedAt=$runtimeClock.Elapsed.TotalSeconds
@@ -225,6 +240,10 @@ function Stop-WarmupClient($stage='stopping-warmup'){
  $probe.clientRunning=Test-WarmupClient
  $probe.databaseLockState=Get-DatabaseLockState
  $probe.shutdownStatus='not_needed'
+ $probe.shutdownRequests=0
+ foreach($field in 'shutdownPid','shutdownExitCode','firstShutdownExitCode','remainingProcesses','processObservationFailed'){
+  $probe.Remove($field)
+ }
  $probe.shutdownTargets=@()
  $handoff=($stage -eq 'stopping-warmup' -and ($probe.clientRunning -or $probe.catalogAttempt))
  if($probe.clientRunning){
@@ -234,17 +253,12 @@ function Stop-WarmupClient($stage='stopping-warmup'){
  State $stage $probe
  try{
   if($probe.clientRunning){
-   if($runtimeClock.Elapsed.TotalSeconds -ge $deadline){throw $activeError}
-   $stopper=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru
-   $probe.shutdownPid=$stopper.Id
-   $wait=$deadline-$runtimeClock.Elapsed.TotalSeconds
-   if($wait -le 0 -or !$stopper.WaitForExit([int]($wait*1000))){
-    $probe.shutdownStatus='timeout'
-    throw $activeError
-   }
-   $probe.shutdownStatus='returned'
-   $probe.shutdownExitCode=$stopper.ExitCode
+   Request-WarmupShutdown $deadline $activeError
   }
+  # Only the login warmup we started is eligible for one extra graceful request.
+  # A pre-existing desktop, a new process generation or an active lock is not.
+  $canRetry=$executionLogin -and $handoff -and !$probe.processObservationFailed -and
+    $probe.shutdownTargets.Count -gt 0 -and $probe.shutdownTargets.Count -lt 16
   # During handoff allow a late Electron child or a changing lock generation
   # to invalidate the idle streak before the controller opens a new window.
   $previous=$null;$idleSince=$null
@@ -256,6 +270,22 @@ function Stop-WarmupClient($stage='stopping-warmup'){
    $sample="$($probe.databaseLockState)/$($probe.lockOwnerPid)/$($probe.lockCreatedUtc)/$($probe.lockProcessStartedUtc)/$script:lockGeneration"
    $idle=!$probe.clientRunning -and $probe.databaseLockState -in @('absent','stale')
    if($now -ge $deadline){break}
+   if(!$probe.clientRunning){$canRetry=$false}
+   if($canRetry -and $now-$startedAt -ge 30 -and $deadline-$now -gt 5 -and
+      $probe.databaseLockState -in @('absent','stale')){
+    $canRetry=$false
+    $live=@(Get-WarmupProcesses)
+    $original=@($probe.shutdownTargets | ForEach-Object {"$($_.pid)/$($_.startedUtc)"})
+    $foreign=@($live | Where-Object {"$($_.pid)/$($_.startedUtc)" -notin $original})
+    if(!$probe.processObservationFailed -and $live.Count -gt 0 -and !$foreign.Count -and
+       $deadline-$runtimeClock.Elapsed.TotalSeconds -gt 5){
+     $probe.firstShutdownExitCode=$probe.shutdownExitCode
+     Request-WarmupShutdown $deadline $activeError
+     State $stage $probe
+     $previous=$null
+     continue
+    }
+   }
    if(!$idle -or $sample -ne $previous){$idleSince=$now}
    if($idle -and $sample -eq $previous -and (!$handoff -or $now-$idleSince -ge 3.0)){return}
    $previous=if($idle){$sample}else{$null}
@@ -451,9 +481,11 @@ def _failure_receipt(driver, status, *, unresolved=False, execution_login=False)
                 and isinstance(entry.get("startedUtc"), str)
                 and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?Z", entry["startedUtc"])
             ]
-    for field in ("shutdownPid", "shutdownExitCode"):
+    for field in ("shutdownPid", "shutdownExitCode", "firstShutdownExitCode"):
         if type(details.get(field)) is int and -(2**31) <= details[field] <= 0xFFFFFFFF:
             receipt[field] = details[field]
+    if type(details.get("shutdownRequests")) is int and 0 <= details["shutdownRequests"] <= 2:
+        receipt["shutdownRequests"] = details["shutdownRequests"]
     for field in ("catalogFresh", "catalogAccountMatched", "catalogModelMatched", "clientRunning",
                   "processObservationFailed"):
         if type(details.get(field)) is bool:

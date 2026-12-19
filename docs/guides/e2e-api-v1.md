@@ -167,6 +167,8 @@ python eval/run_e2e.py --api-version 1 recover-execution-backup \
 
 执行前先以 15 秒超时探测命令通道，再以 120 秒超时校验工作区。每个步骤只在超时后重试，最多两次，分别等待 2 秒和 4 秒。重试复用原沙箱，不重发题目。评分继续使用原有的短超时和剩余时限。首次准备和上传后复检的耗时与错误码分别写入 `metadata/workspace-preparation.json` 和 `metadata/workspace-recheck.json`。
 
+执行工作区仅打包公开输入。ZIP 超过 8 MiB 时，执行器先在 Linux 控制容器中按 8 MiB 分片接收，按序合并并核验整包 SHA-256，成功后才解压并交给 WGUI。临时上传超时允许在原位置重传一次当前分片。传输失败、缺片或摘要不符都会在发题前停止。分片数量、重试次数、总字节数和核验结果保存在 `metadata/workspace-transfer.json`。
+
 ## 本地接续与覆盖
 
 结果包的 `selected_scope` 是本次导出范围，`parent_scope` 保留父批次全部执行身份。`not_exported` 与 `unavailable_executions` 区分未选择和未封存条目。选中题目的 `task-inputs/` 同时保留题目定义、发送 Prompt、依赖和私有评分材料。
@@ -208,6 +210,8 @@ AStudio 执行和预处理验证只在生效方案含 `astudio_login` 时预热�
 排查时查看 `metadata/astudio-runtime-failure.json` 的 `phase`、`databaseLockState`、`lockOwnerPid`、`lockCreatedUtc`、`lockProcessStartedUtc`、`lockProcessFamily`、`lockReason` 和 `idleWaitMs`。仅在得到相应证据时记录这些字段。`quiescing` 表示尚未覆盖客户端账号文件，`stopping-warmup` 表示正在等待预热进程退出。成功时在 `metadata/astudio-runtime.json` 的 `details.initialIdle` 查看切换前的判断。不要手工删除数据库、WAL 或锁目录。
 
 `exitBudgetMs` 记录该次允许等待的时长。`shutdownStatus` 和 `shutdownExitCode` 说明退出请求是否返回。可用时，`shutdownTargets` 和 `remainingProcesses` 记录 PID、父 PID 与进程启动时间。退出请求返回后仍需重新验证进程和锁。
+
+执行换号的预热退出阶段，首次退出命令已返回但客户端持续存活超过 30 秒时，仅在剩余退出预算超过 5 秒、没有活跃或不明锁、存活进程的 PID 和创建时间仍匹配初次观测时，允许再请求一次正常退出。两次请求共用同一截止时间。首轮切换前的清场和桌面评分不追加退出请求。`shutdownRequests` 记录次数，`firstShutdownExitCode` 记录重试前的退出码。该步骤不会再次写入账号、强杀进程或派发题目。
 
 控制器任务进程非零退出或回执不可用时，先看 `metadata/task-run-process.json` 和错误中的 `controller_failure`。新控制器可区分初始化、运行、原生文件导出三个阶段。旧版只有 `guest connection failed` 时，阶段和提交状态均按未知处理。即使有 `run_returned` 也要核实原生终态，禁止据此自动重发或计分。
 

@@ -7,7 +7,6 @@ import gzip
 import hashlib
 from dataclasses import replace
 from datetime import datetime, timezone
-import io
 import json
 import os
 from pathlib import Path
@@ -523,15 +522,8 @@ try {
         return {row["FullName"]: row for row in rows}
 
     def _upload_workspace(self, sid, public):
-        archive = io.BytesIO()
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as target:
-            for path in sorted((public / "workspace").rglob("*")):
-                if path.is_symlink():
-                    continue
-                target.write(path, path.relative_to(public / "workspace").as_posix())
-        self.client.upload(sid, "/tmp/wcb-input.zip", archive.getvalue())
-        unpack = "import zipfile,pathlib;pathlib.Path('/workspace/input').mkdir(parents=True,exist_ok=True);zipfile.ZipFile('/tmp/wcb-input.zip').extractall('/workspace/input')"
-        self.client.checked(sid, "python3 -c " + shlex.quote(unpack), 120)
+        from .execution_workspace import upload_input
+        upload_input(self, sid, public / "workspace")
         self._checked_job("workspace-upload", WGUI + " workspace upload --source /workspace/input --guest " + shlex.quote(GUEST_WORKSPACE))
 
     def _upload(self, sid):

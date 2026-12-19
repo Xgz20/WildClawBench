@@ -224,3 +224,54 @@ try{Stop-WarmupClient; $result='ok'}catch{$result=$_.Exception.Message}
     else:
         assert probe["remainingProcesses"][0]["pid"] == 22
         assert probe["idleWaitMs"] <= probe["exitBudgetMs"]
+
+
+@pytest.mark.skipif(not PWSH, reason="PowerShell unavailable")
+def test_warmup_retry_only_targets_original_processes_with_time_remaining(tmp_path, monkeypatch):
+    monkeypatch.delenv("WCB_ASTUDIO_WARMUP_EXIT_TIMEOUT_SECONDS", raising=False)
+    source = windows_runtime.preparation_script({"sync_clock": False}, execution_login=True)
+    (tmp_path / "prepare.ps1").write_text(source, encoding="utf-8-sig")
+    # Exercise the PowerShell helpers with a virtual clock. No real desktop or login.
+    code = r"""
+$ErrorActionPreference='Stop'
+$ast=[scriptblock]::Create((Get-Content -LiteralPath ./prepare.ps1 -Raw -Encoding UTF8)).Ast
+foreach($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)){
+ . ([scriptblock]::Create($fn.Extent.Text))
+}
+$dir=$PWD.Path
+function Get-DatabaseLockState {if($case -eq 'held'){return 'held'};return 'stale'}
+function Get-WarmupProcesses {
+ if($case -eq 'unknown'){$probe.processObservationFailed=$true;return}
+ $start=if($case -eq 'reused' -and $script:calls){'2026-01-01T00:00:05Z'}else{'2026-01-01T00:00:00Z'}
+ @{pid=22;parentPid=4;startedUtc=$start}
+}
+function Test-WarmupClient {return $script:calls -lt 2 -or $case -eq 'stuck'}
+function Start-Sleep($Milliseconds){$runtimeClock.Elapsed.TotalSeconds+=$Milliseconds/1000.0}
+function Start-Process {
+ $script:calls++
+ $mock=[pscustomobject]@{Id=33;ExitCode=0}
+ $mock|Add-Member ScriptMethod WaitForExit {param($ms) return $true}
+ return $mock
+}
+foreach($case in 'retry','unknown','held','reused','scoring','startup','stuck','short'){
+ $executionLogin=($case -ne 'scoring')
+ $catalogBudget=if($case -eq 'short'){38}else{120}
+ $script:calls=0
+ $runtimeClock=@{Elapsed=@{TotalSeconds=0.0}}
+ $probe=@{catalogAttempt=1}
+ $stage=if($case -eq 'startup'){'quiescing'}else{'stopping-warmup'}
+ try{Stop-WarmupClient $stage; $result='ok'}catch{$result=$_.Exception.Message}
+ @{case=$case;result=$result;requests=$probe.shutdownRequests;elapsed=$probe.idleWaitMs}|ConvertTo-Json -Compress
+}
+"""
+    rows = [json.loads(line) for line in guest_test(tmp_path, code).splitlines()]
+    assert len(rows) == 8
+    for row in rows:
+        assert row["requests"] == (2 if row["case"] in {"retry", "stuck"} else 1)
+        assert row["elapsed"] <= (33000 if row["case"] == "short" else 60000)
+        if row["case"] == "retry":
+            assert row["result"] == "ok" and row["elapsed"] >= 33000
+        elif row["case"] == "startup":
+            assert row["result"] == "ASTUDIO_RUNTIME_STILL_ACTIVE"
+        else:
+            assert row["result"] == "ASTUDIO_WARMUP_STILL_RUNNING"
