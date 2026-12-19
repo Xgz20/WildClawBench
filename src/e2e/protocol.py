@@ -558,6 +558,7 @@ def events(batch: Path, after: int) -> dict:
 
 def snapshot(batch: Path, *, execution_rows=None) -> dict:
     from .attention import reconciled_dispatch
+    from .diagnostic_snapshot import public_folder
     from .engine import load_batch
     from .store import BatchStore
     from .retention import retained
@@ -620,6 +621,10 @@ def snapshot(batch: Path, *, execution_rows=None) -> dict:
             else:
                 trace_status = "missing" if source.exists() else "unavailable"
         references = []
+        diagnostic = public_folder(execution, row)
+        if diagnostic is not None:
+            references.append({"kind": "unverified_snapshot",
+                               "path": diagnostic.relative_to(batch).as_posix(), "is_dir": True})
         dispatch = reconciled_dispatch(execution, row)
         review = row.get("delivery_review")
         if review and row["phase"] == "FAILED":

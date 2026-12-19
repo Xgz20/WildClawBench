@@ -74,6 +74,13 @@ def execution_session(asset):
     return raw.removeprefix(b"\xef\xbb\xbf")
 
 
+def _warmup_exit_seconds():
+    value = os.environ.get("WCB_ASTUDIO_WARMUP_EXIT_TIMEOUT_SECONDS", "60")
+    if not re.fullmatch(r"[1-9][0-9]{0,2}", value) or int(value) < 5:
+        raise E2EError("ASTUDIO_WARMUP_EXIT_TIMEOUT_INVALID")
+    return int(value)
+
+
 def preparation_script(spec, identity=None, model="auto", *, attempt=None, execution_login=False,
                        any_catalog_model=False, timeout=900):
     values = {"GUEST": GUEST, "DATA": DATA,
@@ -84,6 +91,7 @@ def preparation_script(spec, identity=None, model="auto", *, attempt=None, execu
               # the desktop backend. The controller still enforces its deadline.
               "CATALOG_POLLS": "180" if execution_login else "480",
               "TIMEOUT_SECONDS": str(int(timeout)),
+              "EXIT_SECONDS": str(_warmup_exit_seconds()),
               "ANY_CATALOG_MODEL": "$true" if any_catalog_model else "$false"}
     script = r'''$ErrorActionPreference='Stop'
 $dir='__GUEST__';$data='__DATA__';$exe='C:\Users\Docker\AppData\Local\Programs\AStudio\AStudio.exe';$restoreSession=__RESTORE_SESSION__
@@ -200,35 +208,68 @@ function Get-DatabaseLockState {
   return 'held'
  } catch {return 'unknown'}
 }
+function Get-WarmupProcesses {
+ # Diagnostic only. Never publish command lines or use CIM failure to infer idle.
+ try {
+  $processes=@(Get-CimInstance Win32_Process -Filter "Name='AStudio.exe'" -OperationTimeoutSec 2 -ErrorAction Stop)
+  foreach($app in ($processes|Where-Object {$_.ExecutablePath -ieq $exe}|Select-Object -First 16)){
+   @{pid=[int]$app.ProcessId;parentPid=[int]$app.ParentProcessId;startedUtc=$app.CreationDate.ToUniversalTime().ToString('o')}
+  }
+ } catch {$probe.processObservationFailed=$true}
+}
 function Stop-WarmupClient($stage='stopping-warmup'){
  $startedAt=$runtimeClock.Elapsed.TotalSeconds
- $deadline=[Math]::Min($startedAt+30.0,$catalogBudget-5.0)
+ $deadline=[Math]::Min($startedAt+__EXIT_SECONDS__.0,$catalogBudget-5.0)
  $activeError=if($stage -eq 'quiescing'){'ASTUDIO_RUNTIME_STILL_ACTIVE'}else{'ASTUDIO_WARMUP_STILL_RUNNING'}
+ $probe.exitBudgetMs=[int][Math]::Max(0.0,($deadline-$startedAt)*1000)
  $probe.clientRunning=Test-WarmupClient
  $probe.databaseLockState=Get-DatabaseLockState
- State $stage $probe
+ $probe.shutdownStatus='not_needed'
+ $probe.shutdownTargets=@()
+ $handoff=($stage -eq 'stopping-warmup' -and ($probe.clientRunning -or $probe.catalogAttempt))
  if($probe.clientRunning){
-  $stopper=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru
-  $wait=$deadline-$runtimeClock.Elapsed.TotalSeconds
-  if($wait -le 0 -or !$stopper.WaitForExit([int]($wait*1000))){throw $activeError}
+  $probe.shutdownTargets=@(Get-WarmupProcesses)
+  $probe.shutdownStatus='pending'
  }
- # Require two stable samples even if the desktop had already disappeared.
- $previous=$null
- do {
-  $probe.clientRunning=Test-WarmupClient
-  $probe.databaseLockState=Get-DatabaseLockState
+ State $stage $probe
+ try{
+  if($probe.clientRunning){
+   if($runtimeClock.Elapsed.TotalSeconds -ge $deadline){throw $activeError}
+   $stopper=Start-Process $exe -ArgumentList '--shutdown-for-uninstall' -PassThru
+   $probe.shutdownPid=$stopper.Id
+   $wait=$deadline-$runtimeClock.Elapsed.TotalSeconds
+   if($wait -le 0 -or !$stopper.WaitForExit([int]($wait*1000))){
+    $probe.shutdownStatus='timeout'
+    throw $activeError
+   }
+   $probe.shutdownStatus='returned'
+   $probe.shutdownExitCode=$stopper.ExitCode
+  }
+  # During handoff allow a late Electron child or a changing lock generation
+  # to invalidate the idle streak before the controller opens a new window.
+  $previous=$null;$idleSince=$null
+  do {
+   $probe.clientRunning=Test-WarmupClient
+   $probe.databaseLockState=Get-DatabaseLockState
+   $now=$runtimeClock.Elapsed.TotalSeconds
+   $probe.idleWaitMs=[int](($now-$startedAt)*1000)
+   $sample="$($probe.databaseLockState)/$($probe.lockOwnerPid)/$($probe.lockCreatedUtc)/$($probe.lockProcessStartedUtc)/$script:lockGeneration"
+   $idle=!$probe.clientRunning -and $probe.databaseLockState -in @('absent','stale')
+   if($now -ge $deadline){break}
+   if(!$idle -or $sample -ne $previous){$idleSince=$now}
+   if($idle -and $sample -eq $previous -and (!$handoff -or $now-$idleSince -ge 3.0)){return}
+   $previous=if($idle){$sample}else{$null}
+   if($now+0.5 -ge $deadline){break}
+   Start-Sleep -Milliseconds 500
+  } while($true)
+  if($probe.clientRunning){throw $activeError}
+  if($probe.databaseLockState -eq 'held'){throw 'ASTUDIO_WARMUP_DATABASE_LOCKED'}
+  throw 'ASTUDIO_WARMUP_IDLE_UNCONFIRMED'
+ }catch{
   $probe.idleWaitMs=[int](($runtimeClock.Elapsed.TotalSeconds-$startedAt)*1000)
-  $sample="$($probe.databaseLockState)/$($probe.lockOwnerPid)/$($probe.lockCreatedUtc)/$($probe.lockProcessStartedUtc)/$script:lockGeneration"
-  $idle=!$probe.clientRunning -and $probe.databaseLockState -in @('absent','stale')
-  if($runtimeClock.Elapsed.TotalSeconds -ge $deadline){break}
-  if($idle -and $sample -eq $previous){return}
-  $previous=if($idle){$sample}else{$null}
-  if($runtimeClock.Elapsed.TotalSeconds+0.5 -ge $deadline){break}
-  Start-Sleep -Milliseconds 500
- } while($true)
- if($probe.clientRunning){throw $activeError}
- if($probe.databaseLockState -eq 'held'){throw 'ASTUDIO_WARMUP_DATABASE_LOCKED'}
- throw 'ASTUDIO_WARMUP_IDLE_UNCONFIRMED'
+  $probe.remainingProcesses=@(Get-WarmupProcesses)
+  throw
+ }
 }
 try{
  if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'ASTUDIO_TEMPLATE_CLIENT_MISSING'}
@@ -399,7 +440,22 @@ def _failure_receipt(driver, status, *, unresolved=False, execution_login=False)
     for field in ("catalogState", "previousCatalogState"):
         if details.get(field) in ("starting", "missing", "unreadable", "stale", "account_mismatch", "model_missing", "ready"):
             receipt[field] = details[field]
-    for field in ("catalogFresh", "catalogAccountMatched", "catalogModelMatched", "clientRunning"):
+    if details.get("shutdownStatus") in ("not_needed", "pending", "timeout", "returned"):
+        receipt["shutdownStatus"] = details["shutdownStatus"]
+    for field in ("shutdownTargets", "remainingProcesses"):
+        if isinstance(details.get(field), list):
+            receipt[field] = [
+                {k: entry[k] for k in ("pid", "parentPid", "startedUtc")}
+                for entry in details[field][:16] if isinstance(entry, dict)
+                and all(type(entry.get(k)) is int and 0 <= entry[k] <= 0xFFFFFFFF for k in ("pid", "parentPid"))
+                and isinstance(entry.get("startedUtc"), str)
+                and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?Z", entry["startedUtc"])
+            ]
+    for field in ("shutdownPid", "shutdownExitCode"):
+        if type(details.get(field)) is int and -(2**31) <= details[field] <= 0xFFFFFFFF:
+            receipt[field] = details[field]
+    for field in ("catalogFresh", "catalogAccountMatched", "catalogModelMatched", "clientRunning",
+                  "processObservationFailed"):
         if type(details.get(field)) is bool:
             receipt[field] = details[field]
     if details.get("databaseLockState") in ("absent", "stale", "held", "unknown"):
@@ -413,8 +469,8 @@ def _failure_receipt(driver, status, *, unresolved=False, execution_login=False)
     for field in ("lockCreatedUtc", "lockProcessStartedUtc"):
         if isinstance(details.get(field), str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?Z", details[field]):
             receipt[field] = details[field]
-    for field in ("catalogAttempt", "catalogCount", "idleWaitMs"):
-        if type(details.get(field)) is int and 0 <= details[field] <= 100000:
+    for field in ("catalogAttempt", "catalogCount", "idleWaitMs", "exitBudgetMs"):
+        if type(details.get(field)) is int and 0 <= details[field] <= 1000000:
             receipt[field] = details[field]
     fetched = details.get("catalogFetchedAt")
     if isinstance(fetched, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT[0-9:.]{8,18}(?:Z|[+-]\d\d:\d\d)", fetched):

@@ -16,7 +16,7 @@ import time
 
 from .agentcube import AgentCubeClient, AgentCubeConfig, PlatformError
 from .artifacts import execution_source, seal_execution, verify_backup, verify_execution
-from .backend import driver_for, ObservationPaused, SessionStateWriteError, validate_execution_runtime
+from .backend import ControllerRunError, driver_for, ObservationPaused, SessionStateWriteError, validate_execution_runtime
 from . import doubao_serial
 from .io_limits import io_task
 from .common import E2EError, atomic_json, digest, file_sha256, inside, read_json, redact, utc_now
@@ -63,6 +63,10 @@ def _execution_heartbeat(root):
 
 def _error_record(error):
     value = {"code": type(error).__name__, "message": str(error)}
+    if isinstance(error, ControllerRunError):
+        value.update(code=str(error).split(":", 1)[0], controller_failure=error.details)
+    elif isinstance(error, PlatformError) and getattr(error, "controller_failure", None):
+        value["controller_failure"] = error.controller_failure
     if isinstance(error, PromptVerificationError):
         value.update(code=str(error), failure_stage="prompt_verification",
                      prompt_verification=error.verification, scoring_allowed=False)

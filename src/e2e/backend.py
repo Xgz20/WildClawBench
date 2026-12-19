@@ -39,6 +39,33 @@ GUEST_WORKSPACE = WINDOWS_ROOT
 NATIVE_ROOT = r"C:\Users\Docker\AppData\Local\Programs\AStudio Data\acode-home-overlay\sessions"
 
 
+class ControllerRunError(E2EError):
+    """A job result is not a task result. Keep both failure signals."""
+
+    def __init__(self, result, report_state):
+        details = {"exit_code": result["exit_code"], "report_state": report_state}
+        reason = "CONTROLLER_PROCESS_FAILED" if result["exit_code"] else "RUN_REPORT_UNAVAILABLE"
+        if result["exit_code"] == 11:
+            for line in reversed(str(result.get("stderr") or "").splitlines()):
+                if line == "guest connection failed":
+                    # Older controllers collapsed every GuestTransportError.
+                    details.update(stage="unknown", kind="unknown", submission="unknown")
+                    reason = "CONTROLLER_GUEST_TRANSPORT_FAILED"
+                    break
+                match = re.fullmatch(
+                    r"guest connection failed stage=(initialize|run|export|unknown) "
+                    r"kind=(transport_init|timeout|connect|transport|unknown) "
+                    r"cause=(ConnectTimeout|ReadTimeout|WriteTimeout|PoolTimeout|TimeoutException|"
+                    r"ConnectError|ReadError|WriteError|RemoteProtocolError|ImportError|unknown) "
+                    r"submission=(not_sent|unknown|run_returned)", line)
+                if match:
+                    reason = "CONTROLLER_GUEST_TRANSPORT_FAILED"
+                    details.update(zip(("stage", "kind", "cause", "submission"), match.groups()))
+                    break
+        self.details = details
+        super().__init__(reason + ": " + " ".join(f"{key}={value}" for key, value in details.items()))
+
+
 class SessionStateWriteError(PlatformError):
     def __init__(self, created):
         super().__init__("SESSION_CREATION_STATE_WRITE_FAILED", uncertain=True)
@@ -248,7 +275,7 @@ $proof.phase='completed';foreach($entry in @{after=$after;late_process_detected=
     elif product != "astudio": raise E2EError("UNSUPPORTED_PROCESS_CLEANUP_PRODUCT")
     # WorkBuddy child processes can outlive Stop-Process in CIM. Only the
     # original PID + creation time may settle, then require a full quiet period.
-    settle_owned = product in {"chatgpt-desktop", "qwenwork", "doubaowork", "workbuddy"}
+    settle_owned = product in {"astudio", "chatgpt-desktop", "qwenwork", "doubaowork", "workbuddy"}
     return script.replace("__OWNED_EXIT_GRACE_MS__", "15000" if settle_owned else "0")
 
 
@@ -687,7 +714,7 @@ try {
             try:
                 proof = _decode_output(self.client.windows_execute(sid, command, timeout=120))
             except PlatformError as error:
-                if (self.product != "workbuddy" or str(error) != "AGENTCUBE_REQUEST_TIMEOUT"
+                if (self.product not in ("workbuddy", "astudio") or str(error) not in ("AGENTCUBE_REQUEST_TIMEOUT", "AGENTCUBE_SANDBOX_TIMEOUT")
                         or row.get("session_id") != sid):
                     raise
                 # The command may already have stopped the owned process tree.
@@ -841,6 +868,34 @@ try {
     def _prepare_runtime(self, sid):
         pass
 
+    def _task_report(self, sid, result):
+        """Prefer the job failure over a secondary missing or malformed report."""
+        atomic_json(self.staging / "metadata/task-run-process.json", result)
+        try:
+            raw = self.client.download(sid, "/logs/artifacts/run/report.json")
+        except FileNotFoundError as exc:
+            raise ControllerRunError(result, "missing") from exc
+        except PlatformError as exc:
+            # A lost read is still uncertain. Let the observer retain the session.
+            if result["exit_code"]:
+                exc.controller_failure = ControllerRunError(result, "unreadable").details
+            raise
+        (self.staging / "metadata/report.json").write_bytes(raw)
+        try:
+            report = json.loads(raw)
+        except ValueError as exc:
+            raise ControllerRunError(result, "invalid") from exc
+        if not isinstance(report, dict) or report.get("schema_version") != 2:
+            if result["exit_code"]:
+                raise ControllerRunError(result, "invalid")
+            raise E2EError("RUN_REPORT_SCHEMA_UNSUPPORTED")
+        self._phase("COLLECTING", report=report, observed_terminal_at=utc_now())
+        if result["exit_code"]:
+            raise ControllerRunError(result, "present")
+        if report.get("status") != "completed":
+            raise E2EError("CONTROLLER_EXECUTION_INCOMPLETE: " + str(report.get("status")))
+        return report
+
     def _task_run_command(self) -> str:
         return WGUI + " task run --request /run/wgui/run-request.json --output /logs/artifacts/run"
 
@@ -933,15 +988,7 @@ try {
         if profile == "native":
             command += " --profile native"
         result = self._job("task-run", command, timeout=self.unit["timeout_override"] + 1800)
-        atomic_json(self.staging / "metadata/task-run-process.json", result)
-        report_bytes = self.client.download(sid, "/logs/artifacts/run/report.json")
-        (self.staging / "metadata/report.json").write_bytes(report_bytes)
-        report = json.loads(report_bytes)
-        if report.get("schema_version") != 2:
-            raise E2EError("RUN_REPORT_SCHEMA_UNSUPPORTED")
-        self._phase("COLLECTING", report=report, observed_terminal_at=utc_now())
-        if result["exit_code"] != 0 or report.get("status") != "completed":
-            raise E2EError("CONTROLLER_EXECUTION_INCOMPLETE: " + str(report.get("status")))
+        report = self._task_report(sid, result)
         from .client_identity import observe_advisory
         identity = observe_advisory(self, sid, powershell, 'after')
         if identity:
@@ -1079,7 +1126,17 @@ finally{$g.Dispose();$b.Dispose()}
                 results["process_cleanup"] = True
             except Exception as error:
                 atomic_json(self.staging / "metadata/failure-cleanup-error.json", {"error": str(error)})
-                return {"complete": False, "components": {"process_cleanup": False}, "captured_at": utc_now()}
+                partial = {"complete": False, "components": {"process_cleanup": False}, "captured_at": utc_now()}
+                if self.product == "astudio" and not self.uses_scoring_runtime:
+                    from . import diagnostic_snapshot
+                    try:
+                        partial["diagnostic_snapshot"] = diagnostic_snapshot.capture(
+                            self, row, sid, GUEST_WORKSPACE, powershell, include_workspace=include_workspace)
+                    except Exception as snapshot_error:
+                        # A second outage cannot replace the original cleanup failure.
+                        partial["snapshot_error"] = type(snapshot_error).__name__
+                atomic_json(self.staging / "metadata/failure-salvage.json", partial)
+                return partial
         try:
             observed = self._inventory_native(sid)
             with bulk_io("salvage-native"):

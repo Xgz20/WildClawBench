@@ -132,11 +132,16 @@ foreach($scenario in 'absent','held','stale','invalid','bad-time','future','unre
                            "lockReason": "owner_alive", "lockProcessFamily": "client",
                            "lockCreatedUtc": "2026-12-18T07:20:59.9240000Z",
                            "lockProcessStartedUtc": "2026-12-18T07:20:58.0000000Z",
-                           "lockOwnerPid": 2744, "idleWaitMs": 29900, "clientRunning": False}
+                           "lockOwnerPid": 2744, "idleWaitMs": 29900, "clientRunning": False,
+                           "shutdownStatus": "returned", "shutdownPid": 114, "exitBudgetMs": 60000,
+                           "shutdownExitCode": 0, "shutdownTargets": [
+                               {"pid": 113, "parentPid": 22, "startedUtc": "2026-12-18T07:20:59.9240000Z"}]}
             driver.client.windows_execute.return_value = {"output": json.dumps({
                 "stage": "failed", "identity": identity, "attempt": "current",
                 "details": {**observation, "error": "ASTUDIO_WARMUP_DATABASE_LOCKED",
-                            "token": "private", "processCommand": "private", "processName": "private"},
+                            "token": "private", "processCommand": "private", "processName": "private",
+                            "shutdownTargets": [{**observation["shutdownTargets"][0], "command": "private"},
+                                                {"pid": 1, "parentPid": 2, "startedUtc": "private"}]},
             })}
             with self.assertRaisesRegex(E2EError, "ASTUDIO_WARMUP_DATABASE_LOCKED"):
                 prepare_runtime(driver, "sid", "wgui", lambda s: s)

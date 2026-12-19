@@ -237,7 +237,7 @@ class BackendTests(unittest.TestCase):
         self.assertLess(script.index("if($remaining){throw}"), script.index("while($quiet.ElapsedMilliseconds -lt 5000)"))
 
     def test_cleanup_waits_only_for_original_processes_then_requires_quiescence(self):
-        for product in ("chatgpt-desktop", "workbuddy", "qwenwork", "doubaowork"):
+        for product in ("astudio", "chatgpt-desktop", "workbuddy", "qwenwork", "doubaowork"):
             with self.subTest(product=product):
                 script = process_cleanup_script("proof.json", GUEST_WORKSPACE, product=product)
                 self.assertIn("$ownedExitGraceMs=15000", script)
@@ -246,7 +246,6 @@ class BackendTests(unittest.TestCase):
                 self.assertIn("if(-not $quiet.IsRunning){$quiet.Start()}", script)
                 self.assertIn("quiet_observed_milliseconds=$quiet.ElapsedMilliseconds", script)
                 self.assertIn("$quiet.ElapsedMilliseconds -ge 5000", script)
-        self.assertIn("$ownedExitGraceMs=0", process_cleanup_script("proof.json", GUEST_WORKSPACE, product="astudio"))
 
     def test_windows_execute_preserves_explicit_argument_arrays(self):
         client = AgentCubeClient(AgentCubeConfig(user_id="test", auth_token="test"))

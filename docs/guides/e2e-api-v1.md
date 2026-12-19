@@ -203,9 +203,15 @@ AStudio 桌面评分直接运行所选评分模板预装的客户端。支持 `w
 
 AStudio 执行和预处理验证只在生效方案含 `astudio_login` 时预热模型目录。沿用模板账号、仅替换 ACode 或 libexec 的执行不触发预热。AStudio 桌面评分配置了 `astudio_runtime` 时也会预热，即使未提供登录快照。
 
-预热前、预热重试前及交给控制器前，执行器连续两次检查客户端进程和 `state.sqlite.lifecycle-lock`。每次等待最多 30 秒，计入原准备超时。进程已退出，或同一 PID 对应的进程启动时间晚于锁创建时间超过 2 秒时，判定为残留锁。两次检查必须指向同一代锁，且确认 AStudio 已退出，才允许继续。保留锁目录供 AStudio 自行回收。仍被占用、时间无效或进程身份无法核实时停止派题。执行换号和桌面评分均遵守此规则。
+预热前、预热重试前及交给控制器前，执行器连续检查客户端进程和 `state.sqlite.lifecycle-lock`。每次退出等待默认最多 60 秒，可在执行器进程环境中用 `WCB_ASTUDIO_WARMUP_EXIT_TIMEOUT_SECONDS` 设置 5–999 的整数秒数。等待受原准备时限约束，预留最后 5 秒写回状态，不延长单题预算。预热后需连续空闲 3 秒，中途进程重新出现或锁代际变化会重新计时。进程已退出，或同一 PID 对应的进程启动时间晚于锁创建时间超过 2 秒时，判定为残留锁。连续检查必须指向同一代锁，且确认 AStudio 已退出，才允许继续。保留锁目录供 AStudio 自行回收。仍被占用、时间无效或进程身份无法核实时停止派题。执行换号和桌面评分均遵守此规则。
 
 排查时查看 `metadata/astudio-runtime-failure.json` 的 `phase`、`databaseLockState`、`lockOwnerPid`、`lockCreatedUtc`、`lockProcessStartedUtc`、`lockProcessFamily`、`lockReason` 和 `idleWaitMs`。仅在得到相应证据时记录这些字段。`quiescing` 表示尚未覆盖客户端账号文件，`stopping-warmup` 表示正在等待预热进程退出。成功时在 `metadata/astudio-runtime.json` 的 `details.initialIdle` 查看切换前的判断。不要手工删除数据库、WAL 或锁目录。
+
+`exitBudgetMs` 记录该次允许等待的时长。`shutdownStatus` 和 `shutdownExitCode` 说明退出请求是否返回。可用时，`shutdownTargets` 和 `remainingProcesses` 记录 PID、父 PID 与进程启动时间。退出请求返回后仍需重新验证进程和锁。
+
+控制器任务进程非零退出或回执不可用时，先看 `metadata/task-run-process.json` 和错误中的 `controller_failure`。新控制器可区分初始化、运行、原生文件导出三个阶段。旧版只有 `guest connection failed` 时，阶段和提交状态均按未知处理。即使有 `run_returned` 也要核实原生终态，禁止据此自动重发或计分。
+
+AStudio 收尾时仅对身份未变的原进程等待最多 15 秒，退出后仍须观察 5 秒稳定期。发现新进程或 PID 复用时不放宽验证。清理请求超时后只读同一执行版本的回执。若无法证明清理完成，执行器在原沙箱可访问时，尝试只读保存新增或变化的轨迹与 results 文件。可从该轮的 `unverified_snapshot` 引用或 `staging/failure-unverified/<快照 ID>/snapshot.json` 排查。每次最多尝试 64 个文件，总量 64 MiB，单文件 32 MiB。抽取有时间限制，可能没有取到文件。快照只用于排查，不作为正式工作区或可评分结果。
 
 新版 AStudio 的长粘贴可能在原生 user_message 中保存为单个 `<pasted_text>` JSON 块。绑定仅允许一个仅含 `text` 字段的条目，解码正文必须完整匹配冻结 PROMPT；额外正文、多附件或未知字段均拒绝。原始消息不改写，绑定证据同时记录传输类型及原文、解码正文 SHA-256。恢复继续复用原 session 和 task-run job，不重复发送题目。
 

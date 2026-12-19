@@ -274,3 +274,28 @@ def test_store_error_requires_original_terminal_job_before_collection(attention,
     worker.assert_not_called()
     client.submit_job.assert_not_called()
     client.create_session.assert_not_called()
+
+
+def test_unverified_snapshot_is_diagnostic_only_for_its_own_session(attention):
+    from src.e2e.common import atomic_json
+    from src.e2e.protocol import snapshot
+
+    fixture, store, row, _ = attention
+    path = "failure-unverified/" + "d" * 32
+    folder = fixture.root / row["execution_root"] / "staging" / path
+    receipt = {"attempt_id": row["attempt_id"], "session_id": "original-session",
+               "scope": "partial_unverified_terminal", "scoring_allowed": False, "files": []}
+    atomic_json(folder / "snapshot.json", receipt)
+    store.update(row["key"], "NEEDS_ATTENTION", preservation={"complete": False,
+                 "diagnostic_snapshot": {"path": path, "file_count": 0, "scoring_allowed": False}})
+
+    def references():
+        current = next(r for r in snapshot(fixture.root)["executions"] if r["execution_key"] == row["key"])
+        assert current["stage"] == "NEEDS_ATTENTION" and not current["exportable"]
+        return [f for f in current["artifacts"] if f["kind"] == "unverified_snapshot"]
+
+    assert references() == [{"kind": "unverified_snapshot", "path": folder.relative_to(fixture.root).as_posix(),
+                             "is_dir": True}]
+    atomic_json(folder / "snapshot.json", {**receipt, "session_id": "old-session"})
+    assert references() == []
+    assert not store.scoring_rows()
